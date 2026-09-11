@@ -35,25 +35,32 @@ export type ZoneLayout = {
 
 const TWO_QUBIT_GATES = ["CX", "CY", "CZ", "RXX", "RYY", "RZZ", "SWAP"];
 
+function sortedDistinct(values?: number[]): number[] | undefined {
+  return values
+    ? [...new Set(values)].sort((left, right) => left - right)
+    : undefined;
+}
+
 // Normalize zone data to always use rowStart/rowEnd format
 function normalizeZones(zones: ZoneDataInput[]): ZoneData[] {
   let nextRowStart = 0;
   return zones.map((zone) => {
     if ("rowStart" in zone && zone.rowStart !== undefined) {
+      const skipRows = sortedDistinct(zone.skipRows);
       // Verify if skipRows are within the rowStart and rowEnd range
-      if (zone.skipRows) {
-        if (
-          !zone.skipRows.every((r) => r >= zone.rowStart && r <= zone.rowEnd)
-        ) {
-          throw `Invalid skipRows in zone "${zone.title}": all skipRows must be between rowStart and rowEnd`;
-        }
+      if (
+        skipRows?.length &&
+        (skipRows[0] < zone.rowStart ||
+          skipRows[skipRows.length - 1] > zone.rowEnd)
+      ) {
+        throw `Invalid skipRows in zone "${zone.title}": all skipRows must be between rowStart and rowEnd`;
       }
       // New format with explicit rowStart/rowEnd
       return {
         title: zone.title,
         rowStart: zone.rowStart,
         rowEnd: zone.rowEnd,
-        skipRows: zone.skipRows,
+        skipRows,
         kind: zone.kind,
       };
     } else {
@@ -122,26 +129,26 @@ export function fillQubitLocations(
   return qubits;
 }
 
-// Maps an instruction column to a visual column by accounting for skipped columns.
-// For each column in skipCols that is less than the instruction column, we subtract 1.
-function mapColumn(col: number, skipCols?: number[]): number {
-  if (!skipCols || skipCols.length === 0) {
-    return col;
+/** Maps each original instruction column index to its visual column index after skipped columns are removed. */
+function createColumnMap(cols: number, skipCols: number[]): number[] {
+  const columnMap = new Array<number>(cols);
+  let skippedBefore = 0;
+  for (let col = 0; col < cols; ++col) {
+    while (skippedBefore < skipCols.length && skipCols[skippedBefore] < col) {
+      ++skippedBefore;
+    }
+    columnMap[col] = col - skippedBefore;
   }
-  const skippedBefore = skipCols.filter((c) => c < col).length;
-  return col - skippedBefore;
+  return columnMap;
 }
 
 function parseMove(
   op: string,
-  skipCols?: number[],
+  columnMap: readonly number[],
 ): { qubit: number; to: Location } | undefined {
   const match = op.match(/move?\((\d+), (\d+)\) (\d+)/);
   if (match) {
-    const to: Location = [
-      parseInt(match[1]),
-      mapColumn(parseInt(match[2]), skipCols),
-    ];
+    const to: Location = [parseInt(match[1]), columnMap[parseInt(match[2])]];
     return { qubit: parseInt(match[3]), to };
   }
   return undefined;
@@ -167,19 +174,19 @@ export function parseGate(
 
 function parseZoneOp(
   op: string,
-  layout: ZoneLayout,
+  zones: readonly ZoneData[],
 ): { op: "zone_cz" | "zone_mresetz"; zoneIndex: number } | undefined {
   // If we get a naked 'cz' or 'mresetz', treat it as a zone op for the first zone of the matching type
   if (op === "cz") {
     return {
       op: "zone_cz",
-      zoneIndex: layout.zones.findIndex((z) => z.kind === "interaction"),
+      zoneIndex: zones.findIndex((zone) => zone.kind === "interaction"),
     };
   }
   if (op === "mresetz") {
     return {
       op: "zone_mresetz",
-      zoneIndex: layout.zones.findIndex((z) => z.kind === "measurement"),
+      zoneIndex: zones.findIndex((zone) => zone.kind === "measurement"),
     };
   }
   const match = op.match(/^(zone_cz|zone_mresetz)\s+(\d+)$/);
@@ -197,7 +204,7 @@ We want to build up a cache of the qubit location at each 'n' steps so that scru
 Storing for each step is too large for the number of steps we want to handle. Also, the building
 of the cache can take a long time, so we want to chunk it up to avoid blocking the UI thread.
 */
-function TraceToGetLayoutFn(trace: TraceData, skipCols?: number[]) {
+function TraceToGetLayoutFn(trace: TraceData, columnMap: readonly number[]) {
   const STEP_SIZE = 100; // How many steps between each cache entry
 
   const cacheEntries = Math.ceil(trace.steps.length / STEP_SIZE);
@@ -219,7 +226,7 @@ function TraceToGetLayoutFn(trace: TraceData, skipCols?: number[]) {
     }
     // Extract the move operations in the prior step, to apply to the prior layout
     const moves = trace.steps[stepIndex - 1].ops
-      .map((op) => parseMove(op, skipCols))
+      .map((op) => parseMove(op, columnMap))
       .filter((x) => x != undefined);
 
     // Then apply them to the layout
@@ -332,25 +339,29 @@ export class Layout {
   activeGates: SVGElement[] = [];
   trace: TraceData;
   getStepLayout: (step: number) => Uint16Array;
+  private readonly columnMap: readonly number[];
+  private readonly renumber: boolean;
+  private readonly skipCols: readonly number[];
   showTracks = true;
   showDottedPath = true;
   stepInterval = 500; // Used for playing and animations
 
-  constructor(
-    public layout: ZoneLayout,
-    trace: TraceData,
-  ) {
+  constructor(layout: ZoneLayout, trace: TraceData) {
+    this.skipCols = sortedDistinct(layout.skipCols) ?? [];
+    this.renumber = layout.renumber ?? false;
+    this.columnMap = createColumnMap(layout.cols, this.skipCols);
+
     if (!trace.qubits?.length) {
       trace.qubits = fillQubitLocations(layout);
-    } else if (layout.skipCols?.length) {
+    } else if (this.skipCols.length) {
       // Map the initial qubit column positions if skipCols is provided
       trace.qubits = trace.qubits.map(([row, col]) => [
         row,
-        mapColumn(col, layout.skipCols),
+        this.columnMap[col],
       ]);
     }
     this.trace = trace;
-    this.getStepLayout = TraceToGetLayoutFn(trace, layout.skipCols);
+    this.getStepLayout = TraceToGetLayoutFn(trace, this.columnMap);
 
     this.qubits = structuredClone(trace.qubits);
 
@@ -363,7 +374,7 @@ export class Layout {
     this.normalizedZones = normalizeZones(layout.zones);
 
     // Calculate effective columns (visual count after skipping)
-    this.effectiveCols = layout.cols - (layout.skipCols?.length ?? 0);
+    this.effectiveCols = layout.cols - this.skipCols.length;
 
     const totalRows = this.normalizedZones.reduce(
       (prev, curr) =>
@@ -518,7 +529,7 @@ export class Layout {
         y: `${i * qubitSize + 5}`,
         class: "qs-atoms-label",
       });
-      label.textContent = `${this.layout.renumber ? globalRowIndex : rowNum}`;
+      label.textContent = `${this.renumber ? globalRowIndex : rowNum}`;
       appendChildren(g, [label]);
       ++i;
       ++globalRowIndex;
@@ -572,17 +583,17 @@ export class Layout {
       transform: `translate(0 ${offset})`,
     });
     // Number the columns, showing original column numbers (skipping those in skipCols)
-    const skipCols = this.layout.skipCols ?? [];
     let visualCol = 0;
     for (let origCol = 0; visualCol < cols; ++origCol) {
-      if (skipCols.includes(origCol)) continue;
+      // skipCols is sorted, so this could use binary search if it becomes a performance issue.
+      if (this.skipCols.includes(origCol)) continue;
       const label = createSvgElements("text")[0];
       setAttributes(label, {
         x: `${visualCol * qubitSize + 5}`,
         y: `5`,
         class: "qs-atoms-label",
       });
-      label.textContent = `${this.layout.renumber ? visualCol : origCol}`;
+      label.textContent = `${this.renumber ? visualCol : origCol}`;
       appendChildren(g, [label]);
       ++visualCol;
     }
@@ -803,7 +814,7 @@ export class Layout {
     if (step > 0) {
       const duration = forwards ? this.stepInterval / 2 : 0;
       const ops = this.getOpsAtStep(qubitLocationIndex);
-      const moves = ops.map((op) => parseMove(op, this.layout.skipCols));
+      const moves = ops.map((op) => parseMove(op, this.columnMap));
       // Sometimes, we get input with a step where the same qubit moves multiple times.
       // While that's probably a bug, such traces exist in the wild and we should handle
       // them gracefully.  Keep only the last move for a given qubit.
@@ -888,7 +899,7 @@ export class Layout {
           // TODO: Check if you can/should cancel when scrubbing
         } else {
           // Check if it's a zone operation
-          const zoneOp = parseZoneOp(op, this.layout);
+          const zoneOp = parseZoneOp(op, this.normalizedZones);
           if (zoneOp) {
             const qubitsInZone = this.getQubitsInZone(zoneOp.zoneIndex);
             if (zoneOp.op === "zone_cz") {
