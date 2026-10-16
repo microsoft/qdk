@@ -13,6 +13,7 @@ __pycache__/
 /katas/**/*.md
 /library/
 /exchange/
+/review-kit/.work/
 /source/allocator/
 /source/compiler/
 /source/jupyterlab/lib/
