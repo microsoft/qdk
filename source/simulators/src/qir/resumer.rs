@@ -8,6 +8,9 @@
 //! quantum calls on a target, such as a simulator or a device. It holds
 //! each shot's quantum state and runs the batches the shot yields.
 
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
+
 use std::fmt;
 use std::future::Future;
 use std::pin::pin;
@@ -43,7 +46,9 @@ impl fmt::Display for QirShotId {
 /// It runs each batch a shot's context ([`QirShotContext`]) yields
 /// ([`QirStop::Batch`]). It then resumes the context with the outcomes,
 /// until the context ends ([`QirStop::Ended`]) or traps. A resumer chooses
-/// where the state lives and in which order shots run.
+/// where the state lives and in which order shots run. Whatever it chooses,
+/// the contract of [`run`](Self::run) holds; the `conformance` module (with
+/// the feature of that name) checks it.
 pub trait QirResumer {
     /// What fails in the resumer's own work, apart from a trap of the
     /// program: a device's error, say.

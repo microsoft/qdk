@@ -12,7 +12,8 @@
 //! - the machine running a context: `machine`, `trap`;
 //! - the contract between the machine and a resumer: `call`, `gate`,
 //!   `instruction`, `operator_matrix`, `outcome`, `resumer`, `program`'s
-//!   public face ([`QirProgram`]).
+//!   public face ([`QirProgram`]); the `conformance` kit checks resumers
+//!   against it.
 //!
 //! A resumer drives a context through [`QirMachine::resume`], and never
 //! sees the bytecode or how it encodes the quantum instructions: it reads
@@ -50,6 +51,9 @@ mod program;
 mod quantum_instruction_encoding;
 mod resumer;
 mod trap;
+
+#[cfg(any(test, feature = "conformance"))]
+pub use resumer::conformance;
 
 pub use call::{QirCall, QirQubits};
 pub use fault::{QirError, QirFault, QirFaultSite, QirFaults, SideTable};
