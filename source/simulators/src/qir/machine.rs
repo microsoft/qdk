@@ -94,8 +94,8 @@ use walk::Stop;
 /// does it cap a context's memory or its depth of function calls. So a
 /// program that does not end runs forever, or until memory runs out.
 ///
-/// Where these behaviours differ from the bytecode runtime's `run_shot`, the
-/// test that pins them says why (`COMPATIBILITY NOTE`).
+/// Where these behaviours differ from the bytecode runtime's `run_shot`, and
+/// why: the header of `tests/run_shot_compatibility/main.rs`, in this crate.
 #[derive(Clone, Copy, Debug)]
 pub struct QirMachine<'p> {
     /// The program it runs ([`Self::program`]).
