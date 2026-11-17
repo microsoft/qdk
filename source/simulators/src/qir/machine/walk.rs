@@ -16,6 +16,7 @@ use super::super::program::prepared_quantum_calls::PreparedQuantumCalls;
 use super::super::program::prepared_quantum_calls::{CallSource, RegisterOperands};
 use super::super::quantum_instruction_encoding::Register;
 use super::classical_ops::{binary, bit, float_compare, int_compare, signed, unary, unsigned};
+use super::conditions::{ConditionedStep, is_measurement};
 use super::{QirMachine, QirShotContext};
 use crate::MeasurementResult;
 use crate::bytecode::Instruction;
@@ -43,13 +44,26 @@ impl QirMachine<'_> {
     // The bytecode's words index its tables and registers: the check
     // refused every index past them, so none is truncated.
     #[allow(clippy::too_many_lines, clippy::cast_possible_truncation)]
-    pub(super) fn walk(self, context: &mut QirShotContext) -> Result<Stop, QirTrap> {
+    pub(super) fn walk<const CONDITIONS: bool>(
+        self,
+        context: &mut QirShotContext,
+    ) -> Result<Stop, QirTrap> {
         let bytecode = self.bytecode;
         let mut pc = context.pc;
         let stop = loop {
             let instruction = &bytecode.instructions[pc];
             let dst = instruction.dst as Register;
             let opcode = instruction.primary_opcode();
+            if CONDITIONS && (opcode == OP_READ_RESULT || context.defers()) {
+                match self.conditioned_step(context, pc) {
+                    ConditionedStep::Ran(next) => {
+                        pc = next;
+                        continue;
+                    }
+                    ConditionedStep::Stop => break Stop::Batch,
+                    ConditionedStep::Concrete => {}
+                }
+            }
             match opcode {
                 OP_RET => {
                     // No frame is left: the check refused a `RET` inside a
@@ -81,7 +95,7 @@ impl QirMachine<'_> {
                 OP_CALL => pc = context.call_function(bytecode, instruction, pc),
                 OP_CALL_RETURN => pc = context.return_from_function(instruction),
                 OP_QUANTUM_GATE | OP_MEASURE | OP_RESET | OP_PEEK_LOSS | OP_READOUT_NOISE => {
-                    match self.append_quantum_calls(context, instruction, pc)? {
+                    match self.append_quantum_calls::<CONDITIONS>(context, instruction, pc)? {
                         ControlFlow::Continue(next) => pc = next,
                         ControlFlow::Break(resume_at) => {
                             pc = resume_at;
@@ -229,7 +243,7 @@ impl QirMachine<'_> {
     /// writes a result the batch writes already
     /// ([`QirShotContext::mark_pending`]), and holds that call's
     /// instruction, which the context resumes from.
-    fn append_quantum_calls(
+    fn append_quantum_calls<const CONDITIONS: bool>(
         self,
         context: &mut QirShotContext,
         instruction: &Instruction<u64>,
@@ -241,10 +255,10 @@ impl QirMachine<'_> {
             .expect("every quantum instruction has a prepared source");
         match source {
             CallSource::Prebuilt { first, end, result } => {
-                Ok(self.append_prebuilt_calls(context, pc, *first, *end, *result))
+                Ok(self.append_prebuilt_calls::<CONDITIONS>(context, pc, *first, *end, *result))
             }
             CallSource::BuiltFromRegisters(operands) => {
-                self.append_call_built_from_registers(context, pc, operands)
+                self.append_call_built_from_registers::<CONDITIONS>(context, pc, operands)
             }
             CallSource::CorrelatedNoise { table } => {
                 let call = context.correlated_noise_call(
@@ -264,7 +278,7 @@ impl QirMachine<'_> {
     /// `pc` to `end`, as one slice. Only the run's last call may write a
     /// result, `result`: when the batch writes it already, the calls before
     /// it are appended, and the batch stops at it.
-    fn append_prebuilt_calls(
+    fn append_prebuilt_calls<const CONDITIONS: bool>(
         self,
         context: &mut QirShotContext,
         pc: usize,
@@ -281,6 +295,9 @@ impl QirMachine<'_> {
             context.batch.extend_from_slice(before);
             return ControlFlow::Break(end - 1);
         }
+        if CONDITIONS && let Some(result) = result {
+            context.deferrable[result as usize] = calls.last().is_some_and(is_measurement);
+        }
         context.batch.extend_from_slice(calls);
         ControlFlow::Continue(end)
     }
@@ -288,7 +305,7 @@ impl QirMachine<'_> {
     /// Appends the call of the quantum instruction at `pc`, built from the
     /// registers that `operands` name; or stops the batch at it, when the
     /// batch writes its result already.
-    fn append_call_built_from_registers(
+    fn append_call_built_from_registers<const CONDITIONS: bool>(
         self,
         context: &mut QirShotContext,
         pc: usize,
@@ -311,6 +328,9 @@ impl QirMachine<'_> {
             && !context.mark_pending(result)
         {
             return Ok(ControlFlow::Break(pc));
+        }
+        if CONDITIONS && let Some(result) = call.result() {
+            context.deferrable[result as usize] = is_measurement(&call);
         }
         context.batch.push(call);
         Ok(ControlFlow::Continue(pc + 1))

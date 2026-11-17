@@ -58,7 +58,9 @@ pub use call::{QirCall, QirQubits};
 pub use fault::{QirError, QirFault, QirFaultSite, QirFaults, SideTable};
 pub use gate::QirGate;
 pub use instruction::QirInstruction;
-pub use machine::{QirMachine, QirShotContext, QirStop};
+pub use machine::{
+    QirCallCondition, QirCondition, QirConditionedStop, QirMachine, QirShotContext, QirStop,
+};
 pub use operator_matrix::OperatorMatrix;
 pub use outcome::{QirOutcome, QirReadout};
 pub use program::{MeasuredQubit, QirProgram, TwoQubitGate};
