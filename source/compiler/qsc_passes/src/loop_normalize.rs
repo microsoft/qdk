@@ -397,11 +397,10 @@ impl<'a> LoopNormalize<'a> {
     /// Array append is excluded because it deliberately reads its target after
     /// evaluating the RHS.
     fn lift_scalar_assign_op(&mut self, expr: &mut Expr) -> Option<Vec<Stmt>> {
-        let ExprKind::AssignOp(op, place, rhs) = &expr.kind else {
+        let ExprKind::AssignOp(BinOp::AndL | BinOp::OrL, place, rhs) = &expr.kind else {
             return None;
         };
-        if matches!(op, BinOp::AndL | BinOp::OrL)
-            || matches!(place.ty, Ty::Array(_))
+        if matches!(place.ty, Ty::Array(_))
             || !matches!(place.kind, ExprKind::Var(_, _))
             || !contains_control_flow(rhs)
         {

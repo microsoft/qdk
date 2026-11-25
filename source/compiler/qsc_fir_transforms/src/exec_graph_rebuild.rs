@@ -34,10 +34,9 @@ use std::ops::Range;
 
 use qsc_fir::fir::{
     BinOp, BlockId, CallableImpl, ExecGraphDebugNode, ExecGraphExpr, ExecGraphIdx, ExecGraphNode,
-    ExprId, ExprKind, ItemKind, LocalItemId, Package, PackageId, PackageLookup, PackageStore,
+    ExprId, ExprKind, ItemKind, LocalItemId, Package, PackageId, PackageLookup, PackageStore, Res,
     SpecDecl as FirSpecDecl, StmtId, StmtKind, StoreItemId, StringComponent,
 };
-use qsc_fir::ty::Ty;
 use qsc_lowerer::ExecGraphBuilder;
 
 use crate::CallableSpecKind;
@@ -421,23 +420,20 @@ fn rebuild_expr(
         ExprKind::AssignOp(op, lhs, rhs) => {
             let idx = builder.len();
             let lhs_expr = package.get_expr(lhs);
-            let lhs_ty = &lhs_expr.ty;
             let lhs_span = lhs_expr.span;
             let rhs_span = package.get_expr(rhs).span;
-            let is_array = matches!(lhs_ty, Ty::Array(..));
+            let is_logical_op = matches!(op, BinOp::AndL | BinOp::OrL);
             rebuild_expr(package, builder, lhs, ranges);
 
-            if is_array {
-                // Array assignment targets are not evaluated — truncate the
+            if !is_logical_op {
+                // Non-logical assignment targets are not evaluated — truncate the
                 // LHS nodes so only the RHS value remains on the stack.
                 builder.truncate(idx);
             }
 
             let idx = builder.len();
-            if matches!(op, BinOp::AndL | BinOp::OrL) {
+            if is_logical_op {
                 builder.push(ExecGraphNode::Jump(0));
-            } else if !is_array {
-                builder.push(ExecGraphNode::Store);
             }
 
             rebuild_expr(package, builder, rhs, ranges);
@@ -452,10 +448,14 @@ fn rebuild_expr(
                 _ => {}
             }
 
+            let ExprKind::Var(Res::Local(var_id), _) = package.get_expr(lhs).kind else {
+                panic!("lhs of AssignOp should be local variable");
+            };
+
             builder.push(ExecGraphNode::Expr(
                 ExecGraphExpr::AssignOp {
                     op,
-                    lhs,
+                    var_id,
                     lhs_span: lhs_span.span,
                     rhs_span: rhs_span.span,
                 },
@@ -484,9 +484,12 @@ fn rebuild_expr(
             rebuild_expr(package, builder, container, ranges);
             builder.truncate(idx);
             let index_span = package.get_expr(index).span;
+            let ExprKind::Var(Res::Local(var_id), _) = package.get_expr(container).kind else {
+                panic!("lhs of AssignIndex should be local variable");
+            };
             builder.push(ExecGraphNode::Expr(
                 ExecGraphExpr::AssignIndex {
-                    lhs: container,
+                    var_id,
                     mid_span: index_span.span,
                 },
                 expr_span.span,

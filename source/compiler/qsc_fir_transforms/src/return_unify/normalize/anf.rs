@@ -47,8 +47,7 @@ use crate::{
 };
 use crate::{
     fir_builder::{
-        alloc_bin_op_expr, alloc_block, alloc_expr, alloc_expr_stmt, alloc_local_var,
-        alloc_local_var_expr,
+        alloc_block, alloc_expr, alloc_expr_stmt, alloc_local_var, alloc_local_var_expr,
     },
     return_unify::slot::wrap_in_singleton_array,
 };
@@ -627,22 +626,6 @@ pub(super) fn anf_lift_in_expr(
             temp_counter,
             generated_operand_reads,
         ),
-        ExprKind::AssignOp(op, place, rhs)
-            if !matches!(op, BinOp::AndL | BinOp::OrL)
-                && !matches!(package.get_expr(place).ty, Ty::Array(_))
-                && matches!(package.get_expr(place).kind, ExprKind::Var(_, _)) =>
-        {
-            anf_lift_scalar_assign_op(
-                package,
-                assigner,
-                package_id,
-                expr_id,
-                place,
-                rhs,
-                temp_counter,
-                generated_operand_reads,
-            )
-        }
         // Assign family: the lvalue place is provably `Var`/`Hole`/`Tuple`-of-those
         // and never buries a return, so it is excluded from the operand
         // enumeration; including it would pin the mutable place to a by-value
@@ -656,8 +639,8 @@ pub(super) fn anf_lift_in_expr(
             temp_counter,
             generated_operand_reads,
         ),
-        // Array append deliberately reads the target binding after the RHS.
-        ExprKind::AssignOp(_, place, rhs) if matches!(package.get_expr(place).ty, Ty::Array(_)) => {
+        // Non-short-circuit assign-op deliberately reads the target binding after the RHS.
+        ExprKind::AssignOp(op, _, rhs) if !matches!(op, BinOp::AndL | BinOp::OrL) => {
             anf_lift_operands(
                 package,
                 assigner,
@@ -671,16 +654,12 @@ pub(super) fn anf_lift_in_expr(
         // All supported shapes were handled above. A silent `None` would leave
         // a return buried with no owner, so catch violated pre-lowering
         // invariants in debug builds.
-        ExprKind::AssignOp(_, _, _) => {
-            debug_assert!(
-                false,
-                "a scalar `AssignOp` place is expected to be `ExprKind::Var`, and a \
+        ExprKind::AssignOp(_, _, _) => unreachable!(
+            "a scalar `AssignOp` place is expected to be `ExprKind::Var`, and a \
                  short-circuit `AssignOp` is expected to have been rewritten by \
                  `hoist_short_circuit_assign`; an unhandled shape returns without \
                  lifting and leaves the right-hand side `Return` in an operand position"
-            );
-            None
-        }
+        ),
         // AssignIndex: place excluded; index and value are genuine rvalue operands.
         ExprKind::AssignIndex(_, b, c) => anf_lift_operands(
             package,
@@ -877,78 +856,6 @@ pub(super) fn anf_lift_in_expr(
         | ExprKind::Parallel(None, _)
         | ExprKind::Var(_, _) => None,
     }
-}
-
-/// Pins an eager scalar compound assignment's old value before lifting its
-/// return-bearing RHS, then replaces the continuation with a plain assignment.
-#[allow(clippy::too_many_arguments)] // Keeps the assignment slots explicit beside ANF state.
-fn anf_lift_scalar_assign_op(
-    package: &mut Package,
-    assigner: &mut Assigner,
-    package_id: PackageId,
-    expr_id: ExprId,
-    place: ExprId,
-    rhs: ExprId,
-    temp_counter: &mut u32,
-    generated_operand_reads: &mut FxHashSet<ExprId>,
-) -> Option<Vec<StmtId>> {
-    let old_value_temp = *temp_counter;
-    *temp_counter += 1;
-    let Some(mut prefix) = anf_lift_operands(
-        package,
-        assigner,
-        package_id,
-        expr_id,
-        &[rhs],
-        temp_counter,
-        generated_operand_reads,
-    ) else {
-        *temp_counter = old_value_temp;
-        return None;
-    };
-    let ExprKind::AssignOp(op, current_place, lifted_rhs) = package.get_expr(expr_id).kind.clone()
-    else {
-        unreachable!("scalar compound assignment changed kind during RHS lift");
-    };
-    debug_assert_eq!(current_place, place);
-
-    let place_expr = package.get_expr(place);
-    let place_ty = place_expr.ty.clone();
-    let old_value = alloc_expr(
-        package,
-        assigner,
-        place_ty.clone(),
-        place_expr.kind.clone(),
-        package.synthetic_span(),
-    );
-    let temp_name = format!("{}_{}", super::super::symbols::OPERAND_TEMP, old_value_temp);
-    let (old_value_local, old_value_stmt) = alloc_local_var(
-        package,
-        assigner,
-        &temp_name,
-        &place_ty,
-        old_value,
-        Mutability::Immutable,
-    );
-    let old_value_read = alloc_local_var_expr(
-        package,
-        assigner,
-        old_value_local,
-        place_ty.clone(),
-        package.synthetic_span(),
-    );
-    let value = alloc_bin_op_expr(
-        package,
-        assigner,
-        op,
-        old_value_read,
-        lifted_rhs,
-        place_ty,
-        package.synthetic_span(),
-    );
-    package.exprs.get_mut(expr_id).expect("expr not found").kind = ExprKind::Assign(place, value);
-    prefix.insert(0, old_value_stmt);
-    Some(prefix)
 }
 
 /// Lifts one operand from a runtime-ordered operand list.

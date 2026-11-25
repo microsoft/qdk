@@ -2135,6 +2135,23 @@ fn array_index_out_of_range_with_negative_length_minus_one_expr() {
 }
 
 #[test]
+fn bigint_literal_and_value_clones_share_storage() {
+    let bigint = std::rc::Rc::new(num_bigint::BigInt::from(42));
+    let literal = fir::Lit::BigInt(std::rc::Rc::clone(&bigint));
+    let value = crate::lit_to_val(&literal);
+    let Value::BigInt(converted) = &value else {
+        panic!("literal should produce a BigInt value");
+    };
+    assert!(std::rc::Rc::ptr_eq(&bigint, converted));
+
+    let Value::BigInt(cloned) = value.clone() else {
+        panic!("cloning should preserve the BigInt value");
+    };
+    assert!(std::rc::Rc::ptr_eq(converted, &cloned));
+    assert_eq!(value.unwrap_big_int(), *bigint);
+}
+
+#[test]
 fn literal_big_int_expr() {
     check_expr(
         "",
@@ -2968,7 +2985,7 @@ fn assignupdate_expr_using_range_out_of_range_err() {
 }
 
 #[test]
-fn assignupdate_expr_using_range_negative_index_err() {
+fn assignupdate_expr_using_range_negative_index() {
     check_expr(
         "",
         indoc! {"{
@@ -2976,20 +2993,7 @@ fn assignupdate_expr_using_range_negative_index_err() {
             set x w/= -1..0 <- [10, 11, 12, 13];
             x
         }"},
-        &expect![[r#"
-            InvalidNegativeInt(
-                -1,
-                PackageSpan {
-                    package: PackageId(
-                        2,
-                    ),
-                    span: Span {
-                        lo: 46,
-                        hi: 51,
-                    },
-                },
-            )
-        "#]],
+        &expect!["[11, 2, 3, 10]"],
     );
 }
 

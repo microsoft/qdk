@@ -597,21 +597,19 @@ impl Lowerer {
             }
             hir::ExprKind::AssignOp(op, lhs, rhs) => {
                 let idx = self.exec_graph.len();
-                let is_array = matches!(lhs.ty, qsc_hir::ty::Ty::Array(..));
                 let lhs_span = lhs.span;
                 let rhs_span = rhs.span;
                 let lhs = self.lower_expr(lhs);
-                if is_array {
-                    // The left-hand side of an array append is not really an expression to be
+                let is_logical_op = matches!(op, hir::BinOp::AndL | hir::BinOp::OrL);
+                if !is_logical_op {
+                    // The left-hand side of an assign-op is not really an expression to be
                     // executed, so remove any added nodes from the execution graph.
                     self.exec_graph.truncate(idx);
                 }
                 let idx = self.exec_graph.len();
-                if matches!(op, hir::BinOp::AndL | hir::BinOp::OrL) {
+                if is_logical_op {
                     // Put in a placeholder jump for what will be the short-circuit
                     self.exec_graph.push(ExecGraphNode::Jump(0));
-                } else if !is_array {
-                    self.exec_graph.push(ExecGraphNode::Store);
                 }
                 let rhs = self.lower_expr(rhs);
                 match op {
@@ -632,11 +630,16 @@ impl Lowerer {
                     _ => {}
                 }
                 let op = lower_binop(*op);
+                let fir::ExprKind::Var(fir::Res::Local(var_id), _) =
+                    self.exprs.get(lhs).expect("lhs expr should exist").kind
+                else {
+                    panic!("lhs of AssignOp should be local variable");
+                };
                 (
                     fir::ExprKind::AssignOp(op, lhs, rhs),
                     Some(ExecGraphExpr::AssignOp {
                         op,
-                        lhs,
+                        var_id,
                         lhs_span,
                         rhs_span,
                     }),
@@ -659,10 +662,18 @@ impl Lowerer {
                 // The left-hand side of an array index assignment is not really an expression to be
                 // executed, so remove any added nodes from the execution graph.
                 self.exec_graph.truncate(idx);
+                let fir::ExprKind::Var(fir::Res::Local(var_id), _) = self
+                    .exprs
+                    .get(container)
+                    .expect("container expr should exist")
+                    .kind
+                else {
+                    panic!("lhs of AssignIndex should be local variable");
+                };
                 (
                     fir::ExprKind::AssignIndex(container, index, replace),
                     Some(ExecGraphExpr::AssignIndex {
-                        lhs: container,
+                        var_id,
                         mid_span: index_span,
                     }),
                 )
@@ -1042,7 +1053,7 @@ impl Lowerer {
 
     fn lower_res(&mut self, res: &hir::Res) -> fir::Res {
         match res {
-            hir::Res::Item(item) => fir::Res::Item(lower_item_id(item)),
+            hir::Res::Item(item) => fir::Res::Item(lower_item_id(*item)),
             hir::Res::Local(node) => fir::Res::Local(self.lower_local_id(*node)),
             hir::Res::Err => fir::Res::Err,
         }
@@ -1240,7 +1251,7 @@ fn lower_prim_field(field: hir::PrimField) -> fir::PrimField {
     }
 }
 
-fn lower_item_id(id: &hir::ItemId) -> fir::ItemId {
+fn lower_item_id(id: hir::ItemId) -> fir::ItemId {
     fir::ItemId {
         item: lower_local_item_id(id.item),
         package: map_hir_package_to_fir(id.package),
@@ -1322,7 +1333,7 @@ fn lower_binop(op: hir::BinOp) -> fir::BinOp {
 
 fn lower_lit(lit: &hir::Lit) -> fir::ExprKind {
     match lit {
-        hir::Lit::BigInt(value) => fir::ExprKind::Lit(fir::Lit::BigInt(value.clone())),
+        hir::Lit::BigInt(value) => fir::ExprKind::Lit(fir::Lit::BigInt(Rc::new(value.clone()))),
         &hir::Lit::Bool(value) => fir::ExprKind::Lit(fir::Lit::Bool(value)),
         &hir::Lit::Double(value) => fir::ExprKind::Lit(fir::Lit::Double(value)),
         &hir::Lit::Int(value) => fir::ExprKind::Lit(fir::Lit::Int(value)),

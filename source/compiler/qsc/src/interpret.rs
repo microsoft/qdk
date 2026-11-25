@@ -1523,14 +1523,17 @@ impl Interpreter {
                     global.type_args,
                 )
             }
-            Value::Tuple(values, store_item_id) => Value::Tuple(
-                values
+            Value::Tuple(tuple) => Value::tuple(
+                tuple
+                    .values
                     .iter()
                     .cloned()
                     .map(Self::remap_value_for_codegen)
                     .collect::<Vec<_>>()
                     .into(),
-                store_item_id.map(|id| Rc::new(Self::remap_store_item_id_for_codegen(*id))),
+                tuple
+                    .udt
+                    .map(|id| Rc::new(Self::remap_store_item_id_for_codegen(*id))),
             ),
             other => other,
         }
