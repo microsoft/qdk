@@ -35,7 +35,7 @@ flowchart TD
   GPU run needs, in the order they are opened. It opens every library before
   it requires any.
 
-A library's life, from discovery to the `Availability` that keeps it:
+A library's life, from discovery to the last algebra or tensor that uses it:
 
 ```mermaid
 stateDiagram-v2
@@ -44,13 +44,17 @@ stateDiagram-v2
   Located --> Open: loaded by the system loader
   Open --> Bound: functions looked up, versions checked
   Bound --> Loaded: every library bound
-  Loaded --> Closed: the Availability dropped
+  Loaded --> Closed: the Availability, every algebra and every tensor dropped
   Located --> Faulted: no path loads, or its override fails to load
   Open --> Faulted: a function missing, or a version refused
   Bound --> Closed: another library at fault
   Faulted --> [*]: recorded in its report, closed if open
   Closed --> [*]
 ```
+
+The `Availability`, the CUDA algebras and their tensors share a loaded
+library. It closes after the last of them, cuTensorNet before the CUDA
+Runtime it runs on.
 
 ## The steps of discovery
 

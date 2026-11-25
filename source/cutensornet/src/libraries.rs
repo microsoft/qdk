@@ -79,10 +79,6 @@ use std::{
 /// cuTensorNet first. The system loader keeps the CUDA Runtime loaded while
 /// cuTensorNet needs it in any case. It holds no device, stream, handle or
 /// state: whoever calls a function that creates one owns it.
-#[expect(
-    dead_code,
-    reason = "the libraries are held to keep the tables valid; the MPS engine, added later, reads the tables"
-)]
 pub(crate) struct LoadedLibraries {
     pub(crate) cutensornet: BoundLibrary<cutensornet::CuTensorNet>,
     pub(crate) cuda_runtime: BoundLibrary<cuda_runtime::CudaRuntime>,
@@ -138,7 +134,7 @@ pub(crate) trait NativeLibrary {
 /// An open library with the table of its functions.
 #[expect(
     dead_code,
-    reason = "the library is held to keep the table valid; the MPS engine, added later, reads the table"
+    reason = "the library is held, never read, to keep the table valid"
 )]
 pub(crate) struct BoundLibrary<L: NativeLibrary> {
     pub(crate) functions: L::Functions,
