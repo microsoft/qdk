@@ -502,7 +502,7 @@ fn check_unit_comparison_qir(
         eval_fragments(&mut interpreter, &actual_source);
         assert_eq!(
             eval_fragments(&mut interpreter, "Main()"),
-            Value::Tuple(
+            Value::tuple(
                 vec![Value::Bool(expected_comparison), Value::Int(expected_trace)].into(),
                 None,
             ),
@@ -1094,7 +1094,7 @@ fn evaluation_order_effectful_callable_and_replacement() {
                 block_0:
                   %var_3 = alloca i1
                   %var_4 = alloca i64
-                  %var_7 = alloca i64
+                  %var_9 = alloca i64
                   call void @__quantum__rt__initialize(ptr null)
                   call void @X(ptr inttoptr (i64 0 to ptr))
                   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1104,23 +1104,25 @@ fn evaluation_order_effectful_callable_and_replacement() {
                   %var_5 = load i1, ptr %var_3
                   br i1 %var_5, label %block_1, label %block_2
                 block_1:
-                  store i64 7, ptr %var_4
+                  %var_7 = load i64, ptr %var_4
+                  %var_8 = add i64 %var_7, 7
+                  store i64 %var_8, ptr %var_4
                   br label %block_2
                 block_2:
-                  %var_14 = load i1, ptr %var_3
-                  br i1 %var_14, label %block_3, label %block_4
+                  %var_16 = load i1, ptr %var_3
+                  br i1 %var_16, label %block_3, label %block_4
                 block_3:
-                  store i64 12, ptr %var_7
+                  store i64 12, ptr %var_9
                   br label %block_5
                 block_4:
-                  store i64 11, ptr %var_7
+                  store i64 11, ptr %var_9
                   br label %block_5
                 block_5:
-                  %var_8 = load i64, ptr %var_7
-                  %var_9 = mul i64 %var_8, 100
-                  %var_16 = load i64, ptr %var_4
-                  %var_11 = add i64 %var_9, %var_16
-                  call void @__quantum__rt__int_record_output(i64 %var_11, ptr @0)
+                  %var_10 = load i64, ptr %var_9
+                  %var_11 = mul i64 %var_10, 100
+                  %var_18 = load i64, ptr %var_4
+                  %var_13 = add i64 %var_11, %var_18
+                  call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
                   ret i64 0"#]],
             &expect![[r#"
             block_0:
@@ -1147,7 +1149,7 @@ fn evaluation_order_effectful_callable_and_replacement() {
                 block_0:
                   %var_2 = alloca i1
                   %var_3 = alloca i64
-                  %var_6 = alloca i64
+                  %var_8 = alloca i64
                   call void @__quantum__rt__initialize(ptr null)
                   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
                   %var_0 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
@@ -1156,23 +1158,25 @@ fn evaluation_order_effectful_callable_and_replacement() {
                   %var_4 = load i1, ptr %var_2
                   br i1 %var_4, label %block_1, label %block_2
                 block_1:
-                  store i64 7, ptr %var_3
+                  %var_6 = load i64, ptr %var_3
+                  %var_7 = add i64 %var_6, 7
+                  store i64 %var_7, ptr %var_3
                   br label %block_2
                 block_2:
-                  %var_13 = load i1, ptr %var_2
-                  br i1 %var_13, label %block_3, label %block_4
+                  %var_15 = load i1, ptr %var_2
+                  br i1 %var_15, label %block_3, label %block_4
                 block_3:
-                  store i64 12, ptr %var_6
+                  store i64 12, ptr %var_8
                   br label %block_5
                 block_4:
-                  store i64 11, ptr %var_6
+                  store i64 11, ptr %var_8
                   br label %block_5
                 block_5:
-                  %var_7 = load i64, ptr %var_6
-                  %var_8 = mul i64 %var_7, 100
-                  %var_15 = load i64, ptr %var_3
-                  %var_10 = add i64 %var_8, %var_15
-                  call void @__quantum__rt__int_record_output(i64 %var_10, ptr @0)
+                  %var_9 = load i64, ptr %var_8
+                  %var_10 = mul i64 %var_9, 100
+                  %var_17 = load i64, ptr %var_3
+                  %var_12 = add i64 %var_10, %var_17
+                  call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
                   ret i64 0"#]],
         );
     }
@@ -1190,7 +1194,7 @@ fn evaluation_order_effectful_callable_or_replacement() {
             block_0:
               %var_3 = alloca i1
               %var_4 = alloca i64
-              %var_7 = alloca i64
+              %var_9 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @X(ptr inttoptr (i64 0 to ptr))
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1200,23 +1204,25 @@ fn evaluation_order_effectful_callable_or_replacement() {
               %var_5 = load i1, ptr %var_3
               br i1 %var_5, label %block_1, label %block_2
             block_1:
-              %var_15 = load i1, ptr %var_3
-              br i1 %var_15, label %block_3, label %block_4
+              %var_17 = load i1, ptr %var_3
+              br i1 %var_17, label %block_3, label %block_4
             block_2:
-              store i64 7, ptr %var_4
+              %var_7 = load i64, ptr %var_4
+              %var_8 = add i64 %var_7, 7
+              store i64 %var_8, ptr %var_4
               br label %block_1
             block_3:
-              store i64 11, ptr %var_7
+              store i64 11, ptr %var_9
               br label %block_5
             block_4:
-              store i64 12, ptr %var_7
+              store i64 12, ptr %var_9
               br label %block_5
             block_5:
-              %var_8 = load i64, ptr %var_7
-              %var_9 = mul i64 %var_8, 100
-              %var_17 = load i64, ptr %var_4
-              %var_11 = add i64 %var_9, %var_17
-              call void @__quantum__rt__int_record_output(i64 %var_11, ptr @0)
+              %var_10 = load i64, ptr %var_9
+              %var_11 = mul i64 %var_10, 100
+              %var_19 = load i64, ptr %var_4
+              %var_13 = add i64 %var_11, %var_19
+              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1243,7 +1249,7 @@ fn evaluation_order_effectful_callable_or_replacement() {
             block_0:
               %var_2 = alloca i1
               %var_3 = alloca i64
-              %var_6 = alloca i64
+              %var_8 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
               %var_0 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
@@ -1252,23 +1258,25 @@ fn evaluation_order_effectful_callable_or_replacement() {
               %var_4 = load i1, ptr %var_2
               br i1 %var_4, label %block_1, label %block_2
             block_1:
-              %var_14 = load i1, ptr %var_2
-              br i1 %var_14, label %block_3, label %block_4
+              %var_16 = load i1, ptr %var_2
+              br i1 %var_16, label %block_3, label %block_4
             block_2:
-              store i64 7, ptr %var_3
+              %var_6 = load i64, ptr %var_3
+              %var_7 = add i64 %var_6, 7
+              store i64 %var_7, ptr %var_3
               br label %block_1
             block_3:
-              store i64 11, ptr %var_6
+              store i64 11, ptr %var_8
               br label %block_5
             block_4:
-              store i64 12, ptr %var_6
+              store i64 12, ptr %var_8
               br label %block_5
             block_5:
-              %var_7 = load i64, ptr %var_6
-              %var_8 = mul i64 %var_7, 100
-              %var_16 = load i64, ptr %var_3
-              %var_10 = add i64 %var_8, %var_16
-              call void @__quantum__rt__int_record_output(i64 %var_10, ptr @0)
+              %var_9 = load i64, ptr %var_8
+              %var_10 = mul i64 %var_9, 100
+              %var_18 = load i64, ptr %var_3
+              %var_12 = add i64 %var_10, %var_18
+              call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -1286,7 +1294,7 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
             block_0:
               %var_0 = alloca i1
               %var_5 = alloca i64
-              %var_9 = alloca i64
+              %var_11 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @X(ptr inttoptr (i64 0 to ptr))
@@ -1297,23 +1305,25 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
               %var_7 = load i1, ptr %var_0
               br i1 %var_7, label %block_1, label %block_2
             block_1:
-              store i64 7, ptr %var_5
+              %var_9 = load i64, ptr %var_5
+              %var_10 = add i64 %var_9, 7
+              store i64 %var_10, ptr %var_5
               br label %block_2
             block_2:
-              %var_17 = load i1, ptr %var_0
-              br i1 %var_17, label %block_3, label %block_4
+              %var_19 = load i1, ptr %var_0
+              br i1 %var_19, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_9
+              store i64 12, ptr %var_11
               br label %block_5
             block_4:
-              store i64 11, ptr %var_9
+              store i64 11, ptr %var_11
               br label %block_5
             block_5:
-              %var_10 = load i64, ptr %var_9
-              %var_11 = mul i64 %var_10, 100
-              %var_19 = load i64, ptr %var_5
-              %var_13 = add i64 %var_11, %var_19
-              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
+              %var_12 = load i64, ptr %var_11
+              %var_13 = mul i64 %var_12, 100
+              %var_21 = load i64, ptr %var_5
+              %var_15 = add i64 %var_13, %var_21
+              call void @__quantum__rt__int_record_output(i64 %var_15, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1340,7 +1350,7 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
             block_0:
               %var_0 = alloca i1
               %var_4 = alloca i64
-              %var_8 = alloca i64
+              %var_10 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1350,23 +1360,25 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
               %var_6 = load i1, ptr %var_0
               br i1 %var_6, label %block_1, label %block_2
             block_1:
-              store i64 7, ptr %var_4
+              %var_8 = load i64, ptr %var_4
+              %var_9 = add i64 %var_8, 7
+              store i64 %var_9, ptr %var_4
               br label %block_2
             block_2:
-              %var_16 = load i1, ptr %var_0
-              br i1 %var_16, label %block_3, label %block_4
+              %var_18 = load i1, ptr %var_0
+              br i1 %var_18, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_8
+              store i64 12, ptr %var_10
               br label %block_5
             block_4:
-              store i64 11, ptr %var_8
+              store i64 11, ptr %var_10
               br label %block_5
             block_5:
-              %var_9 = load i64, ptr %var_8
-              %var_10 = mul i64 %var_9, 100
-              %var_18 = load i64, ptr %var_4
-              %var_12 = add i64 %var_10, %var_18
-              call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
+              %var_11 = load i64, ptr %var_10
+              %var_12 = mul i64 %var_11, 100
+              %var_20 = load i64, ptr %var_4
+              %var_14 = add i64 %var_12, %var_20
+              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -1385,7 +1397,7 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               %var_0 = alloca i1
               %var_5 = alloca i64
               %var_8 = alloca i1
-              %var_9 = alloca i64
+              %var_11 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @X(ptr inttoptr (i64 0 to ptr))
@@ -1398,24 +1410,26 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               br i1 %var_7, label %block_1, label %block_2
             block_1:
               %var_6 = load i1, ptr %var_8
-              %var_20 = load i1, ptr %var_0
-              br i1 %var_20, label %block_3, label %block_4
+              %var_22 = load i1, ptr %var_0
+              br i1 %var_22, label %block_3, label %block_4
             block_2:
-              store i64 7, ptr %var_5
+              %var_9 = load i64, ptr %var_5
+              %var_10 = add i64 %var_9, 7
+              store i64 %var_10, ptr %var_5
               store i1 false, ptr %var_8
               br label %block_1
             block_3:
-              store i64 11, ptr %var_9
+              store i64 11, ptr %var_11
               br label %block_5
             block_4:
-              store i64 12, ptr %var_9
+              store i64 12, ptr %var_11
               br label %block_5
             block_5:
-              %var_10 = load i64, ptr %var_9
-              %var_11 = mul i64 %var_10, 100
-              %var_22 = load i64, ptr %var_5
-              %var_13 = add i64 %var_11, %var_22
-              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
+              %var_12 = load i64, ptr %var_11
+              %var_13 = mul i64 %var_12, 100
+              %var_24 = load i64, ptr %var_5
+              %var_15 = add i64 %var_13, %var_24
+              call void @__quantum__rt__int_record_output(i64 %var_15, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1444,7 +1458,7 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               %var_0 = alloca i1
               %var_4 = alloca i64
               %var_7 = alloca i1
-              %var_8 = alloca i64
+              %var_10 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1456,24 +1470,26 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               br i1 %var_6, label %block_1, label %block_2
             block_1:
               %var_5 = load i1, ptr %var_7
-              %var_19 = load i1, ptr %var_0
-              br i1 %var_19, label %block_3, label %block_4
+              %var_21 = load i1, ptr %var_0
+              br i1 %var_21, label %block_3, label %block_4
             block_2:
-              store i64 7, ptr %var_4
+              %var_8 = load i64, ptr %var_4
+              %var_9 = add i64 %var_8, 7
+              store i64 %var_9, ptr %var_4
               store i1 false, ptr %var_7
               br label %block_1
             block_3:
-              store i64 11, ptr %var_8
+              store i64 11, ptr %var_10
               br label %block_5
             block_4:
-              store i64 12, ptr %var_8
+              store i64 12, ptr %var_10
               br label %block_5
             block_5:
-              %var_9 = load i64, ptr %var_8
-              %var_10 = mul i64 %var_9, 100
-              %var_21 = load i64, ptr %var_4
-              %var_12 = add i64 %var_10, %var_21
-              call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
+              %var_11 = load i64, ptr %var_10
+              %var_12 = mul i64 %var_11, 100
+              %var_23 = load i64, ptr %var_4
+              %var_14 = add i64 %var_12, %var_23
+              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -1494,7 +1510,7 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
             block_0:
               %var_3 = alloca i1
               %var_4 = alloca i64
-              %var_7 = alloca i64
+              %var_9 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @X(ptr inttoptr (i64 0 to ptr))
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1504,24 +1520,26 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
               %var_5 = load i1, ptr %var_3
               br i1 %var_5, label %block_1, label %block_2
             block_1:
-              store i64 7, ptr %var_4
+              %var_7 = load i64, ptr %var_4
+              %var_8 = add i64 %var_7, 7
+              store i64 %var_8, ptr %var_4
               br label %block_2
             block_2:
-              %var_16 = load i1, ptr %var_3
-              br i1 %var_16, label %block_3, label %block_4
+              %var_18 = load i1, ptr %var_3
+              br i1 %var_18, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_7
+              store i64 12, ptr %var_9
               br label %block_5
             block_4:
-              store i64 11, ptr %var_7
+              store i64 11, ptr %var_9
               br label %block_5
             block_5:
-              %var_8 = load i64, ptr %var_7
-              %var_9 = mul i64 %var_8, 10000
-              %var_11 = add i64 %var_9, 1100
-              %var_18 = load i64, ptr %var_4
-              %var_13 = add i64 %var_11, %var_18
-              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
+              %var_10 = load i64, ptr %var_9
+              %var_11 = mul i64 %var_10, 10000
+              %var_13 = add i64 %var_11, 1100
+              %var_20 = load i64, ptr %var_4
+              %var_15 = add i64 %var_13, %var_20
+              call void @__quantum__rt__int_record_output(i64 %var_15, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1549,7 +1567,7 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
             block_0:
               %var_2 = alloca i1
               %var_3 = alloca i64
-              %var_6 = alloca i64
+              %var_8 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
               %var_0 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
@@ -1558,24 +1576,26 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
               %var_4 = load i1, ptr %var_2
               br i1 %var_4, label %block_1, label %block_2
             block_1:
-              store i64 7, ptr %var_3
+              %var_6 = load i64, ptr %var_3
+              %var_7 = add i64 %var_6, 7
+              store i64 %var_7, ptr %var_3
               br label %block_2
             block_2:
-              %var_15 = load i1, ptr %var_2
-              br i1 %var_15, label %block_3, label %block_4
+              %var_17 = load i1, ptr %var_2
+              br i1 %var_17, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_6
+              store i64 12, ptr %var_8
               br label %block_5
             block_4:
-              store i64 11, ptr %var_6
+              store i64 11, ptr %var_8
               br label %block_5
             block_5:
-              %var_7 = load i64, ptr %var_6
-              %var_8 = mul i64 %var_7, 10000
-              %var_10 = add i64 %var_8, 1100
-              %var_17 = load i64, ptr %var_3
-              %var_12 = add i64 %var_10, %var_17
-              call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
+              %var_9 = load i64, ptr %var_8
+              %var_10 = mul i64 %var_9, 10000
+              %var_12 = add i64 %var_10, 1100
+              %var_19 = load i64, ptr %var_3
+              %var_14 = add i64 %var_12, %var_19
+              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -1782,7 +1802,7 @@ fn evaluation_order_array_updates_evaluate_index_then_value_then_target() {
         eval_fragments(&mut interpreter, &source);
         assert_eq!(
             eval_fragments(&mut interpreter, "Main()"),
-            Value::Tuple(
+            Value::tuple(
                 vec![
                     Value::Array(vec![Value::Int(11), Value::Int(9)].into()),
                     Value::Int(expected_trace),
@@ -2241,7 +2261,7 @@ fn loop_condition_assignment_qir_reads_value_after_one_iteration() {
     eval_fragments(&mut interpreter, source);
     assert_eq!(
         eval_fragments(&mut interpreter, "Main()"),
-        Value::Tuple(vec![Value::Int(1), Value::Int(1)].into(), None),
+        Value::tuple(vec![Value::Int(1), Value::Int(1)].into(), None),
     );
     let qir = interpreter
         .qirgen("Main()")
@@ -2296,7 +2316,7 @@ fn loop_condition_assignment_qir_reads_value_after_two_iterations() {
     eval_fragments(&mut interpreter, source);
     assert_eq!(
         eval_fragments(&mut interpreter, "Main()"),
-        Value::Tuple(vec![Value::Int(1), Value::Int(2)].into(), None),
+        Value::tuple(vec![Value::Int(1), Value::Int(2)].into(), None),
     );
     let qir = interpreter
         .qirgen("Main()")
@@ -4730,14 +4750,14 @@ fn callable_args_with_udt_wrapped_arrow_survives_dce() {
     let my_op_value = Value::global(my_op_fir_id, FunctorApp::default());
 
     // Build a Config UDT value: Config(MyOp, 42)
-    // UDT values are Value::Tuple(Rc<[Value]>, Option<Rc<StoreItemId>>)
+    // UDT values are boxed tuples with a nominal type identity.
     let config_fir_id = qsc_fir::fir::StoreItemId {
         package: qsc_lowerer::map_hir_package_to_fir(package_id),
         item: qsc_lowerer::map_hir_local_item_to_fir(
             config_udt_local.expect("Config UDT should exist"),
         ),
     };
-    let config_value = Value::Tuple(
+    let config_value = Value::tuple(
         vec![my_op_value, Value::Int(42)].into(),
         Some(Rc::new(config_fir_id)),
     );
@@ -4825,7 +4845,7 @@ fn callable_with_udt_wrapped_arrow_generates_qir_via_callable_args() {
             config_udt_local.expect("Config UDT should exist"),
         ),
     };
-    let config_value = Value::Tuple(
+    let config_value = Value::tuple(
         vec![my_op_value, Value::Int(42)].into(),
         Some(Rc::new(config_fir_id)),
     );
@@ -4962,7 +4982,7 @@ fn callable_with_nested_udt_wrapped_arrow_generates_qir_via_callable_args() {
             config_udt_local.expect("Config UDT should exist"),
         ),
     };
-    let config_value = Value::Tuple(
+    let config_value = Value::tuple(
         vec![my_op_value, Value::Int(5)].into(),
         Some(Rc::new(config_fir_id)),
     );
@@ -5223,10 +5243,10 @@ fn checked_runtime_invocation(
              if false {{ selected(args); }} (selected, args) }}"
         ),
     );
-    let Value::Tuple(values, _) = value else {
+    let Value::Tuple(tuple) = value else {
         panic!("checked invocation must return target and arguments");
     };
-    (values[0].clone(), values[1].clone())
+    (tuple.values[0].clone(), tuple.values[1].clone())
 }
 
 #[test]
@@ -5892,7 +5912,7 @@ fn runtime_checked_type_arguments_keeps_callback_instantiations_independent() {
         "#,
         "Run",
         "{ let f : Int -> Int = Identity; let g : Bool -> Bool = Identity; (7, true, f, g) }",
-        &Value::Tuple(vec![Value::Int(7), Value::Bool(true)].into(), None),
+        &Value::tuple(vec![Value::Int(7), Value::Bool(true)].into(), None),
         &[Profile::AdaptiveRI, Profile::AdaptiveRIF, Profile::Adaptive],
     );
 }
@@ -5958,7 +5978,7 @@ fn runtime_callable_entry_rejects_uninferred_type_arguments() {
         let mut interpreter = interpreter_with_capabilities(profile.into());
         eval_fragments(&mut interpreter, source);
         let produce = runtime_argument_global(&interpreter, "Produce");
-        let empty_and_op = Value::Tuple(
+        let empty_and_op = Value::tuple(
             vec![
                 Value::Array(Vec::new().into()),
                 eval_fragments(&mut interpreter, "X"),
@@ -5966,7 +5986,7 @@ fn runtime_callable_entry_rejects_uninferred_type_arguments() {
             .into(),
             None,
         );
-        let nested_empty_and_op = Value::Tuple(
+        let nested_empty_and_op = Value::tuple(
             vec![
                 Value::Array(vec![Value::Array(Vec::new().into()); 2].into()),
                 eval_fragments(&mut interpreter, "X"),
@@ -6546,7 +6566,7 @@ fn check_runtime_callable_captures(
         );
         let args = match entry {
             "Run" | "RunControlledAdjoint" => closure,
-            "RunWithCount" => Value::Tuple(vec![closure, Value::Int(1)].into(), None),
+            "RunWithCount" => Value::tuple(vec![closure, Value::Int(1)].into(), None),
             "RunMany" => Value::Array(vec![closure.clone(), closure].into()),
             _ => panic!("{context}: unsupported capture test entry"),
         };
@@ -6992,7 +7012,7 @@ fn check_runtime_mixed_callable_captures(scenario: &str, make_flip: &str) {
                 .invoke(
                     &mut receiver,
                     global("MakeBoth"),
-                    Value::Tuple(vec![global("A"), flip].into(), None),
+                    Value::tuple(vec![global("A"), flip].into(), None),
                 )
                 .unwrap_or_else(|errors| {
                     panic!("{context}: MakeBoth: {}", format_interpret_errors(errors));
@@ -7425,7 +7445,7 @@ fn checked_args_reject_mismatched_tuple_arity() {
     let (store, package, items) =
         compile_and_locate_items(source, &[("Run", true), ("Id", true)], caps);
     let read = Value::global(fir_id_for(package, items["Id"]), FunctorApp::default());
-    let incomplete_args = Value::Tuple(vec![read].into(), None);
+    let incomplete_args = Value::tuple(vec![read].into(), None);
 
     qsc_fir_transforms::test_utils::assert_panics_with(
         "tuple argument arity must match its checked type",
@@ -7495,7 +7515,7 @@ fn synthetic_path_arrow_and_int_tuple_generates_qir() {
         compile_and_locate_items(source, &[("RunOp", true), ("MyH", true)], caps);
 
     let my_h = Value::global(fir_id_for(pkg, items["MyH"]), FunctorApp::default());
-    let args = Value::Tuple(vec![my_h, Value::Int(3)].into(), None);
+    let args = Value::tuple(vec![my_h, Value::Int(3)].into(), None);
 
     let qir = callable_args_to_qir(&store, pkg, items["RunOp"], &args, caps);
     // The QIR must contain an h__body call from the loop body.
@@ -7537,7 +7557,7 @@ fn synthetic_path_two_arrow_args_generates_qir() {
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
     let do_x = Value::global(fir_id_for(pkg, items["DoX"]), FunctorApp::default());
-    let args = Value::Tuple(vec![do_h, do_x].into(), None);
+    let args = Value::tuple(vec![do_h, do_x].into(), None);
 
     let qir = callable_args_to_qir(&store, pkg, items["ApplyBoth"], &args, caps);
     assert!(
@@ -7573,7 +7593,7 @@ fn synthetic_path_generic_target_uses_checked_type_arguments() {
         compile_and_locate_items(source, &[("ApplyGeneric", true), ("DoHIfOne", true)], caps);
 
     let do_h_if_one = Value::global(fir_id_for(pkg, items["DoHIfOne"]), FunctorApp::default());
-    let args = Value::Tuple(vec![do_h_if_one, Value::Int(1)].into(), None);
+    let args = Value::tuple(vec![do_h_if_one, Value::Int(1)].into(), None);
 
     let target_hir = hir_id_for(pkg, items["ApplyGeneric"]);
     let target_types = qsc_eval::callable::TypeArgs::bind(
@@ -7627,7 +7647,7 @@ fn callable_args_with_top_level_qubit_value_use_reinvoke_original() {
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
     let qubit = Rc::new(qsc_eval::val::Qubit(0));
-    let args = Value::Tuple(vec![do_h, Value::Qubit((&qubit).into())].into(), None);
+    let args = Value::tuple(vec![do_h, Value::Qubit((&qubit).into())].into(), None);
 
     let target_hir = hir_id_for(pkg, items["ApplyGeneric"]);
     let target_types = qsc_eval::callable::TypeArgs::bind(
@@ -7683,7 +7703,7 @@ fn synthetic_path_int_arrow_bool_tuple_generates_qir() {
         compile_and_locate_items(source, &[("Middle", true), ("DoX", true)], caps);
 
     let do_x = Value::global(fir_id_for(pkg, items["DoX"]), FunctorApp::default());
-    let args = Value::Tuple(vec![Value::Int(2), do_x, Value::Bool(true)].into(), None);
+    let args = Value::tuple(vec![Value::Int(2), do_x, Value::Bool(true)].into(), None);
 
     let qir = callable_args_to_qir(&store, pkg, items["Middle"], &args, caps);
     assert!(
@@ -7749,7 +7769,7 @@ fn synthetic_path_struct_with_callable_field_generates_qir() {
     );
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
-    let config = Value::Tuple(
+    let config = Value::tuple(
         vec![do_h, Value::Int(42)].into(),
         Some(Rc::new(fir_id_for(pkg, items["Config"]))),
     );
@@ -7782,7 +7802,7 @@ fn struct_with_no_callable_fields_takes_early_return_path() {
     let (store, pkg, items) =
         compile_and_locate_items(source, &[("Sum", true), ("Pair", false)], caps);
 
-    let pair = Value::Tuple(
+    let pair = Value::tuple(
         vec![Value::Int(3), Value::Int(5)].into(),
         Some(Rc::new(fir_id_for(pkg, items["Pair"]))),
     );
@@ -8145,7 +8165,7 @@ fn synthetic_path_classical_capture_closure_generates_qir() {
         id: fir_id_for(pkg, items[".lambda"]),
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(vec![shifted_closure, Value::Int(1)].into(), None);
+    let args = Value::tuple(vec![shifted_closure, Value::Int(1)].into(), None);
 
     // A classical capture must route through the synthetic entry, not the pin path.
     let target_hir = hir_id_for(pkg, items["RunOp"]);
@@ -8641,7 +8661,7 @@ fn synthetic_path_returned_for_each_with_generic_global_capture_generates_qir() 
 
     let op = eval_fragments(&mut interpreter, "Make()");
     let apply = eval_fragments(&mut interpreter, "Apply");
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             op,
             Value::Array(
@@ -8692,7 +8712,7 @@ fn synthetic_path_returned_for_each_direct_length_closure_generates_qir() {
 
     let op = eval_fragments(&mut interpreter, "Make()");
     let apply = eval_fragments(&mut interpreter, "Apply");
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             op,
             Value::Array(
@@ -8805,7 +8825,7 @@ fn synthetic_path_controlled_hof_forwarded_capturing_closure_generates_qir() {
         id: fir_id_for(pkg, items[".lambda"]),
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(vec![prepare, select, Value::Int(1)].into(), None);
+    let args = Value::tuple(vec![prepare, select, Value::Int(1)].into(), None);
 
     // The captured `coeffs = [1]` (length 1) drives exactly one `X(systems[0])`
     // inside `SelectWithCoeffs`; the assertion checks that a `cx` (controlled-X)
@@ -8902,7 +8922,7 @@ fn synthetic_path_doubly_controlled_hof_forwarded_capturing_closure_generates_qi
         id: fir_id_for(pkg, items[".lambda"]),
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(vec![prepare, select, Value::Int(1)].into(), None);
+    let args = Value::tuple(vec![prepare, select, Value::Int(1)].into(), None);
 
     // The captured `coeffs = [1]` drives one `X(systems[0])` inside
     // `SelectWithCoeffs`; applied under two control layers it lowers to a
@@ -8978,7 +8998,7 @@ fn synthetic_path_single_callable_doubly_controlled_hof_forwarded_capturing_clos
         id: fir_id_for(pkg, items[".lambda"]),
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(vec![select, Value::Int(1)].into(), None);
+    let args = Value::tuple(vec![select, Value::Int(1)].into(), None);
 
     let qir = callable_args_to_qir(&store, pkg, items["RunCircuit"], &args, caps);
     assert!(
@@ -9113,7 +9133,7 @@ fn same_target_multi_closure_args_route_to_synthetic_entry_and_generate_qir() {
         id: apply_rz,
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(vec![first, second, third].into(), None);
+    let args = Value::tuple(vec![first, second, third].into(), None);
 
     let target_hir = hir_id_for(pkg, items["InvokeThree"]);
     let (_codegen_fir, backend) = prepare_codegen_fir_from_callable_args(
@@ -9298,7 +9318,7 @@ fn synthetic_path_array_arg_preserves_element_values() {
         compile_and_locate_items(source, &[("RunWith", true), ("DoX", true)], caps);
 
     let do_x = Value::global(fir_id_for(pkg, items["DoX"]), FunctorApp::default());
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             do_x,
             Value::Array(vec![Value::Int(1), Value::Int(0), Value::Int(1)].into()),
@@ -9339,7 +9359,7 @@ fn synthetic_path_empty_array_arg_does_not_panic() {
         compile_and_locate_items(source, &[("RunWith", true), ("DoX", true)], caps);
 
     let do_x = Value::global(fir_id_for(pkg, items["DoX"]), FunctorApp::default());
-    let args = Value::Tuple(vec![do_x, Value::Array(vec![].into())].into(), None);
+    let args = Value::tuple(vec![do_x, Value::Array(vec![].into())].into(), None);
 
     let qir = callable_args_to_qir(&store, pkg, items["RunWith"], &args, caps);
     // Count call sites only (the bare symbol also appears in the `declare` line).
@@ -9375,7 +9395,7 @@ fn synthetic_path_nested_empty_array_arg_does_not_panic() {
         compile_and_locate_items(source, &[("RunNested", true), ("DoX", true)], caps);
 
     let do_x = Value::global(fir_id_for(pkg, items["DoX"]), FunctorApp::default());
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![do_x, Value::Array(vec![Value::Array(vec![].into())].into())].into(),
         None,
     );
@@ -9621,7 +9641,7 @@ fn synthetic_path_udt_wrapped_controlled_callable_preserves_functor() {
             controlled: 1,
         },
     );
-    let boxed = Value::Tuple(
+    let boxed = Value::tuple(
         vec![controlled_do_x, Value::Int(0)].into(),
         Some(Rc::new(fir_id_for(pkg, items["CtlBox"]))),
     );
@@ -9705,7 +9725,7 @@ fn synthetic_path_struct_wrapping_callable_and_tag_generates_qir() {
     );
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
-    let boxed = Value::Tuple(
+    let boxed = Value::tuple(
         vec![do_h, Value::Int(0)].into(),
         Some(Rc::new(fir_id_for(pkg, items["OpBox"]))),
     );
@@ -9744,7 +9764,7 @@ fn synthetic_path_udt_wrapped_adjoint_callable_preserves_functor() {
             controlled: 0,
         },
     );
-    let boxed = Value::Tuple(
+    let boxed = Value::tuple(
         vec![adjoint_do_s, Value::Int(0)].into(),
         Some(Rc::new(fir_id_for(pkg, items["OpBox"]))),
     );
@@ -9795,8 +9815,13 @@ fn synthetic_path_callable_with_double_and_string_generates_qir() {
         compile_and_locate_items(source, &[("Tagged", true), ("DoH", true)], caps);
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
-    let args = Value::Tuple(
-        vec![Value::Double(1.5), do_h, Value::String("test".into())].into(),
+    let args = Value::tuple(
+        vec![
+            Value::Double(1.5),
+            do_h,
+            Value::String("test".to_string().into()),
+        ]
+        .into(),
         None,
     );
 
@@ -9841,11 +9866,11 @@ fn synthetic_path_nested_struct_with_callable_generates_qir() {
     );
 
     let do_x = Value::global(fir_id_for(pkg, items["DoX"]), FunctorApp::default());
-    let inner = Value::Tuple(
+    let inner = Value::tuple(
         vec![do_x, Value::Int(1)].into(),
         Some(Rc::new(fir_id_for(pkg, items["OpBox"]))),
     );
-    let config = Value::Tuple(
+    let config = Value::tuple(
         vec![inner, Value::Int(5)].into(),
         Some(Rc::new(fir_id_for(pkg, items["Config"]))),
     );
@@ -9895,7 +9920,7 @@ fn synthetic_path_callable_field_taking_udt_with_callable_generates_qir() {
     );
 
     let use_inner = Value::global(fir_id_for(pkg, items["UseInner"]), FunctorApp::default());
-    let outer = Value::Tuple(
+    let outer = Value::tuple(
         vec![use_inner, Value::Int(1)].into(),
         Some(Rc::new(fir_id_for(pkg, items["Outer"]))),
     );
@@ -9945,7 +9970,7 @@ fn synthetic_path_tuple_with_one_callable_among_many_scalars() {
         compile_and_locate_items(source, &[("Wide", true), ("DoH", true)], caps);
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             Value::Int(1),
             Value::Int(2),
@@ -9968,7 +9993,7 @@ fn synthetic_path_tuple_with_one_callable_among_many_scalars() {
 
 #[test]
 fn plain_tuple_with_callable_takes_synthetic_path() {
-    // A plain `Value::Tuple(_, None)` (no UDT tag) containing a callable takes
+    // A plain tuple (no UDT tag) containing a callable takes
     // the same synthetic path as UDT values.
     let source = indoc::indoc! {r#"
         namespace Test {
@@ -9986,7 +10011,7 @@ fn plain_tuple_with_callable_takes_synthetic_path() {
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
     // Plain tuple — no UDT tag.
-    let args = Value::Tuple(vec![do_h, Value::Int(2)].into(), None);
+    let args = Value::tuple(vec![do_h, Value::Int(2)].into(), None);
 
     let qir = callable_args_to_qir(&store, pkg, items["RunPair"], &args, caps);
     assert!(
@@ -10027,7 +10052,7 @@ fn synthetic_path_struct_with_two_callable_fields_generates_qir() {
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
     let do_x = Value::global(fir_id_for(pkg, items["DoX"]), FunctorApp::default());
-    let ops = Value::Tuple(
+    let ops = Value::tuple(
         vec![do_h, do_x].into(),
         Some(Rc::new(fir_id_for(pkg, items["Ops"]))),
     );
@@ -10073,7 +10098,7 @@ fn synthetic_path_callable_with_pauli_and_result_values() {
         compile_and_locate_items(source, &[("Measure", true), ("DoH", true)], caps);
 
     let do_h = Value::global(fir_id_for(pkg, items["DoH"]), FunctorApp::default());
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![do_h, Value::Pauli(qsc_fir::fir::Pauli::Z)].into(),
         None,
     );
@@ -10213,7 +10238,7 @@ fn chemistry_like_sequential_partial_application_generates_qir() {
         id: fir_id_for(pkg, items[".lambda"]),
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             sequential,
             third_step,
@@ -10300,7 +10325,7 @@ fn chemistry_like_controlled_factory_generates_qir() {
         fir_id_for(pkg, items["SelectIdentity"]),
         FunctorApp::default(),
     );
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![prepare, select, Value::Int(1), Value::Int(1), Value::Int(1)].into(),
         None,
     );
@@ -10401,7 +10426,7 @@ fn chemistry_like_controlled_psp_wrapper_generates_qir() {
         fir_id_for(pkg, items["SelectIdentity"]),
         FunctorApp::default(),
     );
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![prepare, select, Value::Int(1), Value::Int(1), Value::Int(1)].into(),
         None,
     );
@@ -10503,7 +10528,7 @@ fn chemistry_like_state_preparation_closure_with_empty_expansion_ops_generates_q
         caps,
     );
 
-    let state_params = Value::Tuple(
+    let state_params = Value::tuple(
         vec![
             Value::Array(vec![Value::Int(0)].into()),
             Value::Array(vec![Value::Double(1.0), Value::Double(0.0)].into()),
@@ -10523,7 +10548,7 @@ fn chemistry_like_state_preparation_closure_with_empty_expansion_ops_generates_q
         fir_id_for(pkg, items["SelectIdentity"]),
         FunctorApp::default(),
     );
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![prepare, select, Value::Int(1), Value::Int(1), Value::Int(1)].into(),
         None,
     );
@@ -10653,7 +10678,7 @@ fn chemistry_like_standard_qpe_callable_array_generates_qir() {
         fir_id_for(pkg, items["PreparePhase"]),
         FunctorApp::default(),
     );
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             state_prep,
             controlled_unitaries,
@@ -10825,7 +10850,7 @@ fn chemistry_like_standard_qpe_callable_array_of_closures_generates_qir() {
         caps,
     );
 
-    let state_prep_params = Value::Tuple(
+    let state_prep_params = Value::tuple(
         vec![
             Value::Array(vec![Value::Int(1), Value::Int(0)].into()),
             Value::Array(vec![Value::Double(0.6), Value::Double(0.8)].into()),
@@ -10845,7 +10870,7 @@ fn chemistry_like_standard_qpe_callable_array_of_closures_generates_qir() {
     let controlled_unitaries = Value::Array(
         (0..6)
             .map(|idx| {
-                let params = Value::Tuple(
+                let params = Value::tuple(
                     vec![
                         Value::Double(if idx % 2 == 0 { 1.0 } else { -1.0 }),
                         Value::Int(1),
@@ -10869,7 +10894,7 @@ fn chemistry_like_standard_qpe_callable_array_of_closures_generates_qir() {
         id: fir_id_for(pkg, items["PreparePhase"]),
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             state_prep,
             controlled_unitaries,
@@ -10997,7 +11022,7 @@ fn chemistry_like_iqpe_params_struct_generates_qir() {
         fir_id_for(pkg, items["RepControlledUnitary"]),
         FunctorApp::default(),
     );
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             state_prep,
             rep_controlled_unitary,
@@ -11132,7 +11157,7 @@ fn chemistry_like_iqpe_with_controlled_psp_closure_generates_qir() {
         id: fir_id_for(pkg, items[".lambda"]),
         functor: FunctorApp::default(),
     }));
-    let args = Value::Tuple(
+    let args = Value::tuple(
         vec![
             prepare,
             rep_controlled_unitary,

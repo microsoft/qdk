@@ -787,22 +787,22 @@ impl FirCloner {
                 let mut expr = expr;
                 match &mut expr {
                     qsc_fir::fir::ExecGraphExpr::Expr(expr_id)
-                    | qsc_fir::fir::ExecGraphExpr::Assign(expr_id)
-                    | qsc_fir::fir::ExecGraphExpr::AssignOp {
-                        lhs: expr_id,
-                        op: _,
-                        lhs_span: _,
-                        rhs_span: _,
-                    }
-                    | qsc_fir::fir::ExecGraphExpr::AssignIndex {
-                        lhs: expr_id,
-                        mid_span: _,
-                    } => {
+                    | qsc_fir::fir::ExecGraphExpr::Assign(expr_id) => {
                         *expr_id = *self.expr_map.get(expr_id).unwrap_or(expr_id);
                     }
                     qsc_fir::fir::ExecGraphExpr::Var(res) => {
                         *res = self.remap_res(res);
                     }
+                    qsc_fir::fir::ExecGraphExpr::AssignIndex {
+                        var_id,
+                        mid_span: _,
+                    }
+                    | qsc_fir::fir::ExecGraphExpr::AssignOp {
+                        var_id,
+                        op: _,
+                        lhs_span: _,
+                        rhs_span: _,
+                    } => *var_id = *self.local_map.get(var_id).unwrap_or(var_id),
                     qsc_fir::fir::ExecGraphExpr::Array(_)
                     | qsc_fir::fir::ExecGraphExpr::ArrayRepeat
                     | qsc_fir::fir::ExecGraphExpr::BinOp {

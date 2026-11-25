@@ -125,7 +125,7 @@ fn bind_label(package: &qsc_fir::fir::Package, pat_id: PatId) -> String {
     }
 }
 
-fn item_name(store: &qsc_fir::fir::PackageStore, item_id: &qsc_fir::fir::ItemId) -> String {
+fn item_name(store: &qsc_fir::fir::PackageStore, item_id: qsc_fir::fir::ItemId) -> String {
     let package = store.get(item_id.package);
     match &package.get_item(item_id.item).kind {
         ItemKind::Callable(decl) => decl.name.name.to_string(),
@@ -155,7 +155,7 @@ fn semantic_expr_label(
             "{op:?}({})",
             semantic_expr_label(store, package, local_names, *operand_id)
         ),
-        qsc_fir::fir::ExprKind::Var(Res::Item(item_id), _) => item_name(store, item_id),
+        qsc_fir::fir::ExprKind::Var(Res::Item(item_id), _) => item_name(store, *item_id),
         qsc_fir::fir::ExprKind::Var(Res::Local(local_id), _) => {
             local_names.get(local_id).map_or_else(
                 || format!("Var({local_id:?})"),
@@ -215,7 +215,7 @@ fn format_exec_graph_nodes(
                 semantic_expr_label(store, package, local_names, *expr_id)
             ),
             ExecGraphNode::Expr(ExecGraphExpr::Var(Res::Item(item_id)), _) => {
-                format!("{index}: {}", item_name(store, item_id))
+                format!("{index}: {}", item_name(store, *item_id))
             }
             ExecGraphNode::Expr(expr, _) => format!("{index}: {expr:?}"),
             ExecGraphNode::Jump(target) => format!("{index}: Jump({target})"),
@@ -567,16 +567,14 @@ fn while_loop_emits_jump_back_to_condition() {
             3: Store
             4: Expr(ExprId(7)) [Lit(Int(3))]
             5: Expr [BinOp { op: Lt, lhs_span: Span { lo: 70, hi: 71 }, rhs_span: Span { lo: 74, hi: 75 } }]
-            6: JumpIfNot(14)
-            7: Expr [Var(Local(LocalVarId(1)))]
-            8: Store
-            9: Expr(ExprId(10)) [Lit(Int(1))]
-            10: Expr [AssignOp { op: Add, lhs: ExprId(9), lhs_span: Span { lo: 94, hi: 95 }, rhs_span: Span { lo: 99, hi: 100 } }]
-            11: Unit
+            6: JumpIfNot(12)
+            7: Expr(ExprId(10)) [Lit(Int(1))]
+            8: Expr [AssignOp { op: Add, var_id: LocalVarId(1), lhs_span: Span { lo: 94, hi: 95 }, rhs_span: Span { lo: 99, hi: 100 } }]
+            9: Unit
+            10: Unit
+            11: Jump(2)
             12: Unit
-            13: Jump(2)
-            14: Unit
-            15: Ret"#]],
+            13: Ret"#]],
     );
 }
 
@@ -687,7 +685,7 @@ fn assign_index_emits_store_and_expr_unit() {
             2: Expr(ExprId(8)) [Lit(Int(0))]
             3: Store
             4: Expr(ExprId(9)) [Lit(Int(42))]
-            5: Expr [AssignIndex { lhs: ExprId(10), mid_span: Span { lo: 63, hi: 64 } }]
+            5: Expr [AssignIndex { var_id: LocalVarId(1), mid_span: Span { lo: 63, hi: 64 } }]
             6: Unit
             7: Expr [Var(Local(LocalVarId(1)))]
             8: Ret"#]],
@@ -796,28 +794,24 @@ fn nested_if_within_while_rebuilds_nested_control_flow() {
             3: Store
             4: Expr(ExprId(7)) [Lit(Int(3))]
             5: Expr [BinOp { op: Lt, lhs_span: Span { lo: 70, hi: 71 }, rhs_span: Span { lo: 74, hi: 75 } }]
-            6: JumpIfNot(26)
+            6: JumpIfNot(22)
             7: Expr [Var(Local(LocalVarId(1)))]
             8: Store
             9: Expr(ExprId(11)) [Lit(Int(1))]
             10: Expr [BinOp { op: Eq, lhs_span: Span { lo: 97, hi: 98 }, rhs_span: Span { lo: 102, hi: 103 } }]
-            11: JumpIfNot(19)
-            12: Expr [Var(Local(LocalVarId(1)))]
-            13: Store
-            14: Expr(ExprId(15)) [Lit(Int(10))]
-            15: Expr [AssignOp { op: Add, lhs: ExprId(14), lhs_span: Span { lo: 126, hi: 127 }, rhs_span: Span { lo: 131, hi: 133 } }]
-            16: Unit
-            17: Unit
-            18: Jump(25)
-            19: Expr [Var(Local(LocalVarId(1)))]
-            20: Store
-            21: Expr(ExprId(19)) [Lit(Int(1))]
-            22: Expr [AssignOp { op: Add, lhs: ExprId(18), lhs_span: Span { lo: 180, hi: 181 }, rhs_span: Span { lo: 185, hi: 186 } }]
-            23: Unit
-            24: Unit
-            25: Jump(2)
-            26: Unit
-            27: Ret"#]],
+            11: JumpIfNot(17)
+            12: Expr(ExprId(15)) [Lit(Int(10))]
+            13: Expr [AssignOp { op: Add, var_id: LocalVarId(1), lhs_span: Span { lo: 126, hi: 127 }, rhs_span: Span { lo: 131, hi: 133 } }]
+            14: Unit
+            15: Unit
+            16: Jump(21)
+            17: Expr(ExprId(19)) [Lit(Int(1))]
+            18: Expr [AssignOp { op: Add, var_id: LocalVarId(1), lhs_span: Span { lo: 180, hi: 181 }, rhs_span: Span { lo: 185, hi: 186 } }]
+            19: Unit
+            20: Unit
+            21: Jump(2)
+            22: Unit
+            23: Ret"#]],
     );
 }
 

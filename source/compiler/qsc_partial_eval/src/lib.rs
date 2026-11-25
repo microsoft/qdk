@@ -613,7 +613,7 @@ impl<'a> PartialEvaluator<'a> {
 
         // The execution graph evaluates index, replacement, then container.
         // In-place updates read the target only after both operand effects.
-        let array_value = if in_place {
+        let mut array_value = if in_place {
             let ExprKind::Var(Res::Local(local), _) = &self.get_expr(array_expr_id).kind else {
                 panic!("array update target is expected to be a variable");
             };
@@ -631,25 +631,31 @@ impl<'a> PartialEvaluator<'a> {
             };
             value
         };
-        let array = array_value.unwrap_array();
+        let Value::Array(array) = &mut array_value else {
+            unreachable!("value should be array");
+        };
 
         // Set the value at the specified index or range.
-        let update_result = match index_value {
-            Value::Int(index) => {
-                update_index_single(&array, index, update_value, index_expr_package_span)
-            }
+        match index_value {
+            Value::Int(index) => update_index_single(
+                Rc::<Vec<Value>>::make_mut(array),
+                index,
+                update_value,
+                index_expr_package_span,
+            )
+            .map_err(Error::from)?,
             Value::Range(range) => update_index_range(
-                &array,
+                Rc::<Vec<Value>>::make_mut(array),
                 range.start,
                 range.step,
                 range.end,
                 update_value,
                 index_expr_package_span,
-            ),
+            )
+            .map_err(Error::from)?,
             _ => panic!("invalid kind of value for index"),
-        };
-        let updated_array = update_result.map_err(Error::from)?;
-        Ok(updated_array)
+        }
+        Ok(array_value)
     }
 
     #[allow(clippy::too_many_lines)]
@@ -669,7 +675,7 @@ impl<'a> PartialEvaluator<'a> {
                 rhs_expr_id,
                 bin_op_expr_span,
             ),
-            Value::Tuple(ref values, _) if values.is_empty() => {
+            Value::Tuple(ref tuple) if tuple.values.is_empty() => {
                 self.eval_bin_op_with_lhs_unit_operand(bin_op, rhs_expr_id)
             }
             Value::Result(_) => self.eval_bin_op_with_lhs_result_operand(
@@ -678,7 +684,7 @@ impl<'a> PartialEvaluator<'a> {
                 rhs_expr_id,
                 bin_op_expr_span,
             ),
-            Value::Var(v) if v.ty == VarTy::Result => self.eval_bin_op_with_lhs_result_operand(
+            Value::Var(ref v) if v.ty == VarTy::Result => self.eval_bin_op_with_lhs_result_operand(
                 bin_op,
                 &lhs_value,
                 rhs_expr_id,
@@ -713,7 +719,7 @@ impl<'a> PartialEvaluator<'a> {
                 } else {
                     self.eval_bin_op_with_lhs_var(
                         bin_op,
-                        lhs_eval_var,
+                        *lhs_eval_var,
                         rhs_expr_id,
                         bin_op_expr_span,
                     )
@@ -758,9 +764,11 @@ impl<'a> PartialEvaluator<'a> {
                     )),
                 }
             }
-            Value::BigInt(lhs_bigint) => {
-                self.eval_binop_with_lhs_bigint(bin_op, lhs_bigint, rhs_expr_id)
-            }
+            Value::BigInt(lhs_bigint) => self.eval_binop_with_lhs_bigint(
+                bin_op,
+                Rc::unwrap_or_clone(lhs_bigint),
+                rhs_expr_id,
+            ),
             _ => Err(Error::Unexpected(
                 format!("unsupported LHS value: {lhs_value}"),
                 lhs_span,
@@ -782,7 +790,7 @@ impl<'a> PartialEvaluator<'a> {
             ));
         };
         assert!(
-            matches!(&rhs_value, Value::Tuple(values, _) if values.is_empty()),
+            matches!(&rhs_value, Value::Tuple(tuple) if tuple.values.is_empty()),
             "expected Unit value from RHS expression"
         );
         Ok(EvalControlFlow::Continue(Value::Bool(bin_op == BinOp::Eq)))
@@ -904,12 +912,14 @@ impl<'a> PartialEvaluator<'a> {
         self.get_current_rir_block_mut().0.push(instruction);
 
         // Return the variable as a value.
-        let value = Value::Var(map_rir_var_to_eval_var(rir_variable).map_err(|()| {
-            Error::Unexpected(
-                format!("{} type in binop", rir_variable.ty),
-                bin_op_expr_span,
-            )
-        })?);
+        let value = Value::Var(Box::new(map_rir_var_to_eval_var(rir_variable).map_err(
+            |()| {
+                Error::Unexpected(
+                    format!("{} type in binop", rir_variable.ty),
+                    bin_op_expr_span,
+                )
+            },
+        )?));
         Ok(EvalControlFlow::Continue(value))
     }
 
@@ -986,12 +996,14 @@ impl<'a> PartialEvaluator<'a> {
                     _ => panic!("unsupported binary operation for bools: {bin_op:?}"),
                 };
                 self.get_current_rir_block_mut().0.push(bin_op_ins);
-                Value::Var(map_rir_var_to_eval_var(bin_op_rir_variable).map_err(|()| {
-                    Error::Unexpected(
-                        format!("{} type in binop", bin_op_rir_variable.ty),
-                        self.get_expr_package_span(rhs_expr_id),
-                    )
-                })?)
+                Value::Var(Box::new(
+                    map_rir_var_to_eval_var(bin_op_rir_variable).map_err(|()| {
+                        Error::Unexpected(
+                            format!("{} type in binop", bin_op_rir_variable.ty),
+                            self.get_expr_package_span(rhs_expr_id),
+                        )
+                    })?,
+                ))
             }
             _ => panic!("unsupported binary operation for bools: {bin_op:?}"),
         };
@@ -1026,7 +1038,7 @@ impl<'a> PartialEvaluator<'a> {
         {
             Ok(EvalControlFlow::Continue(lit_val))
         } else {
-            Ok(EvalControlFlow::Continue(Value::Var(result_var)))
+            Ok(EvalControlFlow::Continue(Value::Var(Box::new(result_var))))
         }
     }
 
@@ -1221,12 +1233,14 @@ impl<'a> PartialEvaluator<'a> {
                 rhs_operand,
                 bin_op_expr_span,
             )?;
-        let value = Value::Var(map_rir_var_to_eval_var(bin_op_rir_variable).map_err(|()| {
-            Error::Unexpected(
-                format!("{} type in binop", bin_op_rir_variable.ty),
-                bin_op_expr_span,
-            )
-        })?);
+        let value = Value::Var(Box::new(
+            map_rir_var_to_eval_var(bin_op_rir_variable).map_err(|()| {
+                Error::Unexpected(
+                    format!("{} type in binop", bin_op_rir_variable.ty),
+                    bin_op_expr_span,
+                )
+            })?,
+        ));
         Ok(EvalControlFlow::Continue(value))
     }
 
@@ -1277,12 +1291,14 @@ impl<'a> PartialEvaluator<'a> {
                 rhs_operand,
                 bin_op_expr_span,
             )?;
-        let value = Value::Var(map_rir_var_to_eval_var(bin_op_rir_variable).map_err(|()| {
-            Error::Unexpected(
-                format!("{} type in binop", bin_op_rir_variable.ty),
-                bin_op_expr_span,
-            )
-        })?);
+        let value = Value::Var(Box::new(
+            map_rir_var_to_eval_var(bin_op_rir_variable).map_err(|()| {
+                Error::Unexpected(
+                    format!("{} type in binop", bin_op_rir_variable.ty),
+                    bin_op_expr_span,
+                )
+            })?,
+        ));
         Ok(EvalControlFlow::Continue(value))
     }
 
@@ -1543,7 +1559,9 @@ impl<'a> PartialEvaluator<'a> {
         }
         // All dynamic strings are treated as the empty string for the purpose of partial evaluation since RCA prevents
         // any dynamic string from affecting control flow.
-        Ok(EvalControlFlow::Continue(Value::String("".into())))
+        Ok(EvalControlFlow::Continue(Value::String(
+            String::new().into(),
+        )))
     }
 
     fn eval_expr_array_repeat(
@@ -1637,14 +1655,21 @@ impl<'a> PartialEvaluator<'a> {
             self.update_bindings(lhs_expr_id, Value::Array(lhs_array))?;
             return Ok(EvalControlFlow::Continue(Value::unit()));
         }
-        let lhs_control_flow = self.try_eval_expr(lhs_expr_id)?;
-        if lhs_control_flow.is_return() {
-            return Err(Error::Unexpected(
-                "embedded return in assign op LHS expression".to_string(),
-                lhs_expr_package_span,
-            ));
-        }
-        let lhs_value = lhs_control_flow.into_value();
+        let lhs_value = if matches!(bin_op, BinOp::AndL | BinOp::OrL) {
+            let lhs_control_flow = self.try_eval_expr(lhs_expr_id)?;
+            if lhs_control_flow.is_return() {
+                return Err(Error::Unexpected(
+                    "embedded return in assign op LHS expression".to_string(),
+                    lhs_expr_package_span,
+                ));
+            }
+            lhs_control_flow.into_value()
+        } else {
+            let ExprKind::Var(Res::Local(local_var_id), _) = &lhs_expr.kind else {
+                panic!("lhs of AssignOp should be local variable");
+            };
+            self.resolve_local_var_id(*local_var_id)
+        };
         let lhs_value = self.copy_value_if_needed(lhs_value);
         let bin_op_control_flow = self.eval_bin_op(
             bin_op,
@@ -1703,7 +1728,7 @@ impl<'a> PartialEvaluator<'a> {
             Value::Closure(inner) => (inner.id, inner.functor, Some(inner.fixed_args)),
             Value::Global(id, functor) => (id, functor, None),
             Value::GlobalWithArgs(global) => (global.id, global.functor, None),
-            Value::Tuple(inner, None) if inner.is_empty() => {
+            Value::Tuple(inner) if inner.udt.is_none() && inner.values.is_empty() => {
                 return Err(Error::Unimplemented(
                     "call to dynamic callee".to_string(),
                     self.get_expr_package_span(callee_expr_id),
@@ -2158,12 +2183,12 @@ impl<'a> PartialEvaluator<'a> {
             "Tanh" if args_statically_known => Ok(Value::Double(args_value.unwrap_double().tanh())),
             "Sqrt" if args_statically_known => Ok(Value::Double(args_value.unwrap_double().sqrt())),
             "Log" if args_statically_known => Ok(Value::Double(args_value.unwrap_double().ln())),
-            "IntAsBigInt" if args_statically_known => {
-                Ok(Value::BigInt(BigInt::from(args_value.unwrap_int())))
-            }
+            "IntAsBigInt" if args_statically_known => Ok(Value::BigInt(Rc::new(BigInt::from(
+                args_value.unwrap_int(),
+            )))),
             "DoubleAsStringWithPrecision" if args_statically_known => {
                 // Strings are not populated during partial evaluation, so leave this empty.
-                Ok(Value::String("".into()))
+                Ok(Value::String(String::new().into()))
             }
 
             // Otherwise, we will try to emit the call as a RIR instruction.
@@ -2240,7 +2265,7 @@ impl<'a> PartialEvaluator<'a> {
                         callee_expr_span,
                     )
                 })?;
-                Value::Var(rir_var)
+                Value::Var(Box::new(rir_var))
             }
         };
         Ok(ret_val)
@@ -2499,10 +2524,10 @@ impl<'a> PartialEvaluator<'a> {
 
         let ret_val = match output_var {
             None => Value::unit(),
-            Some(output_var) => Value::Var(
+            Some(output_var) => Value::Var(Box::new(
                 map_rir_var_to_eval_var(output_var)
                     .expect("IR-function scalar output type should map to an evaluator variable"),
-            ),
+            )),
         };
         Ok(ret_val)
     }
@@ -2549,7 +2574,7 @@ impl<'a> PartialEvaluator<'a> {
                 };
                 let variable = Variable {
                     name,
-                    value: Value::Var(eval_var),
+                    value: Value::Var(Box::new(eval_var)),
                     span: span.span,
                 };
                 body_args.push(Arg::Var(local_var_id, variable));
@@ -2558,7 +2583,7 @@ impl<'a> PartialEvaluator<'a> {
                 // argument slot so that the call scope's `args_compute_kind` arity matches the RCA
                 // application generator. The scope's binding loop ignores `Arg::Discard`,
                 // so this only contributes to the argument count, not to the bound locals.
-                body_args.push(Arg::Discard(Value::Var(eval_var)));
+                body_args.push(Arg::Discard(Value::Var(Box::new(eval_var))));
             }
         }
 
@@ -2835,20 +2860,22 @@ impl<'a> PartialEvaluator<'a> {
             {
                 value
             } else {
-                Value::Var(map_rir_var_to_eval_var(if_expr_var).map_err(|()| {
-                    Error::Unexpected(
-                        format!(
-                            "dynamic value of type {} in conditional expression",
-                            if_expr_var.ty
-                        ),
-                        self.get_expr_package_span(if_expr_id),
-                    )
-                })?)
+                Value::Var(Box::new(map_rir_var_to_eval_var(if_expr_var).map_err(
+                    |()| {
+                        Error::Unexpected(
+                            format!(
+                                "dynamic value of type {} in conditional expression",
+                                if_expr_var.ty
+                            ),
+                            self.get_expr_package_span(if_expr_id),
+                        )
+                    },
+                )?))
             }
         } else if matches!(if_expr.ty, Ty::Prim(Prim::String)) {
             // Dynamic strings are treated as the empty string for the purpose of partial evaluation since RCA prevents
             // any dynamic string from affecting control flow.
-            Value::String("".into())
+            Value::String(String::new().into())
         } else {
             Value::unit()
         })
@@ -2962,7 +2989,7 @@ impl<'a> PartialEvaluator<'a> {
                 let Ty::Array(elem_ty) = array_ty else {
                     panic!("expected array type in index expression");
                 };
-                self.eval_expr_dynamic_index(&array, var, array_package_span, elem_ty)
+                self.eval_expr_dynamic_index(&array, *var, array_package_span, elem_ty)
             }
             _ => panic!("invalid kind of value for index"),
         }?;
@@ -2996,10 +3023,10 @@ impl<'a> PartialEvaluator<'a> {
             ),
             (mut record, Field::Path(path)) => {
                 for index in path.indices {
-                    let Value::Tuple(items, _) = record else {
+                    let Value::Tuple(tuple) = record else {
                         panic!("invalid tuple access");
                     };
-                    record = items[index].clone();
+                    record = tuple.values[index].clone();
                 }
                 record
             }
@@ -3046,7 +3073,7 @@ impl<'a> PartialEvaluator<'a> {
 
             values.push(elem_value);
         }
-        Ok(EvalControlFlow::Continue(Value::Tuple(values.into(), None)))
+        Ok(EvalControlFlow::Continue(Value::tuple(values.into(), None)))
     }
 
     fn eval_expr_unary(
@@ -3139,7 +3166,9 @@ impl<'a> PartialEvaluator<'a> {
                 self.get_expr_package_span(value_expr_id),
             )
         })?;
-        Ok(EvalControlFlow::Continue(Value::Var(eval_variable)))
+        Ok(EvalControlFlow::Continue(Value::Var(Box::new(
+            eval_variable,
+        ))))
     }
 
     fn eval_expr_update_index(
@@ -3164,26 +3193,27 @@ impl<'a> PartialEvaluator<'a> {
                 FunctorApp::default(),
                 qsc_eval::callable::TypeArgs::Empty,
             ),
-            Res::Local(local_var_id) => {
-                let bound_value = self
-                    .eval_context
-                    .get_current_scope()
-                    .get_hybrid_local_value(*local_var_id);
+            Res::Local(local_var_id) => self.resolve_local_var_id(*local_var_id),
+        }
+    }
 
-                // Check whether the bound value is a mutable variable and we are not currently evaluating a branch.
-                // If so, return its value directly rather than the variable if it is static at this moment.
-                if let Value::Var(var) = bound_value {
-                    if let Some(literal) = self.safe_static_value(var.id.into())
-                        && let Some(value) = map_rir_literal_to_eval_value(literal, var.ty)
-                    {
-                        value
-                    } else {
-                        bound_value.clone()
-                    }
-                } else {
-                    bound_value.clone()
-                }
+    fn resolve_local_var_id(&mut self, local_var_id: LocalVarId) -> Value {
+        let bound_value = self
+            .eval_context
+            .get_current_scope()
+            .get_hybrid_local_value(local_var_id);
+        // Check whether the bound value is a mutable variable and we are not currently evaluating a branch.
+        // If so, return its value directly rather than the variable if it is static at this moment.
+        if let Value::Var(var) = bound_value {
+            if let Some(literal) = self.safe_static_value(var.id.into())
+                && let Some(value) = map_rir_literal_to_eval_value(literal, var.ty)
+            {
+                value
+            } else {
+                bound_value.clone()
             }
+        } else {
+            bound_value.clone()
         }
     }
 
@@ -3364,13 +3394,9 @@ impl<'a> PartialEvaluator<'a> {
 
     fn eval_result_as_bool_operand(&mut self, result: &Value) -> Operand {
         let result_operand = match result {
-            Value::Result(val::Result::Id(id)) => Operand::Literal(Literal::Result(
-                (*id)
-                    .try_into()
-                    .expect("could not convert result ID to u32"),
-            )),
+            Value::Result(val::Result::Id(id)) => Operand::Literal(Literal::Result(*id)),
             Value::Var(v) if v.ty == VarTy::Result => {
-                Operand::Variable(map_eval_var_to_rir_var(*v))
+                Operand::Variable(map_eval_var_to_rir_var(**v))
             }
             Value::Result(val::Result::Val(bool)) => return Operand::Literal(Literal::Bool(*bool)),
             Value::Result(val::Result::Loss) => {
@@ -3887,7 +3913,7 @@ impl<'a> PartialEvaluator<'a> {
         };
         self.eval_context
             .get_current_scope_mut()
-            .insert_hybrid_local_value(local_var_id, Value::Var(eval_var));
+            .insert_hybrid_local_value(local_var_id, Value::Var(Box::new(eval_var)));
 
         // Insert a store instruction.
         let value_operand = self.map_eval_value_to_rir_operand(value);
@@ -3975,7 +4001,7 @@ impl<'a> PartialEvaluator<'a> {
 
             let var = map_rir_var_to_eval_var(rir_variable)
                 .expect("runtime qubit variable should map to an eval variable");
-            return Value::Var(var);
+            return Value::Var(Box::new(var));
         }
 
         debug_assert!(
@@ -3996,8 +4022,8 @@ impl<'a> PartialEvaluator<'a> {
                 input_type.push(qsc_rir::rir::Ty::Prim(rir::Prim::Qubit));
                 operands.push(self.map_eval_value_to_rir_operand(&args_value));
             }
-            Value::Tuple(values, _) => {
-                for value in &*values {
+            Value::Tuple(tuple) => {
+                for value in &*tuple.values {
                     assert!(
                         matches!(value, Value::Qubit(_) | Value::Var(_)),
                         "by this point a qsc_pass should have checked that all arguments are Qubits"
@@ -4060,7 +4086,7 @@ impl<'a> PartialEvaluator<'a> {
         match results_values.len() {
             0 => panic!("unexpected unitary measurement"),
             1 => results_values[0].clone(),
-            2.. => Value::Tuple(results_values.into(), None),
+            2.. => Value::tuple(results_values.into(), None),
         }
     }
 
@@ -4100,7 +4126,7 @@ impl<'a> PartialEvaluator<'a> {
                     call_type: CallableType::Regular,
                 };
                 let release_callable_id = self.get_or_insert_callable(release_callable);
-                let operand = Operand::Variable(map_eval_var_to_rir_var(var));
+                let operand = Operand::Variable(map_eval_var_to_rir_var(*var));
                 let metadata = self.metadata_from_current_dbg_location();
                 let instruction =
                     Instruction::Call(release_callable_id, vec![operand], None, metadata);
@@ -4162,7 +4188,7 @@ impl<'a> PartialEvaluator<'a> {
         let value = if let Some(fixed_args) = fixed_args {
             let mut fixed_args = fixed_args.to_vec();
             fixed_args.push(value);
-            Value::Tuple(fixed_args.into(), None)
+            Value::tuple(fixed_args.into(), None)
         } else {
             value
         };
@@ -4315,9 +4341,9 @@ impl<'a> PartialEvaluator<'a> {
                     Instruction::Convert(self.map_eval_value_to_rir_operand(args_value), variable);
                 let current_block = self.get_current_rir_block_mut();
                 current_block.0.push(instruction);
-                Ok(Value::Var(
+                Ok(Value::Var(Box::new(
                     map_rir_var_to_eval_var(variable).expect("variable should convert"),
-                ))
+                )))
             }
             #[allow(clippy::cast_precision_loss)]
             Value::Int(i) => Ok(Value::Double(*i as f64)),
@@ -4360,13 +4386,14 @@ impl<'a> PartialEvaluator<'a> {
                     .collect::<Vec<_>>()
                     .into(),
             ),
-            Value::Tuple(values, udt) => Value::Tuple(
-                values
+            Value::Tuple(tuple) => Value::tuple(
+                tuple
+                    .values
                     .iter()
                     .cloned()
                     .map(|value| self.snapshot_closure_captures(value, captured))
                     .collect(),
-                udt,
+                tuple.udt,
             ),
             // Static evaluation can return closures containing mutable RIR storage.
             value if captured => self.copy_value_if_needed(value),
@@ -4383,11 +4410,11 @@ impl<'a> PartialEvaluator<'a> {
                     ty: var.ty,
                 };
                 // Insert a store instruction.
-                let value_operand = map_eval_var_to_rir_var(var);
+                let value_operand = map_eval_var_to_rir_var(*var);
                 let rir_var = map_eval_var_to_rir_var(copy_var);
                 let store_ins = Instruction::Store(Operand::Variable(value_operand), rir_var);
                 self.get_current_rir_block_mut().0.push(store_ins);
-                Value::Var(copy_var)
+                Value::Var(Box::new(copy_var))
             }
             val => val,
         }
@@ -4410,8 +4437,8 @@ impl<'a> PartialEvaluator<'a> {
                 self.update_hybrid_local(*local_var_id, value.clone())?;
                 self.update_classical_local(*local_var_id, value);
             }
-            (ExprKind::Tuple(exprs), Value::Tuple(values, _)) => {
-                for (expr_id, value) in exprs.iter().zip(values.iter()) {
+            (ExprKind::Tuple(exprs), Value::Tuple(tuple)) => {
+                for (expr_id, value) in exprs.iter().zip(tuple.values.iter()) {
                     self.update_bindings(*expr_id, value.clone())?;
                 }
             }
@@ -4450,7 +4477,7 @@ impl<'a> PartialEvaluator<'a> {
         if let Value::Var(var) = bound_value {
             // Insert a store instruction when the value of a variable is updated.
             let rhs_operand = self.map_eval_value_to_rir_operand(&value);
-            let rir_var = map_eval_var_to_rir_var(*var);
+            let rir_var = map_eval_var_to_rir_var(**var);
             let store_ins = Instruction::Store(rhs_operand, rir_var);
             self.get_current_rir_block_mut().0.push(store_ins);
 
@@ -4481,7 +4508,7 @@ impl<'a> PartialEvaluator<'a> {
                 if let Some(literal) = current_scope.get_static_value(var.id.into()) {
                     map_rir_literal_to_eval_value(*literal, var.ty).unwrap_or(Value::Var(var))
                 } else {
-                    value
+                    Value::Var(var)
                 }
             }
             _ => value,
@@ -4500,9 +4527,9 @@ impl<'a> PartialEvaluator<'a> {
             Value::Result(val::Result::Val(_)) => return Err(()),
 
             Value::Array(vals) => self.record_array(ty, &mut instrs, &vals, tag_root)?,
-            Value::Tuple(vals, _) => self.record_tuple(ty, &mut instrs, &vals, tag_root)?,
+            Value::Tuple(tuple) => self.record_tuple(ty, &mut instrs, &tuple.values, tag_root)?,
             Value::Result(res) => self.record_result(&mut instrs, res, tag_root),
-            Value::Var(var) => self.record_variable(ty, &mut instrs, var, tag_root),
+            Value::Var(var) => self.record_variable(ty, &mut instrs, *var, tag_root),
             Value::Bool(val) => self.record_bool(&mut instrs, val, tag_root),
             Value::Int(val) => self.record_int(&mut instrs, val, tag_root),
             Value::Double(val) => self.record_double(&mut instrs, val, tag_root),
@@ -4609,11 +4636,7 @@ impl<'a> PartialEvaluator<'a> {
         instrs.push(Instruction::Call(
             result_record_callable_id,
             vec![
-                Operand::Literal(Literal::Result(
-                    res.unwrap_id()
-                        .try_into()
-                        .expect("result id should fit into u32"),
-                )),
+                Operand::Literal(Literal::Result(res.unwrap_id())),
                 Operand::Literal(Literal::Tag(idx, len)),
             ],
             None,
@@ -4799,11 +4822,7 @@ impl<'a> PartialEvaluator<'a> {
                     .expect("could not convert qubit ID to u32"),
             )),
             Value::Result(r) => match r {
-                val::Result::Id(id) => Operand::Literal(Literal::Result(
-                    (*id)
-                        .try_into()
-                        .expect("could not convert result ID to u32"),
-                )),
+                val::Result::Id(id) => Operand::Literal(Literal::Result(*id)),
                 val::Result::Val(bool) => Operand::Literal(Literal::ResultLit(*bool)),
                 val::Result::Loss => panic!("loss result should not occur in partial evaluation"),
             },
@@ -4811,7 +4830,7 @@ impl<'a> PartialEvaluator<'a> {
                 if let Some(literal) = self.safe_static_value(var.id.into()) {
                     Operand::Literal(literal)
                 } else {
-                    Operand::Variable(map_eval_var_to_rir_var(*var))
+                    Operand::Variable(map_eval_var_to_rir_var(**var))
                 }
             }
             _ => panic!("{value} cannot be mapped to a RIR operand"),
@@ -5140,7 +5159,7 @@ impl<'a> PartialEvaluator<'a> {
             Error::Unimplemented(format!("array of type {elem_ty}"), array_package_span)
         })?;
 
-        Ok(Value::Var(eval_variable))
+        Ok(Value::Var(Box::new(eval_variable)))
     }
 
     /// Materializes a nonempty primitive array containing runtime operands.
@@ -5289,9 +5308,7 @@ impl<'a> PartialEvaluator<'a> {
                         .try_into()
                         .expect("could not convert qubit ID to u32"),
                 ),
-                Value::Result(val::Result::Id(r)) => rir::Literal::Result(
-                    (*r).try_into().expect("could not convert result ID to u32"),
-                ),
+                Value::Result(val::Result::Id(r)) => rir::Literal::Result(*r),
                 Value::Result(val::Result::Val(b)) => rir::Literal::ResultLit(*b),
                 _ => {
                     return Err(Error::Unimplemented(
@@ -5317,7 +5334,7 @@ fn is_static_value(args_value: &Value) -> bool {
         // Result ids and variables values cannot be treated as static.
         Value::Result(val::Result::Id(_)) | Value::Var(_) => false,
         Value::Array(inner) => inner.iter().all(is_static_value),
-        Value::Tuple(inner, _) => inner.iter().all(is_static_value),
+        Value::Tuple(inner) => inner.values.iter().all(is_static_value),
         Value::Closure(c) => c.fixed_args.iter().all(is_static_value),
         _ => true,
     }
@@ -5385,12 +5402,12 @@ fn eval_un_op_with_literals(un_op: UnOp, value: Value) -> Value {
         UnOp::Neg => match value {
             Value::Int(i) => Value::Int(-i),
             Value::Double(d) => Value::Double(-d),
-            Value::BigInt(b) => Value::BigInt(-b),
+            Value::BigInt(b) => Value::BigInt(Rc::new(-b.as_ref())),
             _ => panic!("invalid type for negation operator {}", value.type_name()),
         },
         UnOp::NotB => match value {
             Value::Int(i) => Value::Int(!i),
-            Value::BigInt(b) => Value::BigInt(!b),
+            Value::BigInt(b) => Value::BigInt(Rc::new(!b.as_ref())),
             _ => panic!(
                 "invalid type for bitwise negation operator {}",
                 value.type_name()
@@ -5425,7 +5442,9 @@ fn eval_un_op_with_literals(un_op: UnOp, value: Value) -> Value {
             // computing or passing around an unresolved callable is not an
             // error; only directly calling one is, which `eval_expr_call`
             // reports.
-            Value::Tuple(inner, None) if inner.is_empty() => Value::Tuple(inner, None),
+            Value::Tuple(inner) if inner.udt.is_none() && inner.values.is_empty() => {
+                Value::Tuple(inner)
+            }
             _ => panic!("value should be callable"),
         },
         UnOp::Pos | UnOp::Unwrap => value,
@@ -5586,11 +5605,11 @@ fn eval_bin_op_with_bigint_literals(
         BinOp::Gte => Value::Bool(lhs_bigint >= rhs_val.unwrap_big_int()),
         BinOp::Lt => Value::Bool(lhs_bigint < rhs_val.unwrap_big_int()),
         BinOp::Lte => Value::Bool(lhs_bigint <= rhs_val.unwrap_big_int()),
-        BinOp::Add => Value::BigInt(lhs_bigint + rhs_val.unwrap_big_int()),
-        BinOp::Sub => Value::BigInt(lhs_bigint - rhs_val.unwrap_big_int()),
-        BinOp::Mul => Value::BigInt(lhs_bigint * rhs_val.unwrap_big_int()),
-        BinOp::Div => Value::BigInt(lhs_bigint / rhs_val.unwrap_big_int()),
-        BinOp::Mod => Value::BigInt(lhs_bigint % rhs_val.unwrap_big_int()),
+        BinOp::Add => Value::BigInt(Rc::new(lhs_bigint + rhs_val.unwrap_big_int())),
+        BinOp::Sub => Value::BigInt(Rc::new(lhs_bigint - rhs_val.unwrap_big_int())),
+        BinOp::Mul => Value::BigInt(Rc::new(lhs_bigint * rhs_val.unwrap_big_int())),
+        BinOp::Div => Value::BigInt(Rc::new(lhs_bigint / rhs_val.unwrap_big_int())),
+        BinOp::Mod => Value::BigInt(Rc::new(lhs_bigint % rhs_val.unwrap_big_int())),
         BinOp::Exp => {
             let rhs_val = rhs_val.unwrap_int();
             if rhs_val < 0 {
@@ -5600,25 +5619,25 @@ fn eval_bin_op_with_bigint_literals(
                 Ok(v) => v,
                 Err(_) => return Err(EvalError::IntTooLarge(rhs_val, rhs_span).into()),
             };
-            Value::BigInt(lhs_bigint.pow(rhs_val))
+            Value::BigInt(Rc::new(lhs_bigint.pow(rhs_val)))
         }
-        BinOp::AndB => Value::BigInt(lhs_bigint & rhs_val.unwrap_big_int()),
-        BinOp::OrB => Value::BigInt(lhs_bigint | rhs_val.unwrap_big_int()),
-        BinOp::XorB => Value::BigInt(lhs_bigint ^ rhs_val.unwrap_big_int()),
+        BinOp::AndB => Value::BigInt(Rc::new(lhs_bigint & rhs_val.unwrap_big_int())),
+        BinOp::OrB => Value::BigInt(Rc::new(lhs_bigint | rhs_val.unwrap_big_int())),
+        BinOp::XorB => Value::BigInt(Rc::new(lhs_bigint ^ rhs_val.unwrap_big_int())),
         BinOp::Shl => {
             let rhs = rhs_val.unwrap_int();
             if rhs > 0 {
-                Value::BigInt(lhs_bigint << rhs)
+                Value::BigInt(Rc::new(lhs_bigint << rhs))
             } else {
-                Value::BigInt(lhs_bigint >> rhs.abs())
+                Value::BigInt(Rc::new(lhs_bigint >> rhs.abs()))
             }
         }
         BinOp::Shr => {
             let rhs = rhs_val.unwrap_int();
             if rhs > 0 {
-                Value::BigInt(lhs_bigint >> rhs)
+                Value::BigInt(Rc::new(lhs_bigint >> rhs))
             } else {
-                Value::BigInt(lhs_bigint << rhs.abs())
+                Value::BigInt(Rc::new(lhs_bigint << rhs.abs()))
             }
         }
         _ => panic!("invalid bigint operator: {bin_op:?}"),
@@ -5728,7 +5747,7 @@ fn map_rir_literal_to_eval_value(literal: rir::Literal, var_ty: VarTy) -> Option
         },
         rir::Literal::Double(d) => Value::Double(d),
         rir::Literal::Integer(i) => Value::Int(i),
-        rir::Literal::Result(r) => Value::Result(val::Result::Id(r as usize)),
+        rir::Literal::Result(r) => Value::Result(val::Result::Id(r)),
         rir::Literal::ResultLit(r) => Value::Result(val::Result::Val(r)),
         _ => return None,
     })

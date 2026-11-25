@@ -361,7 +361,7 @@ fn static_circuit_from_callable_with_callable_arg_matches_classical_eval() {
         .expect("AllH should be a source global")
         .value
         .clone();
-    let args = Value::Tuple(vec![Value::Int(3), all_h].into(), None);
+    let args = Value::tuple(vec![Value::Int(3), all_h].into(), None);
 
     let cfg = TracerConfig {
         group_by_scope: false,

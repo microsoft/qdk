@@ -76,7 +76,7 @@ fn check_mreset_each_z() {
             let resultsB = Std.Measurement.MeasureEachZ(register);
             (resultsA, resultsB)
         }"#},
-        &Value::Tuple(
+        &Value::tuple(
             vec![
                 Value::Array(vec![Value::RESULT_ONE, Value::RESULT_ZERO, Value::RESULT_ONE].into()),
                 Value::Array(

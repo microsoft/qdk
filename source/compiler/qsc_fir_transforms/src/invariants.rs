@@ -2252,22 +2252,22 @@ fn check_configured_exec_graph(
             // Invariant B: Expr references valid ExprId.
             ExecGraphNode::Expr(expr, _) => match expr {
                 qsc_fir::fir::ExecGraphExpr::Expr(expr_id)
-                | qsc_fir::fir::ExecGraphExpr::Assign(expr_id)
-                | qsc_fir::fir::ExecGraphExpr::AssignOp {
-                    lhs: expr_id,
-                    op: _,
-                    lhs_span: _,
-                    rhs_span: _,
-                }
-                | qsc_fir::fir::ExecGraphExpr::AssignIndex {
-                    lhs: expr_id,
-                    mid_span: _,
-                } => assert!(
+                | qsc_fir::fir::ExecGraphExpr::Assign(expr_id) => assert!(
                     package.exprs.get(*expr_id).is_some(),
                     "Exec graph for {context} ({config_label}): node {i} references nonexistent Expr {expr_id}"
                 ),
                 qsc_fir::fir::ExecGraphExpr::Array(_)
                 | qsc_fir::fir::ExecGraphExpr::ArrayRepeat
+                | qsc_fir::fir::ExecGraphExpr::AssignIndex {
+                    var_id: _,
+                    mid_span: _,
+                }
+                | qsc_fir::fir::ExecGraphExpr::AssignOp {
+                    var_id: _,
+                    op: _,
+                    lhs_span: _,
+                    rhs_span: _,
+                }
                 | qsc_fir::fir::ExecGraphExpr::BinOp {
                     op: _,
                     lhs_span: _,

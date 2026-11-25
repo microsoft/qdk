@@ -102,7 +102,7 @@ impl Tracer for CircuitTracer {
     fn measure(&mut self, stack: &[Frame], name: &str, q: usize, val: &val::Result) {
         let called_at = LogicalStack::from_evaluator_trace(stack);
         let r = match val {
-            val::Result::Id(id) => *id,
+            val::Result::Id(id) => *id as usize,
             val::Result::Loss | val::Result::Val(_) => {
                 let id = self.next_result_id;
                 self.next_result_id += 1;
@@ -326,8 +326,8 @@ impl CircuitTracer {
     /// can be treated as the targets for custom gates.
     /// The classical arguments get formatted into a comma-separated list.
     fn split_qubit_args(&mut self, arg: Value) -> (Vec<usize>, String) {
-        let arg = if let Value::Tuple(vals, _) = arg {
-            vals
+        let arg = if let Value::Tuple(tuple) = arg {
+            tuple.values
         } else {
             // Single arguments are not passed as tuples, wrap in an array
             Rc::new([arg])
@@ -344,8 +344,8 @@ impl CircuitTracer {
             Value::Array(vals) => {
                 self.push_list::<'[', ']'>(vals, qubits, classical_args);
             }
-            Value::Tuple(vals, _) => {
-                self.push_list::<'(', ')'>(vals, qubits, classical_args);
+            Value::Tuple(tuple) => {
+                self.push_list::<'(', ')'>(&tuple.values, qubits, classical_args);
             }
             Value::Qubit(q) => {
                 qubits.push(q.deref().0);
@@ -705,7 +705,7 @@ pub(crate) type LoopIdCache = FxHashMap<PackageOffset, (PackageId, ExprId)>;
 /// Resolves structs that use compilation-specific IDs (`PackageId`s, `ExprId`s etc.)
 /// to user legible names and source file locations.
 pub trait SourceLookup {
-    fn resolve_package_offset(&self, package_offset: &PackageOffset) -> SourceLocation;
+    fn resolve_package_offset(&self, package_offset: PackageOffset) -> SourceLocation;
     fn resolve_scope(&self, scope: &Scope, loop_id_cache: &mut LoopIdCache) -> LexicalScope;
     fn resolve_logical_stack_entry_location(
         &self,
@@ -723,7 +723,7 @@ pub trait SourceLookup {
 }
 
 impl SourceLookup for (&compile::PackageStore, &fir::PackageStore) {
-    fn resolve_package_offset(&self, package_offset: &PackageOffset) -> SourceLocation {
+    fn resolve_package_offset(&self, package_offset: PackageOffset) -> SourceLocation {
         let package = self
             .0
             .get(map_fir_package_to_hir(package_offset.package_id))
@@ -888,7 +888,7 @@ impl SourceLookup for (&compile::PackageStore, &fir::PackageStore) {
                 let found_loop_expr = if let Some(cached) = loop_id_cache.get(&package_offset) {
                     Some(*cached)
                 } else {
-                    let val = find_loop_by_source_offset(self.1, &package_offset);
+                    let val = find_loop_by_source_offset(self.1, package_offset);
                     if let Some(val) = val {
                         // cache the result
                         loop_id_cache.insert(package_offset, val);
@@ -1068,7 +1068,7 @@ fn find_loop(
             if let Some(cached) = loop_id_cache.get(package_offset) {
                 (Some(*cached), *package_offset)
             } else {
-                let val = find_loop_by_source_offset(fir_store, package_offset);
+                let val = find_loop_by_source_offset(fir_store, *package_offset);
                 if let Some(val) = val {
                     // cache the result
                     loop_id_cache.insert(*package_offset, val);
@@ -1081,7 +1081,7 @@ fn find_loop(
 
 fn find_loop_by_source_offset(
     fir_store: &fir::PackageStore,
-    package_offset: &PackageOffset,
+    package_offset: PackageOffset,
 ) -> Option<(PackageId, ExprId)> {
     fir_store
         .get(package_offset.package_id)
@@ -1171,7 +1171,7 @@ impl WireMap {
                 num_results: results.len(),
                 declarations: declarations
                     .iter()
-                    .map(|offset| source_lookup.resolve_package_offset(offset))
+                    .map(|offset| source_lookup.resolve_package_offset(*offset))
                     .collect(),
             });
         }
@@ -1564,7 +1564,7 @@ impl OperationOrGroup {
                 source_lookup.resolve_logical_stack_entry_location(location, loop_id_cache);
 
             if let Some(package_offset) = package_offset {
-                let location = source_lookup.resolve_package_offset(&package_offset);
+                let location = source_lookup.resolve_package_offset(package_offset);
                 self.op.source_location_mut().replace(location);
             }
         }
@@ -1592,7 +1592,7 @@ impl OperationOrGroup {
                 u.is_adjoint = scope.is_adjoint;
                 let scope_location = scope
                     .location
-                    .map(|loc| source_lookup.resolve_package_offset(&loc));
+                    .map(|loc| source_lookup.resolve_package_offset(loc));
 
                 u.is_conditional = scope.is_classically_controlled;
 
@@ -2257,7 +2257,7 @@ impl<S: SourceLookup> Display for LogicalStackWithSourceLookup<'_, S> {
                 .source_lookup
                 .resolve_logical_stack_entry_location(frame.location, &mut loop_id_cache);
             if let Some(package_offset) = package_offset {
-                let l = self.source_lookup.resolve_package_offset(&package_offset);
+                let l = self.source_lookup.resolve_package_offset(package_offset);
                 write!(f, "@{}:{}:{}", l.file, l.line, l.column)?;
             }
             if let LogicalStackEntryLocation::LoopIteration(_, iteration) = frame.location {

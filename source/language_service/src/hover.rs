@@ -88,12 +88,12 @@ impl<'a> Handler<'a> for HoverGenerator<'a> {
         &mut self,
         path: &'a ast::Path,
         _: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         decl: &'a hir::CallableDecl,
     ) {
         let (item, package, _) = self
             .compilation
-            .resolve_item_relative_to_user_package(item_id);
+            .resolve_item_relative_to_user_package(&item_id);
 
         let ns = get_namespace_name(item, package);
         let contents = display_callable(&item.doc, &ns, self.display.hir_callable_decl(decl));
@@ -188,13 +188,13 @@ impl<'a> Handler<'a> for HoverGenerator<'a> {
         &mut self,
         path: &'a ast::Path,
         _: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         _: &'a hir::Ident,
         udt: &'a hir::ty::Udt,
     ) {
         let (item, package, _) = self
             .compilation
-            .resolve_item_relative_to_user_package(item_id);
+            .resolve_item_relative_to_user_package(&item_id);
 
         let ns = get_namespace_name(item, package);
         let code = self.display.hir_udt(udt);
@@ -224,12 +224,12 @@ impl<'a> Handler<'a> for HoverGenerator<'a> {
     fn at_field_ref(
         &mut self,
         field_ref: &ast::Ident,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         field_definition: &'a hir::ty::UdtField,
     ) {
         let (item, _, _) = self
             .compilation
-            .resolve_item_relative_to_user_package(item_id);
+            .resolve_item_relative_to_user_package(&item_id);
 
         if let hir::ItemKind::Ty(name, _) = &item.kind {
             let contents =

@@ -19,7 +19,7 @@ fn post_select_loss_reports_error() {
         let q = crate::Rc::new(val::Qubit(
             sim.qubit_allocate().expect("allocation succeeds"),
         ));
-        let arg = val::Value::Tuple(
+        let arg = val::Value::tuple(
             vec![
                 val::Value::Result(val::Result::Loss),
                 val::Value::Qubit((&q).into()),

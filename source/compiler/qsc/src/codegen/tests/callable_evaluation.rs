@@ -155,7 +155,7 @@ fn local_array_access_after_skipped_branch_initializes_its_index_storage() {
     eval_fragments(&mut interpreter, source);
     assert_eq!(
         eval_fragments(&mut interpreter, "Main()"),
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Result(qsc_eval::val::Result::Val(false)),
                 Value::Result(qsc_eval::val::Result::Val(true)),
@@ -345,7 +345,7 @@ fn effectful_call_preserves_constant_allocation_size_and_runs_once() {
         eval_fragments(&mut interpreter, source);
         assert_eq!(
             eval_fragments(&mut interpreter, "Main()"),
-            Value::Tuple(
+            Value::tuple(
                 vec![
                     Value::Int(13),
                     Value::Array(vec![Value::Result(qsc_eval::val::Result::Val(true)); 3].into()),
@@ -604,7 +604,7 @@ fn loop_carried_result_selection_requires_dynamic_result_support() {
     eval_fragments(&mut interpreter, source);
     assert_eq!(
         eval_fragments(&mut interpreter, "Test.Main()"),
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Result(qsc_eval::val::Result::Val(true)),
                 Value::Int(5)
@@ -906,7 +906,7 @@ fn recursive_projected_factory_preserves_closure_input() {
             .expect("source QIR");
         let target = eval_fragments(&mut interpreter, "Run");
         let runtime_qir = interpreter
-            .qirgen_from_callable(&target, Value::Tuple(Vec::new().into(), None))
+            .qirgen_from_callable(&target, Value::tuple(Vec::new().into(), None))
             .map(|result| result.qir)
             .expect("runtime entry QIR");
         assert_eq!(source_qir, expected, "{profile:?}: source closure input");

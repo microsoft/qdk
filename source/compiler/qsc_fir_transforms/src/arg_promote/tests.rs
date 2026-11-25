@@ -358,7 +358,7 @@ fn find_pat_binding_id_by_name(
     }
 }
 
-fn item_name(package: &qsc_fir::fir::Package, item_id: &qsc_fir::fir::ItemId) -> String {
+fn item_name(package: &qsc_fir::fir::Package, item_id: qsc_fir::fir::ItemId) -> String {
     package
         .items
         .get(item_id.item)
@@ -399,7 +399,7 @@ fn format_call_operand(
                 format_call_operand(package, names, *operand_id)
             )
         }
-        ExprKind::Var(Res::Item(item_id), _) => item_name(package, item_id),
+        ExprKind::Var(Res::Item(item_id), _) => item_name(package, *item_id),
         ExprKind::Var(Res::Local(local_id), _) => names
             .get(local_id)
             .cloned()
@@ -483,7 +483,7 @@ fn expect_direct_item_call(
         panic!("expected direct item callee, found {:?}", callee.kind);
     };
 
-    assert_eq!(item_name(package, item_id), expected_callee);
+    assert_eq!(item_name(package, *item_id), expected_callee);
     *arg_id
 }
 
@@ -526,7 +526,7 @@ fn find_functor_call_arg(
             let ExprKind::Var(Res::Item(item_id), _) = &inner.kind else {
                 return;
             };
-            if item_name(package, item_id) == expected_callee {
+            if item_name(package, *item_id) == expected_callee {
                 found = Some(arg_id);
             }
         },
