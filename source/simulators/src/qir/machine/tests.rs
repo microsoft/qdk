@@ -21,15 +21,16 @@ use std::sync::Arc;
 
 use qsc_data_structures::measurement::MeasurementBasis;
 
-use super::{SIZE, copy_of, op, program, record_int, ret, set};
 use crate::bytecode::encoding::{FLAG_AUX1_IMM, OP_MEASURE, OPID_MZ};
 use crate::bytecode::runtime::run_shot;
 use crate::bytecode::{AdaptiveProgram, Instruction};
 use crate::cpu_full_state_simulator::FullStateSimulator;
+use crate::qir::test_utils::{SIZE, copy_of, op, program, record_int, ret, set};
 use crate::qir::{
     QirCall, QirGate, QirMachine, QirOutcome, QirProgram, QirReadout, QirShotContext, QirStop,
     QirTrap,
 };
+use crate::seed::Seed;
 use crate::{OutputRecord, Simulator};
 
 /// Builds `bytecode`, which has no fault.
@@ -192,7 +193,8 @@ fn both(bytecode: &AdaptiveProgram<u64>) -> (Vec<OutputRecord>, Vec<OutputRecord
         run_on_bits(&mut bits, batch, outcomes);
     })
     .expect("the shot does not trap");
-    let mut simulator = FullStateSimulator::new(SIZE as usize, SIZE as usize, 7, Arc::default());
+    let mut simulator =
+        FullStateSimulator::new(SIZE as usize, SIZE as usize, Seed::new(7), Arc::default());
     (records, run_shot(bytecode, &mut simulator))
 }
 
