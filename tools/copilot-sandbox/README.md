@@ -9,7 +9,7 @@ More details below, but summarizing here for the TL;DR.
 
 1. Any output from the sandbox has to be treated as untrusted - both branches and loose files.
    1. Be particularly careful with scripts it provides for local repros.
-   2. The loose files it creates go to `~/qdk-copilot-sandbox/NAME/from_copilot`, outside the repo. Don't open them in a VS Code workspace you trust.
+   2. The loose files it creates go to `~/.qdk-copilot-sandbox/NAME/from_copilot`, outside the repo. Don't open them in a VS Code workspace you trust.
 2. The sandbox infrastructure is in the same repo the sandbox has access to - only run the infrastructure from a trusted branch, preferably `main`.
 3. State is preserved session over session in Podman volumes. If you work on something sensitive, you may wish to wipe them (or create a new instance).
 4. Never open the instance's volumes (on Linux, under `~/.local/share/containers/storage/volumes`) with Git, a Git-aware shell prompt or an editor; they contain agent-controlled Git configuration. Use `sandbox.py fetch`.
@@ -66,7 +66,7 @@ This ordinary clone has no seed or outbox integration, and later launches leave 
 
 In order to be able to expose the work Copilot has done, the agent pushes to a bare repository (`/outbox.git`) in its own volume, which the host never mounts.
 Its branches will be available as `sandbox-INSTANCENAME/*` tracking branches in your local clone, which will be updated at the end of a session or on explicit `sandbox.py fetch`.
-For added security, the host pauses or stops the agent while a throwaway helper container copies only the outbox's objects, as regular files owned by you, into `~/qdk-copilot-sandbox/NAME/outbox`, and reads its branch refs as data.
+For added security, the host pauses or stops the agent while a throwaway helper container copies only the outbox's objects, as regular files owned by you, into `~/.qdk-copilot-sandbox/NAME/outbox`, and reads its branch refs as data.
 The agent's Git configuration and hooks never reach the host.
 The host validates the refs and creates a temporary, host-configured view of them and the copied objects; your local repository fetches from this view.
 
@@ -97,7 +97,7 @@ It copies only directories and regular files.
 It skips and reports, once each, symlinks, special files, `.git` entries, names that macOS or Windows can't handle safely (such as `CON` or a trailing dot), and names that differ only in case or Unicode form.
 It never deletes anything in `from_copilot` and never overwrites a file you've changed or that it didn't copy; a file you delete comes back only if the agent updates it.
 
-The folders are always `~/qdk-copilot-sandbox/NAME/to_copilot` (read-only mount) and `~/qdk-copilot-sandbox/NAME/from_copilot` (copied output).
+The folders are always `~/.qdk-copilot-sandbox/NAME/to_copilot` (read-only mount) and `~/.qdk-copilot-sandbox/NAME/from_copilot` (copied output).
 Files in `to_copilot` and the seed repository must be readable by other users, since the agent isn't you (see below); the instance's private folder keeps other host users out of `to_copilot`.
 
 ### Accounts
@@ -131,7 +131,7 @@ It never appears in a command line, the container's configuration or environment
 
    | Host    | Lands as                                            | Can reach                                   |
    | ------- | --------------------------------------------------- | ------------------------------------------- |
-   | macOS   | the machine's user, in its VM                       | this checkout and `~/qdk-copilot-sandbox`   |
+   | macOS   | the machine's user, in its VM                       | this checkout and `~/.qdk-copilot-sandbox`  |
    | Windows | the machine's user, in the VM all WSL distros share | every drive, writable as you                |
    | Linux   | a subordinate ID, on your host                      | files any user can read, unfiltered network |
 
@@ -173,7 +173,7 @@ From the repository root, once:
 
 This creates a rootless Podman machine named `qdk-sandbox`, used only by the sandbox.
 
-- On macOS, it shares only this checkout (and its Git directory, if separate) and `~/qdk-copilot-sandbox`, instead of your whole home folder.
+- On macOS, it shares only this checkout (and its Git directory, if separate) and `~/.qdk-copilot-sandbox`, instead of your whole home folder.
   Shares can't be changed later; to use another checkout, remove the machine (`podman machine rm qdk-sandbox`, which deletes the instances' work volumes) and run `setup-machine` again.
   The launcher warns if the machine shares anything else.
 - On Windows, WSL shares every drive and can start Windows programs.
@@ -256,7 +256,7 @@ If a launcher is still starting or waiting for input without an agent, exit that
 
 ### Local Allowlist
 
-The local allowlist goes in `~/qdk-copilot-sandbox/NAME/allowlist.local.txt` with one domain per line.
+The local allowlist goes in `~/.qdk-copilot-sandbox/NAME/allowlist.local.txt` with one domain per line.
 Relaunch the container to pick up changes.
 
 ## Images
@@ -356,7 +356,7 @@ Instances last run with the Docker-based launcher start with fresh work and Copi
 Instances last run by a launcher that mapped the agent to you (`keep-id`) or that kept the outbox in `outbox.git` need deleting and recreating: you own their volumes' files, which the agent can no longer write.
 Fetch any commits from those instances' `outbox.git` with the older launcher first.
 
-Host state lives in `~/qdk-copilot-sandbox/NAME/` outside the checkout.
+Host state lives in `~/.qdk-copilot-sandbox/NAME/` outside the checkout.
 The directory is mode 0700 on POSIX; config/token files are atomically written with mode 0600.
 On Windows, directory access follows the user's inherited profile ACLs and DPAPI additionally binds the token to the user.
 Symlinks and Windows reparse points are refused in state and mount paths.
