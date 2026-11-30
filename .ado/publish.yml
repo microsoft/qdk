@@ -567,7 +567,7 @@ extends:
                                 -OutputDirectory "$(Agent.TempDirectory)\python315t"
                                 -Source "$(toolchainFeed)"
 
-                          - pwsh: |
+                          - powershell: |
                               $ErrorActionPreference = "Stop"
                               $tools = (Resolve-Path (Join-Path "$(Agent.TempDirectory)" "python315t\$(PYTHON315T_NUGET_PACKAGE)\tools")).Path
                               Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$tools"
@@ -622,11 +622,11 @@ extends:
                               ${{ else }}:
                                 PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_X64_SHA256)
 
-                      - pwsh: |
+                      - powershell: |
                           $ErrorActionPreference = "Stop"
                           $pythonLocation = "$(Python315t.pythonLocation)"
                           Write-Host "pythonLocation: $pythonLocation"
-                          $pythonExecutable = if ($IsWindows) {
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
                             Join-Path $pythonLocation "python.exe"
                           }
                           else {
@@ -639,9 +639,9 @@ extends:
                           }
                         displayName: Verify Python 3.15 free-threaded
 
-                      - pwsh: |
+                      - powershell: |
                           $ErrorActionPreference = "Stop"
-                          $pythonExecutable = if ($IsWindows) {
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
                             Join-Path "$(Python315t.pythonLocation)" "python.exe"
                           }
                           else {
@@ -667,7 +667,7 @@ extends:
                           if ($LASTEXITCODE -ne 0) { throw "Failed to build the QDK ABI3T wheel." }
                         displayName: Build QDK ABI3T wheel
 
-                      - pwsh: |
+                      - powershell: |
                           $ErrorActionPreference = "Stop"
                           $abi3Wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp310-abi3-*.whl" -File)
                           if ($abi3Wheels.Count -ne 1) {
@@ -680,7 +680,7 @@ extends:
                           Write-Host "Built ABI3 wheel: $($abi3Wheels[0].FullName)"
                           Write-Host "Built ABI3T wheel: $($wheels[0].FullName)"
 
-                          $pythonExecutable = if ($IsWindows) {
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
                             Join-Path "$(Python315t.pythonLocation)" "python.exe"
                           }
                           else {
@@ -689,8 +689,8 @@ extends:
                           $venv = Join-Path "$(Agent.TempDirectory)" "qdk-abi3t"
                           & $pythonExecutable -m venv $venv
                           if ($LASTEXITCODE -ne 0) { throw "Failed to create the QDK ABI3T test environment." }
-                          $bin = Join-Path $venv $(if ($IsWindows) { "Scripts" } else { "bin" })
-                          $python = Join-Path $bin $(if ($IsWindows) { "python.exe" } else { "python" })
+                          $bin = Join-Path $venv $(if ($env:AGENT_OS -eq "Windows_NT") { "Scripts" } else { "bin" })
+                          $python = Join-Path $bin $(if ($env:AGENT_OS -eq "Windows_NT") { "python.exe" } else { "python" })
                           $env:VIRTUAL_ENV = $venv
                           $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
 
