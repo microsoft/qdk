@@ -33,7 +33,7 @@ def validate_sandbox_instance_name(name: str) -> str:
 
 
 def get_sandbox_state_dir() -> Path:
-    return raise_if_link(Path.home() / "qdk-copilot-sandbox")
+    return raise_if_link(Path.home() / ".qdk-copilot-sandbox")
 
 
 def get_sandbox_instance_dir(instance_name: str) -> Path:
