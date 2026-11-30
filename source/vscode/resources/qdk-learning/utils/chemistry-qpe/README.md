@@ -56,12 +56,12 @@ list the same units; the converter stops if they disagree. The links point at
 the learner's `*.workbook.ipynb` copies, which the extension materializes beside
 the authored notebooks, so they only resolve inside a learner's workspace.
 
-| Script               | What it does                                                                                                                                        |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rst_to_notebook.py` | Reconstructs selected unit notebooks. `RECIPES` holds the per-chapter decisions a human still has to make; `--check` detects drift without writing. |
-| `details_to_quiz.py` | Refreshes saved quiz outputs from the author notebook's literal definitions; `--check` reports drift without writing.                               |
-| `bake_outputs.py`    | Runs a notebook so its outputs ship with the course.                                                                                                |
-| `verify_course.py`   | Checks every unit loads, validates, and carries what the tree needs. Pass `--allow-outputs` when reviewing baked notebooks.                         |
+| Script                 | What it does                                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rst_to_notebook.py`   | Reconstructs selected unit notebooks. `RECIPES` holds the per-chapter decisions a human still has to make; `--check` detects drift without writing. |
+| `bake_quiz_outputs.py` | Refreshes saved quiz outputs from the author notebook's literal definitions; `--check` reports drift without writing.                               |
+| `bake_outputs.py`      | Runs a notebook so its outputs ship with the course.                                                                                                |
+| `verify_course.py`     | Checks every unit loads, validates, and carries what the tree needs. Pass `--allow-outputs` when reviewing baked notebooks.                         |
 
 ## Self-check questions
 
@@ -76,8 +76,8 @@ Run the final `quiz-check` cell to check the saved definitions.
 Validation does not bake outputs. Publishing first-open interaction is a
 separate, explicit step:
 
-    python details_to_quiz.py 01-energy-and-accuracy
-    python details_to_quiz.py 01-energy-and-accuracy --check
+    python bake_quiz_outputs.py 01-energy-and-accuracy
+    python bake_quiz_outputs.py 01-energy-and-accuracy --check
     python verify_course.py
 
 The baker calls the quiz emitter directly, without starting a kernel or executing

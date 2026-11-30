@@ -234,13 +234,12 @@ def quiz(
 
     if notebook is None:
         raise ValueError("learner quiz() calls need a source notebook binding")
-    outputs = {
-        output.payload["payloadId"]: output
-        for output in notebook_quiz_outputs(read_quiz_notebook(notebook)).values()
-    }
-    if quiz_id not in outputs:
+    definitions = _notebook_quiz_definitions(read_quiz_notebook(notebook))
+    definition = definitions.get(quiz_id)
+    if definition is None:
         raise ValueError(f"no quiz {quiz_id!r} is authored in {notebook}")
-    display(outputs[quiz_id])
+    cell_number, _, fields = definition
+    display(_render_authored_quiz(quiz_id, cell_number, fields))
 
 
 def _quiz_output(
@@ -357,15 +356,15 @@ def authored_quiz(
     return quiz_id, fields
 
 
-def notebook_quiz_outputs(
+def _notebook_quiz_definitions(
     document: Mapping[str, Any],
-) -> dict[str, LearningOutput]:
-    """Generate each quiz cell's outputs from source, ignoring saved outputs."""
+) -> dict[str, tuple[int, str, dict[str, Any]]]:
+    """Read quiz definitions by quiz ID, rejecting duplicate quiz or cell IDs."""
     cells = document.get("cells")
     if not isinstance(cells, list):
         raise ValueError("quiz notebook must contain a cells array")
-    outputs: dict[str, LearningOutput] = {}
-    seen_ids: set[str] = set()
+    definitions: dict[str, tuple[int, str, dict[str, Any]]] = {}
+    seen_cell_ids: set[str] = set()
     for cell_number, cell in enumerate(cells, start=1):
         if not isinstance(cell, dict):
             raise ValueError(f"Cell {cell_number}: expected a notebook cell object")
@@ -375,20 +374,38 @@ def notebook_quiz_outputs(
         quiz_id, fields = definition
         context = _quiz_error_context(quiz_id, cell_number)
         cell_id = cell.get("id")
-        if not isinstance(cell_id, str) or not cell_id or cell_id in outputs:
+        if not isinstance(cell_id, str) or not cell_id or cell_id in seen_cell_ids:
             raise ValueError(
                 f"{context}: quiz cells need unique, nonempty notebook cell IDs"
             )
-        if quiz_id in seen_ids:
+        if quiz_id in definitions:
             raise ValueError(
                 f"{context}: duplicate quiz ID; choose a unique ID within this notebook"
             )
-        seen_ids.add(quiz_id)
-        try:
-            outputs[cell_id] = _quiz_output(quiz_id, **fields)
-        except (TypeError, ValueError) as error:
-            raise ValueError(f"{context}: {error}") from None
-    return outputs
+        seen_cell_ids.add(cell_id)
+        definitions[quiz_id] = (cell_number, cell_id, fields)
+    return definitions
+
+
+def _render_authored_quiz(
+    quiz_id: str, cell_number: int, fields: dict[str, Any]
+) -> LearningOutput:
+    try:
+        return _quiz_output(quiz_id, **fields)
+    except (TypeError, ValueError) as error:
+        context = _quiz_error_context(quiz_id, cell_number)
+        raise ValueError(f"{context}: {error}") from None
+
+
+def notebook_quiz_outputs(
+    document: Mapping[str, Any],
+) -> dict[str, LearningOutput]:
+    """Generate each quiz cell's outputs from source, ignoring saved outputs."""
+    definitions = _notebook_quiz_definitions(document)
+    return {
+        cell_id: _render_authored_quiz(quiz_id, cell_number, fields)
+        for quiz_id, (cell_number, cell_id, fields) in definitions.items()
+    }
 
 
 def validate_cell_roles(cell: Mapping[str, Any], *, cell_number: int) -> None:

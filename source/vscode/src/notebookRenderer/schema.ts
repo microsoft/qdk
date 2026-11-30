@@ -70,6 +70,12 @@ type QuizAnsweredMessage = {
   optionIds: string[];
 };
 
+type QuizRetryMessage = {
+  type: "qdk-learning/quiz-retry";
+  rendererId: typeof RENDERER_ID;
+  quizId: string;
+};
+
 type QuizStateRequest = {
   type: "qdk-learning/quiz-state-request";
   rendererId: typeof RENDERER_ID;
@@ -93,6 +99,7 @@ export type QuizStateMessage = {
 export type RendererToExtensionMessage =
   | RendererActionMessage
   | QuizAnsweredMessage
+  | QuizRetryMessage
   | QuizStateRequest;
 
 /**
@@ -131,6 +138,9 @@ export function isRendererToExtensionMessage(
 
   if (x.type === "qdk-learning/quiz-answered") {
     return isQuizAnswerState(x);
+  }
+  if (x.type === "qdk-learning/quiz-retry") {
+    return isLearningId(x.quizId);
   }
   if (x.type === "qdk-learning/quiz-state-request") {
     return isLearningId(x.quizId) && isLearningId(x.requestId);

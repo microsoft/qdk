@@ -19,7 +19,7 @@ import type { LearningService } from "./service.js";
  * A renderer webview can't execute VS Code commands, so `createRendererMessaging`
  * is the channel out. Everything arriving here is authored notebook content and
  * therefore untrusted: the renderer may request an allowlisted action or send
- * bounded quiz/option IDs for a checked answer. Completion is graded against
+ * bounded quiz/option IDs for attempt messages. Completion is graded against
  * the loaded question. No notebook prose is forwarded into a chat prompt.
  */
 export function registerNotebookRendererMessaging(
@@ -88,6 +88,11 @@ export function registerNotebookRendererMessaging(
             message.quizId,
             message.optionIds,
           );
+          return;
+        }
+
+        if (message.type === "qdk-learning/quiz-retry") {
+          await service.retryQuiz(event.editor.notebook, message.quizId);
           return;
         }
 

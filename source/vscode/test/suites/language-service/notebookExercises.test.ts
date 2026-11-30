@@ -329,6 +329,21 @@ suite("Learning notebook quiz activities", () => {
     );
   });
 
+  test("require a valid quiz ID for a retry message", () => {
+    const message = {
+      type: "qdk-learning/quiz-retry",
+      rendererId: RENDERER_ID,
+      quizId: "first-question",
+    };
+    assert.isTrue(isRendererToExtensionMessage(message));
+    assert.isFalse(
+      isRendererToExtensionMessage({ ...message, quizId: undefined }),
+    );
+    assert.isFalse(
+      isRendererToExtensionMessage({ ...message, quizId: "not an id" }),
+    );
+  });
+
   test("reject malformed saved grading data before it enters the catalog", () => {
     assert.throws(
       () =>

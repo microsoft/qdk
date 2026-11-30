@@ -5,8 +5,8 @@ cell IDs, quiz check cells and unrelated outputs are preserved. Materialization
 copies these outputs into the learner workbook and replaces quiz definitions
 with ID-only calls. Learner reruns read author source, not these saved outputs.
 
-    python details_to_quiz.py 06-iterative-phase-estimation
-    python details_to_quiz.py 06-iterative-phase-estimation --check
+    python bake_quiz_outputs.py 06-iterative-phase-estimation
+    python bake_quiz_outputs.py 06-iterative-phase-estimation --check
 """
 
 from __future__ import annotations

@@ -266,6 +266,13 @@ export function renderMultipleChoice(
 
   function resetAnswer(): void {
     interacted = true;
+    if (isLearningId(payload.payloadId)) {
+      context.postMessage({
+        type: "qdk-learning/quiz-retry",
+        rendererId: RENDERER_ID,
+        quizId: payload.payloadId,
+      });
+    }
     for (const view of optionViews) {
       view.input.checked = false;
       view.input.disabled = false;

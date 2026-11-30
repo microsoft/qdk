@@ -59,7 +59,12 @@ def test_chemistry_quiz_named_callers(
                 'quiz("example", prompt="Pick one", options=['
                 '("yes", "Yes", True, "Right"), ("no", "No", False, "Wrong")])',
                 metadata={"tags": ["quiz"]},
-            )
+            ),
+            nbformat.v4.new_code_cell(
+                'quiz("other", prompt="Another question", options=['
+                '("yes", "Yes", True, "Right"), ("no", "No", False, "Wrong")])',
+                metadata={"tags": ["quiz"]},
+            ),
         ]
     )
     (course_dir / "quiz_source.ipynb").write_text(
@@ -73,8 +78,10 @@ def test_chemistry_quiz_named_callers(
                 import json
                 from pathlib import Path
                 from unittest import TestCase
+                from unittest.mock import patch
 
                 from IPython.utils.capture import capture_output
+                import _learning_output
                 from _learning_output import MIME_TYPE, quiz_for_notebook
 
                 author = Path("quiz_source.ipynb").resolve()
@@ -83,9 +90,13 @@ def test_chemistry_quiz_named_callers(
                 bound = quiz_for_notebook(author)
                 """,
                 """\
-                with capture_output() as captured:
-                    bound("example")
+                with patch.object(
+                    _learning_output, "_quiz_output", wraps=_learning_output._quiz_output
+                ) as generate:
+                    with capture_output() as captured:
+                        bound("example")
 
+                assert [call.args[0] for call in generate.call_args_list] == ["example"]
                 assert len(captured.outputs) == 1
                 payload = captured.outputs[0].data[MIME_TYPE]
                 assert payload["payloadId"] == "example"

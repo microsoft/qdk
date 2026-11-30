@@ -551,6 +551,17 @@ export class LearningService {
     return [...saved.optionIds];
   }
 
+  /** Try again discards the checked answer for the quiz in the sending workbook. */
+  async retryQuiz(
+    workbook: vscode.NotebookDocument,
+    quizId: string,
+  ): Promise<void> {
+    const matched = this.resolveWorkbookQuiz(workbook, quizId);
+    if (matched) {
+      await this.clearQuizAnswerAt(matched.location);
+    }
+  }
+
   /** Output replacement starts a fresh attempt, but does not revoke completion. */
   async clearQuizAnswer(workbook: vscode.Uri, cellId: string): Promise<void> {
     const resolved = this.workspace
@@ -563,12 +574,16 @@ export class LearningService {
     ) {
       return;
     }
-    const answers = this.requireWorkspace().progressData.quizAnswers;
-    const key = this.completionKey({
+    await this.clearQuizAnswerAt({
       courseId: resolved.course.id,
       unitId: resolved.unit.id,
       activityId: cellId,
     });
+  }
+
+  private async clearQuizAnswerAt(location: ActivityLocation): Promise<void> {
+    const answers = this.requireWorkspace().progressData.quizAnswers;
+    const key = this.completionKey(location);
     if (answers && key in answers) {
       delete answers[key];
       await this.saveProgress();

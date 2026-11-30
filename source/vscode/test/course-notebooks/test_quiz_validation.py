@@ -15,7 +15,7 @@ find_author_notebook = _helpers["find_author_notebook"]
 validate_quizzes = _helpers["validate_quizzes"]
 validate_cell_roles = _helpers["validate_cell_roles"]
 MIME_TYPE = _helpers["MIME_TYPE"]
-_baker = _helper.parents[2] / "utils" / "chemistry-qpe" / "details_to_quiz.py"
+_baker = _helper.parents[2] / "utils" / "chemistry-qpe" / "bake_quiz_outputs.py"
 bake_quizzes = runpy.run_path(str(_baker))["bake_quizzes"]
 
 
