@@ -24,7 +24,7 @@ import type {
  * | `hint`        | markdown  | One hint. Multiple allowed, in document order.|
  * | `solution`    | code      | A reference solution. Multiple allowed.       |
  * | `explanation` | markdown  | Prose explanation of the solution.            |
- * | `author-only` | any       | Notebook-level author tooling or notes.       |
+ * | `quiz-check`  | code      | Notebook-wide quiz validation for authors.    |
  *
  * `hint`, `solution` and `explanation` cells bind to the nearest preceding
  * `exercise` cell, and are stripped from the learner's working copy during
@@ -36,7 +36,7 @@ import type {
  *
  * This module works on raw notebook JSON rather than VS Code's notebook API
  * because both course load and materialization happen with the file closed.
- * Materialization removes author-only cells and canonicalizes dedicated quizzes
+ * Materialization removes authoring cells and canonicalizes dedicated quizzes
  * without constructing cells or regenerating outputs.
  */
 
@@ -63,8 +63,8 @@ const QUIZ_HEADER = new RegExp(
 /** Author cells associated with an exercise, removed from learner workbooks. */
 const EXERCISE_AUTHORING_TAGS = ["hint", "solution", "explanation"] as const;
 
-/** Notebook-level author content, not associated with an exercise. */
-const NOTEBOOK_AUTHOR_ONLY_TAG = "author-only";
+/** Notebook-wide quiz validation, removed from learner workbooks. */
+const QUIZ_CHECK_TAG = "quiz-check";
 
 /** Test-only tag removed from cells in the learner's working copy. */
 const SKIP_TEST_TAG = "skip-test";
@@ -117,7 +117,7 @@ export function parseNotebookActivities(
     const cell = cells[i];
     const tags = cellTags(cell);
 
-    if (tags.includes(NOTEBOOK_AUTHOR_ONLY_TAG)) {
+    if (tags.includes(QUIZ_CHECK_TAG)) {
       continue;
     }
 
@@ -244,7 +244,7 @@ export function parseNotebookActivities(
 }
 
 /**
- * Remove the author-only cells from a notebook's JSON text, returning the
+ * Remove authoring cells from a notebook's JSON text, returning the
  * notebook the learner works in.
  *
  * Dedicated quiz cells get a lookup call using their authored quiz ID. The
@@ -266,7 +266,7 @@ export function stripAuthoringCells(
   notebook.cells = notebook.cells.filter((cell) => {
     const tags = cellTags(cell);
     return (
-      !tags.includes(NOTEBOOK_AUTHOR_ONLY_TAG) &&
+      !tags.includes(QUIZ_CHECK_TAG) &&
       !EXERCISE_AUTHORING_TAGS.some((t) => tags.includes(t))
     );
   });
@@ -401,7 +401,7 @@ function extractTitleFromPrecedingCell(
   for (let i = exerciseIndex - 1; i >= 0; i--) {
     const cell = cells[i];
     const tags = cellTags(cell);
-    if (tags.includes(NOTEBOOK_AUTHOR_ONLY_TAG)) {
+    if (tags.includes(QUIZ_CHECK_TAG)) {
       continue;
     }
     if (

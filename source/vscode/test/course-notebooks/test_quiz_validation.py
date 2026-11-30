@@ -278,7 +278,7 @@ def test_keyword_unpacking_explains_the_supported_authoring_form(tmp_path: Path)
 
 
 @pytest.mark.parametrize(
-    "other_role", ["exercise", "hint", "solution", "explanation", "author-only"]
+    "other_role", ["exercise", "hint", "solution", "explanation", "quiz-check"]
 )
 def test_quiz_role_conflicts_are_reported_before_source_errors(
     tmp_path: Path, other_role: str

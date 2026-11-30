@@ -31,7 +31,7 @@ MIME_TYPE = "application/vnd.qdk.learning+json"
 
 # Well-known cell roles in the learning notebook format.
 _CELL_ROLE_TAGS = frozenset(
-    {"exercise", "quiz", "hint", "solution", "explanation", "author-only"}
+    {"exercise", "quiz", "hint", "solution", "explanation", "quiz-check"}
 )
 
 # Match the quiz and option IDs accepted by the VS Code extension host

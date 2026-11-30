@@ -204,7 +204,7 @@ for unit in manifest["units"]:
             if (
                 cell.cell_type == "code"
                 and authoring_tag is None
-                and "author-only" not in tags
+                and "quiz-check" not in tags
             ):
                 current_exercise = None
             counts["sections"] += any(tag.startswith("section:") for tag in tags)

@@ -49,9 +49,8 @@ export async function rematerializeUnitWorkbook(
 }
 
 /**
- * Write a unit's working copy: the authored notebook minus its author-only
- * cells (hints, solutions, explanations), with dedicated quiz-cell source
- * canonicalized to named quiz calls and any saved outputs preserved.
+ * Write a unit's working copy without hints, solutions, explanations, or
+ * quiz checks. Replace quiz definitions with named calls and preserve outputs.
  *
  * If the notebook can't be parsed we fall back to copying it verbatim, so a
  * malformed notebook still leaves the learner with something to work in

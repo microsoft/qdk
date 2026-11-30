@@ -72,7 +72,7 @@ notebook once, without registering individual questions. Convert `<details>`
 questions by hand so their placement, correct answers, and new distractors can
 be reviewed for scientific accuracy.
 
-Run the final `author-only` validation cell to check the saved definitions.
+Run the final `quiz-check` cell to check the saved definitions.
 Validation does not bake outputs. Publishing first-open interaction is a
 separate, explicit step:
 

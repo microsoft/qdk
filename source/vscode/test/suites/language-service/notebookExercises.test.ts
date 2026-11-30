@@ -24,7 +24,7 @@ import {
 const authorCode = {
   id: "author-check",
   cell_type: "code",
-  metadata: { tags: ["author-only"] },
+  metadata: { tags: ["quiz-check"] },
   source: "validate_quizzes()",
   outputs: [{ output_type: "stream", name: "stdout", text: "Validated." }],
 };
@@ -32,11 +32,11 @@ const authorCode = {
 const authorNote = {
   id: "author-note",
   cell_type: "markdown",
-  metadata: { tags: ["author-only"] },
+  metadata: { tags: ["quiz-check"] },
   source: "## Private author heading",
 };
 
-suite("Learning notebook author-only cells", () => {
+suite("Learning notebook quiz-check cells", () => {
   test("are excluded from activities and learner copies without orphaning hints", () => {
     const text = JSON.stringify({
       cells: [

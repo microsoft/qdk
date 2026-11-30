@@ -140,8 +140,8 @@ def test_quiz_notebooks_have_author_validation(course_dir: Path) -> None:
             continue
         last = notebook["cells"][-1]
         tags = last.get("metadata", {}).get("tags", [])
-        assert last["cell_type"] == "code" and "author-only" in tags, (
-            f"{path}: end quiz notebooks with an author-only validation code cell"
+        assert last["cell_type"] == "code" and "quiz-check" in tags, (
+            f"{path}: end quiz notebooks with a quiz-check code cell"
         )
         assert "skip-test" not in tags, f"{path}: author validation must run in CI"
         source = last["source"]

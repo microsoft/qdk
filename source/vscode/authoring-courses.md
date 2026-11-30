@@ -16,11 +16,12 @@ resources/qdk-learning/courses/
     ├── requirements.txt     python requirements for the notebooks
     ├── _course_lib.py       utilities for validating exercises
     ├── _check_env.py        checks the learner's setup against `environment.importChecks`
+    ├── _learning_output.py shared helpers for quizzes
     ├── 00-overview/
     │   ├── _unit.py         unit-specific helpers (mostly exercise registration)
     │   └── overview.ipynb   unit content (author copy)
     └── 01-energy-and-accuracy/
-        ├── _unit.py
+        ├── _unit.py         connects the unit notebook to the quiz helpers
         └── energy_and_accuracy.ipynb
 ```
 
@@ -66,7 +67,7 @@ Each exercise also has associated validation logic to tell a learner whether the
 Progress reflects learner code cells, not just the cells tagged as exercises.
 Each quiz cell contains one question and is one activity, complete after a
 correct checked answer. Running its cell alone does not grant completion.
-Cells tagged `author-only` are not progress activities.
+Cells tagged `quiz-check` are not progress activities.
 
 An exercise code cell is preceded by a markdown cell giving the name of the exercise (as a header) and a brief description of what's to be accomplished.
 The exercise code cell itself is tagged `exercise` using the `Add Cell Tag` functionality in VS Code (or by editing the JSON directly).
@@ -124,12 +125,10 @@ Once the cell runs successfully, the exercise will be considered to be complete.
 ## Quizzes
 
 A quiz is a multiple-choice question the learner answers in the cell output.
-It is a self-check with retryable feedback. Each quiz cell appears once in the
-learning tree with a numbered label, such as "Quiz 6.1", "Quiz 6.2".
-The unit number uses a leading directory number (for example `06-...`) when
-present, otherwise its 1-based position in `course.json`. Quizzes are numbered
-in notebook order.
-Answering saved quiz outputs requires no running kernel.
+Write one `quiz(...)` call in a code cell tagged `quiz`.
+Run the cell in the author notebook to preview what learners see. Select your
+answer and click **Check answer** for feedback. If it's wrong, click **Try
+again** to make another selection.
 
 Import `quiz` in the notebook's setup cell:
 
@@ -137,7 +136,7 @@ Import `quiz` in the notebook's setup cell:
 from _unit import quiz
 ```
 
-Write the full question in a dedicated author notebook code cell tagged `quiz`:
+In the quiz cell:
 
 ```python
 quiz(
@@ -145,47 +144,27 @@ quiz(
     prompt="Which control changes the energy-grid spacing?",
     options=[
         ("bits", "The number of phase bits", True, "It sets how finely the interval is discretized."),
-        ("shots", "The number of shots per bit", False, "More shots stabilize each bit; spacing is untouched."),
-        ("space", "The size of the active space", False, "That changes the Hamiltonian itself."),
+        ("shots", "The number of shots per bit", False, None),
     ],
 )
 ```
 
-The prompt must be a non-blank string. Each option is `(id, text, correct, explanation)`.
-An explanation is shown for the options the learner picked, and for the rest once they answer correctly — a wrong attempt never reveals an option they didn't choose, so there is something left to try again for.
-Write each one as the reason that option is right or wrong rather than as a hint.
-A single-select question needs exactly one correct option, and ids must be unique; anything else raises when the cell runs, so mistakes surface while you're authoring.
+Each choice is `(id, text, correct, explanation)`: use `True` for a correct
+choice, `False` for an incorrect one, and `None` if there's no explanation.
+Use non-blank text for the prompt and for each of the 2 to 8 choices.
+Quiz IDs must be unique within the notebook and choice IDs within the quiz.
+Use short IDs like `grid-spacing`: 1–64 lowercase letters, digits, or hyphens,
+starting with a letter or digit.
 
-For a “Select all that apply” question, pass `multi_select=True`:
+Single-select quizzes require exactly one correct choice. Pass
+`multi_select=True` for "Select all that apply"; the learner must select every
+correct choice and no others. At least one choice must be correct. Options are
+shuffled in a repeatable order by default; pass `shuffle=False` to keep the
+written order.
 
-```python
-quiz(
-    "ancilla-traits",
-    prompt="Which of these are true of the readout ancilla?",
-    options=[
-        ("h-gates", "It receives the H gates and the feedback rotation", True, "That is what puts it in superposition."),
-        ("controls", "It controls the Hamiltonian evolution", True, "The controlled-unitary hangs off this wire."),
-        ("state", "It holds the prepared molecular state", False, "The compute register does that."),
-    ],
-    multi_select=True,
-)
-```
-
-The learner gets checkboxes and must select every correct option and no others.
-At least one option must be correct. There can be just one correct option, or
-every option can be correct.
-
-Options are shuffled, seeded from the quiz id.
-It's natural to write the correct answer first, which would otherwise make "always pick A" a winning strategy across a unit.
-The same quiz ID and option list give a stable order. Pass `shuffle=False` to
-keep the order you wrote, for example when placing "All of the above" last.
-
-Keep each quiz cell limited to one standalone `quiz(...)` call and comments.
-Arguments must be literal data: use strings, lists/tuples, and booleans rather
-than variables, function calls, or computed expressions. Write the first
-argument as a plain single- or double-quoted ID, not a prefixed, escaped,
-triple-quoted, or concatenated string. Whitespace, multiline calls, and comments
-around that ID are supported. Put adjacent questions in separate code cells.
+Start the call with a plain quoted quiz ID. Write the arguments directly as
+literal values, not variables or function calls, so the saved definition can
+be read without executing the cell.
 
 Bind the notebook once in `_unit.py`, after its course-root import preamble:
 
@@ -205,62 +184,14 @@ validate_quizzes = partial(_validate_quizzes, _notebook)
 ```
 
 The helper expects exactly one author notebook next to `_unit.py` and ignores
-`*.workbook.ipynb` copies. The binding covers every question in the notebook;
-adding a question needs no new helper registration.
-
-Materialization extracts only the plain quoted name at the start of the supported
-authoring form, then replaces the definition with a named call such as
-`quiz("grid-spacing")`. It does not interpret the rest of the Python definition,
-execute cells, or bake outputs. Saved outputs are preserved when available;
-missing outputs do not block workbook creation. On execution, the bound helper
-reads the saved author source and displays that question.
-
-Quiz activity identity is the stable notebook cell ID, like an exercise.
-Tree numbering is presentation only; the readable caller still uses the
-authored question ID, independently of the cell's internal ID. Clicking the
-activity opens that cell.
-Its `quiz` tag also lets subsequent code cells find their section heading.
-
-The activity catalog reads tags, stable cell IDs, and the quoted question name
-from source, not saved quiz outputs. Answer
-checking uses the current learner cell's validated MIME payloads, including new
-outputs generated by rerunning the cell. Author definitions remain the maintained
-source; outputs are generated question snapshots.
-
-Successful quiz cells are recorded in the existing workspace progress file.
-Completion requires the cell's single valid question output to be answered
-correctly. Incorrect answers do not grant completion or revoke earlier
-completion. Clearing outputs, running a quiz cell, retrying, or reopening the
-notebook does not clear earned completion. Resetting the unit clears completion
-along with other unit progress.
-
-This is self-paced progress, not a secure assessment: learner-controlled notebook
-payloads supply the answer key. The extension validates their shape and checks
-selected IDs itself, but does not prevent a learner editing those payloads or
-the progress file. Copilot actions still send only bounded identifiers, not
-notebook prose or commands.
-The last checked question/option IDs are saved in an optional `quizAnswers`
-section of the same workspace progress file, separately from completion.
-Reopening the workbook restores those choices, their verdict, and explanations
-using the current question payload. Unchecked selections and unfinished retries
-are not saved. Unknown options, duplicate choices, or selections incompatible
-with single-select mode are not restored.
-
-Replacing/clearing a quiz output (including a rerun) starts a fresh attempt and
-clears its saved answer display without revoking completion. Resetting the unit
-clears both answer state and completion. Restoration never submits another
-answer, grants completion, opens chat, or moves keyboard focus.
-
-Quiz ids and option ids are lowercase letters, digits and hyphens, up to 64 characters.
-An invalid ID fails when you run the cell: those ids are the only thing the renderer's Copilot action sends to the extension, so a shape it can't accept would leave that button doing less than it should.
-
-A question needs text, and so does every option.
-The renderer refuses to draw a payload missing either, so constructing one fails when you run the cell rather than baking cleanly and showing a learner an error.
+`*.workbook.ipynb` copies. This binding covers every quiz in the notebook.
+Learner workbooks keep a call such as `quiz("grid-spacing")` and any saved
+output. Rerunning the cell reads the definition from the saved author notebook.
 
 ### Author validation
 
 Before publishing a quiz notebook, save it and run a final code cell tagged
-`author-only`:
+`quiz-check`:
 
 ```python
 # Save this notebook first: validation reads the saved file, not unsaved edits.
@@ -269,56 +200,24 @@ from _unit import validate_quizzes
 validate_quizzes()
 ```
 
-This reuses the quiz validators to check definitions, unique quiz IDs, option
-counts, correct-answer configuration, one question per cell, plain quoted ID
-spelling, and quiz-cell tags. It also reports
-standalone Python `quiz(...)` calls missing the `quiz` tag. Use that direct call
-form, not aliases or wrapper functions. Question-data errors identify the quiz ID
-from its saved definition and the 1-based notebook cell number. Whole-cell role
-or kind errors and unidentifiable definitions use the cell number alone.
-Cell numbers count all notebook cells, not execution order.
-Success prints a quiz count.
-The check never executes notebook cells, refreshes outputs, or writes the file.
-It does not prove that the educational content is correct.
-
-`author-only` marks notebook-level author tooling or notes. Unlike `hint`,
-`solution`, and `explanation`, it is not associated with an exercise. The cell,
-including any outputs, is removed from learner workbooks and excluded from
-activities. Do not tag learner quiz cells `author-only`.
-
-The content-role tags `exercise`, `quiz`, `hint`, `solution`, `explanation`, and
-`author-only` are mutually exclusive. Modifier tags such as `skip-test` and
-`section:...` may accompany a role. Quiz validation checks conflicting quiz roles
-before parsing definitions; repository notebook tests and the course verifier
-check role conflicts across all cells, including exercises.
-
-`skip-test` skips cell execution in notebook tests, not the structural validation
-of saved quiz definitions by the final author check.
-
-Repository notebook tests require this final validation cell for quiz-bearing
-notebooks and execute it as ordinary author code. Do not tag it `skip-test`.
-Running an individual author quiz cell checks its data, but does not replace
-the notebook-wide validation step.
+This checks the saved definitions and tags across the notebook, without
+executing other cells or writing outputs. The course tests run this cell, so
+don't tag it `skip-test`. It is removed from learner workbooks.
+Use only one content-role tag per cell; for example, don't tag a quiz cell
+`quiz-check` as well as `quiz`.
 
 ### Saved quiz outputs
 
-To publish questions visible before execution, run their cells and save the
-notebook, or use the quiz-baking utility. Validation alone does not create saved
-outputs. Keep output freshness separate from structural validation.
+Run the quiz cells and save the notebook so learners can answer on first open
+without a kernel. The chemistry course also has a
+[quiz-baking utility](./resources/qdk-learning/utils/chemistry-qpe/README.md#self-check-questions)
+that refreshes or checks those outputs without executing notebook cells.
+Validation alone doesn't save outputs.
 
-For the chemistry course, `utils/chemistry-qpe/details_to_quiz.py` does that baking for a whole chapter, and re-bakes it when a question's wording or options change:
-
-```
-python details_to_quiz.py 06-iterative-phase-estimation --check   # report drift, write nothing
-python details_to_quiz.py 06-iterative-phase-estimation           # re-bake what changed
-```
-
-`--check` catches a saved definition edit that never reached the displayed output,
-including a removed question whose old output remains. The utility only refreshes
-quiz outputs; it does not execute the notebook or change author source.
-
-The answers are in the saved cell output, because grading happens in the renderer without a kernel.
-This keeps them out of the cell source the learner reads, which is the same protection the collapsible-answer style gave; it isn't a guarantee against a determined learner opening the `.ipynb`.
+These are self-checks, not secure assessments: the saved output includes the
+answers. A correct answer earns completion. Reopening restores the last checked
+attempt; rerunning or clearing the output clears the attempt but keeps earned
+completion. Reset Unit clears both.
 
 ## Editing a published course
 
@@ -365,7 +264,7 @@ Use `Switch Course` in the tree view to select your new content.
 Progress lives in `qdk-learning.json` at the workspace root: the current position, which activities are complete, the Python environment chosen per course, and whether a course has been picked yet.
 
 When you switch to your course, temporary working copies of all the notebooks will be created (indicated by the `.workbook.ipynb` file extension).
-These copies omit all the exercise hints, solutions, explanations, and `author-only`
+These copies omit all the exercise hints, solutions, explanations, and `quiz-check`
 cells and give the learner a notebook they can edit freely without worrying about
 overwriting anything important.
 If the working copy is already present, it won't be overwritten the next time the course is loaded, so if you based your course on a sample you'd previously run, delete any leftover `*.workbook.ipynb` files first.
