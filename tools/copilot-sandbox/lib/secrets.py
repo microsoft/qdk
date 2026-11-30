@@ -218,7 +218,7 @@ def validate_token_properties(
 def request_and_store_token(store: TokenStore) -> None:
     query = urllib.parse.urlencode(
         {
-            "name": f"QDK sandbox {store.name}",
+            "name": f"QDK sandbox {store.name} {datetime.now():%Y-%m-%d}",
             "expires_in": "7",
             "user_copilot_requests": "read",
         }
