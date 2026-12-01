@@ -25,7 +25,10 @@ import {
   _classicalControls,
   _ellipsis,
   _getQuantumControlYs,
+  _style_gate_text,
 } from "../../dist/ux/circuit-vis/renderer/formatters/gateFormatter.js";
+import { qubitInput } from "../../dist/ux/circuit-vis/renderer/formatters/inputFormatter.js";
+import { text } from "../../dist/ux/circuit-vis/renderer/formatters/formatUtils.js";
 import { GateType } from "../../dist/ux/circuit-vis/renderer/gateRenderData.js";
 import { controlCircleOffset } from "../../dist/ux/circuit-vis/renderer/constants.js";
 import { _opToRenderData } from "../../dist/ux/circuit-vis/renderer/process.js";
@@ -356,4 +359,63 @@ test("_createGate: toggles classically-controlled-group class on presence of cla
     withoutClassical.classList.contains("classically-controlled-group"),
     false,
   );
+});
+
+// ---------------------------------------------------------------------------
+// _style_gate_text & qubitInput — DOM-based styling without innerHTML XSS
+// ---------------------------------------------------------------------------
+
+test("_style_gate_text: styles letters, subscripts, and trailing dagger", () => {
+  const el = text("Rx_0'", 0, 0);
+  _style_gate_text(el);
+
+  assert.equal(el.classList.contains("qs-maintext"), true);
+  const tspans = [...el.querySelectorAll("tspan")];
+  assert.equal(tspans.length, 3);
+  assert.equal(tspans[0].getAttribute("class"), "qs-mathtext");
+  assert.equal(tspans[0].textContent, "Rx");
+  assert.equal(tspans[1].getAttribute("baseline-shift"), "sub");
+  assert.equal(tspans[1].getAttribute("font-size"), "65%");
+  assert.equal(tspans[1].textContent, "0");
+  assert.equal(tspans[2].getAttribute("dx"), "2");
+  assert.equal(tspans[2].textContent, "\u2020");
+});
+
+test("_style_gate_text: leaves non-trailing quotes and digits as plain text", () => {
+  const el = text("a'b2", 0, 0);
+  _style_gate_text(el);
+
+  assert.equal(el.textContent, "a'b2");
+  const tspans = [...el.querySelectorAll("tspan")];
+  assert.deepEqual(
+    tspans.map((t) => t.textContent),
+    ["a", "b"],
+  );
+});
+
+test("_style_gate_text: treats HTML/SVG markup in labels as literal text", () => {
+  const payload = `<img src=x onerror=alert(1)> & <script>alert("xss")</script>`;
+  const el = text(payload, 0, 0);
+  _style_gate_text(el);
+
+  // Only <tspan> elements should be created; no injected <img> or <script> nodes.
+  const children = [...el.querySelectorAll("*")];
+  assert.equal(
+    children.every((node) => node.tagName.toLowerCase() === "tspan"),
+    true,
+  );
+  assert.equal(el.querySelector("img"), null);
+  assert.equal(el.querySelector("script"), null);
+  assert.equal(el.textContent, payload);
+});
+
+test("qubitInput: renders subscript safely as text without innerHTML injection", () => {
+  const payload = `<img src=x onerror=alert(1)>`;
+  const el = qubitInput(40, 0, payload);
+
+  assert.equal(el.querySelector("img"), null);
+  const tspans = [...el.querySelectorAll("tspan")];
+  assert.equal(tspans.length, 2);
+  assert.equal(tspans[0].textContent, "\u03c8");
+  assert.equal(tspans[1].textContent, payload);
 });

@@ -383,31 +383,57 @@ function createLinkElement(href: string, title: string) {
 
 function _style_gate_text(gate: SVGTextElement) {
   if (!use_katex) return;
-  let label = gate.textContent || "";
+  const label = gate.textContent || "";
 
   // In general, use the regular math font
   gate.classList.add("qs-maintext");
 
-  // Wrap any latin or greek letters in tspan with KaTeX_Math font Style the entire Greek + Coptic
-  // block (https://unicodeplus.com/block/0370) Note this deliberately leaves ASCII digits [0-9]
-  // non-italic
-  const italicChars = /[a-zA-Z\u{0370}-\u{03ff}]+/gu;
+  // Build SVG DOM nodes directly rather than assigning `innerHTML` so markup
+  // characters in gate labels or arguments are always rendered as plain text.
+  // - Wrap Latin or Greek+Coptic letters (https://unicodeplus.com/block/0370)
+  //   in a `qs-mathtext` tspan (deliberately leaving ASCII digits [0-9] non-italic).
+  // - Subscript any `_0`, `_1`, etc.
+  // - Replace a trailing `'` with the proper unicode dagger symbol.
+  const tokenPattern = /([a-zA-Z\u{0370}-\u{03ff}]+)|_(\d+)|(')$/gu;
 
-  label = label.replace(italicChars, `<tspan class='qs-mathtext'>$&</tspan>`);
+  gate.textContent = "";
+  let lastIndex = 0;
 
-  // Subscript any `_0`, `_1`, etc. in the label
-  label = label.replace(
-    /_(\d+)/g,
-    `<tspan baseline-shift="sub" font-size="65%">$1</tspan>`,
-  );
+  for (const match of label.matchAll(tokenPattern)) {
+    const matchIndex = match.index ?? 0;
+    if (matchIndex > lastIndex) {
+      gate.appendChild(
+        document.createTextNode(label.slice(lastIndex, matchIndex)),
+      );
+    }
 
-  // Replace a trailing ' with the proper unicode dagger symbol
-  label = label.replace(
-    /'$/,
-    `<tspan dx="2" dy="-3" style="font-size: 0.8em;">${mathChars.dagger}</tspan>`,
-  );
+    if (match[1] !== undefined) {
+      const tspan = createSvgElement("tspan", { class: "qs-mathtext" });
+      tspan.textContent = match[1];
+      gate.appendChild(tspan);
+    } else if (match[2] !== undefined) {
+      const tspan = createSvgElement("tspan", {
+        "baseline-shift": "sub",
+        "font-size": "65%",
+      });
+      tspan.textContent = match[2];
+      gate.appendChild(tspan);
+    } else if (match[3] !== undefined) {
+      const tspan = createSvgElement("tspan", {
+        dx: "2",
+        dy: "-3",
+        style: "font-size: 0.8em;",
+      });
+      tspan.textContent = mathChars.dagger;
+      gate.appendChild(tspan);
+    }
 
-  gate.innerHTML = label;
+    lastIndex = matchIndex + match[0].length;
+  }
+
+  if (lastIndex < label.length) {
+    gate.appendChild(document.createTextNode(label.slice(lastIndex)));
+  }
 }
 
 /**
@@ -970,4 +996,5 @@ export {
   _classicalControls,
   _getQuantumControlYs,
   _ellipsis,
+  _style_gate_text,
 };
