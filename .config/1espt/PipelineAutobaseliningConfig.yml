@@ -37,3 +37,12 @@ pipelines:
           lastModifiedDate: 2026-08-10
         spotbugs:
           lastModifiedDate: 2026-08-10
+  1741:
+    retail:
+      source:
+        eslint:
+          lastModifiedDate: 2026-12-01
+        psscriptanalyzer:
+          lastModifiedDate: 2026-12-01
+        armory:
+          lastModifiedDate: 2026-12-01
