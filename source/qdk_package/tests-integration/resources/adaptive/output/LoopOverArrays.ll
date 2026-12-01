@@ -6,9 +6,9 @@
 define i64 @ENTRYPOINT__main() #0 {
 block_0:
   %var_0 = alloca i64
-  %var_13 = alloca i64
-  %var_21 = alloca i64
-  %var_29 = alloca i64
+  %var_12 = alloca i64
+  %var_19 = alloca i64
+  %var_26 = alloca i64
   call void @__quantum__rt__initialize(ptr null)
   store i64 0, ptr %var_0
   br label %block_1
@@ -17,69 +17,65 @@ block_1:
   %var_2 = icmp slt i64 %var_1, 3
   br i1 %var_2, label %block_2, label %block_3
 block_2:
-  %var_50 = load i64, ptr %var_0
-  %var_51_offset_chk = icmp slt i64 %var_50, 0
-  %var_51_offset = select i1 %var_51_offset_chk, i64 1, i64 0
-  %var_51 = getelementptr [3 x double], ptr @array0, i64 %var_51_offset, i64 %var_50
-  %var_3 = load double, ptr %var_51
+  %var_46 = load i64, ptr %var_0
+  %var_47_offset_chk = icmp slt i64 %var_46, 0
+  %var_47_offset = select i1 %var_47_offset_chk, i64 1, i64 0
+  %var_47 = getelementptr [3 x double], ptr @array0, i64 %var_47_offset, i64 %var_46
+  %var_3 = load double, ptr %var_47
   call void @Rx(double %var_3, ptr inttoptr (i64 0 to ptr))
-  %var_10 = load i64, ptr %var_0
-  %var_11 = add i64 %var_10, 1
-  store i64 %var_11, ptr %var_0
+  %var_10 = add i64 %var_46, 1
+  store i64 %var_10, ptr %var_0
   br label %block_1
 block_3:
-  store i64 0, ptr %var_13
+  store i64 0, ptr %var_12
   br label %block_4
 block_4:
-  %var_14 = load i64, ptr %var_13
-  %var_15 = icmp slt i64 %var_14, 3
-  br i1 %var_15, label %block_5, label %block_6
+  %var_13 = load i64, ptr %var_12
+  %var_14 = icmp slt i64 %var_13, 3
+  br i1 %var_14, label %block_5, label %block_6
 block_5:
-  %var_47 = load i64, ptr %var_13
-  %var_48_offset_chk = icmp slt i64 %var_47, 0
-  %var_48_offset = select i1 %var_48_offset_chk, i64 1, i64 0
-  %var_48 = getelementptr [3 x double], ptr @array1, i64 %var_48_offset, i64 %var_47
-  %var_16 = load double, ptr %var_48
-  call void @Rx(double %var_16, ptr inttoptr (i64 0 to ptr))
-  %var_19 = load i64, ptr %var_13
-  %var_20 = add i64 %var_19, 1
-  store i64 %var_20, ptr %var_13
+  %var_43 = load i64, ptr %var_12
+  %var_44_offset_chk = icmp slt i64 %var_43, 0
+  %var_44_offset = select i1 %var_44_offset_chk, i64 1, i64 0
+  %var_44 = getelementptr [3 x double], ptr @array1, i64 %var_44_offset, i64 %var_43
+  %var_15 = load double, ptr %var_44
+  call void @Rx(double %var_15, ptr inttoptr (i64 0 to ptr))
+  %var_18 = add i64 %var_43, 1
+  store i64 %var_18, ptr %var_12
   br label %block_4
 block_6:
-  store i64 0, ptr %var_21
+  store i64 0, ptr %var_19
   br label %block_7
 block_7:
-  %var_22 = load i64, ptr %var_21
-  %var_23 = icmp slt i64 %var_22, 3
-  br i1 %var_23, label %block_8, label %block_9
+  %var_20 = load i64, ptr %var_19
+  %var_21 = icmp slt i64 %var_20, 3
+  br i1 %var_21, label %block_8, label %block_9
 block_8:
-  %var_44 = load i64, ptr %var_21
-  %var_45_offset_chk = icmp slt i64 %var_44, 0
-  %var_45_offset = select i1 %var_45_offset_chk, i64 1, i64 0
-  %var_45 = getelementptr [3 x double], ptr @array0, i64 %var_45_offset, i64 %var_44
-  %var_24 = load double, ptr %var_45
-  call void @Rx(double %var_24, ptr inttoptr (i64 0 to ptr))
-  %var_27 = load i64, ptr %var_21
-  %var_28 = add i64 %var_27, 1
-  store i64 %var_28, ptr %var_21
+  %var_40 = load i64, ptr %var_19
+  %var_41_offset_chk = icmp slt i64 %var_40, 0
+  %var_41_offset = select i1 %var_41_offset_chk, i64 1, i64 0
+  %var_41 = getelementptr [3 x double], ptr @array0, i64 %var_41_offset, i64 %var_40
+  %var_22 = load double, ptr %var_41
+  call void @Rx(double %var_22, ptr inttoptr (i64 0 to ptr))
+  %var_25 = add i64 %var_40, 1
+  store i64 %var_25, ptr %var_19
   br label %block_7
 block_9:
-  store i64 0, ptr %var_29
+  store i64 0, ptr %var_26
   br label %block_10
 block_10:
-  %var_30 = load i64, ptr %var_29
-  %var_31 = icmp slt i64 %var_30, 1
-  br i1 %var_31, label %block_11, label %block_12
+  %var_27 = load i64, ptr %var_26
+  %var_28 = icmp slt i64 %var_27, 1
+  br i1 %var_28, label %block_11, label %block_12
 block_11:
-  %var_41 = load i64, ptr %var_29
-  %var_42_offset_chk = icmp slt i64 %var_41, 0
-  %var_42_offset = select i1 %var_42_offset_chk, i64 1, i64 0
-  %var_42 = getelementptr [1 x double], ptr @array2, i64 %var_42_offset, i64 %var_41
-  %var_32 = load double, ptr %var_42
-  call void @Rx(double %var_32, ptr inttoptr (i64 0 to ptr))
-  %var_35 = load i64, ptr %var_29
-  %var_36 = add i64 %var_35, 1
-  store i64 %var_36, ptr %var_29
+  %var_37 = load i64, ptr %var_26
+  %var_38_offset_chk = icmp slt i64 %var_37, 0
+  %var_38_offset = select i1 %var_38_offset_chk, i64 1, i64 0
+  %var_38 = getelementptr [1 x double], ptr @array2, i64 %var_38_offset, i64 %var_37
+  %var_29 = load double, ptr %var_38
+  call void @Rx(double %var_29, ptr inttoptr (i64 0 to ptr))
+  %var_32 = add i64 %var_37, 1
+  store i64 %var_32, ptr %var_26
   br label %block_10
 block_12:
   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
