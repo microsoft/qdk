@@ -153,8 +153,9 @@ body[data-vscode-theme-kind="vscode-high-contrast-light"] {
   --qdk-majorana-tetron: #297071;
   --qdk-majorana-bridge: #7d97a8;
   --qdk-majorana-mzm: #c65d00;
-  --qdk-majorana-routing: #ecebe9;
-  --qdk-majorana-routing-block: #e3e3e0;
+  --qdk-majorana-routing: #d4d3d0;
+  --qdk-majorana-routing-block: #c8c7c4;
+  --qdk-majorana-routing-stroke: #858585;
   --qdk-majorana-label: var(--qdk-host-foreground);
   --qdk-majorana-label-halo: var(--qdk-host-background);
   /* Active operations */
@@ -262,10 +263,11 @@ body[data-vscode-theme-kind="vscode-high-contrast"] {
   --qdk-majorana-border: #454142;
   /* Tetrons view: physical components */
   --qdk-majorana-tetron: #49c5b1;
-  --qdk-majorana-bridge: #8fa9ba;
+  --qdk-majorana-bridge: #5f7a8c;
   --qdk-majorana-mzm: #ffa94d;
-  --qdk-majorana-routing: #333132;
-  --qdk-majorana-routing-block: #454142;
+  --qdk-majorana-routing: #3d3a3b;
+  --qdk-majorana-routing-block: #4a4647;
+  --qdk-majorana-routing-stroke: #757172;
   --qdk-majorana-label: var(--qdk-host-foreground);
   --qdk-majorana-label-halo: var(--qdk-host-background);
   /* Active operations */

@@ -295,6 +295,8 @@
 
 .qs-majorana-routing-obstacle {
   fill: var(--qdk-majorana-routing);
+  stroke: var(--qdk-majorana-routing-stroke);
+  stroke-width: 1;
 }
 
 .qs-majorana-routing-obstacle-block {
