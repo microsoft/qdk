@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 import { MAJORANA_GEOMETRY, type LineGeometry } from "./layout.js";
-import type { OperationProjection } from "./operations.js";
 import { MZM_IDS } from "./types.js";
 import type { MajoranaViewProps } from "./app.js";
 
@@ -14,7 +13,7 @@ export function Tetrons({
 }: MajoranaViewProps) {
   return (
     <g class="qs-majorana-tetrons" data-view="Tetrons">
-      <g class="qs-majorana-topology" aria-label="Majorana device topology">
+      <g class="qs-majorana-topology">
         {layout.routingObstacles.map((obstacle) => (
           <rect
             key={obstacle.id}
@@ -32,8 +31,6 @@ export function Tetrons({
             data-majorana-id={`q${tetron.qubitId}`}
             data-center-x={tetron.center.x}
             data-center-y={tetron.center.y}
-            aria-label={`Qubit ${tetron.qubitId} tetron`}
-            role="group"
           >
             <TopologyLine
               geometry={tetron.upperRail}
@@ -50,12 +47,7 @@ export function Tetrons({
           </g>
         ))}
         {[...layout.linearIslands.values()].map((island) => (
-          <g
-            key={island.id}
-            data-majorana-id={island.id}
-            aria-label={`Linear island between qubits ${island.upperQubitId} and ${island.lowerQubitId}`}
-            role="group"
-          >
+          <g key={island.id} data-majorana-id={island.id}>
             <line
               class="qs-majorana-island"
               x1={island.start.x}
@@ -78,7 +70,7 @@ export function Tetrons({
           </g>
         ))}
       </g>
-      <g class="qs-majorana-mzms" aria-label="Majorana zero modes">
+      <g class="qs-majorana-mzms">
         {layout.tetrons.flatMap((tetron) =>
           MZM_IDS.map((mzmId) => {
             const anchor = tetron.mzmAnchors[mzmId];
@@ -88,8 +80,6 @@ export function Tetrons({
                 key={id}
                 class="qs-majorana-mzm"
                 data-majorana-id={id}
-                aria-label={`Qubit ${tetron.qubitId}, gamma ${mzmId}`}
-                role="group"
                 cx={anchor.x}
                 cy={anchor.y}
                 r="7"
@@ -131,12 +121,7 @@ export function Tetrons({
         class={`qs-majorana-operation-layer qs-majorana-operation-layer-${transitionPhase}`}
       >
         {operations.map((operation, index) => (
-          <g
-            key={`${operation.name}-${index}`}
-            class="qs-majorana-operation"
-            aria-label={operationLabel(operation)}
-            role="group"
-          >
+          <g key={`${operation.name}-${index}`} class="qs-majorana-operation">
             <path
               class={`qs-majorana-loop ${
                 operation.stroke === "dotted" ? "qs-majorana-loop-dotted" : ""
@@ -169,12 +154,4 @@ function TopologyLine({
       y2={geometry.end.y}
     />
   );
-}
-
-function operationLabel(operation: OperationProjection): string {
-  const targets = operation.overlays
-    .map(({ qubitId }) => `Q${qubitId}`)
-    .join(" and ");
-  const pulse = operation.stroke === "dotted" ? ", dotted T-pulse loop" : "";
-  return `${operation.name} on ${targets}${pulse}`;
 }
