@@ -50,24 +50,12 @@ export const activate: ActivationFunction = (context: RendererContext) => {
       return false;
     }
 
-    // Built here, but from payload values, so this is where a quiz id that
-    // would not survive the host's check is dropped. Sending the action
-    // without it still opens chat; sending it whole would be ignored.
-    const fallback: RendererToExtensionMessage | undefined =
-      message.type === "qdk-learning/action"
-        ? {
-            type: "qdk-learning/action",
-            rendererId: RENDERER_ID,
-            actionId: message.actionId,
-          }
-        : undefined;
-    const safe = isRendererToExtensionMessage(message) ? message : fallback;
-    if (!safe) {
+    if (!isRendererToExtensionMessage(message)) {
       console.warn("QDK Learning: discarding an invalid quiz message.");
       return false;
     }
 
-    void context.postMessage(safe);
+    void context.postMessage(message);
     return true;
   };
 

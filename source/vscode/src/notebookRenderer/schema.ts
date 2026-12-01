@@ -52,15 +52,13 @@ export type LearningPayload = MultipleChoicePayload;
  */
 export const COPILOT_ACTION_IDS = ["why-wrong"] as const;
 
-export type CopilotActionId = (typeof COPILOT_ACTION_IDS)[number];
+type CopilotActionId = (typeof COPILOT_ACTION_IDS)[number];
 
 type RendererActionMessage = {
   type: "qdk-learning/action";
   rendererId: typeof RENDERER_ID;
   actionId: CopilotActionId;
-  quizId?: string;
-  /** Ids of the options the learner had selected when they asked. */
-  optionIds?: string[];
+  quizId: string;
 };
 
 type QuizAnsweredMessage = {
@@ -102,19 +100,11 @@ export type RendererToExtensionMessage =
   | QuizRetryMessage
   | QuizStateRequest;
 
-/**
- * The shape every id crossing the bridge must have.
- *
- * A budget, not a guarantee. Hyphens are word separators, so a 64-character id
- * can still read as a short sentence — the pattern removes punctuation,
- * newlines and length, not meaning. What actually limits an attacker is that
- * the extension owns every word around these ids; see `buildQuery` in
- * `notebookRendererMessaging.ts`, and keep any new template as narrow.
- */
+/** The shape every ID crossing the bridge must have. */
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /**
- * Caps how much attacker-controlled text one action can carry, and so how many
+ * Caps how many choices an answer can carry, and so how many
  * options a question may have — the emitter refuses more, so the limit lands on
  * the author. Keep in step with `_MAX_OPTIONS` in `_learning_output.py`.
  */
@@ -146,15 +136,11 @@ export function isRendererToExtensionMessage(
     return isLearningId(x.quizId) && isLearningId(x.requestId);
   }
 
-  if (x.type !== "qdk-learning/action" || !isCopilotActionId(x.actionId)) {
-    return false;
-  }
-
-  if (x.quizId !== undefined && !isLearningId(x.quizId)) {
-    return false;
-  }
-
-  return x.optionIds === undefined || isQuizOptionIds(x.optionIds);
+  return (
+    x.type === "qdk-learning/action" &&
+    isCopilotActionId(x.actionId) &&
+    isLearningId(x.quizId)
+  );
 }
 
 export function isQuizAnswerState(value: unknown): value is QuizAnswerState {

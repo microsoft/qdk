@@ -168,21 +168,16 @@ export function renderMultipleChoice(
   // Built once, not per grading: a learner can cycle Check/Try again any number
   // of times, and creating a fresh button each time would retain a detached
   // node and its listener for the life of the output.
-  //
-  // Held across gradings so the action can name what was picked. The button
-  // is only shown after a wrong answer, so this is always the graded set.
-  let gradedSelection: string[] = [];
   const whyWrongButton = createActionButton("Why is that wrong?");
   const onWhyWrong = () => {
-    // Ids only. The question and the option text are notebook content, and
-    // prose from a notebook must not reach a prompt — but an id names the
-    // same thing precisely enough for the agent to look it up.
+    if (!isLearningId(payload.payloadId)) {
+      return;
+    }
     const posted = context.postMessage({
       type: "qdk-learning/action",
       rendererId: RENDERER_ID,
       actionId: "why-wrong",
       quizId: payload.payloadId,
-      optionIds: gradedSelection,
     });
 
     if (!posted) {
@@ -245,7 +240,10 @@ export function renderMultipleChoice(
       controls.hidden = true;
     } else {
       controls.replaceChildren(tryAgainButton);
-      showWhyWrongAction(selectedIds);
+      if (isLearningId(payload.payloadId)) {
+        actionList.hidden = false;
+        actionList.replaceChildren(whyWrongButton);
+      }
     }
 
     if (submit && isLearningId(payload.payloadId)) {
@@ -344,12 +342,6 @@ export function renderMultipleChoice(
     for (const view of optionViews) {
       view.label.dataset.selected = view.input.checked ? "true" : "false";
     }
-  }
-
-  function showWhyWrongAction(selectedIds: Set<string>): void {
-    gradedSelection = [...selectedIds];
-    actionList.hidden = false;
-    actionList.replaceChildren(whyWrongButton);
   }
 
   return {

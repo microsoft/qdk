@@ -221,6 +221,10 @@ outputs hides the card without clearing the attempt or completion. **Try again**
 clears the checked attempt; **Reset Unit** clears attempts and earned completion
 for the entire unit.
 
+**Why is that wrong?** opens Learning chat. Copilot reads the selected quiz
+and its checked choices through the Learning tools, without getting the answer
+key for choices the learner hasn't picked.
+
 ## Editing a published course
 
 Progress is tracked per cell, using the notebook's nbformat cell IDs.

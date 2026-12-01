@@ -110,9 +110,13 @@ export class LearningTools {
    * Returns `{ initialized: false }` when the workspace is not yet set up,
    * so the caller can decide whether to prompt for initialization.
    */
-  async getState(): Promise<
+  async getState(includeQuiz = false): Promise<
     | { initialized: false; error?: string }
-    | ({ initialized: true; courseSelected: boolean } & StateSnapshot)
+    | ({
+        initialized: true;
+        courseSelected: boolean;
+        quiz?: Awaited<ReturnType<LearningService["getQuizHelpContext"]>>;
+      } & StateSnapshot)
   > {
     if (!this.service.initialized) {
       const progressError = this.service.progressLoadingError;
@@ -125,10 +129,14 @@ export class LearningTools {
       }
       await this.ensureInitialized();
     }
+    const state = this.serializeState(true);
+    const cell = includeQuiz ? this.selectedNotebookCell() : undefined;
+    const quiz = cell ? await this.service.getQuizHelpContext(cell) : undefined;
     return {
       initialized: true,
       courseSelected: this.service.hasUserSelectedCourse(),
-      state: this.serializeState(true), // match user experience
+      state,
+      ...(quiz ? { quiz } : {}),
     };
   }
 
@@ -435,22 +443,25 @@ export class LearningTools {
    * rather than from the service's stored position.
    */
   private notebookLearningState(): LearningState | undefined {
-    const editor = vscode.window.activeNotebookEditor;
-    const selection = editor?.selections[0];
-    if (!selection || !editor) {
-      return undefined;
-    }
-
-    const cell = editor.notebook.cellAt(selection.start);
-    const cellId = cell.metadata?.id;
-    if (typeof cellId !== "string") {
+    const cell = this.selectedNotebookCell();
+    const cellId = cell?.metadata?.id;
+    if (!cell || typeof cellId !== "string") {
       return undefined;
     }
 
     return this.service.getLearningStateForCell(
       cellId,
       cell.document.getText(),
-      editor.notebook.uri,
+      cell.notebook.uri,
     );
+  }
+
+  private selectedNotebookCell(): vscode.NotebookCell | undefined {
+    const editor = vscode.window.activeNotebookEditor;
+    const selection = editor?.selections[0];
+    if (!editor || !selection || selection.start >= editor.notebook.cellCount) {
+      return undefined;
+    }
+    return editor.notebook.cellAt(selection.start);
   }
 }

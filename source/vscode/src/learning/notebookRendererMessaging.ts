@@ -3,10 +3,7 @@
 
 import { log } from "qsharp-lang";
 import * as vscode from "vscode";
-import type {
-  CopilotActionId,
-  QuizStateMessage,
-} from "../notebookRenderer/schema.js";
+import type { QuizStateMessage } from "../notebookRenderer/schema.js";
 import {
   isRendererToExtensionMessage,
   RENDERER_ID,
@@ -95,55 +92,32 @@ export function registerNotebookRendererMessaging(
           return;
         }
 
-        await openChat(
-          buildQuery(message.actionId, message.quizId, message.optionIds),
+        const editor = event.editor;
+        if (vscode.window.activeNotebookEditor !== editor) {
+          log.debug("Learning: ignoring quiz help from an inactive editor.");
+          return;
+        }
+        const cell = service.getWorkbookQuizCell(
+          editor.notebook,
+          message.quizId,
         );
+        if (!cell) {
+          return;
+        }
+        // Output focus and notebook selection need not arrive together.
+        // Match Hint and Explain's current-cell lookup without reopening a tab.
+        if (editor.selection.start !== cell.index) {
+          editor.selection = new vscode.NotebookRange(
+            cell.index,
+            cell.index + 1,
+          );
+        }
+        await vscode.commands.executeCommand("workbench.action.chat.open", {
+          query: "/qdk-learning Why is that wrong?",
+        });
       } catch (e) {
         log.error(`Learning: renderer message "${message.type}" failed`, e);
       }
     }),
   );
-}
-
-/**
- * Prompt templates, owned by the extension.
- *
- * Short on purpose, like the queries the cell status bar sends: the
- * `qdk-learning-*` tools already report the learner's position, progress and
- * code, so a longer prompt would restate what the agent can look up.
- *
- * The learner reads this in the chat box, so it is worded as a question they
- * might have asked rather than as instructions to a tool. Only ids are
- * interpolated, and only in the shape `ID_PATTERN` allows, which is what stops
- * a notebook scripting the chat panel. Asking the agent to find the question
- * is necessary because no learning tool returns quiz content. Keep any new
- * template this narrow.
- */
-function buildQuery(
-  actionId: CopilotActionId,
-  quizId?: string,
-  optionIds?: string[],
-): string {
-  switch (actionId) {
-    case "why-wrong": {
-      if (!quizId) {
-        return `/qdk-learning I got this question wrong. Why?`;
-      }
-
-      const picked = optionIds?.length
-        ? ` I picked ${optionIds.map((id) => `"${id}"`).join(" and ")}.`
-        : "";
-      return (
-        `/qdk-learning I got the quiz "${quizId}" in this notebook wrong.${picked}` +
-        ` Can you find that question and explain why?`
-      );
-    }
-  }
-}
-
-async function openChat(query: string): Promise<void> {
-  await vscode.commands.executeCommand("workbench.action.chat.open", {
-    query,
-    isPartialQuery: false,
-  });
 }

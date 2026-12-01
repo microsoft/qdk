@@ -39,6 +39,7 @@ import {
   LEARNING_WORKSPACE_RELATIVE_PATH,
 } from "./constants.js";
 import { ensureParentDir, uriExists } from "./fsUtils.js";
+import { quizHelpContext } from "./quizHelp.js";
 import type {
   ActionGroup,
   ActivityContent,
@@ -541,22 +542,63 @@ export class LearningService {
     quizId: string,
   ): Promise<string[] | undefined> {
     const matched = this.resolveWorkbookQuiz(workbook, quizId);
-    if (!matched) {
+    return matched
+      ? this.readSavedQuizAnswer(matched.location, matched.question)
+      : undefined;
+  }
+
+  /** Get chat context for the selected learner cell, without updating progress. */
+  async getQuizHelpContext(cell: vscode.NotebookCell) {
+    const workbook = cell.notebook;
+    const resolved = this.resolveWorkbookLocation(workbook.uri);
+    const activity = resolved?.unit.activities.find(
+      (entry) => entry.type === "quiz" && entry.id === cell.metadata.id,
+    );
+    if (!resolved || !activity) {
       return undefined;
     }
+    const question = this.readQuizCellOutput(cell);
+    if (!question) {
+      return undefined;
+    }
+    const version = workbook.version;
+    const optionIds = await this.readSavedQuizAnswer(
+      {
+        courseId: resolved.course.id,
+        unitId: resolved.unit.id,
+        activityId: activity.id,
+      },
+      question,
+    );
+    return optionIds && workbook.version === version && !workbook.isClosed
+      ? quizHelpContext(question, optionIds)
+      : undefined;
+  }
+
+  getWorkbookQuizCell(
+    workbook: vscode.NotebookDocument,
+    quizId: string,
+  ): vscode.NotebookCell | undefined {
+    return this.resolveWorkbookQuiz(workbook, quizId)?.cell;
+  }
+
+  private async readSavedQuizAnswer(
+    location: ActivityLocation,
+    question: MultipleChoicePayload,
+  ): Promise<string[] | undefined> {
     const ws = this.requireWorkspace();
-    const key = this.completionKey(matched.location);
+    const key = this.completionKey(location);
     const saved = ws.progressData.quizAnswers?.[key];
     if (saved === undefined) {
       return undefined;
     }
     if (
       !isQuizAnswerState(saved) ||
-      saved.quizId !== quizId ||
-      !canRestoreQuizAnswer(matched.question, saved.optionIds)
+      saved.quizId !== question.payloadId ||
+      !canRestoreQuizAnswer(question, saved.optionIds)
     ) {
       log.warn(
-        `Learning: ignoring an incompatible saved answer for quiz "${quizId}".`,
+        `Learning: ignoring an incompatible saved answer for quiz "${question.payloadId}".`,
       );
       return undefined;
     }
@@ -565,7 +607,7 @@ export class LearningService {
       (await this.pendingQuizFingerprints.get(saved));
     if (
       fingerprint === undefined ||
-      fingerprint !== (await quizQuestionFingerprint(matched.question)) ||
+      fingerprint !== (await quizQuestionFingerprint(question)) ||
       ws.progressData.quizAnswers?.[key] !== saved
     ) {
       return undefined;
@@ -594,7 +636,11 @@ export class LearningService {
     workbook: vscode.NotebookDocument,
     quizId: string,
   ):
-    | { location: ActivityLocation; question: MultipleChoicePayload }
+    | {
+        location: ActivityLocation;
+        question: MultipleChoicePayload;
+        cell: vscode.NotebookCell;
+      }
     | undefined {
     const resolved = this.workspace
       ? this.resolveWorkbookLocation(workbook.uri)
@@ -608,7 +654,8 @@ export class LearningService {
     const { course, unit } = resolved;
     let matched:
       | {
-          cellId: string;
+          cell: vscode.NotebookCell;
+          activityId: string;
           question: MultipleChoicePayload;
         }
       | undefined;
@@ -619,35 +666,7 @@ export class LearningService {
       if (!activity) {
         continue;
       }
-      let question: MultipleChoicePayload | undefined;
-      try {
-        for (const output of cell.outputs) {
-          for (const item of output.items) {
-            if (item.mime !== MIME_TYPE) {
-              continue;
-            }
-            const payload = parseLearningPayload(
-              JSON.parse(new TextDecoder().decode(item.data)),
-            );
-            if (
-              !isLearningId(payload.payloadId) ||
-              question !== undefined ||
-              payload.options.length < 2 ||
-              !isQuizOptionIds(payload.options.map((option) => option.id))
-            ) {
-              throw new Error(
-                "expected one quiz output with valid question and option IDs",
-              );
-            }
-            question = payload;
-          }
-        }
-      } catch (error) {
-        log.warn(
-          `Learning: ignoring malformed quiz outputs in "${activity.id}": ${String(error)}`,
-        );
-        continue;
-      }
+      const question = this.readQuizCellOutput(cell);
       if (!question || question.payloadId !== quizId) {
         continue;
       }
@@ -657,7 +676,7 @@ export class LearningService {
         );
         return undefined;
       }
-      matched = { cellId: activity.id, question };
+      matched = { cell, activityId: activity.id, question };
     }
     if (!matched) {
       log.warn(
@@ -665,13 +684,48 @@ export class LearningService {
       );
       return undefined;
     }
-    const { cellId, question } = matched;
+    const { activityId, cell, question } = matched;
     const location: ActivityLocation = {
       courseId: course.id,
       unitId: unit.id,
-      activityId: cellId,
+      activityId,
     };
-    return { location, question };
+    return { location, question, cell };
+  }
+
+  private readQuizCellOutput(
+    cell: vscode.NotebookCell,
+  ): MultipleChoicePayload | undefined {
+    let question: MultipleChoicePayload | undefined;
+    try {
+      for (const output of cell.outputs) {
+        for (const item of output.items) {
+          if (item.mime !== MIME_TYPE) {
+            continue;
+          }
+          const payload = parseLearningPayload(
+            JSON.parse(new TextDecoder().decode(item.data)),
+          );
+          if (
+            !isLearningId(payload.payloadId) ||
+            question !== undefined ||
+            payload.options.length < 2 ||
+            !isQuizOptionIds(payload.options.map((option) => option.id))
+          ) {
+            throw new Error(
+              "expected one quiz output with valid question and option IDs",
+            );
+          }
+          question = payload;
+        }
+      }
+    } catch (error) {
+      log.warn(
+        `Learning: ignoring malformed quiz outputs in cell ${cell.index + 1}: ${String(error)}`,
+      );
+      return undefined;
+    }
+    return question;
   }
 
   /**

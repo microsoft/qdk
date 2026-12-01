@@ -8,6 +8,7 @@ import {
   parseNotebookActivities,
   stripAuthoringCells,
 } from "../../../src/learning/notebookExercises.js";
+import { quizHelpContext } from "../../../src/learning/quizHelp.js";
 import { rematerializeUnitWorkbook } from "../../../src/learning/python/materialization.js";
 import {
   canRestoreQuizAnswer,
@@ -343,6 +344,73 @@ suite("Learning notebook quiz activities", () => {
     assert.isFalse(
       isRendererToExtensionMessage({ ...message, quizId: "not an id" }),
     );
+  });
+
+  test("require a named quiz for the help action", () => {
+    const message = {
+      type: "qdk-learning/action",
+      rendererId: RENDERER_ID,
+      actionId: "why-wrong",
+      quizId: "first-question",
+    };
+    assert.isTrue(isRendererToExtensionMessage(message));
+    assert.isFalse(
+      isRendererToExtensionMessage({ ...message, quizId: undefined }),
+    );
+    assert.isFalse(
+      isRendererToExtensionMessage({ ...message, quizId: "not an id" }),
+    );
+  });
+
+  test("quiz help exposes feedback only for checked choices", () => {
+    const question = {
+      ...quiz,
+      options: [
+        { ...quiz.options[0], explanation: "The answer key" },
+        { ...quiz.options[1], explanation: "This choice does not apply" },
+      ],
+    };
+    assert.deepEqual(quizHelpContext(question, ["wrong"]), {
+      question: quiz.prompt,
+      multiSelect: false,
+      correct: false,
+      choices: [
+        { text: "Right", checked: false },
+        {
+          text: "Wrong",
+          checked: true,
+          correct: false,
+          explanation: "This choice does not apply",
+        },
+      ],
+    });
+  });
+
+  test("quiz help distinguishes a partial select-all answer without exposing the missing choice", () => {
+    const question = {
+      ...quiz,
+      multiSelect: true,
+      prompt: "q".repeat(1500),
+      options: [
+        { ...quiz.options[0], explanation: "e".repeat(1000) },
+        quiz.options[1],
+        { id: "another", text: "Another", correct: true },
+      ],
+    };
+    const context = quizHelpContext(question, ["right"]);
+    assert.lengthOf(context.question, 1000);
+    assert.isTrue(context.multiSelect);
+    assert.isFalse(context.correct);
+    assert.deepEqual(context.choices, [
+      {
+        text: "Right",
+        checked: true,
+        correct: true,
+        explanation: "e".repeat(500),
+      },
+      { text: "Wrong", checked: false },
+      { text: "Another", checked: false },
+    ]);
   });
 
   test("reject malformed saved grading data before it enters the catalog", () => {
