@@ -139,6 +139,9 @@
   /* Default style for arg-button (gate argument text) */
   .gate text.arg-button {
     fill: var(--qdk-circuit-unitary-args-text);
+  }
+
+  .arg-button {
     text-decoration: none;
     cursor: default;
     pointer-events: none;
