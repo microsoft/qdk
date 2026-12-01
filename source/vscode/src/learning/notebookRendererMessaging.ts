@@ -29,24 +29,6 @@ export function registerNotebookRendererMessaging(
   const messaging = vscode.notebooks.createRendererMessaging(RENDERER_ID);
 
   context.subscriptions.push(
-    vscode.workspace.onDidChangeNotebookDocument((event) => {
-      if (!service.isCourseWorkbook(event.notebook.uri)) {
-        return;
-      }
-      for (const change of event.cellChanges) {
-        const cellId = change.cell.metadata?.id;
-        if (change.outputs !== undefined && typeof cellId === "string") {
-          void service
-            .clearQuizAnswer(event.notebook.uri, cellId)
-            .catch((error) => {
-              log.error(
-                "Learning: failed to clear a replaced quiz answer.",
-                error,
-              );
-            });
-        }
-      }
-    }),
     messaging.onDidReceiveMessage(async (event) => {
       const message: unknown = event.message;
       if (!isRendererToExtensionMessage(message)) {
@@ -103,7 +85,7 @@ export function registerNotebookRendererMessaging(
               rendererId: RENDERER_ID,
               quizId: message.quizId,
               requestId: message.requestId,
-              optionIds: service.getQuizAnswer(
+              optionIds: await service.getQuizAnswer(
                 event.editor.notebook,
                 message.quizId,
               ),

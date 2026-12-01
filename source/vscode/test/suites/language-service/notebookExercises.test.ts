@@ -17,6 +17,7 @@ import {
   isRendererToExtensionMessage,
   MIME_TYPE,
   parseLearningPayload,
+  quizQuestionFingerprint,
   RENDERER_ID,
   type MultipleChoicePayload,
 } from "../../../src/notebookRenderer/schema.js";
@@ -375,6 +376,42 @@ suite("Learning notebook quiz activities", () => {
     assert.isFalse(
       isQuizAnswerState({ quizId: "first-question", optionIds: "wrong" }),
     );
+  });
+
+  test("equivalent saved and regenerated quiz outputs match for restoration", async () => {
+    const regenerated = parseLearningPayload({
+      options: quiz.options.map(({ id, text, correct }) => ({
+        correct,
+        text,
+        id,
+      })),
+      prompt: quiz.prompt,
+      kind: quiz.kind,
+      schemaVersion: quiz.schemaVersion,
+      payloadId: quiz.payloadId,
+      multiSelect: false,
+    });
+    assert.equal(
+      await quizQuestionFingerprint(regenerated),
+      await quizQuestionFingerprint(quiz),
+    );
+  });
+
+  test("changed quiz text or grading no longer matches even with the same IDs", async () => {
+    const original = await quizQuestionFingerprint(quiz);
+    for (const changed of [
+      { ...quiz, prompt: "Which choice is incorrect?" },
+      {
+        ...quiz,
+        options: quiz.options.map((option) => ({
+          ...option,
+          correct: !option.correct,
+        })),
+      },
+    ]) {
+      assert.isTrue(canRestoreQuizAnswer(changed, ["right"]));
+      assert.notEqual(await quizQuestionFingerprint(changed), original);
+    }
   });
 
   test("bound and correlate answer-state request/response messages", () => {

@@ -15,6 +15,7 @@ import {
   isRecord,
   MIME_TYPE,
   parseLearningPayload,
+  quizQuestionFingerprint,
   type MultipleChoicePayload,
 } from "../notebookRenderer/schema.js";
 import { ProgramRunStatus, runProgram } from "../run.js";
@@ -59,6 +60,7 @@ import type {
   PrimaryAction,
   ProgressFileData,
   RunResult,
+  SavedQuizAnswer,
   SolutionCheckResult,
   TelemetrySource,
   UnitProgress,
@@ -147,6 +149,10 @@ export class LearningService {
   private _jupyterEnvSubscription: vscode.Disposable | undefined;
   private _writingProgress = false;
   private _writeQueue: Promise<void> = Promise.resolve();
+  private readonly pendingQuizFingerprints = new WeakMap<
+    SavedQuizAnswer,
+    Promise<string>
+  >();
   private _initPromise: Promise<boolean> | undefined;
   /** Whether {@link _initPromise} was started with `createIfMissing`. */
   private _initCreates = false;
@@ -499,10 +505,8 @@ export class LearningService {
     }
     const ws = this.requireWorkspace();
     ws.progressData.quizAnswers ??= {};
-    ws.progressData.quizAnswers[this.completionKey(location)] = {
-      quizId,
-      optionIds: [...optionIds],
-    };
+    const saved: SavedQuizAnswer = { quizId, optionIds: [...optionIds] };
+    ws.progressData.quizAnswers[this.completionKey(location)] = saved;
     const correct = isCorrectQuizAnswer(question.options, optionIds);
     if (correct && !this.isComplete(location)) {
       this.markComplete(location);
@@ -517,24 +521,32 @@ export class LearningService {
     ) {
       ws.progressData.position = location;
     }
+    // A retry can delete this record while hashing. Fill it in without
+    // reinserting it after the await.
+    const fingerprint = quizQuestionFingerprint(question);
+    this.pendingQuizFingerprints.set(saved, fingerprint);
+    try {
+      saved.questionFingerprint = await fingerprint;
+    } finally {
+      this.pendingQuizFingerprints.delete(saved);
+    }
     await this.saveProgress();
     this._onDidChangeState.fire(this.getState());
     return correct;
   }
 
   /** Read compatible checked choices without grading again for completion. */
-  getQuizAnswer(
+  async getQuizAnswer(
     workbook: vscode.NotebookDocument,
     quizId: string,
-  ): string[] | undefined {
+  ): Promise<string[] | undefined> {
     const matched = this.resolveWorkbookQuiz(workbook, quizId);
     if (!matched) {
       return undefined;
     }
-    const saved =
-      this.requireWorkspace().progressData.quizAnswers?.[
-        this.completionKey(matched.location)
-      ];
+    const ws = this.requireWorkspace();
+    const key = this.completionKey(matched.location);
+    const saved = ws.progressData.quizAnswers?.[key];
     if (saved === undefined) {
       return undefined;
     }
@@ -548,6 +560,16 @@ export class LearningService {
       );
       return undefined;
     }
+    const fingerprint =
+      saved.questionFingerprint ??
+      (await this.pendingQuizFingerprints.get(saved));
+    if (
+      fingerprint === undefined ||
+      fingerprint !== (await quizQuestionFingerprint(matched.question)) ||
+      ws.progressData.quizAnswers?.[key] !== saved
+    ) {
+      return undefined;
+    }
     return [...saved.optionIds];
   }
 
@@ -557,33 +579,11 @@ export class LearningService {
     quizId: string,
   ): Promise<void> {
     const matched = this.resolveWorkbookQuiz(workbook, quizId);
-    if (matched) {
-      await this.clearQuizAnswerAt(matched.location);
-    }
-  }
-
-  /** Output replacement starts a fresh attempt, but does not revoke completion. */
-  async clearQuizAnswer(workbook: vscode.Uri, cellId: string): Promise<void> {
-    const resolved = this.workspace
-      ? this.resolveWorkbookLocation(workbook)
-      : undefined;
-    if (
-      !resolved?.unit.activities.some(
-        (activity) => activity.type === "quiz" && activity.id === cellId,
-      )
-    ) {
+    if (!matched) {
       return;
     }
-    await this.clearQuizAnswerAt({
-      courseId: resolved.course.id,
-      unitId: resolved.unit.id,
-      activityId: cellId,
-    });
-  }
-
-  private async clearQuizAnswerAt(location: ActivityLocation): Promise<void> {
     const answers = this.requireWorkspace().progressData.quizAnswers;
-    const key = this.completionKey(location);
+    const key = this.completionKey(matched.location);
     if (answers && key in answers) {
       delete answers[key];
       await this.saveProgress();

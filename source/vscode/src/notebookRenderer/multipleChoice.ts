@@ -239,7 +239,7 @@ export function renderMultipleChoice(
     actionList.replaceChildren();
     actionList.hidden = true;
 
-    // A right answer ends this attempt. Rerunning the cell starts a fresh one.
+    // A right answer ends this attempt.
     if (isCorrect) {
       controls.replaceChildren();
       controls.hidden = true;

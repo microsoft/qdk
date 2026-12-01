@@ -191,6 +191,31 @@ export function canRestoreQuizAnswer(
   );
 }
 
+/** Identify the rendered question without copying its text or answer key into progress. */
+export async function quizQuestionFingerprint(
+  payload: MultipleChoicePayload,
+): Promise<string> {
+  const content = JSON.stringify([
+    payload.schemaVersion,
+    payload.kind,
+    payload.prompt,
+    payload.multiSelect === true,
+    payload.options.map(({ id, text, correct, explanation }) => [
+      id,
+      text,
+      correct,
+      explanation,
+    ]),
+  ]);
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(content),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 export function isLearningId(value: unknown): value is string {
   return (
     typeof value === "string" &&

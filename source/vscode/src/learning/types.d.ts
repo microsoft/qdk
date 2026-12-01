@@ -140,12 +140,17 @@ export interface OverallProgress {
 
 // ─── Progress file (qdk-learning.json) ───
 
+export type SavedQuizAnswer = QuizAnswerState & {
+  /** Older records can be read but cannot be matched to a question revision. */
+  questionFingerprint?: string;
+};
+
 export interface ProgressFileData {
   version: 1;
   position: ActivityLocation;
   completions: Record<string, { completedAt: string }>;
   /** Last checked quiz answers, keyed like completions; independent of earned completion. */
-  quizAnswers?: Record<string, QuizAnswerState>;
+  quizAnswers?: Record<string, SavedQuizAnswer>;
   startedAt: string;
   pythonEnvironments: Record<string, { id: string; path: string }>;
   /**

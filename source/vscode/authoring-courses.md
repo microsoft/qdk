@@ -215,9 +215,11 @@ that refreshes or checks those outputs without executing notebook cells.
 Validation alone doesn't save outputs.
 
 These are self-checks, not secure assessments: the saved output includes the
-answers. A correct answer earns completion. Reopening restores the last checked
-attempt; rerunning or clearing the output clears the attempt but keeps earned
-completion. Reset Unit clears both.
+answers. A correct answer earns completion. Reopening or rerunning a quiz
+restores its last checked attempt if the question is unchanged. Clearing
+outputs hides the card without clearing the attempt or completion. **Try again**
+clears the checked attempt; **Reset Unit** clears attempts and earned completion
+for the entire unit.
 
 ## Editing a published course
 
