@@ -182,7 +182,7 @@ function renderLocation(location) {
     const snippet = targetLine.trim();
 
     return {
-      title: `${location.file}:${location.line + 1}:${location.column + 1}\n${snippet.replace(/'/g, "\\'")}`,
+      title: `${location.file}:${location.line + 1}:${location.column + 1}\n${snippet}`,
       href: "#",
     };
   } catch {
