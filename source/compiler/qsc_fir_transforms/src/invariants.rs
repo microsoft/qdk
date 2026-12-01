@@ -2260,6 +2260,7 @@ fn check_configured_exec_graph(
                 | qsc_fir::fir::ExecGraphExpr::ArrayRepeat
                 | qsc_fir::fir::ExecGraphExpr::AssignIndex {
                     var_id: _,
+                    lhs_span: _,
                     mid_span: _,
                 }
                 | qsc_fir::fir::ExecGraphExpr::AssignOp {

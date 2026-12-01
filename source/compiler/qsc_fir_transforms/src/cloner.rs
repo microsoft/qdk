@@ -795,6 +795,7 @@ impl FirCloner {
                     }
                     qsc_fir::fir::ExecGraphExpr::AssignIndex {
                         var_id,
+                        lhs_span: _,
                         mid_span: _,
                     }
                     | qsc_fir::fir::ExecGraphExpr::AssignOp {

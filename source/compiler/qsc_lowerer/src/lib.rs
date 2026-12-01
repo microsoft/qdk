@@ -654,6 +654,7 @@ impl Lowerer {
             }
             hir::ExprKind::AssignIndex(container, index, replace) => {
                 let index_span = index.span;
+                let lhs_span = container.span;
                 let index = self.lower_expr(index);
                 self.exec_graph.push(ExecGraphNode::Store);
                 let replace = self.lower_expr(replace);
@@ -674,6 +675,7 @@ impl Lowerer {
                     fir::ExprKind::AssignIndex(container, index, replace),
                     Some(ExecGraphExpr::AssignIndex {
                         var_id,
+                        lhs_span,
                         mid_span: index_span,
                     }),
                 )

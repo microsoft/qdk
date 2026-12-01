@@ -965,6 +965,7 @@ pub enum ExecGraphExpr {
     },
     AssignIndex {
         var_id: LocalVarId,
+        lhs_span: Span,
         mid_span: Span,
     },
     BinOp {

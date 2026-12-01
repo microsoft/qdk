@@ -1170,7 +1170,9 @@ impl State {
                 lhs_span,
                 rhs_span,
             } => {
-                let lhs_val = env.get_mut(*var_id).expect("variable should exist");
+                let lhs_val = env
+                    .get_mut(*var_id)
+                    .ok_or_else(|| Error::UnboundName(self.to_global_span(*lhs_span)))?;
                 self.eval_binop(*op, &mut lhs_val.value, *lhs_span, *rhs_span)?;
             }
             ExecGraphExpr::Array(size) => self.eval_arr(*size),
@@ -1183,10 +1185,16 @@ impl State {
                 has_step,
                 has_end,
             } => self.eval_range(*has_start, *has_step, *has_end),
-            ExecGraphExpr::AssignIndex { var_id, mid_span } => {
+            ExecGraphExpr::AssignIndex {
+                var_id,
+                lhs_span,
+                mid_span,
+            } => {
                 let update = self.take_val_register();
                 let index = self.pop_val();
-                let arr = env.get_mut(*var_id).expect("variable should exist");
+                let arr = env
+                    .get_mut(*var_id)
+                    .ok_or_else(|| Error::UnboundName(self.to_global_span(*lhs_span)))?;
                 self.eval_update_index(&mut arr.value, index, update, *mid_span)?;
             }
             ExecGraphExpr::UpdateIndex { mid_span } => {

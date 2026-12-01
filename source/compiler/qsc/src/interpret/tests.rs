@@ -604,6 +604,56 @@ mod given_interpreter {
         }
 
         #[test]
+        fn runtime_fail_expr_and_unbound_vars_return_error_on_mutable_update() {
+            let mut interpreter = get_interpreter();
+
+            let (result, output) = line(&mut interpreter, "mutable y = 1 / 0;");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: division by zero
+                      cannot divide by zero [line_0] [0]
+                "#]],
+            );
+
+            let (result, output) = line(&mut interpreter, "y += 3");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: name is not bound
+                       [line_1] [y]
+                "#]],
+            );
+        }
+
+        #[test]
+        fn runtime_fail_expr_and_unbound_vars_return_error_on_mutable_array_index_update() {
+            let mut interpreter = get_interpreter();
+
+            let (result, output) = line(&mut interpreter, "mutable y = [1 / 0];");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: division by zero
+                      cannot divide by zero [line_0] [0]
+                "#]],
+            );
+
+            let (result, output) = line(&mut interpreter, "y[0] = 3");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: name is not bound
+                       [line_1] [y]
+                "#]],
+            );
+        }
+
+        #[test]
         fn invalid_statements_and_unbound_vars_return_error_on_immutable_usage_with_rca() {
             let mut interpreter = get_interpreter_with_capabilities(TargetCapabilityFlags::empty());
 
