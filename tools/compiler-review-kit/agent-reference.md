@@ -305,7 +305,11 @@ each profile's values (wrong ones in `**bold**`), or the failure kind and messag
 
 Each revision's overlay times context creation, loading (`eval`/adapter) and
 `compile` separately, in one process per sweep, under the same memory cap and
-overlay verification as run workers. Sweeps are interleaved and rotated
+overlay verification as run workers. A case that kills its worker (a crash such
+as a compile-time stack overflow, memory exhaustion, or a timeout) is recorded
+with that failure and skipped in later repeats at that revision; a new worker
+times the remaining cases, and the failures are listed after the ratios.
+Sweeps are interleaved and rotated
 across repeats so no revision always runs first or under a load spike. The output
 keeps every repeat, including failed case/profile records, in `timing.json`.
 Medians are not rounded before arithmetic; each series includes its range and
@@ -313,8 +317,8 @@ sample standard deviation (unknown for a single sample). Ratios are medians of
 same-repeat candidate/baseline ratios, not ratios of medians. Outliers
 (`--outlier`, default 1.5x) show pair counts and timing ranges. Use it for client entry points and for every
 `summarize` outlier before reporting a performance change.
-Samples are saved after each sweep; a later worker failure leaves a `failed`
-timing artifact with partial evidence, not a complete performance claim.
+Samples are saved after each sweep; an interrupted or broken worker leaves a
+`failed` timing artifact with partial evidence, not a complete performance claim.
 
 ### Variant matrices
 
@@ -323,9 +327,14 @@ timing artifact with partial evidence, not a complete performance claim.
 ```
 
 A trusted variants file defines `VARIANTS`: a list of dictionaries with `name`,
-`expected` (as printed, for example `1`, `[1, 0]`, `true`) and either `source`, or
-`body` appended to an optional `PRELUDE`, with an `entry` string or a `build(ctx)`
-callable returning `(entry, args)` for the callable API. Optional `PROFILES` and
+`expected` and either `source`, or `body` appended to an optional `PRELUDE`, with an
+`entry` string or a `build(ctx)` callable returning `(entry, args)` for the callable
+API. A variant can instead give `openqasm`, a stand-alone OpenQASM program.
+Write `expected` as the tables print values: results as `0` or `1` (not `Zero` or
+`One`), booleans as `true` or `false`, arrays as `[1, 0]`, tuples as `(5, true)`,
+Unit as `()`. Anything else is an error when the file is loaded, because it would
+mark every correct row as wrong. String outputs cannot have an expectation.
+Optional `PROFILES` and
 `PROJECT` (files of a temporary Q# project; sources are evaluated afterwards, as a
 separate compilation unit). Every variant runs in the simulator and on each profile
 (compile + qir-runner) at each revision using the ordinary case runner, with the
@@ -415,12 +424,14 @@ Client impact, Cause/confidence, program, outputs, repro); `--layout template`
 is the sectioned form in `issue-template.md`.
 
 `ISSUES.py` (trusted Python) defines `ISSUES`, a list of dictionaries. Every issue
-needs `slug`, `title`, `kind` (what is observed; may contain `{panic:REVISION}`,
+needs `slug` (lowercase letters, digits, hyphens and underscores), `title`,
+`kind` (what is observed; may contain `{panic:REVISION}`,
 replaced by the panic's linked location), `affects`, `found_in`, `related`,
 `description` and `correct` (the expected behavior and why). The repro is either:
 
-- `source`, `expected` (as printed) and `affected` (the rows that show the bug),
-  rendered from `templates/issue_repro.py.template`; or
+- `source` (Q#) or `openqasm` (a stand-alone OpenQASM program), `expected` (as
+  printed; the same rules as for [variants](#variant-matrices)) and `affected` (the
+  rows that show the bug), rendered from `templates/issue_repro.py.template`; or
 - `script`, a complete standalone script, for findings the template cannot
   express (timing, memory, simulator or OpenQASM APIs). It must print
   `REPRODUCED` or `NOT REPRODUCED` and say "Exits 0 when the bug no longer
@@ -447,7 +458,9 @@ Optional fields:
 - `client_impact`, `how`, `doc` and `revisions`.
 
 Optional module-level `HEADER`, `COMMENTS` (Markdown for existing issues), `REVISIONS`
-and `COLUMNS` (column labels by revision). Each repro is executed with `exec` at every
+and `COLUMNS` (a dictionary from revision to its column label, for example
+`{"reference": "main", "candidate": "PR #1234"}`).
+Each repro is executed with `exec` at every
 revision, and the draft's outputs table, messages and panic links come from those
 executions. The scripts exit 0 when the bug no longer reproduces, and 1 when it
 reproduces. Generated scripts use the configuration's profiles and shots. If no
@@ -625,7 +638,13 @@ an explicit oracle. Paths are relative to the case manifest.
 
 Cases can supply inline `source`, `source_file`, `project_root`, or a trusted
 self-contained Python `adapter`; project/source/adapter may be combined where
-appropriate. Without an adapter, `entry` is required. An adapter defines
+appropriate. Without an adapter, `entry` is required. An OpenQASM case supplies
+`openqasm` or `openqasm_file` instead: the program is imported as a stand-alone
+operation (its declared qubits are allocated inside, its declared outputs are
+returned) and `entry` defaults to `qasm_import.Program()`. Use an adapter to
+combine OpenQASM with Q# source, a project, or callable arguments. OpenQASM
+parse and semantic errors are compiler diagnostics, like Q# ones.
+An adapter defines
 `prepare(ctx) -> (entry_or_callable, args)` and is invoked independently for each
 context. Build all Q# callables/UDTs in that context; do not return objects from
 another context. Keep local helper code in the adapter itself. Installed client
@@ -676,6 +695,9 @@ and non-ignored modifications; workers verify actual import locations and the
 native digest. Compilation failures stop the build, never reuse a stale library.
 Builds and `extract-tests` run offline in the sandbox; a revision whose lockfile
 needs crates missing from the image's Cargo cache fails with an explicit error.
+`check` compares every configured revision's `Cargo.lock` with the cache and
+warns before anything is built; see
+[revisions the sandbox cannot build](#revisions-the-sandbox-cannot-build).
 Ordinary runs never reuse result rows or patch QIR. Only explicit issue-draft
 cache reuse uses recorded, matching execution identities, including the runner
 and package versions.
@@ -697,6 +719,33 @@ versions) can be deleted directly. Never remove another review's scratch/worktre
 Keep configuration examples, prompts, small curated repros, generators/seeds, and
 compact final evidence. Do not check in native binaries, bulk generated cases, or
 all QIR. Cold builds need dependencies and disk space, but no saved corpus.
+
+### Revisions the sandbox cannot build
+
+The image's Cargo cache holds the crates of the revision it was built from.
+An older (or newer) revision whose lockfile needs other crates cannot be built
+offline, and `check` says so. Report that, and do not try to reach a package
+feed. If the user agrees, a revision can often still be built when the
+difference is a dependency the workspace no longer uses:
+
+1. Find the commit that changed the lockfile, for example with
+   `git log --oneline -S'CRATE_NAME' -- Cargo.lock`, and confirm that it only
+   removes unused dependencies.
+2. In a scratch worktree (never the user's checkout), apply only that commit's
+   Cargo changes to the reference and commit the result with a detached HEAD:
+   `git diff FIX^ FIX -- Cargo.lock Cargo.toml ':(glob)**/Cargo.toml' | git apply --3way --index`.
+   Resolve a manifest conflict by removing just the dropped dependency lines.
+3. Cherry-pick the reviewed commits onto that commit to get the candidate, and
+   check that `git diff REFERENCE CANDIDATE | git patch-id` is unchanged from
+   the original pair. The review then compares exactly the original change.
+4. Keep both commits reachable under `refs/review-kit/NAME-reference` and
+   `refs/review-kit/NAME-candidate` with `git update-ref`, not on branches: the
+   sandbox exports branches to the host.
+5. Use those SHAs as `reference` and `candidate`, rerun `check`, and state in the
+   report which commit was backported and that the patch IDs match.
+
+These are extra local commits, so ask first; they are not covered by the
+permission to compose a merged candidate.
 
 ### Evidence cache and rechecks
 

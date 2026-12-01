@@ -16,7 +16,8 @@ import re
 from harness.common import DEFAULT_PROFILES, ReviewError, digest, preflight, read_json, resolve_ref, write_json
 from harness.evidence import REPRO_MARKER
 from harness.execution import exec_script, prepare_builds
-from harness.repros import SIMPLE_BUILD, render_script
+from harness.records import canonical_printed
+from harness.repros import SIMPLE_BUILD, openqasm_build, render_script
 
 LAYOUTS = ("report", "template")
 COMMON = ("slug", "title", "kind", "affects", "found_in", "related", "description", "correct")
@@ -34,7 +35,8 @@ def required_fields(issue):
     shape = issue.get("shape", "bug")
     if shape not in SHAPES:
         raise ReviewError(f"Issue {issue.get('slug', '?')}: shape must be one of {', '.join(SHAPES)}")
-    repro = ("script",) if "script" in issue else ("source", "expected", "affected")
+    program = "openqasm" if "openqasm" in issue else "source"
+    repro = ("script",) if "script" in issue else (program, "expected", "affected")
     return tuple(dict.fromkeys(COMMON + repro + SHAPES[shape]))
 
 
@@ -51,8 +53,13 @@ def load_definitions(path):
         missing = [field for field in required_fields(issue) if field not in issue]
         if missing:
             raise ReviewError(f"Issue {issue.get('slug', '?')} lacks {', '.join(missing)}")
-        if not re.fullmatch(r"[a-z0-9_]+", issue["slug"]):
-            raise ReviewError(f"Invalid slug {issue['slug']!r}: use lowercase letters, digits and underscores")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", issue["slug"]):
+            raise ReviewError(f"Invalid slug {issue['slug']!r}: use lowercase letters, digits, hyphens and underscores")
+        if "expected" in issue:
+            issue["expected"] = canonical_printed(issue["expected"], f"issue {issue['slug']}")
+        if "openqasm" in issue and any(key in issue for key in ("source", "build", "project")):
+            raise ReviewError(f"Issue {issue['slug']}: an OpenQASM issue is a stand-alone program; give only "
+                              "openqasm, or write a custom script")
         script = issue.get("script")
         if script is not None and not (REPRO_MARKER.search(script) and "NOT REPRODUCED" in script):
             raise ReviewError(
@@ -62,6 +69,13 @@ def load_definitions(path):
     slugs = [issue["slug"] for issue in issues]
     if len(set(slugs)) != len(slugs):
         raise ReviewError("Duplicate issue slugs")
+    columns = getattr(module, "COLUMNS", {})
+    if not isinstance(columns, dict) or not all(isinstance(item, str) for pair in columns.items() for item in pair):
+        raise ReviewError("COLUMNS must map each revision (a role or ref) to its column label, "
+                          "for example {'reference': '`main`', 'candidate': 'PR #1234'}")
+    revisions = getattr(module, "REVISIONS", [])
+    if not isinstance(revisions, (list, tuple)) or not all(isinstance(item, str) for item in revisions):
+        raise ReviewError("REVISIONS must be a list of roles or refs, for example ['reference', 'candidate']")
     return module, issues
 
 
@@ -70,6 +84,10 @@ def render(issue, profiles=None, limits=None, shots=10):
     if "script" in issue:
         return issue["script"].strip() + "\n"
     title = issue.get("title_text") or re.sub(r"^\[[^\]]*\]\s*", "", issue["title"])
+    profiles = DEFAULT_PROFILES if profiles is None else profiles
+    if "openqasm" in issue:
+        return render_script(title, issue["expected"], issue["affected"], profiles, "",
+                             openqasm_build(issue["openqasm"]), doc=issue.get("doc", ""), shots=shots, limits=limits)
     build = issue.get("build", SIMPLE_BUILD.format(entry='"Main()"')).strip()
     namespace = {"SOURCE": issue["source"]}
     exec(compile("from __future__ import annotations\n" + build, "<issue-build>", "exec"), namespace)
@@ -88,8 +106,7 @@ def render(issue, profiles=None, limits=None, shots=10):
             raise ReviewError(f"Project file must stay inside its bundle: {name}")
         files[f"project/{name}"] = text
     return render_script(
-        title, issue["expected"], issue["affected"], DEFAULT_PROFILES if profiles is None else profiles,
-        issue["source"], build, doc=issue.get("doc", ""), shots=shots, files=files,
+        title, issue["expected"], issue["affected"], profiles, issue["source"], build, doc=issue.get("doc", ""), shots=shots, files=files,
         project_root="project" if files else None, limits=limits,
     )
 
@@ -152,6 +169,8 @@ def _program(issue):
         out += [f"Project file `{name}`:", "", "```qsharp", text.strip(), "```", ""]
     if issue.get("project"):
         out += ["Evaluated afterwards with `ctx.eval` (a separate compilation unit):", ""]
+    if issue.get("openqasm", "").strip():
+        out += ["```qasm", issue["openqasm"].strip(), "```", ""]
     if issue.get("source", "").strip():
         out += ["```qsharp", issue["source"].strip(), "```", ""]
     if issue.get("how"):

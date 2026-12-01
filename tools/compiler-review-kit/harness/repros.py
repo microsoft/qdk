@@ -29,6 +29,24 @@ def build(ctx):
 FORMS = [("", build)]'''
 
 
+OPENQASM_BUILD = '''OPENQASM = {program}
+
+
+def build(ctx):
+    """Imports the OpenQASM program as a stand-alone operation and returns its entry expression."""
+    from qdk.openqasm import ProgramType
+
+    ctx.import_openqasm(OPENQASM, name="Program", program_type=ProgramType.File)
+    return {entry}, ()
+
+
+FORMS = [("", build)]'''
+
+
+def openqasm_build(program, entry=None):
+    return OPENQASM_BUILD.format(program=literal(program), entry=json.dumps(entry or "qasm_import.Program()"))
+
+
 def literal(text):
     """A readable triple-quoted literal when it round-trips exactly, else repr."""
     quoted = '"""' + text + '"""'
@@ -115,6 +133,8 @@ def render_case(case, expected, limits=None):
                  if path.is_file() and "projects" in path.relative_to(root).parts[:1]}
         if "adapter" in entry:
             build = ADAPTER_BUILD.format(adapter=literal((root / entry["adapter"]).read_text()))
+        elif "openqasm" in entry:
+            build = openqasm_build(entry["openqasm"], entry.get("entry"))
         else:
             build = SIMPLE_BUILD.format(entry=json.dumps(entry["entry"]))
     return render_script(

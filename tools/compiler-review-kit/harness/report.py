@@ -95,6 +95,8 @@ def generate_report(run, output, overwrite=False):
                 "```",
                 "",
             ]
+            if "openqasm" in case:
+                lines += ["```qasm", case["openqasm"].rstrip(), "```", ""]
             if "source" in case:
                 lines += [
                     "```qsharp",

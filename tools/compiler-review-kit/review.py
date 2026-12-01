@@ -18,7 +18,7 @@ from harness.analysis import (
     stage_histogram,
     summarize_run,
 )
-from harness.builds import build_revision
+from harness.builds import BACKPORT_HINT, build_revision, offline_gaps
 from harness.common import (
     ReviewError, is_ancestor, load_config, ordered_roles, preflight, read_json, resolve_ref, write_json,
 )
@@ -271,7 +271,12 @@ def run_command(args):
 
     config = load_config(args.config)
     if args.command == "check":
-        print(json.dumps({"config": config, "tools": preflight(config)}, indent=2))
+        gaps = offline_gaps(config)
+        print(json.dumps({"config": config, "tools": preflight(config), "missing_offline_crates": gaps}, indent=2))
+        for role, crates in gaps.items():
+            print(f"WARNING: {role} ({config['refs'][role][:12]}) cannot be built offline: its Cargo.lock needs "
+                  f"{len(crates)} crates missing from the Cargo cache ({', '.join(crates[:4])}"
+                  f"{', ...' if len(crates) > 4 else ''}); {BACKPORT_HINT}.", file=sys.stderr)
         for older in ("reference", "previously_reviewed"):
             if older in config["refs"] and not is_ancestor(
                 config["repository"], config["refs"][older], config["refs"]["candidate"]

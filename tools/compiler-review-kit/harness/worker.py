@@ -15,14 +15,25 @@ import traceback
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from harness.common import ReviewError, failure_status, file_digest, oom_killed, oom_kills  # noqa: E402
+from harness.common import (  # noqa: E402
+    ReviewError, crash_message, failure_status, file_digest, oom_killed, oom_kills,
+)
 from harness.records import counts, encode, parse_output  # noqa: E402
+
+
+OPENQASM_ENTRY = "qasm_import.Program()"
 
 
 def load_case(ctx, case):
     if "source" in case:
         ctx.eval(case["source"])
     args, entry = (), case.get("entry")
+    if "openqasm" in case:
+        from qdk.openqasm import ProgramType
+
+        # A stand-alone program: declared qubits are allocated inside, declared outputs are returned.
+        ctx.import_openqasm(case["openqasm"], name="Program", program_type=ProgramType.File)
+        entry = entry or OPENQASM_ENTRY
     if "adapter" in case:
         spec = importlib.util.spec_from_file_location("review_adapter", case["adapter"])
         if spec is None or spec.loader is None:
@@ -43,7 +54,7 @@ def failure(error):
     name = type(error).__name__
     if name == "PanicException":
         return {"status": "panic", "message": str(error)}
-    if name == "QSharpError":
+    if name in ("QSharpError", "QasmError"):
         return {"status": "diagnostic", "message": str(error)}
     if isinstance(error, MemoryError):
         return {"status": "resource_exhausted", "message": f"MemoryError: {error}"}
@@ -85,6 +96,8 @@ def execute(job):
         result = {"stdout": proc.stdout, "runner_stderr": proc.stderr, "returncode": proc.returncode}
         if proc.returncode:
             status = failure_status(proc.returncode, proc.stderr, oom_killed(kills, oom_kills()))
+            if status == "crash":
+                result["message"] = crash_message(proc.returncode, proc.stderr, "qir-runner")
             return result | {"status": {"crash": "runner_crash", "infrastructure_error": "runner_error"}.get(status, status)}
         try:
             values = parse_output(proc.stdout, job["shots"])

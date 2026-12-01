@@ -11,6 +11,8 @@
       "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
       "source": { "type": "string" },
       "source_file": { "type": "string", "minLength": 1 },
+      "openqasm": { "type": "string", "minLength": 1 },
+      "openqasm_file": { "type": "string", "minLength": 1 },
       "project_root": { "type": "string", "minLength": 1 },
       "adapter": { "type": "string", "minLength": 1 },
       "entry": { "type": "string", "minLength": 1 },

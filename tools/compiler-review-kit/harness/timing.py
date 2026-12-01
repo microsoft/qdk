@@ -5,16 +5,67 @@
 
 from datetime import datetime, timezone
 import fnmatch
+import json
 from pathlib import Path
 import statistics
 import tempfile
 
 from harness.builds import worker_environment
 from harness.cases import load_cases
-from harness.common import KIT, ReviewError, isolated, preflight, write_json
+from harness.common import KIT, ReviewError, preflight, supervise, write_json
 from harness.execution import prepare_builds
 
 PHASES = ("context", "load", "compile")
+# A case that kills its worker this way is recorded as failed, and the sweep continues without it.
+SURVIVABLE = ("crash", "resource_exhausted", "timeout")
+
+
+def run_sweep(config, build, cases, profiles, directory, lost=(), results=None, workers=None):
+    """Time every case and profile at one revision; returns (results by case and profile, worker records).
+
+    The worker reports each pair as it finishes. When the process dies, the pair that was running is
+    recorded with that failure and a new worker continues after it, so one crashing or
+    memory-exhausting case costs its own samples, not the whole timing run. Pairs in `lost` (which
+    killed a worker in an earlier repeat at this revision) are not attempted again. Supplied
+    `results` and `workers` are filled as the sweep proceeds, so they survive an abandoned sweep.
+    """
+    command = [str(Path(config["venv"]) / "bin/python"), str(KIT / "harness/timing_worker.py")]
+    pending = [(case["id"], profile) for case in cases for profile in profiles if profile in case["profiles"]]
+    results, workers = {} if results is None else results, [] if workers is None else workers
+    for case_id, profile in [pair for pair in pending if pair in lost]:
+        results.setdefault(case_id, {})[profile] = {"status": "skipped",
+                                                    "message": "killed its worker in an earlier repeat"}
+    pending = [pair for pair in pending if pair not in lost]
+    while pending:
+        payload = {"cases": cases, "pairs": pending, "build": build, "memory_mb": config["limits"]["memory_mb"]}
+        observed = supervise(command, input_text=json.dumps(payload), env=worker_environment(config, build),
+                             cwd=str(directory), timeout=config["limits"]["compile_seconds"] * max(1, len(pending)))
+        finished, done = 0, False
+        for line in observed["stdout"].splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                break
+            expected = list(pending[finished]) if finished < len(pending) else None
+            if "row" in record and [record.get("case"), record.get("profile")] == expected:
+                results.setdefault(record["case"], {})[record["profile"]] = record["row"]
+                finished += 1
+            elif record.get("status") == "ok":
+                done = True
+        status = observed["status"]
+        workers.append({"status": status, "seconds": observed["seconds"], "completed": finished,
+                        "message": observed.get("message", ""), "stderr": observed["stderr"][-2000:]})
+        if status == "ok" and done and finished == len(pending):
+            return results, workers
+        if status not in SURVIVABLE or finished >= len(pending):
+            detail = observed.get("message") or observed["stderr"] or "the worker did not report every case"
+            raise ReviewError(f"Timing worker failed: {status} {detail[-2000:]}")
+        case_id, profile = pending[finished]
+        results.setdefault(case_id, {})[profile] = {
+            "status": status, "message": observed.get("message") or observed["stderr"].strip()[-500:],
+        }
+        pending = pending[finished + 1:]
+    return results, workers
 
 
 def aggregate(sweeps, labels):
@@ -86,7 +137,7 @@ def run_timing(config, cases_path, targets, profiles, repeats, mode, patterns=()
     prepared = prepare_builds(config, targets, mode, tools=tools)
     builds = [(label, prepared[sha]) for label, sha in targets]
     sweeps = {label: [] for label in labels}
-    limit = config["limits"]["compile_seconds"] * max(1, len(cases)) * len(profiles)
+    lost = {label: set() for label in labels}
     summary = {
         "targets": [{"label": label, "sha": build["sha"]} for label, build in builds],
         "mode": mode, "repeats": repeats, "profiles": profiles, "cases": len(cases), "skipped": skipped,
@@ -103,20 +154,19 @@ def run_timing(config, cases_path, targets, profiles, repeats, mode, patterns=()
             # Rotate so no revision always runs first (warm caches) or last (load spikes).
             order = builds[repeat % len(builds):] + builds[:repeat % len(builds)]
             for label, build in order:
-                result = isolated(
-                    [str(Path(config["venv"]) / "bin/python"), str(KIT / "harness/timing_worker.py")],
-                    payload={"cases": cases, "profiles": profiles, "build": build,
-                             "memory_mb": config["limits"]["memory_mb"]},
-                    env=worker_environment(config, build), cwd=str(directory), timeout=limit,
-                )
-                sweeps[label].append(result)
-                summary["workers"].append({"label": label, "repeat": repeat,
-                                           **{key: value for key, value in result.items() if key != "results"}})
-                save()
-                if result.get("status") != "ok":
-                    raise ReviewError(f"Timing worker failed at {label}: {result.get('status')} "
-                                      f"{(result.get('message') or result.get('stderr') or '')[-2000:]}")
-                print(f"[{repeat + 1}/{repeats}] {label}: {len(cases)} cases", flush=True)
+                results, workers = {}, []
+                try:
+                    run_sweep(config, build, cases, profiles, directory, lost[label], results, workers)
+                finally:
+                    sweeps[label].append({"results": results})
+                    summary["workers"] += [{"label": label, "repeat": repeat, **worker} for worker in workers]
+                    save()
+                killed = {(case_id, profile) for case_id, rows in results.items() for profile, row in rows.items()
+                          if row["status"] in SURVIVABLE}
+                lost[label] |= killed
+                print(f"[{repeat + 1}/{repeats}] {label}: {len(cases)} cases"
+                      + (f"; {len(killed)} killed their worker and are recorded as failed" if killed else ""),
+                      flush=True)
         summary["status"] = "complete"
     except BaseException:
         summary["status"] = "failed"
@@ -152,4 +202,9 @@ def print_timing(summary, show=15, outlier=1.5):
                   f"{pair['baseline']:.6g}s -> {pair['value']:.6g}s; n={pair['pairs']}; ranges {spread}s")
     failures = [(row, label) for row in summary["rows"] for label in labels if "status" in row["revisions"][label]]
     if failures:
-        print(f"  {len(failures)} case/profile/revision combinations did not compile (excluded from ratios)")
+        print(f"  {len(failures)} case/profile/revision combinations did not complete (excluded from ratios):")
+        for row, label in failures[:show]:
+            entry = row["revisions"][label]
+            message = (entry.get("message") or "").strip().splitlines()
+            print(f"    {row['case']} [{row['profile']}] {label}: {entry['status']}"
+                  + (f": {message[0][:120]}" if message else ""))

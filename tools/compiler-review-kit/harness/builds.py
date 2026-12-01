@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import fcntl
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -22,7 +23,8 @@ from harness.common import (
     write_json,
 )
 
-OFFLINE_MARKERS = ("--offline was specified", "you're using offline mode")
+OFFLINE_MARKERS = ("--offline was specified", "you're using offline mode", "offline mode (via")
+BACKPORT_HINT = "see 'Revisions the sandbox cannot build' in agent-reference.md"
 
 
 @contextmanager
@@ -39,9 +41,45 @@ def offline_failure(log, sha, action):
     if any(marker in text for marker in OFFLINE_MARKERS):
         return ReviewError(
             f"{action} at {sha[:12]} needs crates missing from the offline Cargo cache; "
-            f"the sandbox image must provide them. See {log}"
+            f"the sandbox image must provide them ({BACKPORT_HINT}). See {log}"
         )
     return None
+
+
+def missing_crates(lockfile, cargo_home):
+    """Registry crates a Cargo.lock needs that an offline Cargo cache lacks; None when there is no cache to check."""
+    cache = Path(cargo_home) / "registry/cache"
+    if not cache.is_dir():
+        return None
+    cached = {path.name[:-len(".crate")] for path in cache.glob("*/*.crate")}
+    needed = set()
+    for package in lockfile.split("[[package]]")[1:]:
+        name = re.search(r'^name = "([^"]+)"', package, re.M)
+        version = re.search(r'^version = "([^"]+)"', package, re.M)
+        if name and version and re.search(r'^source = "(registry|sparse)\+', package, re.M):
+            needed.add(f"{name.group(1)}-{version.group(1)}")
+    return sorted(needed - cached)
+
+
+def offline_gaps(config):
+    """Per role, the crates its revision's lockfile needs but an offline sandbox cannot fetch.
+
+    Checked before any build, so an unbuildable endpoint is known at `check` time rather than after
+    the review is planned around it. Empty when Cargo may use the network.
+    """
+    if os.environ.get("CARGO_NET_OFFLINE", "").lower() not in ("1", "true"):
+        return {}
+    home = os.environ.get("CARGO_HOME") or str(Path.home() / ".cargo")
+    gaps, by_sha = {}, {}
+    for role, sha in config["refs"].items():
+        if sha not in by_sha:
+            try:
+                by_sha[sha] = missing_crates(git(config["repository"], "show", f"{sha}:Cargo.lock"), home)
+            except ReviewError:
+                by_sha[sha] = None  # no lockfile at this revision: the build reports its own error
+        if by_sha[sha]:
+            gaps[role] = by_sha[sha]
+    return gaps
 
 
 def checkout_revision(config, sha):

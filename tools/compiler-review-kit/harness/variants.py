@@ -11,7 +11,7 @@ from harness.analysis import load_run
 from harness.cases import write_project
 from harness.common import ReviewError, digest, read_json, write_json
 from harness.execution import parse_panics
-from harness.records import outcome_key
+from harness.records import canonical_printed, outcome_key
 from harness.runner import create_run
 from harness.tables import cell, simulator_cell
 
@@ -28,6 +28,12 @@ def load_variants(path):
     names = [v.get("name") for v in variants]
     if any(not isinstance(n, str) or not n for n in names) or len(set(names)) != len(names):
         raise ReviewError("Every variant needs a unique non-empty name")
+    for variant in variants:
+        if variant.get("expected") is not None:
+            variant["expected"] = canonical_printed(variant["expected"], f"variant {variant['name']}")
+        if "openqasm" in variant and any(key in variant for key in ("source", "body", "build")):
+            raise ReviewError(f"variant {variant['name']}: an OpenQASM variant is a stand-alone program; "
+                              "give only openqasm (and optionally entry)")
     return module, variants
 
 
@@ -62,14 +68,20 @@ def prepare(ctx):
 ''')
             case_id = "v-" + digest(name)[:12]
             case = {
-                "id": case_id, "adapter": str(adapter),
-                "source": getattr(module, "PRELUDE", "") + variant.get("source", variant.get("body", "")),
+                "id": case_id,
                 "profiles": variant.get("profiles", profiles),
                 "shots": shots or config["limits"]["shots"], "seed": config["limits"]["seed"],
                 "oracle": {"kind": "observe"}, "origin": f"variant {name}",
             }
-            if project:
-                case["project_root"] = str(temporary / "project")
+            if "openqasm" in variant:
+                case["openqasm"] = variant["openqasm"]
+                if "entry" in variant:
+                    case["entry"] = variant["entry"]
+            else:
+                case["adapter"] = str(adapter)
+                case["source"] = getattr(module, "PRELUDE", "") + variant.get("source", variant.get("body", ""))
+                if project:
+                    case["project_root"] = str(temporary / "project")
             cases.append(case)
             metadata.append({"id": case_id, "name": name, "expected": variant.get("expected")})
         write_json(temporary / "cases.json", cases)

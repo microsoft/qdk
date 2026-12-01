@@ -93,7 +93,7 @@ def read_case_manifest(path):
     path = Path(path).resolve()
     cases = read_json(path)
     for case in cases:
-        for field in ("source_file", "adapter", "project_root"):
+        for field in ("source_file", "openqasm_file", "adapter", "project_root"):
             if field in case:
                 case[field] = str((path.parent / case[field]).resolve())
     return cases
@@ -106,7 +106,7 @@ def write_case_manifest(cases, path):
     entries = []
     for case in cases:
         entry = {key: value for key, value in case.items() if key not in ("adapter_digest", "project_origin")}
-        for field in ("source_file", "adapter", "project_root"):
+        for field in ("source_file", "openqasm_file", "adapter", "project_root"):
             if field in entry:
                 entry[field] = os.path.relpath(entry[field], path.parent)
         entries.append(entry)
@@ -124,9 +124,15 @@ def bundle_cases(cases, base, target):
         name = case["id"]
         if "source" in case and "source_file" in case:
             raise ReviewError(f"{name}: choose source or source_file, not both")
-        if not any(key in case for key in ("source", "source_file", "project_root", "adapter")):
-            raise ReviewError(f"{name}: no source, project, or adapter")
-        if "adapter" not in case and "entry" not in case:
+        if "openqasm" in case and "openqasm_file" in case:
+            raise ReviewError(f"{name}: choose openqasm or openqasm_file, not both")
+        qasm = "openqasm" in case or "openqasm_file" in case
+        if qasm and any(key in case for key in ("source", "source_file", "project_root", "adapter")):
+            raise ReviewError(f"{name}: an OpenQASM case is a stand-alone program; use an adapter to combine it "
+                              "with Q# source, a project, or callable arguments")
+        if not qasm and not any(key in case for key in ("source", "source_file", "project_root", "adapter")):
+            raise ReviewError(f"{name}: no source, OpenQASM program, project, or adapter")
+        if not qasm and "adapter" not in case and "entry" not in case:
             raise ReviewError(f"{name}: entry is required without an adapter")
         if "expected" in case["oracle"]:
             if case["oracle"]["kind"] != "deterministic":
@@ -134,6 +140,8 @@ def bundle_cases(cases, base, target):
             validate_value(case["oracle"]["expected"])
         if "source_file" in case:
             case["source"] = (base / case.pop("source_file")).read_text()
+        if "openqasm_file" in case:
+            case["openqasm"] = (base / case.pop("openqasm_file")).read_text()
         if "adapter" in case:
             source = (base / case["adapter"]).resolve()
             checksum = file_digest(source)
@@ -169,6 +177,8 @@ def case_identity(case, projects=None):
     content = {key: value for key, value in case.items() if key in fields and key not in ("id", "origin", "notes")}
     if "source_file" in content:
         content["source"] = Path(content.pop("source_file")).read_text()
+    if "openqasm_file" in content:
+        content["openqasm"] = Path(content.pop("openqasm_file")).read_text()
     if "adapter" in content:
         content["adapter"] = file_digest(content["adapter"])
     if "project_root" in content:

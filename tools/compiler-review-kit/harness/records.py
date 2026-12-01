@@ -71,6 +71,48 @@ def validate_value(value):
         raise ReviewError(f"Invalid typed value: {value}")
 
 
+def canonical_printed(text, label):
+    """An expectation "as printed", normalized to the tables' spacing; rejects what can never be printed.
+
+    Results print as 0/1 and booleans as true/false, so `One` or `True` would silently mark every
+    correct row as wrong.
+    """
+    hint = ("write the value as the tables print it: results as 0 or 1 (not Zero or One), booleans as true or "
+            "false, arrays as [..], tuples as (..), Unit as ()")
+    if not isinstance(text, str):
+        raise ReviewError(f"{label}: expected must be a string; {hint}")
+    tokens = re.findall(r"[\[\]\(\),]|[^\s\[\]\(\),]+", text)
+    position = 0
+
+    def value():
+        nonlocal position
+        if position >= len(tokens):
+            raise ReviewError(f"{label}: incomplete expected value {text!r}; {hint}")
+        token = tokens[position]
+        position += 1
+        if token in ("[", "("):
+            close, items = "]" if token == "[" else ")", []
+            while position < len(tokens) and tokens[position] != close:
+                items.append(value())
+                if position < len(tokens) and tokens[position] == ",":
+                    position += 1
+            if position >= len(tokens):
+                raise ReviewError(f"{label}: unbalanced expected value {text!r}; {hint}")
+            position += 1
+            return token + ", ".join(items) + close
+        if re.fullmatch(r"-?\d+|true|false", token):
+            return token
+        try:
+            return repr(float(token))
+        except ValueError:
+            raise ReviewError(f"{label}: expected value {text!r} contains {token!r}; {hint}") from None
+
+    result = value()
+    if position != len(tokens):
+        raise ReviewError(f"{label}: expected value {text!r} has trailing text; {hint}")
+    return result
+
+
 def counts(values):
     return dict(Counter(json.dumps(v, sort_keys=True) for v in values))
 

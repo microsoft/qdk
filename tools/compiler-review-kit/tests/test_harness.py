@@ -24,7 +24,7 @@ from harness.analysis import (  # noqa: E402
     callable_stages, compare_runs, hierarchy_violations, match_issues, normalize_signature,
     parse_selection, select_cases, summarize_run,
 )
-from harness.builds import build_revision, refresh_timestamps, verify_build  # noqa: E402
+from harness.builds import build_revision, missing_crates, offline_gaps, refresh_timestamps, verify_build  # noqa: E402
 from harness.cases import (  # noqa: E402
     bundle_cases, case_identity, load_cases, read_case_manifest, read_run_cases, snapshot_project, write_project,
 )
@@ -43,14 +43,14 @@ from harness.timing import aggregate, print_timing, ratios, run_timing  # noqa: 
 from harness.variants import load_variants, run_variants, variant_lines  # noqa: E402
 from harness.discovery import discover_samples, infer_entry, snapshot_issues  # noqa: E402
 from harness.execution import (  # noqa: E402
-    enclosing_function, exec_script, last_exception, parse_panics, reproduction_status,
+    enclosing_function, exec_script, last_exception, parse_panics, print_exec, reproduction_status,
 )
 from harness.extraction import convert_dump, extract_tests, insert_at_function_start, instrument  # noqa: E402
 from harness.investigate import (  # noqa: E402
     ReductionPredicate, adapter_variants, ddmin, qsharp_constants, reduce_adapter, render_adapter, replace_constant,
 )
 from harness.manifests import export_run_cases, subset_manifests  # noqa: E402
-from harness.records import encode, parse_output, validate_value  # noqa: E402
+from harness.records import canonical_printed, encode, parse_output, validate_value  # noqa: E402
 from harness.report import generate_report, source_repro  # noqa: E402
 from harness.runner import compare, create_run, endpoint, prune_qir, run_case  # noqa: E402
 from harness.statecheck import check as statecheck  # noqa: E402
@@ -459,7 +459,18 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(self.call("import time; time.sleep(20)", timeout=0.2)["status"], "timeout")
 
     def test_signal(self):
-        self.assertEqual(self.call("import os,signal; os.kill(os.getpid(), signal.SIGSEGV)")["status"], "crash")
+        silent = self.call("import os,signal; os.kill(os.getpid(), signal.SIGSEGV)")
+        self.assertEqual((silent["status"], silent["message"]),
+                         ("crash", "process killed by SIGSEGV (no output; possibly a native stack overflow)"))
+        loud = self.call("import os,signal,sys; print('abort', file=sys.stderr); os.kill(os.getpid(), signal.SIGABRT)")
+        self.assertEqual((loud["status"], loud["message"]), ("crash", "process killed by SIGABRT"))
+        record = {"compile": silent}
+        self.assertEqual(table_cell(record, None, width=80),
+                         "CRASH: process killed by SIGSEGV (no output; possibly a native stack overflow)")
+        with patch("sys.stdout", io.StringIO()) as output:
+            print_exec([{"label": "candidate", "sha": "a" * 40, "mode": "release", "exit": -11, "panics": [],
+                         "exception": None, "log": "log"}])
+        self.assertIn("exit=-11 (SIGSEGV)", output.getvalue())
 
     def test_memory_exhaustion_is_not_a_crash(self):
         kill = "import os,signal; os.kill(os.getpid(), signal.SIGKILL)"
@@ -510,6 +521,32 @@ class WorkerBoundaryTests(unittest.TestCase):
             pass
 
         self.assertEqual(self.call(PanicException("native panic"))["status"], "panic")
+
+    def test_openqasm_errors_are_diagnostics_and_programs_are_imported(self):
+        class QasmError(BaseException):
+            pass
+
+        self.assertEqual(self.call(QasmError("Qdk.Qasm.Parser.Token"))["status"], "diagnostic")
+        imported = []
+        ctx = SimpleNamespace(import_openqasm=lambda source, **options: imported.append((source, options)))
+        openqasm = ModuleType("qdk.openqasm")
+        openqasm.ProgramType = SimpleNamespace(File="file")
+        with patch.dict(sys.modules, {"qdk": ModuleType("qdk"), "qdk.openqasm": openqasm}):
+            self.assertEqual(worker.load_case(ctx, {"openqasm": "OPENQASM 3.0;"}), ("qasm_import.Program()", ()))
+        self.assertEqual(imported, [("OPENQASM 3.0;", {"name": "Program", "program_type": "file"})])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "p.qasm").write_text("OPENQASM 3.0;\nqubit q;\n")
+            base = {"id": "q", "openqasm_file": "p.qasm", "oracle": {"kind": "observe"}}
+            bundle_cases([base], root, root / "bundle")
+            self.assertEqual(read_json(root / "bundle/cases.json")[0]["openqasm"], "OPENQASM 3.0;\nqubit q;\n")
+            for extra in ({"source": "operation Main() : Unit {}"}, {"adapter": "a.py"}, {"openqasm": "x"}):
+                with self.subTest(extra=extra), self.assertRaisesRegex(ReviewError, "stand-alone program|not both"):
+                    bundle_cases([base | extra], root, root / "rejected")
+            qasm = {key: value for key, value in CASE.items() if key not in ("source", "entry")}
+            script = source_repro(qasm | {"openqasm": "OPENQASM 3.0;\nqubit q;\n",
+                                          "oracle": {"kind": "deterministic", "expected": ONE}})
+        self.assertIn('ctx.import_openqasm(OPENQASM, name="Program", program_type=ProgramType.File)', script)
 
     def test_python_error_is_infrastructure(self):
         result = self.call(ValueError("bad adapter"))
@@ -637,6 +674,32 @@ class HelperTests(unittest.TestCase):
             (root / "qdk/file.py").write_text("after")
             with self.assertRaisesRegex(ReviewError, "package changed"):
                 verify_build(build)
+
+    def test_offline_crate_gaps_are_found_before_building(self):
+        lockfile = (
+            'version = 4\n\n[[package]]\nname = "qsc"\nversion = "0.0.0"\n\n'
+            '[[package]]\nname = "env_logger"\nversion = "0.11.11"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n\n'
+            '[[package]]\nname = "log"\nversion = "0.4.29"\nsource = "sparse+https://example/index/"\n'
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            self.assertIsNone(missing_crates(lockfile, home))
+            (home / "registry/cache/feed").mkdir(parents=True)
+            (home / "registry/cache/feed/log-0.4.29.crate").write_text("")
+            self.assertEqual(missing_crates(lockfile, home), ["env_logger-0.11.11"])
+            config = {"repository": directory, "refs": {"reference": "a" * 40, "candidate": "b" * 40}}
+
+            def show(repo, *args):
+                if args[1].startswith("b"):
+                    raise ReviewError("no lockfile")
+                return lockfile
+
+            with patch("harness.builds.git", side_effect=show):
+                with patch.dict(os.environ, {"CARGO_NET_OFFLINE": "true", "CARGO_HOME": directory}):
+                    self.assertEqual(offline_gaps(config), {"reference": ["env_logger-0.11.11"]})
+                with patch.dict(os.environ, {"CARGO_NET_OFFLINE": "false", "CARGO_HOME": directory}):
+                    self.assertEqual(offline_gaps(config), {})
 
     def test_inline_repro_is_valid_python(self):
         compile(source_repro(CASE | {"oracle": {"kind": "deterministic", "expected": ONE}}), "<repro>", "exec")
@@ -855,7 +918,7 @@ class ExecutionTests(unittest.TestCase):
             ("NOT REPRODUCED\nREPRODUCED\n", 0, "reproduces"),
             ("", 0, "not reproduced"),
             ("Traceback: failure\n", 1, "exit 1"),
-            ("", -9, "exit -9"),
+            ("", -11, "killed by SIGSEGV"),
             ("", "timeout", "timeout"),
             ("", "resource_exhausted", "resource_exhausted"),
             ("example: NOT REPRODUCED\n", 1, "exit 1"),
@@ -1568,23 +1631,64 @@ class TimingTests(unittest.TestCase):
             config = review_config(root)
             write_json(root / "cases.json", [CASE])
             build = {"sha": "a" * 40, "overlay": str(root / "overlay"), "worktree": str(root)}
-            first = {"status": "ok", "qdk": str(root / "overlay/qdk/__init__.py"), "results": {
-                "test": {"Base": {"status": "ok", "context": 0.1, "load": 0.2, "compile": 0.3}},
-            }}
+            row = {"status": "ok", "context": 0.1, "load": 0.2, "compile": 0.3}
+            first = {"status": "ok", "seconds": 1.0, "stderr": "", "stdout": "\n".join([
+                json.dumps({"case": "test", "profile": "Base", "row": row}), json.dumps({"status": "ok", "qdk": "q"}),
+            ])}
+            stopped = {"status": "interrupted", "seconds": 1.0, "stdout": "", "stderr": "", "message": "stopped"}
             with patch("harness.timing.preflight", return_value={}), patch(
                 "harness.timing.prepare_builds", return_value={"a" * 40: build}
-            ), patch("harness.timing.isolated", side_effect=[first, {"status": "timeout", "stderr": "timed out"}]), patch(
-                "sys.stdout", io.StringIO()
-            ):
-                with self.assertRaisesRegex(ReviewError, "Timing worker failed"):
+            ), patch("harness.timing.supervise", side_effect=[first, stopped]), patch("sys.stdout", io.StringIO()):
+                with self.assertRaisesRegex(ReviewError, "Timing worker failed: interrupted"):
                     run_timing(config, root / "cases.json", [("reference", "a" * 40)], ["Base"], 2, "release")
             saved = read_json(next((root / "work/timing").iterdir()) / "timing.json")
             self.assertEqual(saved["status"], "failed")
             self.assertEqual(saved["rows"][0]["revisions"]["reference"]["samples"][0]["compile"], 0.3)
-            self.assertEqual([worker["status"] for worker in saved["workers"]], ["ok", "timeout"])
+            self.assertEqual([worker["status"] for worker in saved["workers"]], ["ok", "interrupted"])
             with patch("sys.stdout", io.StringIO()) as output:
                 print_timing(saved)
             self.assertIn("no performance ratios", output.getvalue())
+
+    def test_a_case_that_kills_its_worker_does_not_end_the_timing_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "qdk").mkdir()
+            (root / "qdk/__init__.py").write_text(
+                "import os, signal\n"
+                "class TargetProfile:\n    Base = 'Base'\n"
+                "class Context:\n"
+                "    def __init__(self, **options): pass\n"
+                "    def set_classical_seed(self, seed): pass\n"
+                "    set_quantum_seed = set_classical_seed\n"
+                "    def eval(self, source): self.source = source\n"
+                "    def compile(self, entry, *args):\n"
+                "        if 'Boom' in self.source: os.kill(os.getpid(), signal.SIGSEGV)\n"
+            )
+            native = root / "qdk/_native.py"
+            native.write_text("")
+            build = {"sha": "a" * 40, "overlay": str(root), "native_path": str(native),
+                     "native_digest": file_digest(native)}
+            config = review_config(root) | {"venv": str(Path(sys.executable).parent.parent)}
+            cases = [CASE | {"id": name, "source": f"operation {name}() : Unit {{}}"} for name in ("A", "Boom", "C")]
+            write_json(root / "cases.json", cases)
+            with patch("harness.timing.preflight", return_value={}), patch(
+                "harness.timing.prepare_builds", return_value={"a" * 40: build}
+            ), patch("sys.stdout", io.StringIO()) as progress:
+                _, summary = run_timing(config, root / "cases.json", [("reference", "a" * 40)], ["Base"], 2, "release")
+            self.assertEqual(summary["status"], "complete")
+            by_case = {row["case"]: row["revisions"]["reference"] for row in summary["rows"]}
+            self.assertEqual((by_case["Boom"]["status"], [sample["status"] for sample in by_case["Boom"]["samples"]]),
+                             ("crash", ["crash", "skipped"]))
+            self.assertIn("killed by SIGSEGV", by_case["Boom"]["message"])
+            self.assertEqual([len(by_case[name]["samples"]) for name in ("A", "C")], [2, 2])
+            self.assertIn("compile", by_case["C"])
+            # Two workers in the first repeat (before and after the crash), one in the second.
+            self.assertEqual([(w["repeat"], w["status"], w["completed"]) for w in summary["workers"]],
+                             [(0, "crash", 1), (0, "ok", 1), (1, "ok", 2)])
+            self.assertIn("1 killed their worker", progress.getvalue())
+            with patch("sys.stdout", io.StringIO()) as output:
+                print_timing(summary)
+            self.assertIn("Boom [Base] reference: crash: process killed by SIGSEGV", output.getvalue())
 
     def test_timing_worker_caps_memory_and_verifies_the_overlay(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1599,7 +1703,7 @@ class TimingTests(unittest.TestCase):
             build = {"overlay": str(root), "native_path": str(native), "native_digest": file_digest(native)}
             env = dict(os.environ, PYTHONPATH=str(root), LIMIT_FILE=str(root / "limit"))
             worker_command = [sys.executable, str(KIT / "harness/timing_worker.py")]
-            payload = {"cases": [], "profiles": ["Base"], "build": build, "memory_mb": 4096}
+            payload = {"cases": [], "pairs": [], "build": build, "memory_mb": 4096}
             result = isolated(worker_command, payload=payload, env=env, cwd=directory, timeout=30)
             self.assertEqual(result["status"], "ok")
             self.assertEqual(int((root / "limit").read_text()), 4096 * 1024 * 1024)
@@ -1607,7 +1711,6 @@ class TimingTests(unittest.TestCase):
             result = isolated(worker_command, payload=stale, env=env, cwd=directory, timeout=30)
             self.assertEqual(result["status"], "infrastructure_error")
             self.assertIn("digest differs", result["stderr"])
-
 
 
 class VariantTests(unittest.TestCase):
@@ -1664,6 +1767,46 @@ class VariantTests(unittest.TestCase):
             run = write_run(directory, [row])
             self.assertTrue(run_table(run, only_diff=True))
 
+    def test_expectations_must_be_written_as_printed(self):
+        self.assertEqual(canonical_printed("[1,0]", "v"), "[1, 0]")
+        self.assertEqual(canonical_printed(" ( 5 , true, [ ], 1.50, () ) ", "v"), "(5, true, [], 1.5, ())")
+        for wrong in ("One", "[One, Zero]", "True", "(1, 2", "1 2", "", 1):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ReviewError, "results as 0 or 1"):
+                canonical_printed(wrong, "variant v")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "v.py"
+            path.write_text("VARIANTS = [{'name': 'a', 'entry': 'Main()', 'expected': 'One'}]\n")
+            with self.assertRaisesRegex(ReviewError, "variant a: expected value 'One' contains 'One'"):
+                load_variants(path)
+            path.write_text("VARIANTS = [{'name': 'a', 'entry': 'Main()', 'expected': '[1,0]'}]\n")
+            self.assertEqual(load_variants(path)[1][0]["expected"], "[1, 0]")
+            issues = Path(directory) / "issues.py"
+            _, examples = load_definitions(KIT / "examples" / "issues.py")
+            issues.write_text(f"ISSUES = {[dict(examples[0], expected='One')]!r}\n")
+            with self.assertRaisesRegex(ReviewError, "issue loop_result_slot: expected value 'One'"):
+                load_definitions(issues)
+
+    def test_openqasm_variants_become_stand_alone_cases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "variants.py"
+            path.write_text("VARIANTS = [{'name': 'q', 'openqasm': 'OPENQASM 3.0;', 'expected': '[1, 0]'}]\n")
+            seen = []
+
+            def execute(config, build, case, directory):
+                seen.append(case)
+                return good()
+
+            with patch("harness.runner.preflight", return_value={}), patch(
+                "harness.runner.build_revision", return_value={}
+            ), patch("harness.runner.run_case", side_effect=execute), patch("sys.stdout", io.StringIO()):
+                run_variants(review_config(root), path, [("candidate", "a" * 40)], None, "release")
+            self.assertEqual((seen[0]["openqasm"], "adapter" in seen[0], "source" in seen[0]),
+                             ("OPENQASM 3.0;", False, False))
+            path.write_text("VARIANTS = [{'name': 'q', 'openqasm': 'x', 'body': 'y'}]\n")
+            with self.assertRaisesRegex(ReviewError, "stand-alone program"):
+                load_variants(path)
+
     def test_variant_files_need_unique_names(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "v.py"
@@ -1712,6 +1855,36 @@ class IssueDraftTests(unittest.TestCase):
             path = Path(directory) / "issues.py"
             path.write_text("ISSUES = [{'slug': 'x'}]\n")
             with self.assertRaisesRegex(ReviewError, "lacks"):
+                load_definitions(path)
+
+    def test_slugs_columns_and_openqasm_issues(self):
+        _, examples = load_definitions(KIT / "examples" / "issues.py")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "issues.py"
+            hyphenated = dict(examples[0], slug="loop-result-slot")
+            path.write_text(f"ISSUES = {[hyphenated]!r}\nCOLUMNS = {{'reference': '`main`'}}\n")
+            self.assertEqual(load_definitions(path)[1][0]["slug"], "loop-result-slot")
+            for columns in ("['main', 'PR']", "{'reference': 1}"):
+                path.write_text(f"ISSUES = {[hyphenated]!r}\nCOLUMNS = {columns}\n")
+                with self.subTest(columns=columns), self.assertRaisesRegex(ReviewError, "COLUMNS must map"):
+                    load_definitions(path)
+            path.write_text(f"ISSUES = {[dict(hyphenated, slug='Bad Slug')]!r}\n")
+            with self.assertRaisesRegex(ReviewError, "Invalid slug"):
+                load_definitions(path)
+            qasm = {key: value for key, value in hyphenated.items() if key != "source"} | {
+                "openqasm": "OPENQASM 3.0;\nqubit q;\n"}
+            path.write_text(f"ISSUES = {[qasm]!r}\n")
+            issue = load_definitions(path)[1][0]
+            script = render(issue)
+            self.assertIn('OPENQASM = """OPENQASM 3.0;\nqubit q;\n"""', script)
+            self.assertIn('return "qasm_import.Program()", ()', script)
+            results = {"candidate": {"exit": 1, "sha": "a" * 40, "panics": [], "reproduction": "reproduces",
+                                     "rows": {"simulator": ["1"], "Adaptive": ["0"]}}}
+            text = report_markdown(issue, ["candidate"], {"candidate": "PR"}, results, script)
+            self.assertIn("```qasm\nOPENQASM 3.0;\nqubit q;\n```", text)
+            self.assertNotIn("```qsharp", text)
+            path.write_text(f"ISSUES = {[dict(qasm, source='operation Main() : Unit {{}}')]!r}\n")
+            with self.assertRaisesRegex(ReviewError, "stand-alone program"):
                 load_definitions(path)
 
     def test_rendered_repro_exits_zero_only_when_not_reproduced(self):

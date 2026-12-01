@@ -7,7 +7,9 @@ from pathlib import Path
 import re
 
 from harness.builds import build_revision, worker_environment
-from harness.common import ReviewError, git, ordered_roles, preflight, resolve_ref, supervise, write_json
+from harness.common import (
+    ReviewError, git, ordered_roles, preflight, resolve_ref, signal_name, supervise, write_json,
+)
 
 PANIC = re.compile(r"panicked at ([^\s:]+):(\d+):(\d+):\n(.*)")
 EXCEPTION = re.compile(r"^((?:[A-Za-z_][\w]*\.)*[A-Za-z_]\w*(?:Error|Exception)): ?(.*)$", re.M)
@@ -48,6 +50,8 @@ def reproduction_status(stdout, exit_code):
             return "not reproduced" if match.group(1) == "NOT REPRODUCED" else "reproduces"
     if exit_code == 0:
         return "not reproduced"
+    if isinstance(exit_code, int) and exit_code < 0:
+        return f"killed by {signal_name(exit_code)}"
     return exit_code if isinstance(exit_code, str) else f"exit {exit_code}"
 
 
@@ -110,7 +114,9 @@ def exec_script(config, script, targets, mode, output_dir, timeout, args=(), bui
 
 def print_exec(rows):
     for row in rows:
-        print(f"=== {row['label']} {row['sha'][:12]} ({row['mode']}): exit={row['exit']}")
+        killed = isinstance(row["exit"], int) and row["exit"] < 0
+        print(f"=== {row['label']} {row['sha'][:12]} ({row['mode']}): exit={row['exit']}"
+              + (f" ({signal_name(row['exit'])})" if killed else ""))
         for panic in row["panics"]:
             where = f"{panic['path']}:{panic['line']}"
             if panic.get("function"):

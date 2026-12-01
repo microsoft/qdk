@@ -383,6 +383,20 @@ def failure_status(returncode, stderr, oom=None):
     return "crash" if returncode < 0 else "infrastructure_error"
 
 
+def signal_name(returncode):
+    try:
+        return signal.Signals(-returncode).name
+    except ValueError:
+        return f"signal {-returncode}"
+
+
+def crash_message(returncode, output, process="process"):
+    """Name the fatal signal; a silent SIGSEGV is how a native stack overflow shows up."""
+    name = signal_name(returncode)
+    silent = name == "SIGSEGV" and not (output or "").strip()
+    return f"{process} killed by {name}" + (" (no output; possibly a native stack overflow)" if silent else "")
+
+
 def supervise(args, *, input_text=None, env, cwd, timeout):
     """Capture a process and own its entire process group's lifetime."""
     start = time.monotonic()
@@ -439,7 +453,9 @@ def supervise(args, *, input_text=None, env, cwd, timeout):
                 else "killed by SIGKILL or a failed allocation (likely memory exhaustion)"
             )
         elif status == "interrupted":
-            result["message"] = f"stopped by signal {-proc.returncode} from outside the harness"
+            result["message"] = f"stopped by {signal_name(proc.returncode)} from outside the harness"
+        elif status == "crash":
+            result["message"] = crash_message(proc.returncode, stderr)
         return result
     return {"status": "ok", "returncode": proc.returncode, "stdout": stdout, "stderr": stderr, "seconds": elapsed}
 

@@ -59,7 +59,9 @@ Git, Rust, and the dependencies required by the revisions. Warn clearly about
 unavailable tools, profiles, layouts, clients, and incomplete coverage. Do not silently downgrade a
 miscompile review to compilation-only work. Ask for approval before accepting a
 scope reduction. Missing dependencies need a suitable sandbox image; do not try
-to bypass the blocked package feeds. Running outside the sandbox is out of scope.
+to bypass the blocked package feeds. `check` warns when a revision's crates are
+not in the offline Cargo cache; ask the user before using the
+[backport workaround](agent-reference.md#revisions-the-sandbox-cannot-build). Running outside the sandbox is out of scope.
 Do not ask the user to supply a collection of executable paths.
 
 `reference` defines regression/fix classification. `historical_reference` is an
