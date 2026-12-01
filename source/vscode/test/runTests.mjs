@@ -47,6 +47,15 @@ if (waitForDebugger && !selectedSuite) {
   process.exit(1);
 }
 
+// Make every non-local hostname fail to resolve inside Chromium (web runs) and
+// Electron (desktop runs). This stops background requests from the VS Code
+// workbench (experiments, marketplace, Copilot, etc.) and from the browser
+// itself, which the tests don't need and which isolated environments disallow.
+// Web runs serve webviews from <uuid>.localhost, and the language-service
+// suite's fake GitHub server listens on 127.0.0.1.
+const hostResolverRules =
+  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1";
+
 const thisDir = dirname(fileURLToPath(import.meta.url));
 // The folder containing the Extension Manifest package.json
 const extensionDevelopmentPath = join(thisDir, "..");
@@ -98,6 +107,7 @@ async function runSuite(name) {
     await runTestsWeb({
       headless: true, // pass false to see VS Code UI
       browserType: "chromium",
+      browserOptions: [hostResolverRules],
       extensionDevelopmentPath,
       extensionTestsPath: join(
         thisDir,
@@ -120,7 +130,12 @@ async function runSuite(name) {
       await runTestsElectron({
         extensionDevelopmentPath,
         extensionTestsPath: join(thisDir, "out", "node", name, "index.node.js"),
-        launchArgs: [workspacePath, "--log=info", "--disable-extensions"],
+        launchArgs: [
+          workspacePath,
+          "--log=info",
+          "--disable-extensions",
+          hostResolverRules,
+        ],
       });
     }
   } finally {
