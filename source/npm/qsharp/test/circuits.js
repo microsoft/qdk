@@ -18,7 +18,6 @@ import prettier from "prettier";
 import { log } from "../dist/log.js";
 import { getCompiler, loadWasmModule } from "../dist/node.js";
 import { draw } from "../dist/ux/circuit-vis/index.js";
-import { readCircuitSvgTextFallback } from "../dist/ux/circuit-vis/renderer/circuitSvgDocument.js";
 
 // Load the wasm module before running any tests
 const wasmPath = new URL("../lib/web/qsc_wasm_bg.wasm", import.meta.url);
@@ -196,22 +195,19 @@ function renderLocation(location) {
 
 /**
  * Export the drawn circuit and check that its labels became glyph outlines. A label may stay as
- * text only when it has a character the KaTeX fonts lack; any other label left as text is a kind
- * of label that the SVG export does not recognize.
+ * text only when it has a character the KaTeX glyph outlines lack.
  * @param {ReturnType<typeof draw>} renderer
  */
 function assertSvgExportOutlinesLabels(renderer) {
-  const svg = renderer.exportSvg();
-  const missing = (readCircuitSvgTextFallback(svg) ?? []).map((codePoint) =>
-    String.fromCodePoint(parseInt(codePoint.slice(2), 16)),
-  );
-  for (const [label] of svg.matchAll(
-    /<text\b[^>]*?(?:\/>|>[\s\S]*?<\/text>)/g,
-  )) {
+  const { svg, missingGlyphs } = renderer.exportSvg();
+  const exported = new JSDOM(svg, { contentType: "image/svg+xml" });
+  for (const text of exported.window.document.querySelectorAll("text")) {
+    const label = text.textContent ?? "";
     assert.ok(
-      missing.some((character) => label.includes(character)),
-      "The SVG export left a label as text although the KaTeX fonts have all its characters. " +
-        `Handle this kind of label in ux/circuit-vis/renderer/circuitSvgDocument.ts:\n${label}`,
+      missingGlyphs.some((character) => label.includes(character)),
+      `The SVG export kept the label "${label}" as text although the KaTeX glyph outlines ` +
+        "have all its characters. Draw labels with the render target's drawLabel so that the " +
+        "export can outline them.",
     );
   }
 }

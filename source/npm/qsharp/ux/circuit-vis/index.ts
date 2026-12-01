@@ -3,7 +3,10 @@
 
 import { DrawOptions, Sqore } from "./sqore.js";
 import { CircuitGroup } from "./data/circuit.js";
-import type { CircuitRendererSvgOptions } from "./renderer/circuitSvgDocument.js";
+import type {
+  CircuitRendererSvgOptions,
+  CircuitSvgExportResult,
+} from "./renderer/circuitSvgDocument.js";
 
 export type CircuitRenderer = {
   userSetZoomLevel: (zoomLevel: number) => void;
@@ -13,9 +16,9 @@ export type CircuitRenderer = {
   updateCircuit: (circuitGroup: CircuitGroup) => void;
   /**
    * Draw the circuit as a standalone SVG file, with the same layout and expanded groups as the
-   * rendered view.
+   * rendered view, and report the characters that kept labels as text.
    */
-  exportSvg: (options?: CircuitRendererSvgOptions) => string;
+  exportSvg: (options?: CircuitRendererSvgOptions) => CircuitSvgExportResult;
 };
 
 /**
@@ -52,7 +55,10 @@ export const draw = (
 };
 
 export type { DrawOptions, EditorHandlers } from "./sqore.js";
-export type { CircuitRendererSvgOptions } from "./renderer/circuitSvgDocument.js";
+export type {
+  CircuitRendererSvgOptions,
+  CircuitSvgExportResult,
+} from "./renderer/circuitSvgDocument.js";
 
 // Export types
 export type {

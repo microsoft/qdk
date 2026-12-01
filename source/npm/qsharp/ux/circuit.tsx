@@ -6,7 +6,6 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CircuitProps } from "./data.js";
 import { Spinner } from "./spinner.js";
 import { SourceLocation, toCircuitGroup } from "./circuit-vis/data/circuit.js";
-import { readCircuitSvgTextFallback } from "./circuit-vis/renderer/circuitSvgDocument.js";
 
 // For perf reasons we set a limit on how many gates/qubits
 // we attempt to render. This is still a lot higher than a human would
@@ -183,22 +182,23 @@ function ZoomableCircuit(
     setExportNotice("");
     setExporting(true);
     try {
-      const contents = renderer.exportSvg({ title });
+      const { svg, missingGlyphs } = renderer.exportSvg({ title });
       if (props.onExportSvg !== undefined) {
-        await props.onExportSvg(contents, suggestedName);
+        await props.onExportSvg(svg, suggestedName);
       } else {
         downloadInBrowser(
           circuitDiv.current?.ownerDocument ?? document,
           suggestedName,
-          contents,
+          svg,
         );
       }
-      const fallback = readCircuitSvgTextFallback(contents);
-      if (fallback !== undefined) {
-        const characters =
-          fallback.length > 0 ? ` (${fallback.join(", ")})` : "";
+      if (missingGlyphs.length > 0) {
+        const codePoints = missingGlyphs.map(
+          (character) =>
+            `U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`,
+        );
         setExportNotice(
-          `Some labels use characters without vector outlines${characters}. ` +
+          `Some labels use characters without vector outlines (${codePoints.join(", ")}). ` +
             "Those labels remain text, so other apps may draw them in a different font.",
         );
       }

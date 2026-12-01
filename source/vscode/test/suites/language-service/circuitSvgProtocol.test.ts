@@ -41,7 +41,6 @@ suite("Circuit SVG save validation", () => {
     assert.isUndefined(
       getCircuitSvgSaveMessageError(
         saveMessage({
-          root: ' data-qdk-text-fallback="U+00E9"',
           css: `${EMBEDDED_FONT}.qdk-circuit-export text{fill:currentColor;dominant-baseline:middle}`,
           markup: '<text class="qs-maintext" x="10" y="20">é</text>',
         }),

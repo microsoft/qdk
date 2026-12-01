@@ -27,10 +27,11 @@ test("renderer export draws the view's geometry without changing the view or its
       title: "Parameterized Bell circuit",
       description: "A Bell circuit with an Rx gate and measurement.",
     };
-    const first = renderer.exportSvg(options);
-    const parsed = parseSvg(first);
+    const exported = renderer.exportSvg(options);
+    const first = exported.svg;
+    const parsed = parseSvg(exported);
 
-    assert.equal(first, renderer.exportSvg(options));
+    assert.equal(first, renderer.exportSvg(options).svg);
     assert.equal(JSON.stringify(circuit), before);
     assert.equal(container.innerHTML, markup);
     assert.deepEqual(geometry(parsed), geometry(mounted));
@@ -42,7 +43,8 @@ test("renderer export draws the view's geometry without changing the view or its
     );
     assert.equal(parsed.getAttribute("style"), null);
     assert.match(first, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n/);
-    assert.doesNotMatch(first, /<text\b|@font-face|data-qdk-text-fallback/);
+    assert.doesNotMatch(first, /<text\b|@font-face/);
+    assert.deepEqual(exported.missingGlyphs, []);
     assert.deepEqual(labelTexts(parsed), labelTexts(mounted));
     for (const use of parsed.querySelectorAll("use")) {
       const reference = use.getAttributeNS(XLINK_NS, "href") ?? "";
@@ -99,7 +101,7 @@ test("renderer export leaves out source links, expand buttons and editor hooks",
     const parsed = parseSvg(exported);
     assert.equal(parsed.querySelector("a,.gate-control"), null);
     assert.equal(parsed.querySelectorAll("title").length, 1);
-    assert.doesNotMatch(exported, /\sdata-[\w-]+=/);
+    assert.doesNotMatch(exported.svg, /\sdata-[\w-]+=/);
     assert.deepEqual(geometry(parsed), geometry(svg));
     assert.equal(container.innerHTML, before);
   });
@@ -329,9 +331,10 @@ test("renderer export keeps labels with unsupported characters as complete text"
       Array.from(parsed.querySelectorAll("text"), (text) => text.textContent),
       ["Opération"],
     );
-    assert.equal(parsed.getAttribute("data-qdk-text-fallback"), "U+00E9");
-    assert.match(exported, /@font-face\{font-family:"KaTeX_Main";/);
-    assert.match(exported, /@font-face\{font-family:"KaTeX_Math";/);
+    assert.deepEqual(exported.missingGlyphs, ["é"]);
+    assert.doesNotMatch(exported.svg, /\sdata-[\w-]+=/);
+    assert.match(exported.svg, /@font-face\{font-family:"KaTeX_Main";/);
+    assert.match(exported.svg, /@font-face\{font-family:"KaTeX_Math";/);
     assert.ok(labelTexts(parsed).includes("H"));
     assert.ok(parsed.querySelector("use"));
   });
@@ -360,8 +363,8 @@ test("renderer export escapes labels and accessible titles", async () => {
   await withDom(async (document) => {
     const { renderer } = drawCircuit(document, singleQubitCircuit("<A&B>"));
     const exported = renderer.exportSvg({ title: "A & B" });
-    assert.match(exported, /&lt;/);
-    assert.match(exported, /&amp;/);
+    assert.match(exported.svg, /&lt;/);
+    assert.match(exported.svg, /&amp;/);
     const parsed = parseSvg(exported);
     assert.equal(parsed.textContent?.includes("<A&B>"), true);
     assert.equal(parsed.querySelector("title")?.textContent, "A & B");
@@ -434,10 +437,8 @@ test("Circuit exports through its host callback", async () => {
     await waitFor(() => saved !== undefined);
 
     assert.equal(saved?.suggestedName, "bell-pair.svg");
-    assert.equal(
-      parseSvg(saved?.contents ?? "").querySelector("title")?.textContent,
-      "Bell pair",
-    );
+    const parsed = parseSvg({ svg: saved?.contents ?? "" });
+    assert.equal(parsed.querySelector("title")?.textContent, "Bell pair");
     assert.equal(host.querySelector(".qs-circuit-export-notice"), null);
     render(null, host);
   });
@@ -670,8 +671,9 @@ function singleQubitCircuit(gate) {
   };
 }
 
-function parseSvg(contents) {
-  return new JSDOM(contents, {
+/** Parses the SVG file of a circuit export. */
+function parseSvg({ svg }) {
+  return new JSDOM(svg, {
     contentType: "image/svg+xml",
   }).window.document.documentElement;
 }

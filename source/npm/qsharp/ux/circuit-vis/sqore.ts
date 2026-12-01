@@ -31,6 +31,7 @@ import type { PrepareStateVizOptions } from "./state-viz/worker/stateVizPrep.js"
 import {
   CircuitSvgExport,
   type CircuitRendererSvgOptions,
+  type CircuitSvgExportResult,
 } from "./renderer/circuitSvgDocument.js";
 import { screenTarget, type RenderTarget } from "./renderer/renderTarget.js";
 
@@ -161,9 +162,10 @@ export class Sqore {
 
   /**
    * Draws the circuit as last rendered in the view, with the same layout and expanded groups, as a
-   * standalone SVG file. Changes neither the circuit nor the view.
+   * standalone SVG file, and reports the characters that kept labels as text. Changes neither the
+   * circuit nor the view.
    */
-  exportSvg(options: CircuitRendererSvgOptions = {}): string {
+  exportSvg(options: CircuitRendererSvgOptions = {}): CircuitSvgExportResult {
     if (this.renderedCircuit == null) {
       throw new Error("The circuit must be rendered before exporting SVG.");
     }
