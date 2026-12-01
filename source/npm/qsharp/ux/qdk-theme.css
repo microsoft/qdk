@@ -143,6 +143,47 @@ body[data-vscode-theme-kind="vscode-high-contrast-light"] {
   --qdk-chord-edge-lo: #d8d8d8;
   --qdk-chord-edge-mid: #2060b0;
   --qdk-chord-edge-hi: #1a1a1a;
+
+  /* Majorana device visualization. Hues are provisional and are the only place
+     Majorana colors are defined; ux/majorana/index.css references these tokens. */
+  --qdk-majorana-surface: var(--qdk-host-background);
+  --qdk-majorana-text: var(--qdk-host-foreground);
+  --qdk-majorana-border: #d9d9d6;
+  /* Tetrons view: physical components */
+  --qdk-majorana-tetron: #297071;
+  --qdk-majorana-bridge: #7d97a8;
+  --qdk-majorana-mzm: #c65d00;
+  --qdk-majorana-routing: #d4d3d0;
+  --qdk-majorana-routing-block: #c8c7c4;
+  --qdk-majorana-routing-stroke: #858585;
+  --qdk-majorana-label: var(--qdk-host-foreground);
+  --qdk-majorana-label-halo: var(--qdk-host-background);
+  /* Active operations */
+  --qdk-majorana-measurement: #b4009e;
+  --qdk-majorana-pulse: #5b4bd5;
+  /* Qubits view: logical components */
+  --qdk-majorana-qubit-fill: #e6f2ef;
+  --qdk-majorana-qubit-stroke: #297071;
+  --qdk-majorana-qubit-label: #091f2c;
+  --qdk-majorana-qubit-active-fill: #091f2c;
+  --qdk-majorana-qubit-active-stroke: var(--qdk-majorana-measurement);
+  --qdk-majorana-qubit-active-text: #ffffff;
+  --qdk-majorana-pulse-overlay: #b9aeff;
+  --qdk-majorana-adjacency: #858585;
+  --qdk-majorana-adjacency-active: var(--qdk-majorana-measurement);
+  /* Controls */
+  --qdk-majorana-control-text: var(--qdk-host-foreground);
+  --qdk-majorana-control-border: #858585;
+  --qdk-majorana-control-hover: #e6f2ef;
+  --qdk-majorana-control-selected-background: #297071;
+  --qdk-majorana-control-selected-text: #ffffff;
+  --qdk-majorana-control-accent: #297071;
+  --qdk-majorana-focus: var(--vscode-focusBorder, #297071);
+  --qdk-majorana-popover-background: var(--qdk-host-background);
+  --qdk-majorana-popover-shadow: rgb(9 31 44 / 16%);
+  --qdk-majorana-error-background: #fdf0f1;
+  --qdk-majorana-error-border: #c50f1f;
+  --qdk-majorana-error-text: #1f1f1f;
 }
 body[data-theme="dark"],
 body[data-jp-theme-light="false"],
@@ -215,4 +256,44 @@ body[data-vscode-theme-kind="vscode-high-contrast"] {
   --qdk-circuit-ket-fill: #0078d4;
   --qdk-circuit-ket-text: #ffffff;
   --qdk-circuit-ket-hover: #026ec1;
+
+  /* Majorana device visualization (see the light theme block) */
+  --qdk-majorana-surface: var(--qdk-host-background);
+  --qdk-majorana-text: var(--qdk-host-foreground);
+  --qdk-majorana-border: #454142;
+  /* Tetrons view: physical components */
+  --qdk-majorana-tetron: #49c5b1;
+  --qdk-majorana-bridge: #5f7a8c;
+  --qdk-majorana-mzm: #ffa94d;
+  --qdk-majorana-routing: #3d3a3b;
+  --qdk-majorana-routing-block: #4a4647;
+  --qdk-majorana-routing-stroke: #757172;
+  --qdk-majorana-label: var(--qdk-host-foreground);
+  --qdk-majorana-label-halo: var(--qdk-host-background);
+  /* Active operations */
+  --qdk-majorana-measurement: #f06bd0;
+  --qdk-majorana-pulse: #a99bff;
+  /* Qubits view: logical components */
+  --qdk-majorana-qubit-fill: #173a3f;
+  --qdk-majorana-qubit-stroke: #49c5b1;
+  --qdk-majorana-qubit-label: #f4f3f5;
+  --qdk-majorana-qubit-active-fill: #b9dcd2;
+  --qdk-majorana-qubit-active-stroke: var(--qdk-majorana-measurement);
+  --qdk-majorana-qubit-active-text: #091f2c;
+  --qdk-majorana-pulse-overlay: #4b3bc4;
+  --qdk-majorana-adjacency: #858585;
+  --qdk-majorana-adjacency-active: var(--qdk-majorana-measurement);
+  /* Controls */
+  --qdk-majorana-control-text: var(--qdk-host-foreground);
+  --qdk-majorana-control-border: #858585;
+  --qdk-majorana-control-hover: #225b62;
+  --qdk-majorana-control-selected-background: #49c5b1;
+  --qdk-majorana-control-selected-text: #091f2c;
+  --qdk-majorana-control-accent: #49c5b1;
+  --qdk-majorana-focus: var(--vscode-focusBorder, #49c5b1);
+  --qdk-majorana-popover-background: var(--qdk-host-background);
+  --qdk-majorana-popover-shadow: rgb(0 0 0 / 45%);
+  --qdk-majorana-error-background: #3b1f22;
+  --qdk-majorana-error-border: #f1707b;
+  --qdk-majorana-error-text: #f4f3f5;
 }
