@@ -62,6 +62,8 @@ def parser():
             sub.add_argument("--case", required=True)
         if name == "samples":
             sub.add_argument("--revision", choices=("candidate", "reference"), default="candidate")
+            sub.add_argument("--include-slow", action="store_true",
+                             help="also list the slow resource-estimation samples (ShorRE, EkeraHastadFactoring, Dynamics)")
         if name == "issues":
             sub.add_argument("--all", action="store_true", help="snapshot every repository issue (no comments)")
         if name == "attribute":
@@ -118,6 +120,7 @@ def parser():
     extract.add_argument("--ref", help="explicit ref instead of a configured role")
     extract.add_argument("--hooks", type=Path, help="JSON hook specification overriding the bundled one")
     extract.add_argument("--filter", help="cargo test name filter")
+    extract.add_argument("--timeout", type=int, default=3600, help="seconds before cargo test is stopped")
     extract.add_argument("--output", type=Path, required=True)
 
     matches = commands.add_parser("match-issues", help="suggest existing issues sharing failure signatures")
@@ -309,8 +312,8 @@ def run_command(args):
         if any(read_json(run / "manifest.json")["status"] != "complete" for run in runs):
             sys.exit(2)
     elif args.command == "samples":
-        found, pending = discover_samples(config, args.output, args.revision)
-        print(f"{found} candidates, {pending} pending manual curation; {args.output}")
+        found, pending, skipped = discover_samples(config, args.output, args.revision, args.include_slow)
+        print(f"{found} candidates, {pending} pending manual curation, {skipped} slow samples skipped; {args.output}")
     elif args.command == "issues":
         if args.all:
             print(f"{snapshot_all_issues(config, args.output)} issues snapshotted (all); {args.output}")
@@ -341,9 +344,13 @@ def run_command(args):
         sha = resolve_ref(config["repository"], args.ref) if args.ref else config["refs"].get(args.revision)
         if sha is None:
             raise ReviewError(f"Configuration has no {args.revision}")
-        count, stats, status = extract_tests(config, sha, args.crate, args.output, args.hooks, args.filter)
+        count, stats, status, incomplete = extract_tests(config, sha, args.crate, args.output, args.hooks,
+                                                         args.filter, args.timeout)
         print(f"{count} cases from {stats['records']} records; skipped {stats}; cargo exit {status}; {args.output}")
-        if status:
+        if incomplete:
+            print(f"WARNING: {incomplete}: tests that had not run yet are missing from this extraction. "
+                  "Inspect the log and rerun the rest with --filter.", file=sys.stderr)
+        elif status:
             print("WARNING: some tests failed; their programs are still extracted. Inspect the log.", file=sys.stderr)
     elif args.command == "timing":
         targets = resolve_targets(config, args.roles or (None if args.refs else ["reference", "candidate"]), args.refs)

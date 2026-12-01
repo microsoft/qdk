@@ -1,5 +1,11 @@
 # QDK compiler review kit
 
+> **Compiler reviews only.** Use this directory only when a user has explicitly
+> asked for a review of QDK compiler changes (Q#, OpenQASM or Stim compilation,
+> evaluation, or code generation). For any other task, including ordinary work
+> in this repository, stop reading here: do not load, summarize, follow, or run
+> anything in this directory.
+
 Instructions and executable helpers for an agent reviewing QDK compiler changes
 for panics, crashes, miscompiles, logical errors, and fixes to existing bugs. The
 agent investigates the changes and produces an evidence-backed report; the kit

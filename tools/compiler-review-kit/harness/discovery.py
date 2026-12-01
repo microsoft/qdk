@@ -14,6 +14,11 @@ from harness.builds import checkout_revision, locked
 from harness.common import ReviewError, command, git, read_json, write_json
 
 
+# Resource-estimation samples that take many minutes to run and seldom reveal compiler issues.
+SLOW_SAMPLES = ("estimation/ShorRE.qs", "estimation/EkeraHastadFactoring.qs", "estimation/Dynamics.qs")
+SLOW_REASON = "slow resource-estimation sample; skipped by default (samples --include-slow lists it)"
+
+
 def infer_entry(source):
     source = re.sub(r"/\*.*?\*/|//[^\n]*", "", source, flags=re.S)
     entries = re.findall(
@@ -31,13 +36,13 @@ def infer_entry(source):
     return prefix + entries[0] + "()"
 
 
-def discover_samples(config, output, revision="candidate"):
+def discover_samples(config, output, revision="candidate", include_slow=False):
     work = Path(config["build_dir"])
     work.mkdir(parents=True, exist_ok=True)
     with locked(work / "build.lock"):
         root = checkout_revision(config, config["refs"][revision])
     samples = root / "samples"
-    cases, pending, project_files = [], [], set()
+    cases, pending, skipped, project_files = [], [], [], set()
     projects = sorted(samples.rglob("qsharp.json"))
     for manifest in projects:
         project = manifest.parent
@@ -63,6 +68,9 @@ def discover_samples(config, output, revision="candidate"):
         if source in project_files or any(project.parent in source.parents for project in projects):
             continue
         relative = str(source.relative_to(samples))
+        if relative in SLOW_SAMPLES and not include_slow:
+            skipped.append({"origin": relative, "reason": SLOW_REASON})
+            continue
         entry = infer_entry(source.read_text())
         if entry is None:
             pending.append({"origin": relative, "reason": "No unambiguous zero-argument entry; curate manually"})
@@ -88,10 +96,11 @@ def discover_samples(config, output, revision="candidate"):
         {
             "revision": config["refs"][revision],
             "pending": pending,
+            "skipped": skipped,
             "notes": "Q# files/projects only. Notebook, OpenQASM, and Python scenarios require manual curation.",
         },
     )
-    return len(cases), len(pending)
+    return len(cases), len(pending), len(skipped)
 
 
 def _api(endpoint, paginated=False):

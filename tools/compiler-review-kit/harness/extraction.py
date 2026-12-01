@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import struct
 import subprocess
 
@@ -186,7 +187,40 @@ def convert_dump(lines, revision, crate):
     return cases, stats
 
 
-def extract_tests(config, sha, crate, output, hooks_path=None, test_filter=None):
+def run_logged(args, cwd, env, log, timeout):
+    """Run a command with its output in `log`; returns its exit status, or "timeout".
+
+    The command owns a process group, so a hung or runaway test binary is stopped with it.
+    """
+    with Path(log).open("w") as stream:
+        proc = subprocess.Popen(args, cwd=cwd, env=env, stdout=stream, stderr=stream, start_new_session=True)
+        try:
+            return proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return "timeout"
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+
+
+def incomplete_reason(status, log_text):
+    """Why tests may be missing from an extraction: a timeout, or a test binary killed by a signal.
+
+    Ordinary failing tests still dump their programs. A test binary that dies (a stack overflow
+    aborts it, for example) takes every test that had not yet run with it.
+    """
+    if status == "timeout":
+        return "cargo test timed out"
+    killed = re.search(r"\(signal: \d+, (SIG[A-Z]+)", log_text)
+    if killed or "has overflowed its stack" in log_text:
+        return f"the test binary was killed ({killed.group(1) if killed else 'stack overflow'})"
+    return None
+
+
+def extract_tests(config, sha, crate, output, hooks_path=None, test_filter=None, timeout=3600):
     specs = read_json(hooks_path) if hooks_path else DEFAULT_HOOKS
     if crate not in specs:
         raise ReviewError(f"No extraction hooks for {crate}; supply --hooks")
@@ -217,23 +251,24 @@ def extract_tests(config, sha, crate, output, hooks_path=None, test_filter=None)
                 CARGO_INCREMENTAL="0",
                 PYO3_PYTHON=str(Path(config["venv"]) / "bin/python"),
             )
-            args = ["cargo", "test", "--locked", "-p", crate, "--lib"]
-            if test_filter:
-                args += ["--", test_filter]
+            # Honor the review's concurrency budget: both the build and the test threads.
+            jobs = config.get("limits", {}).get("jobs")
+            args = ["cargo", "test", "--locked", *(["-j", str(jobs)] if jobs else []), "-p", crate, "--lib", "--",
+                    *([f"--test-threads={jobs}"] if jobs else []), *([test_filter] if test_filter else [])]
             print(f"Running {' '.join(args)} at {sha[:12]}; log: {log}", flush=True)
-            with log.open("w") as stream:
-                status = subprocess.run(args, cwd=worktree, env=env, stdout=stream, stderr=stream).returncode
+            status = run_logged(args, worktree, env, log, timeout)
         finally:
             git(worktree, "checkout", "--", ".")
     if not dump.exists():
         raise offline_failure(log, sha, f"Testing {crate}") or ReviewError(
             f"No dump produced (cargo exit {status}); see {log}"
         )
+    incomplete = incomplete_reason(status, log.read_text(errors="replace"))
     cases, stats = convert_dump(dump.read_text().splitlines(), sha, crate)
     write_json(output, cases)
     write_json(
         Path(output).with_suffix(".extraction.json"),
-        {"revision": sha, "crate": crate, "edited_files": edited, "cargo_exit": status,
+        {"revision": sha, "crate": crate, "edited_files": edited, "cargo_exit": status, "incomplete": incomplete,
          "log": str(log), "dump": str(dump), "stats": stats, "cases": len(cases)},
     )
-    return len(cases), stats, status
+    return len(cases), stats, status, incomplete

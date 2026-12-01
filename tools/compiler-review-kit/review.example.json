@@ -8,8 +8,8 @@
   },
   "exclusions": [
     {
-      "match": "*EkeraHastadFactoring*",
-      "reason": "Slow; excluded from this review"
+      "match": "sample-language-*",
+      "reason": "Language tour samples are outside this review's scope"
     }
   ],
   "report": "/exchange/from_copilot/review.md"

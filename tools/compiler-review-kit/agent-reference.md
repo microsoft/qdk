@@ -1,5 +1,11 @@
 # Agent reference
 
+> **Compiler reviews only.** Use this directory only when a user has explicitly
+> asked for a review of QDK compiler changes (Q#, OpenQASM or Stim compilation,
+> evaluation, or code generation). For any other task, including ordinary work
+> in this repository, stop reading here: do not load, summarize, follow, or run
+> anything in this directory.
+
 This file is for reviewing agents. Follow [reviewer.md](reviewer.md) for the review
 procedure; consult this reference for configuration, commands, case manifests,
 build integrity, and evidence storage. Delegated reviewers follow their completed
@@ -230,6 +236,10 @@ Existing reports are protected; `--overwrite` is only for an owned generated dra
 Helper outputs explicitly named with `--output` can be replaced; choose owned
 artifact paths, never an unrelated existing file.
 
+A compiler process killed by a signal is the `crash` status (`compiler_crash` in
+comparisons), with the signal in its message; a silent SIGSEGV is usually a
+[compile-time stack overflow](reviewer.md#recursion-can-crash-the-compiler).
+
 `run` prints `[completed/total]` as cases finish, so a slow case never makes a run
 look stalled; `results.jsonl` is rewritten in manifest order when the run ends.
 
@@ -383,6 +393,11 @@ revisions can be merged without duplicates (removed tests keep their programs).
 When a helper is renamed, extraction fails rather than producing an empty corpus;
 supply `--hooks FILE` (same JSON shape as `DEFAULT_HOOKS` in `harness/extraction.py`).
 Failing tests still contribute their programs; inspect the recorded log.
+The build and the test threads follow `limits.jobs`, and `cargo test` is stopped,
+with its whole process group, after `--timeout` seconds (default 3600). If the test
+binary itself is killed (a stack overflow aborts it) or times out, the tests that
+had not run yet are missing: the command warns and records the reason as
+`incomplete` beside the manifest. Rerun the rest with `--filter`.
 
 ### Issue overlap
 
@@ -539,7 +554,10 @@ uncompute errors, but is not a full QIR verifier or a Result-slot aliasing oracl
 
 Sample discovery uses the pinned candidate checkout (`--revision reference` selects
 the other endpoint). It finds Q# files/projects and conservatively infers
-zero-argument entries. Inspect the candidates before execution. Ambiguous/skipped
+zero-argument entries. It skips `estimation/ShorRE.qs`,
+`estimation/EkeraHastadFactoring.qs` and `estimation/Dynamics.qs`, which take many
+minutes each and seldom reveal compiler issues; `--include-slow` lists them, and the
+adjacent `.discovery.json` records what was skipped. Inspect the candidates before execution. Ambiguous/skipped
 entries appear in the adjacent `.discovery.json`, not as successes. Entries using
 implicit file namespaces may need correction. Notebook/OpenQASM/Python scenarios
 are selected manually.

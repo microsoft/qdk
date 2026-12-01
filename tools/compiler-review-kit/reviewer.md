@@ -1,5 +1,11 @@
 # Reviewer instructions
 
+> **Compiler reviews only.** Use this directory only when a user has explicitly
+> asked for a review of QDK compiler changes (Q#, OpenQASM or Stim compilation,
+> evaluation, or code generation). For any other task, including ordinary work
+> in this repository, stop reading here: do not load, summarize, follow, or run
+> anything in this directory.
+
 Conduct a fresh differential QDK compiler review from the user's request using
 the `tools/compiler-review-kit/` helpers. A supplied JSON configuration is
 optional; creating the configuration is the lead reviewer's responsibility.
@@ -14,13 +20,14 @@ This table is the review's budget policy; other files refer to it rather than
 restating it. Enable an opt-in only when the user asks for it, and record that
 request in subagent briefs.
 
-| Area           | Default                                                             | Opt-in, only on request                                                         |
-| -------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Build mode     | Release, even for assertion-sensitive findings                      | Debug: `--mode debug`, `debug_validation` `targeted` or `all`                   |
-| Profiles       | Base, Adaptive_RIF, Adaptive                                        | Adaptive_RI; never infer its results from Adaptive_RIF                          |
-| Attribution    | Whole change; for a PR stack, the responsible PR via `layers`       | Individual commits (`review.py attribute`)                                      |
-| Earlier work   | Regressions and fixes against `reference`                           | Lost fixes: fixed by an earlier candidate, broken again (`previously_reviewed`) |
-| Probe families | Behavior of the changed mechanism, including ordinary finite values | Q# string literals, signed zero, NaN, infinities                                |
+| Area           | Default                                                               | Opt-in, only on request                                                         |
+| -------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Build mode     | Release, even for assertion-sensitive findings                        | Debug: `--mode debug`, `debug_validation` `targeted` or `all`                   |
+| Profiles       | Base, Adaptive_RIF, Adaptive                                          | Adaptive_RI; never infer its results from Adaptive_RIF                          |
+| Attribution    | Whole change; for a PR stack, the responsible PR via `layers`         | Individual commits (`review.py attribute`)                                      |
+| Earlier work   | Regressions and fixes against `reference`                             | Lost fixes: fixed by an earlier candidate, broken again (`previously_reviewed`) |
+| Probe families | Behavior of the changed mechanism, including ordinary finite values   | Q# string literals, signed zero, NaN, infinities                                |
+| Slow samples   | Skip the ShorRE, EkeraHastadFactoring and Dynamics estimation samples | Run them: `samples --include-slow`                                              |
 
 ## Establish scope and prerequisites
 
@@ -133,7 +140,8 @@ panic sites with valid input, and confirm removed codes are handled, not silentl
    inspected Q# and Python repros into case manifests; never blindly execute
    downloaded Markdown or extract code with `eval`.
 3. Generate sample candidates with `review.py samples`; inspect inferred entries
-   and pending cases. Discover relevant notebooks/Python/OpenQASM API scenarios
+   and pending cases. It leaves out the [slow samples](#defaults-and-opt-ins): they
+   take many minutes each and seldom reveal compiler issues. Discover relevant notebooks/Python/OpenQASM API scenarios
    manually. Run broad cheap samples when useful, respecting explicit exclusions.
 4. Extract useful source programs from relevant test helpers on demand. Prefer a
    supported helper/API if available; `review.py extract-tests` instruments the
@@ -191,7 +199,10 @@ If the clone is missing, record that chemistry-derived coverage was unavailable;
 do not treat that as a successful compatibility check.
 
 The clone is not expected to build in the sandbox. Do not build, install, or
-repair qdk-chemistry as a compiler-review prerequisite. Extract small,
+repair qdk-chemistry as a compiler-review prerequisite. When looking for consumer
+scenarios, here or among the QDK samples, skip the Shor and Ekerå–Håstad
+factoring resource-estimation programs (`ShorRE`, `EkeraHastadFactoring`): they
+are very slow and seldom reveal interesting issues. Extract small,
 self-contained QDK adapters or Q# cases from its actual usage, with hand-chosen
 inputs and observable results. Preserve the source revision/file locations.
 
@@ -294,6 +305,32 @@ or `exec --timeout` instead of killing stages by hand. A failure with different
 signatures can be a changed trigger or a different bug. Matching panic sites alone
 does not establish a duplicate root cause.
 
+### Recursion can crash the compiler
+
+Recursive operations and functions can overflow the native stack in the evaluator
+or partial evaluator while a program is being compiled. The process then dies with
+SIGSEGV (return code -11, shell status 139) and prints nothing: no panic message,
+no Python traceback, no partial result. Deep compile-time recursion is meant to end
+in the `Qdk.Qsc.PartialEval.StackLimitExceeded` diagnostic (unless the program opts
+out with `ignore-stack-limit`), so a signal is a finding, classified
+`compiler_crash`, not infrastructure noise. Check whether the reference crashes too
+before calling it a regression.
+
+Anything that compiles or simulates must survive this:
+
+- Use the harness (`run`, `variants`, `exec`, `timing`, generated repros). Each
+  stage runs in its own process, and a signal becomes that case's result.
+- If you write your own driver, run every compile or simulate call in a child
+  process with a timeout, record a negative return code as that case's result, and
+  continue with the next case. Never compile in the driver's own process, and never
+  use `multiprocessing.Pool`: it waits forever for the result of a worker that died.
+- Write results as each case finishes, so a lost process costs one case.
+- A dead or stopped driver, worker, or sub-agent can leave processes behind (a
+  `cargo test`, a `review.py run`, compiler workers). Before replacing it, find
+  them by their command line or scratch path (`ps -eo pid,ppid,etimes,args`) and
+  stop each with `kill PID`. Otherwise they keep loading the machine and writing
+  into the directory you are about to reuse.
+
 Start each run's analysis with `review.py summarize`: reference→candidate tables per
 profile, failures grouped by signature, and profile-hierarchy checks. Read every
 section, not only the flagged regressions:
@@ -364,6 +401,18 @@ Use only a minimal number of sub-agents if delegation is authorized and useful.
 Choose independent bounded areas from the diff, fill `subagent-brief.md`, and assign
 owned output paths. Shared builds are immutable; agents do not modify shared
 instrumentation/report files. The lead owns adjudication and final integration.
+
+Sub-agents can fail without telling you, so plan for it:
+
+- Give each one a deadline and a share of the machine. Divide `limits.jobs` and
+  memory among the reviews that run at the same time, and allow one native build
+  or `cargo test` at a time across all of them: several unbudgeted agents
+  oversubscribe the machine and turn timings and timeouts into noise.
+- Require results to be written to the owned directory as they are produced.
+- Wait with a limit. When a sub-agent fails or passes its deadline, read what it
+  wrote, stop the [processes it left behind](#recursion-can-crash-the-compiler),
+  and either finish that area yourself or reassign what remains. Do not wait
+  indefinitely, and say in the report what was not covered.
 
 ## Deliver
 

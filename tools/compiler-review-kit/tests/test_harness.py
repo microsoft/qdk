@@ -15,6 +15,7 @@ from pathlib import Path
 import sys
 import subprocess
 import tempfile
+import threading
 from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -45,7 +46,9 @@ from harness.discovery import discover_samples, infer_entry, snapshot_issues  # 
 from harness.execution import (  # noqa: E402
     enclosing_function, exec_script, last_exception, parse_panics, print_exec, reproduction_status,
 )
-from harness.extraction import convert_dump, extract_tests, insert_at_function_start, instrument  # noqa: E402
+from harness.extraction import (  # noqa: E402
+    convert_dump, extract_tests, incomplete_reason, insert_at_function_start, instrument, run_logged,
+)
 from harness.investigate import (  # noqa: E402
     ReductionPredicate, adapter_variants, ddmin, qsharp_constants, reduce_adapter, render_adapter, replace_constant,
 )
@@ -1382,8 +1385,10 @@ class BuildFreshnessTests(unittest.TestCase):
             root = Path(directory)
             builds, scratch = root / "build-store", root / "scratch"
             checkout = root / "checkout"
-            (checkout / "samples").mkdir(parents=True)
+            (checkout / "samples/estimation").mkdir(parents=True)
             (checkout / "samples/Main.qs").write_text("operation Main() : Result { Zero }")
+            for slow in ("ShorRE", "EkeraHastadFactoring", "Dynamics"):
+                (checkout / f"samples/estimation/{slow}.qs").write_text("operation Main() : Unit {}")
             config = {"build_dir": str(builds), "work_dir": str(scratch), "refs": {"candidate": "a" * 40}}
 
             def checkout_revision(config, sha):
@@ -1392,8 +1397,13 @@ class BuildFreshnessTests(unittest.TestCase):
                 return checkout
 
             with patch("harness.discovery.checkout_revision", side_effect=checkout_revision):
-                found, pending = discover_samples(config, scratch / "samples.json")
-            self.assertEqual((found, pending), (1, 0))
+                found, pending, skipped = discover_samples(config, scratch / "samples.json")
+                self.assertEqual((found, pending, skipped), (1, 0, 3))
+                recorded = read_json(scratch / "samples.discovery.json")["skipped"]
+                self.assertEqual([entry["origin"] for entry in recorded],
+                                 ["estimation/Dynamics.qs", "estimation/EkeraHastadFactoring.qs", "estimation/ShorRE.qs"])
+                self.assertIn("--include-slow", recorded[0]["reason"])
+                self.assertEqual(discover_samples(config, scratch / "all.json", include_slow=True), (4, 0, 0))
 
     def test_extraction_separates_native_target_from_dump_and_log(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1402,29 +1412,63 @@ class BuildFreshnessTests(unittest.TestCase):
             worktree = builds / "extract" / sha
             worktree.mkdir(parents=True)
             config = {"build_dir": str(builds), "work_dir": str(scratch),
-                      "repository": str(root), "venv": "/opt/qdk-venv"}
+                      "repository": str(root), "venv": "/opt/qdk-venv", "limits": {"jobs": 2}}
             record = {"kind": "semantic", "test": "test", "source": "operation Main() : Int { 1 }",
                       "expected": {"type": "int", "value": 1}}
+            outcome = {"status": 0, "log": "test result: ok\n"}
 
-            def cargo(args, *, cwd, env, stdout, stderr):
+            def cargo(args, cwd, env, log, timeout):
                 self.assertEqual(Path(cwd), worktree)
                 self.assertEqual(Path(env["CARGO_TARGET_DIR"]), builds / "extract-target")
+                # The review's job limit bounds both the build and the test threads.
+                self.assertEqual(args, ["cargo", "test", "--locked", "-j", "2", "-p", "qsc_fir_transforms", "--lib",
+                                        "--", "--test-threads=2"])
                 # Another extraction must wait while this one has its worktree instrumented.
                 with (builds / "extract.lock").open("w") as other, self.assertRaises(BlockingIOError):
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 dump = Path(env["REVIEW_DUMP"])
                 self.assertEqual(dump.parent, scratch / "extract")
                 dump.write_text(json.dumps(record) + "\n")
-                return subprocess.CompletedProcess(args, 0)
+                Path(log).write_text(outcome["log"])
+                return outcome["status"]
 
             with patch("harness.extraction.git", side_effect=lambda repo, *args: sha if args == (
                 "rev-parse", "HEAD"
             ) else ""), patch("harness.extraction.instrument", return_value=["test.rs"]), patch(
-                "harness.extraction.subprocess.run", side_effect=cargo
+                "harness.extraction.run_logged", side_effect=cargo
             ), patch("sys.stdout", io.StringIO()):
-                count, _, status = extract_tests(config, sha, "qsc_fir_transforms", scratch / "cases.json")
-            self.assertEqual((count, status), (1, 0))
-            self.assertTrue((scratch / "extract" / f"{sha[:12]}-qsc_fir_transforms.log").is_file())
+                count, _, status, incomplete = extract_tests(config, sha, "qsc_fir_transforms", scratch / "cases.json")
+                self.assertEqual((count, status, incomplete), (1, 0, None))
+                self.assertTrue((scratch / "extract" / f"{sha[:12]}-qsc_fir_transforms.log").is_file())
+                # A test binary that dies takes the tests that had not run with it; say so.
+                outcome.update(status=101, log="thread 'deep' has overflowed its stack\n"
+                                               "(signal: 6, SIGABRT: process abort signal)\n")
+                _, _, status, incomplete = extract_tests(config, sha, "qsc_fir_transforms", scratch / "cases.json")
+                self.assertEqual((status, incomplete), (101, "the test binary was killed (SIGABRT)"))
+                self.assertEqual(read_json(scratch / "cases.extraction.json")["incomplete"], incomplete)
+
+    def test_logged_commands_are_stopped_with_their_process_group(self):
+        self.assertEqual(incomplete_reason("timeout", ""), "cargo test timed out")
+        self.assertIsNone(incomplete_reason(101, "test a::b ... FAILED\ntest result: FAILED. 1 failed\n"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # The command leaves a child behind; both must be gone after the timeout.
+            code = ("import subprocess, sys, time\n"
+                    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    "print(child.pid, flush=True)\ntime.sleep(60)\n")
+            status = run_logged([sys.executable, "-c", code], root, dict(os.environ), root / "log", timeout=1)
+            self.assertEqual(status, "timeout")
+            pid = int((root / "log").read_text().split()[0])
+            for _ in range(50):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                threading.Event().wait(0.1)
+            else:
+                self.fail("the timed-out command's child process is still running")
+            self.assertEqual(run_logged([sys.executable, "-c", "raise SystemExit(3)"], root, dict(os.environ),
+                                        root / "log", timeout=30), 3)
 
 
 class RunOrderingTests(unittest.TestCase):
