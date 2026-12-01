@@ -8,14 +8,14 @@ from pathlib import Path
 
 from harness.common import ReviewError, read_json
 from harness.cases import read_run_cases
-from harness.repros import render_repro
+from harness.repros import render_case
 from harness.tables import format_value
 
 
 def source_repro(case, limits=None):
     expected = case["oracle"].get("expected")
     text = format_value(expected) if expected is not None and expected != {"type": "unit"} else None
-    return render_repro([case], text, ["simulator", *case["profiles"]], case["id"], limits=limits)
+    return render_case(case, text, limits)
 
 
 def generate_report(run, output, overwrite=False):

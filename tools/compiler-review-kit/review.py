@@ -169,7 +169,10 @@ def parser():
     drafts = commands.add_parser("draft-issues", help="draft issues with executed per-profile output tables")
     drafts.add_argument("config", type=Path)
     drafts.add_argument("definitions", type=Path)
-    drafts.add_argument("--output", type=Path, required=True)
+    drafts.add_argument("--output", type=Path, required=True,
+                        help="a directory (one file per issue plus index.md), or a .md path for one combined file")
+    drafts.add_argument("--layout", choices=("report", "template"), default="report",
+                        help="report: the review report's finding structure (default); template: sectioned issue-template.md")
     drafts.add_argument("--revisions", nargs="+", metavar="ROLE_OR_REF", help="table columns (default: reference candidate)")
     drafts.add_argument("--only", nargs="+", default=[], help="rerun only these slugs; reuse cached results for others")
     drafts.add_argument("--cached", action="store_true",
@@ -352,10 +355,12 @@ def run_command(args):
         if read_json(output / "manifest.json")["status"] != "complete":
             sys.exit(2)
     elif args.command == "draft-issues":
-        output, status = draft_issues(config, args.definitions, args.output, args.revisions, args.only, args.cached,
-                                      args.mode)
+        output, status, warnings = draft_issues(config, args.definitions, args.output, args.revisions, args.only,
+                                                args.cached, args.mode, layout=args.layout)
         for slug, columns in status.items():
             print(f"{slug}: " + ", ".join(f"{label} {result}" for label, result in columns.items()))
+        for warning in warnings:
+            print(f"WARNING: {warning}; the draft is marked unverified.", file=sys.stderr)
         print(output)
     elif args.command == "save-evidence":
         saved, size, total, removed = save_evidence(config, args.findings, args.runs, args.files, args.name, args.note)

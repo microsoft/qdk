@@ -1,120 +1,140 @@
 __DOCSTRING__
 
-from collections import Counter
-import contextlib
-import hashlib
-import importlib.util
-import io
 import json
-import math
-import os
-from pathlib import Path
-import re
+# <memory>
 import resource
+# </memory>
 import signal
 import subprocess
 import sys
 import tempfile
-import time
-import traceback
+from pathlib import Path
 
-CASES = __CASES__
+from qdk import Context, TargetProfile
+
+SOURCE = __SOURCE__
+# <project>
 FILES = __FILES__
+PROJECT_ROOT = __PROJECT_ROOT__
+# </project>
 EXPECTED = __EXPECTED__
 AFFECTED = __AFFECTED__
-SUFFIXES = __SUFFIXES__
 PROFILES = __PROFILES__
-SHOTS = __SHOTS__
-SEED = __SEED__
-LIMITS = __LIMITS__
-INCOMPLETE = set()
-WRONG_TYPED = set()
-KIT = Path(__file__).parent
+SHOTS, SEED, TIMEOUT = __SHOTS__, __SEED__, __TIMEOUT__
+
+__BUILD__
 
 
-class ReviewError(Exception):
-    pass
+def show(value):
+    """A simulator value as text: results as 0/1, arrays as [..], tuples as (..)."""
+    if isinstance(value, Exception):
+        return "fails at run time: " + (str(value).strip() or type(value).__name__).splitlines()[0]
+    if value is None or value == ():
+        return "()"
+    if isinstance(value, (list, tuple)):
+        items = ", ".join(show(item) for item in value)
+        return f"[{items}]" if isinstance(value, list) else f"({items})"
+    if isinstance(value, bool):
+        return str(value).lower()
+    if type(value).__name__ == "Result":
+        return {"Zero": "0", "One": "1"}.get(str(value), str(value))
+    return repr(value) if isinstance(value, float) else str(value)
 
 
-# Generated from the same functions used by the review harness.
-__RUNTIME__
+def runner_shots(output):
+    """qir-runner's output records as one text value per shot, in the notation of show()."""
+    def value(records):
+        kind, token = next(records)
+        if kind in ("ARRAY", "TUPLE"):
+            items = ", ".join(value(records) for _ in range(int(token)))
+            return f"[{items}]" if kind == "ARRAY" else f"({items})"
+        return repr(float(token)) if kind == "DOUBLE" else token
+
+    return [value(line.split("\t")[1:3] for line in shot.splitlines() if line.startswith("OUTPUT\t"))
+            for shot in output.split("START\n")[1:]]
 
 
-def outputs():
-    import qdk
-    import qdk._native
+def stage(profile, form, directory):
+    """One simulator run (Unrestricted), or one compilation whose QIR is run with qir-runner."""
+    # <memory>
+    resource.setrlimit(resource.RLIMIT_AS, (__MEMORY_MB__ << 20, __MEMORY_MB__ << 20))
+    # </memory>
+    # <options>
+    options = {}
+    # </options>
+    # <project>
+    options["project_root"] = str(Path(directory, PROJECT_ROOT))
+    # </project>
+    # <features>
+    options["language_features"] = __LANGUAGE_FEATURES__
+    # </features>
+    ctx = Context(target_profile=getattr(TargetProfile, profile)__OPTIONS__)
+    ctx.set_classical_seed(SEED)
+    ctx.set_quantum_seed(SEED)
+    ctx.eval(SOURCE)
+    entry, args = dict(FORMS)[form](ctx)
+    if profile == "Unrestricted":
+        return [show(value) for value in ctx.run(entry, SHOTS, *args, seed=SEED)]
+    qir = Path(directory, "program.ll")
+    qir.write_text(str(ctx.compile(entry, *args)))
+    runner = subprocess.run(
+        [str(Path(sys.executable).with_name("qir-runner")), "-f", str(qir), "-s", str(SHOTS), "-r", str(SEED)],
+        capture_output=True, text=True, timeout=TIMEOUT,
+    )
+    if runner.returncode:
+        return ["qir-runner fails: " + (runner.stderr.strip() or f"exit {runner.returncode}").splitlines()[-1]]
+    shots = runner_shots(runner.stdout)
+    return shots if len(shots) == SHOTS else [f"incomplete: qir-runner returned {len(shots)} of {SHOTS} shots"]
 
-    build = {
-        "sha": "selected", "mode": "selected",
-        "overlay": str(Path(qdk.__file__).resolve().parents[1]),
-        "native_path": qdk._native.__file__,
-        "native_digest": file_digest(qdk._native.__file__),
-        "worktree": os.environ.get("QDK_LIB_OVERRIDE_MICROSOFT_QDK"),
-    }
-    config = {
-        "venv": str(Path(sys.executable).parent.parent), "limits": LIMITS,
-        "_worker_command": [sys.executable, str(Path(__file__).resolve()), "--review-stage"],
-    }
-    rows = {}
 
-    def observe(name, record, expected=None):
-        for field in ("stderr", "runner_stderr", "messages"):
-            if record.get(field):
-                print(record[field], end="", file=sys.stderr)
-        if record["status"] == "ok":
-            rows[name] = {format_value(value) for value in record["values"]} if "values" in record else {"compiled"}
-            if expected is not None and "values" in record:
-                for value in record["values"]:
-                    if value != expected:
-                        WRONG_TYPED.add(name)
-                        print(f"{name}: expected {expected!r}, observed {value!r}", file=sys.stderr)
-            return
-        if record["status"] in ("timeout", "infrastructure_error", "parser_error", "unsupported_profile",
-                                "resource_exhausted", "interrupted"):
-            INCOMPLETE.add(name)
-        kind = {"panic": "panics", "diagnostic": "does not compile"}.get(record["status"], record["status"])
-        message = record.get("message") or record.get("runner_stderr") or record.get("stderr") or kind
-        rows[name] = {f"{kind}: {message.strip().splitlines()[0]}"}
+def child(profile, form, directory):
+    """Prints one row of the results."""
+    try:
+        values = sorted(set(stage(profile, form, directory)))
+    except BaseException as error:  # a compiler panic raises PanicException, which is not an Exception
+        kind = {"PanicException": "panics", "QSharpError": "does not compile"}.get(type(error).__name__, "incomplete")
+        values = [f"{kind}: " + (str(error).strip() or type(error).__name__).splitlines()[0]]
+    print("ROW: " + json.dumps(values))
 
-    with tempfile.TemporaryDirectory(prefix="review-repro-") as directory:
-        root = Path(directory)
-        for name, contents in FILES.items():
-            path = root / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(contents)
-        for case, suffix in zip(CASES, SUFFIXES):
-            case = dict(case, profiles=PROFILES, shots=SHOTS, seed=SEED)
-            for field in ("adapter", "project_root"):
-                if field in case:
-                    case[field] = str(root / case[field])
-            result = run_case(config, build, case, root / "outputs" / case["id"])
-            expected = case["oracle"].get("expected")
-            if "simulator" in result:
-                observe("simulator" + suffix, result["simulator"], expected)
-            for profile, stages in result["profiles"].items():
-                compiled = stages["compile"]
-                observe(profile + suffix, stages.get("runner", compiled), expected)
-    return rows
+
+def row(profile, form, directory):
+    """Runs one stage in its own process, so that a compiler crash is that row's result and not the end of the script."""
+    try:
+        process = subprocess.run([sys.executable, __file__, profile, form, directory],
+                                 capture_output=True, text=True, timeout=2 * TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return ["incomplete: timeout"]
+    sys.stderr.write(process.stderr)
+    if process.returncode < 0:
+        name = signal.Signals(-process.returncode).name
+        crashed = name in ("SIGSEGV", "SIGABRT", "SIGBUS", "SIGILL", "SIGFPE")
+        return [("crashes" if crashed else "incomplete") + f": compiler process killed by {name}"]
+    rows = [line[5:] for line in process.stdout.splitlines() if line.startswith("ROW: ")]
+    return json.loads(rows[-1]) if rows else [f"incomplete: exit {process.returncode}"]
 
 
 def main():
-    INCOMPLETE.clear()
-    WRONG_TYPED.clear()
-    rows = outputs()
+    rows = {}
+    with tempfile.TemporaryDirectory() as directory:
+        # <project>
+        for name, text in FILES.items():
+            Path(directory, name).parent.mkdir(parents=True, exist_ok=True)
+            Path(directory, name).write_text(text)
+        # </project>
+        for form, _ in FORMS:
+            for profile in ["Unrestricted", *PROFILES]:
+                rows[("simulator" if profile == "Unrestricted" else profile) + form] = row(profile, form, directory)
     width = max(map(len, rows)) + 2
     for name, values in rows.items():
-        print(f"{name:<{width}}{' | '.join(sorted(values))}")
+        print(f"{name:<{width}}{' | '.join(values)}")
     print(f"{'expected':<{width}}{EXPECTED}")
-    print("JSON: " + json.dumps({name: sorted(values) for name, values in rows.items()}))
-    if EXPECTED is None:
-        print("INCONCLUSIVE: no independent expected value")
-        return 2
-    wrong = [name for name in AFFECTED if name in rows and name not in INCOMPLETE
-             and (rows[name] != {EXPECTED} or name in WRONG_TYPED)]
+    print("JSON: " + json.dumps(rows))
+    incomplete = [name for name, values in rows.items() if any(v.startswith("incomplete: ") for v in values)]
+    wrong = [name for name in AFFECTED if name in rows and name not in incomplete and rows[name] != [EXPECTED]]
+    missing = [name for name in AFFECTED if name not in rows] + incomplete
     if wrong:
         print(f"REPRODUCED: {', '.join(wrong)} differ from {EXPECTED}")
         return 1
-    missing = [name for name in AFFECTED if name not in rows] + sorted(INCOMPLETE)
     if missing:
         print(f"INCONCLUSIVE: affected rows not run: {', '.join(missing)}")
         return 2
@@ -123,8 +143,4 @@ def main():
 
 
 if __name__ == "__main__":
-    def interrupted(signum, frame):
-        raise SystemExit(128 + signum)
-
-    signal.signal(signal.SIGTERM, interrupted)
-    sys.exit(stage_main() if sys.argv[1:] == ["--review-stage"] else main())
+    sys.exit(child(*sys.argv[1:]) if len(sys.argv) == 4 else main())

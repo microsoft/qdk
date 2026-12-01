@@ -35,7 +35,9 @@ from harness.common import (  # noqa: E402
 )
 from harness.diffscan import scan_diff_text  # noqa: E402
 from harness import evidence  # noqa: E402
-from harness.issue_drafts import draft_issues, load_definitions, markdown as issue_markdown, render  # noqa: E402
+from harness.issue_drafts import (  # noqa: E402
+    draft_issues, load_definitions, markdown as issue_markdown, render, report_markdown, shape_mismatch,
+)
 from harness.tables import cell as table_cell, format_value, run_table  # noqa: E402
 from harness.timing import aggregate, print_timing, ratios, run_timing  # noqa: E402
 from harness.variants import load_variants, run_variants, variant_lines  # noqa: E402
@@ -92,6 +94,53 @@ def frame(*records):
 def git_log(*commits):
     """`git log --format=%an%x1f%ae%x1f%B%x1e` output for (author, email, message) commits."""
     return "".join(f"{name}\x1f{email}\x1f{message}\n\x1e\n" for name, email, message in commits).strip()
+
+
+STUB_QDK = '''
+import os, signal
+
+
+class TargetProfile:
+    Unrestricted, Base, Adaptive_RIF, Adaptive = "Unrestricted", "Base", "Adaptive_RIF", "Adaptive"
+
+
+class Result:
+    def __init__(self, name):
+        self.name = name
+
+    def __str__(self):
+        return self.name
+
+
+class Context:
+    def __init__(self, target_profile=None, **options):
+        self.profile, self.options = target_profile, options
+
+    def set_classical_seed(self, seed):
+        pass
+
+    set_quantum_seed = set_classical_seed
+
+    def eval(self, source):
+        self.source = source
+
+    def run(self, entry, shots, *args, seed=None):
+        return [(Result("One"), [True, 1.5])] * shots
+
+    def compile(self, entry, *args):
+        if self.profile == "Adaptive":
+            os.kill(os.getpid(), signal.SIGSEGV)
+        raise type("QSharpError", (Exception,), {})("Qdk.Qsc.Test.Rejected (https://aka.ms/x)\\n  detail")
+'''
+
+
+def run_repro(root, script, *arguments):
+    """Runs a rendered repro as a real process against the stand-in qdk package."""
+    (root / "qdk").mkdir(exist_ok=True)
+    (root / "qdk/__init__.py").write_text(STUB_QDK)
+    (root / "repro.py").write_text(script)
+    return subprocess.run([sys.executable, str(root / "repro.py"), *arguments], capture_output=True, text=True,
+                          env=dict(os.environ, PYTHONPATH=str(root)))
 
 
 def review_config(root):
@@ -590,7 +639,9 @@ class HelperTests(unittest.TestCase):
                 verify_build(build)
 
     def test_inline_repro_is_valid_python(self):
-        compile(source_repro(CASE), "<repro>", "exec")
+        compile(source_repro(CASE | {"oracle": {"kind": "deterministic", "expected": ONE}}), "<repro>", "exec")
+        with self.assertRaisesRegex(ReviewError, "explicit expected value"):
+            source_repro(CASE)
 
     def test_report_handles_incomplete_run_and_protects_existing_file(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1639,12 +1690,15 @@ class IssueDraftTests(unittest.TestCase):
         issue = issues[0]
         script = render(issue)
         self.assertIn("Exits 0 when the bug no longer reproduces.", script)
-        self.assertIn("Reproduces when Adaptive return something other than 1.", script)
+        self.assertIn("Reproduces (exit 1) when Adaptive return something other than 1.", script)
+        self.assertLess(len(script.splitlines()), 160)
+        self.assertNotIn("review-stage", script)
         self.assertNotRegex(script, r"__[A-Z_]+__")
         results = {
             "main": {"exit": 0, "sha": "a" * 40, "rows": {"simulator": ["1"], "Adaptive": ["0"]},
-                     "panics": []},
+                     "panics": [], "reproduction": "reproduces"},
             "cand": {"exit": 0, "sha": "b" * 40, "rows": {"simulator": ["1"], "Adaptive": ["panics: oops: detail"]},
+                     "reproduction": "reproduces",
                      "panics": [{"path": "source/compiler/qsc_x/src/a.rs", "line": 3, "function": "f"}]},
         }
         issue = dict(issue, kind="Panic at {panic:cand}.")
@@ -1662,19 +1716,111 @@ class IssueDraftTests(unittest.TestCase):
 
     def test_rendered_repro_exits_zero_only_when_not_reproduced(self):
         _, issues = load_definitions(KIT / "examples" / "issues.py")
-        tree = ast.parse(render(issues[0]))
-        main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
         scenarios = [("1", ["Adaptive"], 0, "NOT REPRODUCED"), ("0", ["Adaptive"], 1, "REPRODUCED:"),
-                     ("1", ["Adaptive_RI"], 2, "INCONCLUSIVE:")]
+                     ("1", ["Adaptive_RI"], 2, "INCONCLUSIVE:"), ("incomplete: timeout", ["Adaptive"], 2, "INCONCLUSIVE:"),
+                     ("crashes: compiler process killed by SIGSEGV", ["Adaptive"], 1, "REPRODUCED:")]
+        qdk = ModuleType("qdk")
+        qdk.Context = qdk.TargetProfile = None
         for value, affected, expected_exit, verdict in scenarios:
-            with self.subTest(value=value), patch("sys.stdout", io.StringIO()) as output:
-                namespace = {
-                    "outputs": lambda: {"Adaptive": {value}},
-                    "EXPECTED": "1", "AFFECTED": affected, "json": json, "INCOMPLETE": set(), "WRONG_TYPED": set(),
-                }
-                exec(compile(ast.Module(body=[main], type_ignores=[]), "<repro>", "exec"), namespace)
+            with self.subTest(value=value), patch.dict(sys.modules, {"qdk": qdk}), patch(
+                "sys.stdout", io.StringIO()
+            ) as output:
+                namespace = {"__name__": "review_repro"}
+                exec(compile(render(dict(issues[0], affected=affected)), "<repro>", "exec"), namespace)
+                namespace["row"] = lambda profile, form, directory: [value]
                 self.assertEqual(namespace["main"](), expected_exit)
                 self.assertTrue(output.getvalue().splitlines()[-1].startswith(verdict))
+
+    def test_rendered_repro_survives_a_compiler_crash(self):
+        _, issues = load_definitions(KIT / "examples" / "issues.py")
+        with tempfile.TemporaryDirectory() as directory:
+            ran = run_repro(Path(directory), render(dict(issues[0], expected="(1, [true, 1.5])")))
+            rows = json.loads(next(line for line in ran.stdout.splitlines() if line.startswith("JSON: "))[6:])
+            self.assertEqual(rows["simulator"], ["(1, [true, 1.5])"])
+            self.assertEqual(rows["Base"], ["does not compile: Qdk.Qsc.Test.Rejected (https://aka.ms/x)"])
+            self.assertEqual(rows["Adaptive"], ["crashes: compiler process killed by SIGSEGV"])
+            self.assertEqual(ran.stdout.splitlines()[-1], "REPRODUCED: Adaptive differ from (1, [true, 1.5])")
+            self.assertEqual(ran.returncode, 1)
+
+    def test_rendered_repro_reads_runner_records_and_optional_inputs(self):
+        _, issues = load_definitions(KIT / "examples" / "issues.py")
+        issue = dict(issues[0], project={"src/Lib.qs": "namespace Lib {}"})
+        script = render(issue, limits={"memory_mb": 2048, "compile_seconds": 7})
+        qdk = ModuleType("qdk")
+        qdk.Context = qdk.TargetProfile = None
+        namespace = {"__name__": "review_repro"}
+        with patch.dict(sys.modules, {"qdk": qdk}):
+            exec(compile(script, "<repro>", "exec"), namespace)
+        self.assertEqual(namespace["FILES"], {"project/qsharp.json": "{}", "project/src/Lib.qs": "namespace Lib {}"})
+        self.assertEqual((namespace["PROJECT_ROOT"], namespace["TIMEOUT"]), ("project", 7))
+        self.assertIn("resource.setrlimit(resource.RLIMIT_AS, (2048 << 20, 2048 << 20))", script)
+        self.assertNotIn("resource", render(issues[0]))
+        self.assertNotIn("PROJECT_ROOT", render(issues[0]))
+        output = frame("OUTPUT\tTUPLE\t2\t0_t", "OUTPUT\tRESULT\t1\t1_r", "OUTPUT\tARRAY\t2\t2_a",
+                       "OUTPUT\tBOOL\ttrue\t3_b", "OUTPUT\tDOUBLE\t1.5\t4_d") + frame("OUTPUT\tTUPLE\t0\t0_t")
+        self.assertEqual(namespace["runner_shots"](output), ["(1, [true, 1.5])", "()"])
+        with self.assertRaisesRegex(ReviewError, "redefines names used by the script: main"):
+            render(dict(issues[0], build="def main(ctx):\n    return 'Main()', ()\n\nFORMS = [('', main)]"))
+
+    def test_layouts_shapes_and_one_file_per_issue(self):
+        _, issues = load_definitions(KIT / "examples" / "issues.py")
+        issue = issues[0]
+        columns = {"reference": "main", "candidate": "PR"}
+        results = {label: {"exit": code, "sha": "a" * 40, "panics": [], "reproduction": status,
+                           "rows": {"simulator": ["1"], "Adaptive": [value]}}
+                   for label, code, status, value in (("reference", 1, "reproduces", "0"),
+                                                      ("candidate", 0, "not reproduced", "1"))}
+        labels = list(results)
+        text = report_markdown(issue, labels, columns, results, "pass", shots=8)
+        self.assertTrue(text.startswith(f"# {issue['title']}\n\n> **Unverified draft:** the repro does not reproduce"))
+        for field in ("Expected / observed", "Affected profiles/builds", "Introduced by", "Related issues",
+                      "Client impact", "Cause/confidence"):
+            self.assertIn(f"**{field}:**", text)
+        self.assertIn("8 shots each.", text)
+        self.assertNotIn("## Reproduce", text)
+        fixed = dict(issue, shape="fixed", fixed_by="PR")
+        self.assertIsNone(shape_mismatch(fixed, labels, results))
+        self.assertIn("**Fixed by:** PR", report_markdown(fixed, labels, columns, results, "pass"))
+        self.assertIn("must not reproduce", shape_mismatch(dict(issue, shape="not_reproduced"), labels, results))
+        marker = "Exits 0 when the bug no longer reproduces"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            definitions = root / "issues.py"
+            base = {key: issue[key] for key in ("title", "kind", "affects", "found_in", "related", "description",
+                                                "correct")}
+            performance = dict(base, slug="slow", shape="performance", regression="yes", cause="quadratic",
+                               script=f'"""{marker}."""\nprint("N=800: 9.1s")\nprint("REPRODUCED")  # or NOT REPRODUCED\n')
+            definitions.write_text(f"HEADER = '# Drafts'\nISSUES = {[issue, performance]!r}\n")
+
+            def execute(config, script, targets, mode, output, timeout, builds=None):
+                log = output / f"{script.stem}.log"
+                log.write_text('JSON: {"simulator": ["1"], "Adaptive": ["0"]}\n')
+                return [{"label": label, "sha": sha, "exit": 1, "panics": [], "log": str(log),
+                         "reproduction": "reproduces", "stdout_tail": "N=800: 9.1s\nREPRODUCED\n"}
+                        for label, sha in targets]
+
+            config = review_config(root)
+            with patch("harness.issue_drafts.exec_script", side_effect=execute), patch(
+                "harness.issue_drafts.preflight", return_value={}
+            ), patch("harness.execution.build_revision", return_value={
+                "native_digest": "n", "package_digest": "p", "identity": {},
+            }):
+                output, status, warnings = draft_issues(config, definitions, root / "drafts")
+                combined, _, _ = draft_issues(config, definitions, root / "all.md", layout="template")
+            self.assertEqual((sorted(path.name for path in output.iterdir()), warnings),
+                             (["index.md", "loop_result_slot.md", "slow.md"], []))
+            self.assertIn("| [slow.md](slow.md) |", (output / "index.md").read_text())
+            slow = (output / "slow.md").read_text()
+            self.assertIn("== candidate (bbbbbbbb): reproduces\nN=800: 9.1s\nREPRODUCED", slow)
+            self.assertIn(marker, slow)
+            self.assertIn("2 shots each.", (output / "loop_result_slot.md").read_text())
+            self.assertIn("## Outputs", combined.read_text())
+            definitions.write_text(f"ISSUES = {[dict(performance, script='print(1)')]!r}\n")
+            with self.assertRaisesRegex(ReviewError, "custom script must print"):
+                load_definitions(definitions)
+            definitions.write_text(f"ISSUES = {[dict(issue, shape='fixed')]!r}\n")
+            with self.assertRaisesRegex(ReviewError, "lacks fixed_by"):
+                load_definitions(definitions)
 
     def test_draft_status_uses_verdict_instead_of_exit_code(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1698,8 +1844,8 @@ class IssueDraftTests(unittest.TestCase):
             ), patch("harness.execution.build_revision", return_value={
                 "native_digest": "n", "package_digest": "p", "identity": {},
             }):
-                _, status = draft_issues(config, KIT / "examples" / "issues.py", root / "issues.md",
-                                         revisions=list(config["refs"]))
+                _, status, _ = draft_issues(config, KIT / "examples" / "issues.py", root / "issues.md",
+                                            revisions=list(config["refs"]))
             self.assertEqual(status["loop_result_slot"],
                              {row["label"]: row["reproduction"] for row in rows})
 
@@ -1826,44 +1972,38 @@ class FrozenInputTests(unittest.TestCase):
             inputs.mkdir()
             source = 'operation Main() : Result { Message("say \\"hi\\" __PROFILES__"); One }'
             adapter = inputs / "adapter.py"
-            adapter.write_text("def prepare(ctx):\n    return 'Main()', ()\n")
+            adapter.write_text("SOURCE = 'not the case source'\ndef prepare(ctx):\n    return 'Main()', (SOURCE,)\n")
             shutil.copytree(KIT / "examples/project", inputs / "project")
             shutil.copytree(KIT / "examples/dependency", inputs / "dependency")
             case = CASE | {"source": source, "adapter": str(adapter), "project_root": str(inputs / "project"),
+                           "language_features": ["v2-preview-syntax"],
                            "oracle": {"kind": "deterministic", "expected": ONE}}
             script = source_repro(case)
             shutil.rmtree(inputs)
-            namespace = {"__name__": "review_repro", "__file__": str(root / "repro.py")}
-            exec(compile(script, "<repro>", "exec"), namespace)
-            self.assertEqual(namespace["CASES"][0]["source"], source)
-            native = root / "_native.py"
-            native.write_text("")
-            qdk, extension = ModuleType("qdk"), ModuleType("qdk._native")
-            qdk.__file__, extension.__file__ = str(root / "qdk/__init__.py"), str(native)
-            qdk._native = extension
-
-            def execute(config, build, current, directory):
-                self.assertEqual(current["source"], source)
-                self.assertEqual(Path(current["adapter"]).read_text(), "def prepare(ctx):\n    return 'Main()', ()\n")
-                project = Path(current["project_root"])
-                dependency = read_json(project / "qsharp.json")["dependencies"]["Dependency"]["path"]
-                self.assertTrue((project / dependency / "src/MeasureOne.qs").is_file())
-                result = good(ONE if observed is None else observed)
-                if observed is None:
-                    result["profiles"]["Base"]["runner"] = {"status": "parser_error", "message": "malformed output"}
-                return result
-
-            namespace["run_case"] = execute
-            for observed, status in ((ONE, 0), (encode(1), 1), (None, 2), (ONE, 0)):
-                with patch.dict(sys.modules, {"qdk": qdk, "qdk._native": extension}), patch(
-                    "sys.stdout", io.StringIO()
-                ) as output, patch("sys.stderr", io.StringIO()):
+            qdk = ModuleType("qdk")
+            qdk.Context = qdk.TargetProfile = None
+            namespace = {"__name__": "review_repro"}
+            with patch.dict(sys.modules, {"qdk": qdk}):
+                exec(compile(script, "<repro>", "exec"), namespace)
+            self.assertEqual(namespace["SOURCE"], source)
+            self.assertEqual(namespace["build"](None), ("Main()", ("not the case source",)))
+            self.assertEqual((namespace["EXPECTED"], namespace["AFFECTED"], namespace["SHOTS"]),
+                             ("1", ["simulator", "Base"], 2))
+            self.assertIn('options["language_features"] = ["v2-preview-syntax"]', script)
+            project = Path(namespace["PROJECT_ROOT"])
+            manifest = json.loads(namespace["FILES"][str(project / "qsharp.json")])
+            dependency = os.path.normpath(project / manifest["dependencies"]["Dependency"]["path"])
+            self.assertIn(os.path.join(dependency, "src/MeasureOne.qs"), namespace["FILES"])
+            for observed, status in (("1", 0), ("0", 1), ("incomplete: timeout", 2)):
+                namespace["row"] = lambda profile, form, directory: [observed]
+                with patch("sys.stdout", io.StringIO()) as output:
                     self.assertEqual(namespace["main"](), status)
                 verdict = {0: "NOT REPRODUCED", 1: "REPRODUCED:", 2: "INCONCLUSIVE:"}[status]
                 self.assertIn(verdict, output.getvalue())
             report = root / "report.md"
             report.write_text("```python\n" + script + "\n```\n")
             self.assertEqual(len(evidence.report_scripts(report, root / "extracted")), 1)
+
 
 class EvidenceTests(unittest.TestCase):
     def test_quiet_stack_cases_are_not_cached_but_failures_are(self):

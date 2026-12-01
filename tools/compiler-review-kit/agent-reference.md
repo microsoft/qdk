@@ -214,9 +214,13 @@ Generate an **evidence draft** from a run, then complete it using the report
 template. The generated draft does not establish root causes or PR attribution.
 Self-checking scripts are generated only for cases with an explicit non-Unit
 deterministic expectation; other cases retain their evidence and need an oracle
-before publication. Report and issue repros use one renderer, embedding the same
-stage execution and output parsing code as the harness. They need no kit files
-when run, and include local projects and adapters.
+before publication. Report and issue repros use one short template
+(`templates/issue_repro.py.template`, about 125 lines plus the program): the
+script runs the simulator and each profile's compile and qir-runner in child
+processes, prints one row per stage and a verdict, and needs no kit files.
+Local projects and adapters are embedded as text. A compiler crash is reported
+as that row's result (`crashes: compiler process killed by SIGSEGV`), and the
+script still finishes.
 
 ```bash
 /opt/qdk-venv/bin/python tools/compiler-review-kit/review.py report /work/compiler-review-kit/scratch/REVIEW/runs/RUN_DIRECTORY
@@ -399,28 +403,56 @@ condition is now handled.
 
 ```bash
 /opt/qdk-venv/bin/python tools/compiler-review-kit/review.py draft-issues /work/compiler-review-kit/scratch/REVIEW/review.json ISSUES.py \
-  --output /work/compiler-review-kit/scratch/REVIEW/issues.md [--revisions reference candidate] [--only SLUG] [--cached]
+  --output /work/compiler-review-kit/scratch/REVIEW/issues [--layout report|template] \
+  [--revisions reference candidate] [--only SLUG] [--cached]
 ```
 
-`ISSUES.py` (trusted Python) defines `ISSUES`: dictionaries with `slug`, `title`,
-`kind` (may contain `{panic:REVISION}`, replaced by the panic's linked location),
-`affects`, `regression`, `found_in`, `related`, `description`, `source`, `expected`
-(as printed), `affected` (rows that show the bug), `correct` and `cause`. Optional
-fields:
+`--output` is a directory: each issue becomes `SLUG.md`, and `index.md` lists them
+with their executed status. A path ending in `.md` writes one combined file
+instead. The default `report` layout is the report's finding structure
+(Expected / observed, Affected profiles/builds, Introduced by, Related issues,
+Client impact, Cause/confidence, program, outputs, repro); `--layout template`
+is the sectioned form in `issue-template.md`.
+
+`ISSUES.py` (trusted Python) defines `ISSUES`, a list of dictionaries. Every issue
+needs `slug`, `title`, `kind` (what is observed; may contain `{panic:REVISION}`,
+replaced by the panic's linked location), `affects`, `found_in`, `related`,
+`description` and `correct` (the expected behavior and why). The repro is either:
+
+- `source`, `expected` (as printed) and `affected` (the rows that show the bug),
+  rendered from `templates/issue_repro.py.template`; or
+- `script`, a complete standalone script, for findings the template cannot
+  express (timing, memory, simulator or OpenQASM APIs). It must print
+  `REPRODUCED` or `NOT REPRODUCED` and say "Exits 0 when the bug no longer
+  reproduces" in its docstring.
+
+`shape` selects what else is required and what the executions must show:
+
+| `shape`          | Also required                   | The repro must                                   |
+| ---------------- | ------------------------------- | ------------------------------------------------ |
+| `bug` (default)  | `regression`, `cause`           | reproduce at the last revision                   |
+| `fixed`          | `fixed_by`, `cause`             | reproduce at the first revision, not at the last |
+| `not_reproduced` | nothing                         | not reproduce at any revision                    |
+| `performance`    | `regression`, `cause`, `script` | reproduce at the last revision                   |
+
+`regression` fills "Introduced by": name the responsible PR, or say that it is not
+a regression. When the executions contradict the shape, the command prints a
+warning and the draft starts with "Unverified draft"; fix the definition rather
+than editing the draft.
+
+Optional fields:
 
 - `build`: code defining `FORMS`, for callable-API forms;
 - `project`: files of a temporary project, with `source` evaluated afterwards;
-- `how`, `doc` and `revisions`.
+- `client_impact`, `how`, `doc` and `revisions`.
 
 Optional module-level `HEADER`, `COMMENTS` (Markdown for existing issues), `REVISIONS`
-and `COLUMNS` (column labels). Each repro is rendered from
-`templates/issue_repro.py.template`, executed with `exec` at every revision, and the
-issue's Outputs table, messages and panic links come from those executions. The
-scripts exit 0 when the bug no longer reproduces, and 1 when it reproduces.
-Generated scripts use the configuration's profiles. If no tested row reproduces
-but an affected row was omitted, the script
+and `COLUMNS` (column labels by revision). Each repro is executed with `exec` at every
+revision, and the draft's outputs table, messages and panic links come from those
+executions. The scripts exit 0 when the bug no longer reproduces, and 1 when it
+reproduces. Generated scripts use the configuration's profiles and shots. If no
+tested row reproduces but an affected row was omitted or did not complete, the script
 exits 2 with an inconclusive result, not a claim that the bug is fixed.
-See `issue-template.md` for the format.
 `--cached` and reuse during `--only` require matching script contents, resolved
 targets, build mode, timeout, and verified native/Python/library/tool provenance.
 Builds are prepared once per distinct SHA, not once per issue. A mismatched cache

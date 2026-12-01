@@ -378,15 +378,19 @@ exec` records outputs, panic locations and enclosing functions). Keep raw errors
 exit statuses, and observations; do not hand-edit outputs to match expectations.
 Compile acceptance without a semantic oracle is not a verified fix.
 Use the shared report/issue repro generator rather than hand-copying another
-parser or runner. An evidence draft without an explicit deterministic expectation
+parser or runner: its scripts are short and standalone. For a finding it cannot
+express (timing, memory, simulator or OpenQASM APIs), write an equally short script
+and supply it as the issue's `script`. An evidence draft without an explicit deterministic expectation
 needs that oracle added before it can generate a self-checking semantic repro.
 
 Search for overlapping issues beyond the configured author (`issues --all`,
 `match-issues`; GitHub's own search may silently return nothing) and link them as
 related, not as duplicates, unless the root cause is shown to be the same. When asked
 to draft issues for filing, follow `issue-template.md` and generate them with
-`review.py draft-issues`: one sub-issue per distinct trigger, comments for issues
-that already exist, and a meta-issue summary. Draft issues for non-regressions as
+`review.py draft-issues`: one file per distinct trigger, comments for issues
+that already exist, and a meta-issue summary when there are several. Use the
+`fixed`, `not_reproduced` and `performance` shapes for those findings instead of
+forcing them into a bug report. Draft issues for non-regressions as
 well as regressions when asked; say which is which.
 
 Record native suites, sample/issue/generator/client coverage, any opt-ins used,
