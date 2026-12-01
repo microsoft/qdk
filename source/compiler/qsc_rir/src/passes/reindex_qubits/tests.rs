@@ -8,7 +8,7 @@ use expect_test::expect;
 use crate::{
     builder::{
         cx_decl, h_decl, m_decl, mresetz_decl, mx_decl, my_decl, read_result_decl, reset_decl,
-        s_decl, sadj_decl, x_decl,
+        s_decl, x_decl,
     },
     rir::{
         Block, BlockId, Callable, CallableId, CallableType, Instruction, Literal, Operand, Prim,
@@ -285,10 +285,8 @@ fn qubit_reindexed_after_my() {
     reindex_qubits(&mut program);
     expect![[r#"Block:
     Call id(0), args( Qubit(0), )
-    Call id(4), args( Qubit(0), )
     Call id(0), args( Qubit(1), )
     Call id(2), args( Qubit(1), Qubit(0), )
-    Call id(3), args( Qubit(0), )
     Call id(3), args( Qubit(1), )
     Call id(1), args( Qubit(0), Result(0), )
     Call id(1), args( Qubit(1), Result(1), )
@@ -300,9 +298,8 @@ fn qubit_reindexed_after_my() {
     expect![[r#"
         0: __quantum__qis__h__body
         1: __quantum__qis__my__body
-        2: __quantum__qis__cx__body
-        3: __quantum__qis__s__body
-        4: __quantum__qis__s__adj"#]]
+        2: __quantum__qis__cy__body
+        3: __quantum__qis__s__body"#]]
     .assert_eq(&callables_to_string(&program));
 }
 
@@ -510,10 +507,8 @@ fn multiple_qubit_reindex_with_mx_my_mz_resets() {
             Call id(4), args( Qubit(0), Result(0), )
             Call id(2), args( Qubit(2), Qubit(1), )
             Call id(0), args( Qubit(2), )
-            Call id(7), args( Qubit(2), )
             Call id(1), args( Qubit(3), )
-            Call id(2), args( Qubit(3), Qubit(2), )
-            Call id(0), args( Qubit(2), )
+            Call id(7), args( Qubit(3), Qubit(2), )
             Call id(0), args( Qubit(3), )
             Call id(5), args( Qubit(2), Result(1), )
             Call id(3), args( Qubit(1), Result(2), )
@@ -530,7 +525,7 @@ fn multiple_qubit_reindex_with_mx_my_mz_resets() {
         3: __quantum__qis__m__body
         4: __quantum__qis__mx__body
         5: __quantum__qis__my__body
-        7: __quantum__qis__s__adj"#]]
+        7: __quantum__qis__cy__body"#]]
     .assert_eq(&callables_to_string(&program));
 }
 
@@ -776,16 +771,12 @@ fn qubit_reindexed_multiple_times_with_my_and_resets() {
     expect![[r#"
         Block:
             Call id(1), args( Qubit(0), Result(0), )
-            Call id(5), args( Qubit(1), )
             Call id(4), args( Qubit(2), )
             Call id(3), args( Qubit(2), Qubit(1), )
-            Call id(0), args( Qubit(1), )
             Call id(0), args( Qubit(2), )
             Call id(1), args( Qubit(1), Result(1), )
-            Call id(5), args( Qubit(2), )
             Call id(4), args( Qubit(3), )
             Call id(3), args( Qubit(3), Qubit(2), )
-            Call id(0), args( Qubit(2), )
             Call id(0), args( Qubit(3), )
             Call id(1), args( Qubit(2), Result(2), )
             Call id(0), args( Qubit(3), )
@@ -797,15 +788,14 @@ fn qubit_reindexed_multiple_times_with_my_and_resets() {
     expect![[r#"
         0: __quantum__qis__s__body
         1: __quantum__qis__my__body
-        3: __quantum__qis__cx__body
-        4: __quantum__qis__h__body
-        5: __quantum__qis__s__adj"#]]
+        3: __quantum__qis__cy__body
+        4: __quantum__qis__h__body"#]]
     .assert_eq(&callables_to_string(&program));
 }
 
 #[test]
 fn qubit_reindexed_multiple_times_with_mz_mx_my_resets() {
-    const SADJ: CallableId = CallableId(0);
+    const S: CallableId = CallableId(0);
     const H: CallableId = CallableId(1);
     const M: CallableId = CallableId(2);
     const MX: CallableId = CallableId(3);
@@ -814,7 +804,7 @@ fn qubit_reindexed_multiple_times_with_mz_mx_my_resets() {
     const MRESETZ: CallableId = CallableId(6);
     let mut program = Program::new();
     program.num_qubits = 1;
-    program.callables.insert(SADJ, sadj_decl());
+    program.callables.insert(S, s_decl());
     program.callables.insert(H, h_decl());
     program.callables.insert(M, m_decl());
     program.callables.insert(MX, mx_decl());
@@ -834,7 +824,7 @@ fn qubit_reindexed_multiple_times_with_mz_mx_my_resets() {
                 None,
             ),
             Instruction::Call(RESET, vec![Operand::Literal(Literal::Qubit(0))], None, None),
-            Instruction::Call(SADJ, vec![Operand::Literal(Literal::Qubit(0))], None, None),
+            Instruction::Call(S, vec![Operand::Literal(Literal::Qubit(0))], None, None),
             Instruction::Call(
                 M,
                 vec![
@@ -901,11 +891,9 @@ fn qubit_reindexed_multiple_times_with_mz_mx_my_resets() {
             Call id(7), args( Qubit(1), Qubit(2), )
             Call id(2), args( Qubit(1), Result(1), )
             Call id(1), args( Qubit(2), )
-            Call id(0), args( Qubit(2), )
             Call id(1), args( Qubit(3), )
-            Call id(7), args( Qubit(3), Qubit(2), )
-            Call id(8), args( Qubit(2), )
-            Call id(8), args( Qubit(3), )
+            Call id(8), args( Qubit(3), Qubit(2), )
+            Call id(0), args( Qubit(3), )
             Call id(4), args( Qubit(2), Result(2), )
             Call id(2), args( Qubit(3), Result(3), )
             Call id(1), args( Qubit(4), )
@@ -916,13 +904,13 @@ fn qubit_reindexed_multiple_times_with_mz_mx_my_resets() {
 
     // Callables after the pass.
     expect![[r#"
-        0: __quantum__qis__s__adj
+        0: __quantum__qis__s__body
         1: __quantum__qis__h__body
         2: __quantum__qis__m__body
         3: __quantum__qis__mx__body
         4: __quantum__qis__my__body
         7: __quantum__qis__cx__body
-        8: __quantum__qis__s__body"#]]
+        8: __quantum__qis__cy__body"#]]
     .assert_eq(&callables_to_string(&program));
 }
 
@@ -1129,26 +1117,22 @@ fn qubits_reindexed_after_mxx() {
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
 
-    // After: each mxx becomes an X-basis parity check (H, CNOT onto the ancilla, H) on a fresh
-    // ancilla, measured with mz. q0 and q1 are never measured, so they keep their IDs.
+    // After: each mxx becomes an X-basis parity check on a fresh ancilla (H, CNOT from the ancilla
+    // onto each qubit, H), measured with mz. q0 and q1 are never measured, so they keep their IDs.
     reindex_qubits(&mut program);
     expect![[r#"
         Block:
             Call id(0), args( Qubit(0), )
-            Call id(4), args( Qubit(0), )
-            Call id(3), args( Qubit(0), Qubit(2), )
-            Call id(4), args( Qubit(0), )
-            Call id(4), args( Qubit(1), )
-            Call id(3), args( Qubit(1), Qubit(2), )
-            Call id(4), args( Qubit(1), )
+            Call id(4), args( Qubit(2), )
+            Call id(3), args( Qubit(2), Qubit(0), )
+            Call id(3), args( Qubit(2), Qubit(1), )
+            Call id(4), args( Qubit(2), )
             Call id(2), args( Qubit(2), Result(0), )
             Call id(0), args( Qubit(1), )
-            Call id(4), args( Qubit(0), )
-            Call id(3), args( Qubit(0), Qubit(3), )
-            Call id(4), args( Qubit(0), )
-            Call id(4), args( Qubit(1), )
-            Call id(3), args( Qubit(1), Qubit(3), )
-            Call id(4), args( Qubit(1), )
+            Call id(4), args( Qubit(3), )
+            Call id(3), args( Qubit(3), Qubit(0), )
+            Call id(3), args( Qubit(3), Qubit(1), )
+            Call id(4), args( Qubit(3), )
             Call id(2), args( Qubit(3), Result(1), )
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
@@ -1177,33 +1161,21 @@ fn qubits_reindexed_after_myy() {
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
 
-    // After: each qubit gets S†, H before its CNOT onto the ancilla, then H, S to undo.
+    // After: a Y-basis parity check is the X-basis one with CY in place of CNOT, so no S or S† is added.
     reindex_qubits(&mut program);
     expect![[r#"
         Block:
             Call id(0), args( Qubit(0), )
-            Call id(6), args( Qubit(0), )
-            Call id(4), args( Qubit(0), )
-            Call id(3), args( Qubit(0), Qubit(2), )
-            Call id(4), args( Qubit(0), )
-            Call id(5), args( Qubit(0), )
-            Call id(6), args( Qubit(1), )
-            Call id(4), args( Qubit(1), )
-            Call id(3), args( Qubit(1), Qubit(2), )
-            Call id(4), args( Qubit(1), )
-            Call id(5), args( Qubit(1), )
+            Call id(4), args( Qubit(2), )
+            Call id(3), args( Qubit(2), Qubit(0), )
+            Call id(3), args( Qubit(2), Qubit(1), )
+            Call id(4), args( Qubit(2), )
             Call id(2), args( Qubit(2), Result(0), )
             Call id(0), args( Qubit(1), )
-            Call id(6), args( Qubit(0), )
-            Call id(4), args( Qubit(0), )
-            Call id(3), args( Qubit(0), Qubit(3), )
-            Call id(4), args( Qubit(0), )
-            Call id(5), args( Qubit(0), )
-            Call id(6), args( Qubit(1), )
-            Call id(4), args( Qubit(1), )
-            Call id(3), args( Qubit(1), Qubit(3), )
-            Call id(4), args( Qubit(1), )
-            Call id(5), args( Qubit(1), )
+            Call id(4), args( Qubit(3), )
+            Call id(3), args( Qubit(3), Qubit(0), )
+            Call id(3), args( Qubit(3), Qubit(1), )
+            Call id(4), args( Qubit(3), )
             Call id(2), args( Qubit(3), Result(1), )
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
@@ -1213,10 +1185,8 @@ fn qubits_reindexed_after_myy() {
     expect![[r#"
         0: __quantum__qis__x__body
         2: __quantum__qis__m__body
-        3: __quantum__qis__cx__body
-        4: __quantum__qis__h__body
-        5: __quantum__qis__s__body
-        6: __quantum__qis__s__adj"#]]
+        3: __quantum__qis__cy__body
+        4: __quantum__qis__h__body"#]]
     .assert_eq(&callables_to_string(&program));
 }
 
@@ -1272,25 +1242,22 @@ fn qubits_reindexed_after_mzy() {
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
 
-    // After: the first qubit uses the Z basis (CNOT only) and the second the Y basis.
+    // After: the Z part is a CNOT from the first qubit onto the ancilla; the ancilla then switches to
+    // the X basis (H) to pick up the second qubit's Y parity with CY, and back (H) before mz.
     reindex_qubits(&mut program);
     expect![[r#"
         Block:
             Call id(0), args( Qubit(0), )
             Call id(3), args( Qubit(0), Qubit(2), )
-            Call id(6), args( Qubit(1), )
-            Call id(4), args( Qubit(1), )
-            Call id(3), args( Qubit(1), Qubit(2), )
-            Call id(4), args( Qubit(1), )
-            Call id(5), args( Qubit(1), )
+            Call id(5), args( Qubit(2), )
+            Call id(4), args( Qubit(2), Qubit(1), )
+            Call id(5), args( Qubit(2), )
             Call id(2), args( Qubit(2), Result(0), )
             Call id(0), args( Qubit(1), )
             Call id(3), args( Qubit(0), Qubit(3), )
-            Call id(6), args( Qubit(1), )
-            Call id(4), args( Qubit(1), )
-            Call id(3), args( Qubit(1), Qubit(3), )
-            Call id(4), args( Qubit(1), )
-            Call id(5), args( Qubit(1), )
+            Call id(5), args( Qubit(3), )
+            Call id(4), args( Qubit(3), Qubit(1), )
+            Call id(5), args( Qubit(3), )
             Call id(2), args( Qubit(3), Result(1), )
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
@@ -1301,9 +1268,8 @@ fn qubits_reindexed_after_mzy() {
         0: __quantum__qis__x__body
         2: __quantum__qis__m__body
         3: __quantum__qis__cx__body
-        4: __quantum__qis__h__body
-        5: __quantum__qis__s__body
-        6: __quantum__qis__s__adj"#]]
+        4: __quantum__qis__cy__body
+        5: __quantum__qis__h__body"#]]
     .assert_eq(&callables_to_string(&program));
 }
 
@@ -1400,40 +1366,31 @@ fn qubits_reindexed_after_multiple_measurements() {
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
 
-    // After: q0 is reindexed to 2 after m, so mzz runs on (2, 1) with ancilla 3. The existing
-    // m callable measures the ancilla, so no second m__body is added.
+    // After: every joint measurement becomes a parity check on its own ancilla (2, 3, 5, 6). The
+    // mresetz on q1 becomes mz and remaps q1 to 4, so the later myy and mxx act on (0, 4). One m
+    // callable is added and measures both the mresetz qubit and every ancilla.
     reindex_qubits(&mut program);
     expect![[r#"
         Block:
             Call id(7), args( Qubit(0), Qubit(2), )
-            Call id(10), args( Qubit(1), )
-            Call id(8), args( Qubit(1), )
-            Call id(7), args( Qubit(1), Qubit(2), )
-            Call id(8), args( Qubit(1), )
-            Call id(9), args( Qubit(1), )
+            Call id(9), args( Qubit(2), )
+            Call id(8), args( Qubit(2), Qubit(1), )
+            Call id(9), args( Qubit(2), )
             Call id(6), args( Qubit(2), Result(0), )
             Call id(0), args( Qubit(0), )
             Call id(7), args( Qubit(0), Qubit(3), )
             Call id(7), args( Qubit(1), Qubit(3), )
             Call id(6), args( Qubit(3), Result(1), )
             Call id(6), args( Qubit(1), Result(2), )
-            Call id(10), args( Qubit(0), )
-            Call id(8), args( Qubit(0), )
-            Call id(7), args( Qubit(0), Qubit(5), )
-            Call id(8), args( Qubit(0), )
-            Call id(9), args( Qubit(0), )
-            Call id(10), args( Qubit(4), )
-            Call id(8), args( Qubit(4), )
-            Call id(7), args( Qubit(4), Qubit(5), )
-            Call id(8), args( Qubit(4), )
-            Call id(9), args( Qubit(4), )
+            Call id(9), args( Qubit(5), )
+            Call id(8), args( Qubit(5), Qubit(0), )
+            Call id(8), args( Qubit(5), Qubit(4), )
+            Call id(9), args( Qubit(5), )
             Call id(6), args( Qubit(5), Result(3), )
-            Call id(8), args( Qubit(0), )
-            Call id(7), args( Qubit(0), Qubit(6), )
-            Call id(8), args( Qubit(0), )
-            Call id(8), args( Qubit(4), )
-            Call id(7), args( Qubit(4), Qubit(6), )
-            Call id(8), args( Qubit(4), )
+            Call id(9), args( Qubit(6), )
+            Call id(7), args( Qubit(6), Qubit(0), )
+            Call id(7), args( Qubit(6), Qubit(4), )
+            Call id(9), args( Qubit(6), )
             Call id(6), args( Qubit(6), Result(4), )
             Return"#]]
     .assert_eq(&program.get_block(BlockId(0)).to_string());
@@ -1444,9 +1401,8 @@ fn qubits_reindexed_after_multiple_measurements() {
         0: __quantum__qis__x__body
         6: __quantum__qis__m__body
         7: __quantum__qis__cx__body
-        8: __quantum__qis__h__body
-        9: __quantum__qis__s__body
-        10: __quantum__qis__s__adj"#]]
+        8: __quantum__qis__cy__body
+        9: __quantum__qis__h__body"#]]
     .assert_eq(&callables_to_string(&program));
 }
 

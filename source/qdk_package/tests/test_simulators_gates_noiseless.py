@@ -777,6 +777,7 @@ def test_mx_my_do_not_reset(sim_type):
 
 
 @pytest.mark.parametrize("sim_type", ["cpu", "stabilizer"])
+# TODO(pjain): Change the list to SIM_TYPES once GPU support is added.
 def test_joint_measurements_keep_bell_pair(sim_type):
     # |Φ+> is a joint eigenstate of ZZ, XX and YY with parities 0, 0 and 1. H then S on the
     # second qubit maps ZZ to ZY, so the rotated pair has ZY parity 0. The qubits are reused
