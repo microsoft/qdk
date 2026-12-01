@@ -158,48 +158,35 @@ function interceptConsoleWithStackMapping() {
    * @param {string} lineStr
    */
   function parseStackTraceLine(lineStr) {
-    const trimmedStart = lineStr.trimStart();
-    const ws = lineStr.slice(0, lineStr.length - trimmedStart.length);
-    if (!trimmedStart.startsWith("at")) {
+    const header = /^(\s*)at\s+/.exec(lineStr);
+    if (!header) return undefined;
+
+    const ws = header[1];
+    let rest = lineStr.slice(header[0].length);
+    const hasParen = rest.endsWith(")");
+    if (hasParen) rest = rest.slice(0, -1);
+
+    const lastColon = rest.lastIndexOf(":");
+    const prevColon = lastColon > 0 ? rest.lastIndexOf(":", lastColon - 1) : -1;
+    if (prevColon <= 0) return undefined;
+
+    const lineNumStr = rest.slice(prevColon + 1, lastColon);
+    const colStr = rest.slice(lastColon + 1);
+    if (!/^\d+$/.test(lineNumStr) || !/^\d+$/.test(colStr)) {
       return undefined;
     }
 
-    const afterAt = trimmedStart.slice(2);
-    const body = afterAt.trimStart();
-    if (body.length === afterAt.length || body.length === 0) {
-      return undefined;
-    }
-
-    const hasClosingParen = body.endsWith(")");
-    const content = hasClosingParen ? body.slice(0, -1) : body;
-
-    const lastColon = content.lastIndexOf(":");
-    if (lastColon === -1) return undefined;
-    const colStr = content.slice(lastColon + 1);
-    if (!/^\d+$/.test(colStr)) return undefined;
-
-    const prevColon = content.lastIndexOf(":", lastColon - 1);
-    if (prevColon === -1) return undefined;
-    const lineNumStr = content.slice(prevColon + 1, lastColon);
-    if (!/^\d+$/.test(lineNumStr)) return undefined;
-
-    const beforeLoc = content.slice(0, prevColon);
-    if (beforeLoc.length === 0) return undefined;
-
+    const beforeLoc = rest.slice(0, prevColon);
     let functionName;
     let file = beforeLoc;
-
-    if (hasClosingParen) {
-      for (let i = 1; i < beforeLoc.length; i++) {
-        if (beforeLoc[i] === "(" && /\s/.test(beforeLoc[i - 1])) {
-          functionName = beforeLoc.slice(0, i).trimEnd();
-          file = beforeLoc.slice(i + 1);
-          break;
-        }
+    if (hasParen) {
+      const sepIdx = beforeLoc.indexOf(" (");
+      if (sepIdx !== -1) {
+        functionName = beforeLoc.slice(0, sepIdx).trimEnd();
+        file = beforeLoc.slice(sepIdx + 2);
       }
     }
-
-    if (file.length === 0) return undefined;
+    if (!file) return undefined;
 
     return {
       ws,
