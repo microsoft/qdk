@@ -381,6 +381,20 @@ function createLinkElement(href: string, title: string) {
   return linkElem;
 }
 
+function isItalicChar(code: number): boolean {
+  // ASCII Latin letters [A-Za-z] and Greek + Coptic block (https://unicodeplus.com/block/0370).
+  // Deliberately leaves ASCII digits [0-9] non-italic.
+  return (
+    (code >= 0x41 && code <= 0x5a) ||
+    (code >= 0x61 && code <= 0x7a) ||
+    (code >= 0x0370 && code <= 0x03ff)
+  );
+}
+
+function isAsciiDigit(code: number): boolean {
+  return code >= 0x30 && code <= 0x39;
+}
+
 function _style_gate_text(gate: SVGTextElement) {
   if (!use_katex) return;
   const label = gate.textContent || "";
@@ -390,49 +404,65 @@ function _style_gate_text(gate: SVGTextElement) {
 
   // Build SVG DOM nodes directly rather than assigning `innerHTML` so markup
   // characters in gate labels or arguments are always rendered as plain text.
-  // - Wrap Latin or Greek+Coptic letters (https://unicodeplus.com/block/0370)
-  //   in a `qs-mathtext` tspan (deliberately leaving ASCII digits [0-9] non-italic).
-  // - Subscript any `_0`, `_1`, etc.
-  // - Replace a trailing `'` with the proper unicode dagger symbol.
-  const tokenPattern = /([a-zA-Z\u{0370}-\u{03ff}]+)|_(\d+)|(')$/gu;
+  const hasTrailingDagger = label.endsWith("'");
+  const body = hasTrailingDagger ? label.slice(0, -1) : label;
 
   gate.textContent = "";
-  let lastIndex = 0;
+  let i = 0;
+  let plainStart = 0;
 
-  for (const match of label.matchAll(tokenPattern)) {
-    const matchIndex = match.index ?? 0;
-    if (matchIndex > lastIndex) {
-      gate.appendChild(
-        document.createTextNode(label.slice(lastIndex, matchIndex)),
-      );
+  const flushPlain = (end: number) => {
+    if (end > plainStart) {
+      gate.appendChild(document.createTextNode(body.slice(plainStart, end)));
     }
+  };
 
-    if (match[1] !== undefined) {
+  while (i < body.length) {
+    const code = body.charCodeAt(i);
+
+    if (isItalicChar(code)) {
+      flushPlain(i);
+      const start = i;
+      while (i < body.length && isItalicChar(body.charCodeAt(i))) {
+        i++;
+      }
       const tspan = createSvgElement("tspan", { class: "qs-mathtext" });
-      tspan.textContent = match[1];
+      tspan.textContent = body.slice(start, i);
       gate.appendChild(tspan);
-    } else if (match[2] !== undefined) {
+      plainStart = i;
+    } else if (
+      code === 0x5f /* '_' */ &&
+      i + 1 < body.length &&
+      isAsciiDigit(body.charCodeAt(i + 1))
+    ) {
+      flushPlain(i);
+      i++; // skip '_'
+      const start = i;
+      while (i < body.length && isAsciiDigit(body.charCodeAt(i))) {
+        i++;
+      }
       const tspan = createSvgElement("tspan", {
         "baseline-shift": "sub",
         "font-size": "65%",
       });
-      tspan.textContent = match[2];
+      tspan.textContent = body.slice(start, i);
       gate.appendChild(tspan);
-    } else if (match[3] !== undefined) {
-      const tspan = createSvgElement("tspan", {
-        dx: "2",
-        dy: "-3",
-        style: "font-size: 0.8em;",
-      });
-      tspan.textContent = mathChars.dagger;
-      gate.appendChild(tspan);
+      plainStart = i;
+    } else {
+      i++;
     }
-
-    lastIndex = matchIndex + match[0].length;
   }
 
-  if (lastIndex < label.length) {
-    gate.appendChild(document.createTextNode(label.slice(lastIndex)));
+  flushPlain(body.length);
+
+  if (hasTrailingDagger) {
+    const tspan = createSvgElement("tspan", {
+      dx: "2",
+      dy: "-3",
+      style: "font-size: 0.8em;",
+    });
+    tspan.textContent = mathChars.dagger;
+    gate.appendChild(tspan);
   }
 }
 

@@ -381,16 +381,67 @@ test("_style_gate_text: styles letters, subscripts, and trailing dagger", () => 
   assert.equal(tspans[2].textContent, "\u2020");
 });
 
-test("_style_gate_text: leaves non-trailing quotes and digits as plain text", () => {
-  const el = text("a'b2", 0, 0);
+test("_style_gate_text: styles Greek/Coptic letters and preserves digits and symbols", () => {
+  const el = text("|\u03c8_12\u27e9 + \u03b8/2", 0, 0);
   _style_gate_text(el);
 
-  assert.equal(el.textContent, "a'b2");
+  assert.equal(el.textContent, "|\u03c812\u27e9 + \u03b8/2");
   const tspans = [...el.querySelectorAll("tspan")];
   assert.deepEqual(
-    tspans.map((t) => t.textContent),
+    tspans.map((t) => ({
+      cls: t.getAttribute("class"),
+      sub: t.getAttribute("baseline-shift"),
+      text: t.textContent,
+    })),
+    [
+      { cls: "qs-mathtext", sub: null, text: "\u03c8" },
+      { cls: null, sub: "sub", text: "12" },
+      { cls: "qs-mathtext", sub: null, text: "\u03b8" },
+    ],
+  );
+});
+
+test("_style_gate_text: handles underscore, quote, and empty-string edge cases", () => {
+  // Non-trailing quote and plain digits
+  const nonTrailing = text("a'b2", 0, 0);
+  _style_gate_text(nonTrailing);
+  assert.equal(nonTrailing.textContent, "a'b2");
+  assert.deepEqual(
+    [...nonTrailing.querySelectorAll("tspan")].map((t) => t.textContent),
     ["a", "b"],
   );
+
+  // Double trailing quote: only the final quote becomes dagger
+  const doubleQuote = text("T''", 0, 0);
+  _style_gate_text(doubleQuote);
+  assert.equal(doubleQuote.textContent, "T'\u2020");
+  assert.deepEqual(
+    [...doubleQuote.querySelectorAll("tspan")].map((t) => t.textContent),
+    ["T", "\u2020"],
+  );
+
+  // Underscore without digits, trailing underscore, and double underscore before digits
+  const underscores = text("a_b a__0 a_", 0, 0);
+  _style_gate_text(underscores);
+  assert.equal(underscores.textContent, "a_b a_0 a_");
+  assert.deepEqual(
+    [...underscores.querySelectorAll("tspan")].map((t) => ({
+      sub: t.getAttribute("baseline-shift"),
+      text: t.textContent,
+    })),
+    [
+      { sub: null, text: "a" },
+      { sub: null, text: "b" },
+      { sub: null, text: "a" },
+      { sub: "sub", text: "0" },
+      { sub: null, text: "a" },
+    ],
+  );
+
+  // Empty string produces no child nodes
+  const empty = text("", 0, 0);
+  _style_gate_text(empty);
+  assert.equal(empty.childNodes.length, 0);
 });
 
 test("_style_gate_text: treats HTML/SVG markup in labels as literal text", () => {
