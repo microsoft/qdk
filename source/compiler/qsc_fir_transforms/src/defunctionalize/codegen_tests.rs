@@ -303,6 +303,26 @@ fn returned_callable_array_records_expected_qir_result() {
     check_qir_int_result(test_cases::RETURNED_CALLABLE_ARRAY, 407);
 }
 
+#[test]
+fn callable_array_slices_record_selected_members_in_qir() {
+    for (source, expected) in test_cases::callable_array_slice_cases() {
+        check_qir_int_result(&source, expected);
+    }
+}
+
+#[test]
+fn recursion_over_operation_array_slice_applies_member_once_in_qir() {
+    let qir = crate::test_utils::generate_qir(test_cases::RECURSIVE_OPERATION_ARRAY_SLICE);
+    assert_eq!(
+        qir.lines()
+            .filter(|line| line.contains("call void @__quantum__qis__x__body"))
+            .count(),
+        1,
+        "{qir}"
+    );
+    check_qir_int_result(test_cases::RECURSIVE_OPERATION_ARRAY_SLICE, 2);
+}
+
 fn check_qir_int_result(source: &str, expected: i64) {
     let qir = crate::test_utils::generate_qir(source);
     let records: Vec<_> = qir
