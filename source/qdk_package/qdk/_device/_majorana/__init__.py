@@ -5,6 +5,8 @@ from ..._native import GlobalCallable, Closure
 from ...qsharp import run
 from ..._types import QirInputData
 from typing import (
+    Dict,
+    Set,
     Tuple,
     Union,
     Optional,
@@ -14,6 +16,8 @@ from typing import (
 from pyqir import (
     Module,
     Context,
+    BasicBlock,
+    Opcode,
     Call,
     Function,
     QirModuleVisitor,
@@ -306,7 +310,6 @@ def decompose(
             tetron_target, tetron_ancilla = tetron_targets[0][0], tetron_targets[0][1]
             return apply_SX(tetron_target, tetron_ancilla, targets)
         case "CX":
-            control, target = targets[0], targets[1]
             if adjacency == "horizontal":
                 return apply_CX_horizontal(
                     tetron_targets[0][0],
@@ -542,7 +545,14 @@ class Trace(QirModuleVisitor):
     def __init__(self):
         self.trace = []
         self.num_qubits = 0
+        self.in_return_dominated_block = False
         super().__init__()
+
+    def _on_module(self, module: Module) -> None:
+        dom_builder = DomBuilder()
+        dom_builder.run(module)
+        self.dom_set = dom_builder.dom_set
+        return super()._on_module(module)
 
     def _on_function(self, function: Function) -> None:
         num_qubits = required_num_qubits(function)
@@ -550,11 +560,14 @@ class Trace(QirModuleVisitor):
             self.num_qubits = num_qubits
         super()._on_function(function)
 
+    def _on_block(self, block: BasicBlock) -> None:
+        if self.dom_set is not None and block in self.dom_set:
+            self.in_return_dominated_block = True
+        else:
+            self.in_return_dominated_block = False
+        return super()._on_block(block)
+
     def _on_call_instr(self, call: Call) -> None:
-        if call.callee.name == "__quantum__rt__read_result":
-            raise NotImplementedError(
-                "Majorana tracing of programs that branch on measurement results is not supported"
-            )
         if not call.callee.name.startswith("__quantum__qis__"):
             return
         name = call.callee.name[len("__quantum__qis__") :]
@@ -568,4 +581,111 @@ class Trace(QirModuleVisitor):
             targets = targets[:-1]
         if suffix == "adj":
             gate += "adj"
+        if not self.in_return_dominated_block and gate not in {"X", "Y", "Z"}:
+            raise RuntimeError(
+                "Majorana tracing of programs with non-Pauli gates in conditional branches is not supported"
+            )
         self.trace.append((gate, targets))
+
+
+class DomBuilder(QirModuleVisitor):
+    """
+    Builds the dominator set for the return block of the entry point of a QIR module in Adaptive Profile without loops and calls.
+    """
+
+    # The dominator set contains the set of basic blocks that dominate the return block of the entry point.
+    # Starts as None and will remain None if the dominator set cannot be constructed.
+    dom_set: Optional[Set[BasicBlock]] = None
+
+    def _on_module(self, module: Module) -> None:
+        # Check the module flags to see if this uses loops or calls
+        loops_flag = module.get_flag("backwards_branching")
+        if loops_flag and str(loops_flag) != "i2 0":
+            # We can't construct the tree from loops, so bail out here.
+            raise RuntimeError(
+                "Majorana tracing of programs that may contain loops is not supported (try using a simpler QIR Profile)"
+            )
+        calls_flag = module.get_flag("ir_functions")
+        if calls_flag and str(calls_flag) != "i1 true":
+            # We can't construct the tree from calls, so bail out here.
+            raise RuntimeError(
+                "Majorana tracing of programs that may contain IR emitted functions is not supported (try using a simpler QIR Profile)"
+            )
+
+        return super()._on_module(module)
+
+    def _on_function(self, function: Function) -> None:
+        blocks = list(function.basic_blocks)
+        if len(blocks) > 0 and self.dom_set is not None:
+            # We already have a dominator set, we shouldn't have another function,
+            # as only a single entry point with body is expected.
+            raise RuntimeError(
+                "Majorana tracing of programs with multiple functions with bodies is not supported when constructing the dominator set (try using a simpler QIR Profile)."
+            )
+        elif len(blocks) == 0:
+            # Functions with no basic blocks are ignored when constructing the dominator tree.
+            return
+
+        # Initialize the dominator tree with the entry block dominating itself.
+        dom_map: Dict[BasicBlock, BasicBlock] = {blocks[0]: blocks[0]}
+        ret_block: Optional[BasicBlock] = None
+
+        # First build the predecessor map for each block to speed up dominator calculations.
+        pred_map: Dict[BasicBlock, List[BasicBlock]] = {
+            block: list() for block in blocks
+        }
+        for block in blocks:
+            if block.terminator:
+                if block.terminator.opcode == Opcode.RET:
+                    if ret_block is not None:
+                        raise RuntimeError(
+                            "Majorana tracing of programs with multiple return blocks is not supported when constructing the dominator set (try using a simpler QIR Profile)."
+                        )
+                    ret_block = block
+                    continue
+                for succ in block.terminator.successors:
+                    pred_map[succ].append(block)
+
+        # Run until the dominator tree stabilizes (no changes occur).
+        changed = True
+        while changed:
+            changed = False
+            for block in blocks[1:]:
+                preds = pred_map.get(block, list())
+                if len(preds) == 0:
+                    continue
+                new_dom = preds[0]
+                for pred in preds[1:]:
+                    new_dom = intersect(dom_map, new_dom, pred, blocks[0])
+                if block not in dom_map or dom_map.get(block, None) != new_dom:
+                    dom_map[block] = new_dom
+                    changed = True
+
+        # Now build up the list of blocks that dominate the return block.
+        assert (
+            ret_block is not None
+        ), "No return block found when constructing the dominator set."
+        self.dom_set = set()
+        current = ret_block
+        while current != blocks[0]:
+            self.dom_set.add(current)
+            current = dom_map[current]
+        self.dom_set.add(blocks[0])
+
+
+def intersect(
+    dom_map: Dict[BasicBlock, BasicBlock],
+    b1: BasicBlock,
+    b2: BasicBlock,
+    entry: BasicBlock,
+) -> BasicBlock:
+    # Find the closest common dominator of b1 and b2, falling back to the entry block if any
+    # intermediate dominators are missing in the map since the entry dominates all blocks.
+    curr1 = b1
+    curr2 = b2
+    while curr1 != curr2:
+        while curr1 != curr2 and curr1 != entry:
+            curr1 = dom_map.get(curr1, entry)
+        while curr1 != curr2 and curr2 != entry:
+            curr2 = dom_map.get(curr2, entry)
+    return curr1
