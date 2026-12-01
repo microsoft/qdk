@@ -484,12 +484,14 @@ fn rebuild_expr(
             rebuild_expr(package, builder, container, ranges);
             builder.truncate(idx);
             let index_span = package.get_expr(index).span;
+            let lhs_span = package.get_expr(container).span;
             let ExprKind::Var(Res::Local(var_id), _) = package.get_expr(container).kind else {
                 panic!("lhs of AssignIndex should be local variable");
             };
             builder.push(ExecGraphNode::Expr(
                 ExecGraphExpr::AssignIndex {
                     var_id,
+                    lhs_span: lhs_span.span,
                     mid_span: index_span.span,
                 },
                 expr_span.span,
