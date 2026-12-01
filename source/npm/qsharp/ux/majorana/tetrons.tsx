@@ -53,7 +53,11 @@ export function Tetrons({
           <g
             key={island.id}
             data-majorana-id={island.id}
-            aria-label={`Linear island between qubits ${island.upperQubitId} and ${island.lowerQubitId}`}
+            aria-label={
+              island.lowerQubitId === undefined
+                ? `Linear island below qubit ${island.upperQubitId}`
+                : `Linear island between qubits ${island.upperQubitId} and ${island.lowerQubitId}`
+            }
             role="group"
           >
             <line

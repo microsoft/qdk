@@ -80,6 +80,7 @@ export type MajoranaView = (typeof MAJORANA_VIEWS)[number];
 export type MajoranaTransitionPhase = "stable" | "out" | "in";
 export type Pauli = "X" | "Y" | "Z";
 
+/** Single-row devices include islands below the tetrons for lower-route operations. */
 export type MajoranaDeviceSize = readonly [
   tetronRows: number,
   tetronColumns: number,
