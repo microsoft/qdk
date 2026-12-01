@@ -4,8 +4,8 @@
 /**
  * The contract between a learning notebook's output and the renderer.
  *
- * Written twice — here, and as the dicts `_learning_output.py` builds — so
- * `checkRendererContract()` in `build.mjs` fails the build when they drift.
+ * The renderer contract test feeds output from `_learning_output.py` into
+ * this parser to check that the notebook and renderer agree.
  */
 
 export const MIME_TYPE = "application/vnd.qdk.learning+json" as const;

@@ -10,9 +10,8 @@ static HTML for other notebook frontends, and plain text for text-only
 frontends such as terminal IPython.
 
 The QDK renderer defines the payload shape (``source/vscode/src/notebookRenderer/schema.ts``
-in ``microsoft/qdk``). When the VS Code extension builds, its
-``checkRendererContract()`` check compares shared constants and payload fields
-in the Python emitter and renderer.
+in ``microsoft/qdk``). The renderer contract test passes generated quiz outputs
+to that parser.
 """
 
 from __future__ import annotations
