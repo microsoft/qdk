@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from typing import Mapping, TypeVar
 
 from paulimer import DensePauli
 
-from .pauli import Pauli, parse_term, relabel
+from .pauli import Pauli, identity, parse_term, relabel
 
 _PauliKey = TypeVar("_PauliKey", bound=str)
+_QUARTER_TURN_TOLERANCE = 1e-9
 
 
 def remap_pauli(
@@ -68,4 +70,49 @@ def build_clifford_images(
                     f"{first_label} -> {first_image}, {second_label} -> {second_image}. "
                     "Unlisted generators have identity images."
                 )
+    return result
+
+
+def quarter_turns_of(angle: float) -> int | None:
+    """``k mod 4`` if ``angle`` is ``k·π/2``, a Clifford angle, else ``None``."""
+    if not math.isfinite(angle):
+        return None
+    quarter_turns = round(angle / (math.pi / 2))
+    if abs(angle - quarter_turns * math.pi / 2) > _QUARTER_TURN_TOLERANCE:
+        return None
+    return quarter_turns % 4
+
+
+def build_rotation_images(
+    axis: str,
+    quarter_turns: int,
+    qubit_map: dict[int, int],
+    local_map: dict[int, int],
+    qubit_count: int,
+    *,
+    arguments: Mapping[str, object] | None = None,
+) -> list[DensePauli]:
+    """Generator images of the rotation ``exp(-i·k·π/4·P)`` about ``axis``.
+
+    Conjugation sends each generator ``Q`` that anticommutes with ``P`` to
+    ``cos(θ)·Q - i·sin(θ)·P·Q``, so ``θ = π/2`` about ``Z`` maps ``X`` to ``+Y``.
+    """
+    placement = {index: local_map[qubit] for index, qubit in qubit_map.items()}
+    pauli = remap_pauli(axis, placement, arguments=arguments)
+    anticommuting_factor = {
+        0: identity(1),
+        1: pauli * identity(-1j),
+        2: identity(-1),
+        3: pauli * identity(1j),
+    }[quarter_turns % 4]
+    result = []
+    for qubit in range(qubit_count):
+        for basis in ("X", "Z"):
+            generator = Pauli({qubit: basis})
+            image = (
+                generator
+                if generator.commutes_with(pauli)
+                else anticommuting_factor * generator
+            )
+            result.append(DensePauli.from_sparse(image, qubit_count))
     return result
