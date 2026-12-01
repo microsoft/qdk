@@ -34,7 +34,7 @@ expect-test = { workspace = true }
 workspace = true
 
 [target.'cfg(not(any(target_family = "wasm")))'.dependencies]
-allocator = { path = "../allocator" }
+allocator = { path = "../allocator", features = ["local_dynamic_tls"] }
 
 [target.'cfg(not(any(target_os = "windows")))'.dependencies]
 pyo3 = { workspace = true, features = [
