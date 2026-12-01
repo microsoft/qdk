@@ -381,89 +381,50 @@ function createLinkElement(href: string, title: string) {
   return linkElem;
 }
 
-function isItalicChar(code: number): boolean {
-  // ASCII Latin letters [A-Za-z] and Greek + Coptic block (https://unicodeplus.com/block/0370).
-  // Deliberately leaves ASCII digits [0-9] non-italic.
-  return (
-    (code >= 0x41 && code <= 0x5a) ||
-    (code >= 0x61 && code <= 0x7a) ||
-    (code >= 0x0370 && code <= 0x03ff)
-  );
-}
-
-function isAsciiDigit(code: number): boolean {
-  return code >= 0x30 && code <= 0x39;
-}
-
 function _style_gate_text(gate: SVGTextElement) {
   if (!use_katex) return;
   const label = gate.textContent || "";
+  // A trailing ' becomes the dagger below; style the rest first.
+  const hasDagger = label.endsWith("'");
+  const body = hasDagger ? label.slice(0, -1) : label;
 
   // In general, use the regular math font
   gate.classList.add("qs-maintext");
 
-  // Build SVG DOM nodes directly rather than assigning `innerHTML` so markup
-  // characters in gate labels or arguments are always rendered as plain text.
-  const hasTrailingDagger = label.endsWith("'");
-  const body = hasTrailingDagger ? label.slice(0, -1) : label;
-
+  // Rebuild the label from Text nodes and <tspan>s, never from markup, so characters such as `<`
+  // and `&` always render as literal text.
   gate.textContent = "";
-  let i = 0;
-  let plainStart = 0;
+  const italicAttrs = { class: "qs-mathtext" };
+  const subscriptAttrs = { "baseline-shift": "sub", "font-size": "65%" };
+  const daggerAttrs = { dx: "2", dy: "-3", style: "font-size: 0.8em;" };
 
-  const flushPlain = (end: number) => {
-    if (end > plainStart) {
-      gate.appendChild(document.createTextNode(body.slice(plainStart, end)));
-    }
-  };
-
-  while (i < body.length) {
-    const code = body.charCodeAt(i);
-
-    if (isItalicChar(code)) {
-      flushPlain(i);
-      const start = i;
-      while (i < body.length && isItalicChar(body.charCodeAt(i))) {
-        i++;
-      }
-      const tspan = createSvgElement("tspan", { class: "qs-mathtext" });
-      tspan.textContent = body.slice(start, i);
-      gate.appendChild(tspan);
-      plainStart = i;
-    } else if (
-      code === 0x5f /* '_' */ &&
-      i + 1 < body.length &&
-      isAsciiDigit(body.charCodeAt(i + 1))
-    ) {
-      flushPlain(i);
-      i++; // skip '_'
-      const start = i;
-      while (i < body.length && isAsciiDigit(body.charCodeAt(i))) {
-        i++;
-      }
-      const tspan = createSvgElement("tspan", {
-        "baseline-shift": "sub",
-        "font-size": "65%",
-      });
-      tspan.textContent = body.slice(start, i);
-      gate.appendChild(tspan);
-      plainStart = i;
+  // Wrap any latin or greek letters in tspan with KaTeX_Math font Style the entire Greek + Coptic
+  // block (https://unicodeplus.com/block/0370) Note this deliberately leaves ASCII digits [0-9]
+  // non-italic. Subscript any `_0`, `_1`, etc. in the label.
+  //
+  // split() on one capturing group alternates unstyled text (even indices) with styled runs (odd
+  // indices); unstyled text is "" where two runs touch or a run starts or ends the label.
+  // Odd parts: _<digits> is a subscript, anything else a letter run.
+  const styledRun = /([a-zA-Z\u{0370}-\u{03ff}]+|_\d+)/u;
+  for (const [i, part] of body.split(styledRun).entries()) {
+    if (i % 2 === 0) {
+      if (part) gate.appendChild(document.createTextNode(part));
+    } else if (part.startsWith("_")) {
+      gate.appendChild(_tspan(part.slice(1), subscriptAttrs));
     } else {
-      i++;
+      gate.appendChild(_tspan(part, italicAttrs));
     }
   }
 
-  flushPlain(body.length);
+  // Replace a trailing ' with the proper unicode dagger symbol
+  if (hasDagger) gate.appendChild(_tspan(mathChars.dagger, daggerAttrs));
+}
 
-  if (hasTrailingDagger) {
-    const tspan = createSvgElement("tspan", {
-      dx: "2",
-      dy: "-3",
-      style: "font-size: 0.8em;",
-    });
-    tspan.textContent = mathChars.dagger;
-    gate.appendChild(tspan);
-  }
+/** Creates an SVG `<tspan>` whose content is literal text, never parsed as markup. */
+function _tspan(content: string, attributes: { [attr: string]: string }) {
+  const tspan = createSvgElement("tspan", attributes);
+  tspan.textContent = content;
+  return tspan;
 }
 
 /**
@@ -1026,5 +987,4 @@ export {
   _classicalControls,
   _getQuantumControlYs,
   _ellipsis,
-  _style_gate_text,
 };

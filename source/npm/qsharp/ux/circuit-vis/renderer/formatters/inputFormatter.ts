@@ -215,22 +215,11 @@ const qubitInput = (
 ): SVGElement => {
   const el: SVGElement = text("", leftPadding, y, 16);
 
-  el.appendChild(document.createTextNode("|"));
+  const subtext = subscript
+    ? `<tspan baseline-shift="sub" font-size="65%">${subscript}</tspan>`
+    : "";
 
-  const psiSpan = createSvgElement("tspan", { class: "qs-mathtext" });
-  psiSpan.textContent = mathChars.psi;
-  el.appendChild(psiSpan);
-
-  if (subscript) {
-    const subSpan = createSvgElement("tspan", {
-      "baseline-shift": "sub",
-      "font-size": "65%",
-    });
-    subSpan.textContent = subscript;
-    el.appendChild(subSpan);
-  }
-
-  el.appendChild(document.createTextNode(mathChars.rangle));
+  el.innerHTML = `|<tspan class="qs-mathtext">${mathChars.psi}</tspan>${subtext}${mathChars.rangle}</tspan>`;
 
   el.setAttribute("text-anchor", "start");
   el.setAttribute("dominant-baseline", "middle");

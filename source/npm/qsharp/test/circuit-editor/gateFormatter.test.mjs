@@ -9,6 +9,8 @@
 //     alignment.
 //   - `_classicalControls`: marker emission for classical controls on groups.
 //   - `_createGate`: the `classically-controlled-group` CSS-class hook the editor relies on.
+//   - `_style_gate_text` (through `formatGate`): the italic, subscript, and dagger label rules,
+//     and that markup in labels and arguments stays literal text.
 //
 // The bulk of the formatter (SVG primitives, `_unitary`, `_swap`, `_oplus`) is covered by the
 // snapshot suite in `test/circuits.js`; duplicating that here would just re-spell the
@@ -20,15 +22,14 @@ import { JSDOM } from "jsdom";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  formatGate,
   _createGate,
   _zoomButton,
   _classicalControls,
   _ellipsis,
   _getQuantumControlYs,
-  _style_gate_text,
 } from "../../dist/ux/circuit-vis/renderer/formatters/gateFormatter.js";
-import { qubitInput } from "../../dist/ux/circuit-vis/renderer/formatters/inputFormatter.js";
-import { text } from "../../dist/ux/circuit-vis/renderer/formatters/formatUtils.js";
+import { mathChars } from "../../dist/ux/circuit-vis/utils.js";
 import { GateType } from "../../dist/ux/circuit-vis/renderer/gateRenderData.js";
 import { controlCircleOffset } from "../../dist/ux/circuit-vis/renderer/constants.js";
 import { _opToRenderData } from "../../dist/ux/circuit-vis/renderer/process.js";
@@ -362,111 +363,93 @@ test("_createGate: toggles classically-controlled-group class on presence of cla
 });
 
 // ---------------------------------------------------------------------------
-// _style_gate_text & qubitInput — DOM-based styling without innerHTML XSS
+// _style_gate_text (through formatGate) — label styling rules; markup in labels stays literal text
 // ---------------------------------------------------------------------------
 
-test("_style_gate_text: styles letters, subscripts, and trailing dagger", () => {
-  const el = text("Rx_0'", 0, 0);
-  _style_gate_text(el);
+/**
+ * Render a unitary gate through `formatGate` and return its label `<text>`, which
+ * `_style_gate_text` styles.
+ *
+ * @param {string} label
+ */
+function renderLabel(label) {
+  return formatGate(makeRenderData({ label })).querySelector("text");
+}
 
-  assert.equal(el.classList.contains("qs-maintext"), true);
-  const tspans = [...el.querySelectorAll("tspan")];
-  assert.equal(tspans.length, 3);
-  assert.equal(tspans[0].getAttribute("class"), "qs-mathtext");
-  assert.equal(tspans[0].textContent, "Rx");
-  assert.equal(tspans[1].getAttribute("baseline-shift"), "sub");
-  assert.equal(tspans[1].getAttribute("font-size"), "65%");
-  assert.equal(tspans[1].textContent, "0");
-  assert.equal(tspans[2].getAttribute("dx"), "2");
-  assert.equal(tspans[2].textContent, "\u2020");
-});
+/** @param {string} s */
+const italic = (s) => `<tspan class="qs-mathtext">${s}</tspan>`;
+/** @param {string} s */
+const sub = (s) => `<tspan baseline-shift="sub" font-size="65%">${s}</tspan>`;
+const dagger = `<tspan dx="2" dy="-3" style="font-size: 0.8em;">${mathChars.dagger}</tspan>`;
 
-test("_style_gate_text: styles Greek/Coptic letters and preserves digits and symbols", () => {
-  const el = text("|\u03c8_12\u27e9 + \u03b8/2", 0, 0);
-  _style_gate_text(el);
-
-  assert.equal(el.textContent, "|\u03c812\u27e9 + \u03b8/2");
-  const tspans = [...el.querySelectorAll("tspan")];
-  assert.deepEqual(
-    tspans.map((t) => ({
-      cls: t.getAttribute("class"),
-      sub: t.getAttribute("baseline-shift"),
-      text: t.textContent,
-    })),
-    [
-      { cls: "qs-mathtext", sub: null, text: "\u03c8" },
-      { cls: null, sub: "sub", text: "12" },
-      { cls: "qs-mathtext", sub: null, text: "\u03b8" },
-    ],
-  );
-});
-
-test("_style_gate_text: handles underscore, quote, and empty-string edge cases", () => {
-  // Non-trailing quote and plain digits
-  const nonTrailing = text("a'b2", 0, 0);
-  _style_gate_text(nonTrailing);
-  assert.equal(nonTrailing.textContent, "a'b2");
-  assert.deepEqual(
-    [...nonTrailing.querySelectorAll("tspan")].map((t) => t.textContent),
-    ["a", "b"],
-  );
-
-  // Double trailing quote: only the final quote becomes dagger
-  const doubleQuote = text("T''", 0, 0);
-  _style_gate_text(doubleQuote);
-  assert.equal(doubleQuote.textContent, "T'\u2020");
-  assert.deepEqual(
-    [...doubleQuote.querySelectorAll("tspan")].map((t) => t.textContent),
-    ["T", "\u2020"],
-  );
-
-  // Underscore without digits, trailing underscore, and double underscore before digits
-  const underscores = text("a_b a__0 a_", 0, 0);
-  _style_gate_text(underscores);
-  assert.equal(underscores.textContent, "a_b a_0 a_");
-  assert.deepEqual(
-    [...underscores.querySelectorAll("tspan")].map((t) => ({
-      sub: t.getAttribute("baseline-shift"),
-      text: t.textContent,
-    })),
-    [
-      { sub: null, text: "a" },
-      { sub: null, text: "b" },
-      { sub: null, text: "a" },
-      { sub: "sub", text: "0" },
-      { sub: null, text: "a" },
-    ],
-  );
-
-  // Empty string produces no child nodes
-  const empty = text("", 0, 0);
-  _style_gate_text(empty);
-  assert.equal(empty.childNodes.length, 0);
-});
-
-test("_style_gate_text: treats HTML/SVG markup in labels as literal text", () => {
-  const payload = `<img src=x onerror=alert(1)> & <script>alert("xss")</script>`;
-  const el = text(payload, 0, 0);
-  _style_gate_text(el);
-
-  // Only <tspan> elements should be created; no injected <img> or <script> nodes.
-  const children = [...el.querySelectorAll("*")];
+test("_style_gate_text: italicizes Latin and Greek letter runs; digits and symbols stay upright", () => {
+  assert.equal(renderLabel("Rx(0.5)")?.innerHTML, `${italic("Rx")}(0.5)`);
+  // Pin ASCII Latin range edges [A-Z] and [a-z] against their immediate neighbours (@, [, `, {).
   assert.equal(
-    children.every((node) => node.tagName.toLowerCase() === "tspan"),
-    true,
+    renderLabel("@AZ[`az{")?.innerHTML,
+    `@${italic("AZ")}[\`${italic("az")}{`,
   );
-  assert.equal(el.querySelector("img"), null);
-  assert.equal(el.querySelector("script"), null);
-  assert.equal(el.textContent, payload);
+  // The whole Greek + Coptic block U+0370..U+03FF is italic; its neighbours U+036F and U+0400 aren't.
+  assert.equal(
+    renderLabel("\u036f\u0370θ\u03ff\u0400")?.innerHTML,
+    `\u036f${italic("\u0370θ\u03ff")}\u0400`,
+  );
 });
 
-test("qubitInput: renders subscript safely as text without innerHTML injection", () => {
-  const payload = `<img src=x onerror=alert(1)>`;
-  const el = qubitInput(40, 0, payload);
+test("_style_gate_text: subscripts _<digits> and leaves any other underscore literal", () => {
+  assert.equal(renderLabel("q_12")?.innerHTML, `${italic("q")}${sub("12")}`);
+  assert.equal(renderLabel("__1")?.innerHTML, `_${sub("1")}`);
+  assert.equal(
+    renderLabel("a_b_")?.innerHTML,
+    `${italic("a")}_${italic("b")}_`,
+  );
+});
 
-  assert.equal(el.querySelector("img"), null);
-  const tspans = [...el.querySelectorAll("tspan")];
-  assert.equal(tspans.length, 2);
-  assert.equal(tspans[0].textContent, "\u03c8");
-  assert.equal(tspans[1].textContent, payload);
+test("_style_gate_text: turns only a final ' into a dagger", () => {
+  assert.equal(
+    renderLabel("X_1'")?.innerHTML,
+    `${italic("X")}${sub("1")}${dagger}`,
+  );
+  assert.equal(renderLabel("U''")?.innerHTML, `${italic("U")}'${dagger}`);
+  assert.equal(renderLabel("a'b")?.innerHTML, `${italic("a")}'${italic("b")}`);
+  assert.equal(renderLabel("'")?.innerHTML, dagger);
+});
+
+test("_style_gate_text: leaves an empty label with no child nodes", () => {
+  // Snapshots serialize a childless <text> as `<text … />`; an empty Text node would change that.
+  assert.equal(renderLabel("")?.childNodes.length, 0);
+});
+
+test("_style_gate_text: renders markup in labels and arguments as literal text", () => {
+  // Labels and arguments come from circuit data, so markup in them must reach the DOM as text: no
+  // elements, comments, or decoded character references (CodeQL js/xss-through-dom).
+  for (const markup of [
+    `<img src='x' onerror="alert(1)">`,
+    `</text><script>alert(1)</script>`,
+    `&#60;img src=x onerror=alert(1)&#62;`,
+    `a<!--b`,
+  ]) {
+    const gate = formatGate(
+      makeRenderData({ label: markup, displayArgs: markup }),
+    );
+    const targets = [
+      { kind: "label", styled: gate.querySelector("text") },
+      { kind: "args", styled: gate.querySelector(".arg-button") },
+    ];
+    for (const { kind, styled } of targets) {
+      assert.equal(
+        styled?.textContent,
+        markup,
+        `${kind} textContent: ${markup}`,
+      );
+      // The only elements are the italic <tspan>s around the letter runs.
+      styled?.querySelectorAll("*").forEach((el) => {
+        assert.equal(
+          el.outerHTML,
+          italic(el.textContent ?? ""),
+          `${kind} descendant element: ${markup}`,
+        );
+      });
+    }
+  }
 });
