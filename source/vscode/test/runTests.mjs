@@ -153,6 +153,64 @@ function interceptConsoleWithStackMapping() {
   };
 
   /**
+   * Parses a single stack trace frame line in linear time, e.g.
+   * "  at functionName (/path/to/file.js:123:45)" or "  at /path/to/file.js:123:45".
+   * @param {string} lineStr
+   */
+  function parseStackTraceLine(lineStr) {
+    const trimmedStart = lineStr.trimStart();
+    const ws = lineStr.slice(0, lineStr.length - trimmedStart.length);
+    if (!trimmedStart.startsWith("at")) {
+      return undefined;
+    }
+
+    const afterAt = trimmedStart.slice(2);
+    const body = afterAt.trimStart();
+    if (body.length === afterAt.length || body.length === 0) {
+      return undefined;
+    }
+
+    const hasClosingParen = body.endsWith(")");
+    const content = hasClosingParen ? body.slice(0, -1) : body;
+
+    const lastColon = content.lastIndexOf(":");
+    if (lastColon === -1) return undefined;
+    const colStr = content.slice(lastColon + 1);
+    if (!/^\d+$/.test(colStr)) return undefined;
+
+    const prevColon = content.lastIndexOf(":", lastColon - 1);
+    if (prevColon === -1) return undefined;
+    const lineNumStr = content.slice(prevColon + 1, lastColon);
+    if (!/^\d+$/.test(lineNumStr)) return undefined;
+
+    const beforeLoc = content.slice(0, prevColon);
+    if (beforeLoc.length === 0) return undefined;
+
+    let functionName;
+    let file = beforeLoc;
+
+    if (hasClosingParen) {
+      for (let i = 1; i < beforeLoc.length; i++) {
+        if (beforeLoc[i] === "(" && /\s/.test(beforeLoc[i - 1])) {
+          functionName = beforeLoc.slice(0, i).trimEnd();
+          file = beforeLoc.slice(i + 1);
+          break;
+        }
+      }
+    }
+
+    if (file.length === 0) return undefined;
+
+    return {
+      ws,
+      functionName: functionName || undefined,
+      file,
+      line: +lineNumStr,
+      column: +colStr,
+    };
+  }
+
+  /**
    * Maps locations in the bundled .js to original .ts source file locations.
    */
   function mapSourcesIfStackTrace(stackStr) {
@@ -163,11 +221,10 @@ function interceptConsoleWithStackMapping() {
     const lines = stackStr.split("\n");
     for (let i = 0; i < lines.length; i++) {
       // e.g. "  at functionName (/path/to/file.js:123:45)"
-      const linePat = /^(\s*)at\s+(?:(.*?)\s+\()?(.+?):(\d+):(\d+)\)?$/;
-      const m = linePat.exec(lines[i]);
-      if (m) {
-        const [, ws, functionName, file, line, column] = m;
-        const pos = mapSourceLine(file, +line, +column);
+      const parsed = parseStackTraceLine(lines[i]);
+      if (parsed) {
+        const { ws, functionName, file, line, column } = parsed;
+        const pos = mapSourceLine(file, line, column);
         if (pos) {
           const mapped = `${ws}at ${functionName || "<anonymous>"} (${pos.file}:${pos.line}:${pos.column})`;
           lines[i] = mapped;
