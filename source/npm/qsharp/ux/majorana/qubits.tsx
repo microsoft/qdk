@@ -25,7 +25,7 @@ export function Qubits({
 
   return (
     <g class="qs-majorana-qubits" data-view="Qubits">
-      <g class="qs-majorana-adjacencies" aria-label="Supported qubit adjacency">
+      <g class="qs-majorana-adjacencies">
         {[...layout.adjacencyEdges.values()].map((edge) => {
           const active = activeEdges.has(edge.id);
           return (
@@ -34,10 +34,6 @@ export function Qubits({
               class="qs-majorana-adjacency"
               data-majorana-id={edge.id}
               data-active={active ? "true" : "false"}
-              aria-label={`${active ? "Active" : "Supported"} adjacency between Q${
-                edge.firstQubitId
-              } and Q${edge.secondQubitId}`}
-              role="group"
               x1={edge.start.x}
               y1={edge.start.y}
               x2={edge.end.x}
@@ -46,7 +42,7 @@ export function Qubits({
           );
         })}
       </g>
-      <g class="qs-majorana-qubit-boxes" aria-label="Qubits">
+      <g class="qs-majorana-qubit-boxes">
         {layout.tetrons.map((tetron) => {
           const active = activeQubits.has(tetron.qubitId);
           return (
@@ -54,8 +50,6 @@ export function Qubits({
               key={tetron.qubitId}
               data-majorana-id={`q${tetron.qubitId}`}
               data-active={active ? "true" : "false"}
-              aria-label={`Qubit ${tetron.qubitId}${active ? ", active" : ""}`}
-              role="group"
             >
               <rect
                 class="qs-majorana-qubit-box"
@@ -143,8 +137,6 @@ export function Qubits({
                 }`}
                 data-operation={operation.name}
                 data-qubit-id={overlay.qubitId}
-                aria-label={`${operation.name} on Q${overlay.qubitId}: ${overlay.value}`}
-                role="group"
                 x={tetron.center.x}
                 y={tetron.center.y}
               >
