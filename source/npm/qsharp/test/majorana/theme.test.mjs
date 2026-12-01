@@ -51,9 +51,25 @@ test("Majorana styles only reference defined theme tokens", () => {
   }
 });
 
-test("Majorana styles contain no literal colors", () => {
-  const literals = majoranaCss.match(
-    /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|color-mix)\(|\b(?:white|black|red|blue|orange|gray|grey)\b/gi,
-  );
-  assert.equal(literals, null);
+const colorProperty =
+  /^(?:color|fill|stroke|accent-color|box-shadow|background(?:-[\w-]+)?|border(?:-[\w-]+)?|outline(?:-[\w-]+)?)$/;
+const themeReference = /var\(\s*--qdk-[\w-]+\s*\)/g;
+const neutralValue =
+  /^(?:transparent|none|inherit|initial|unset|currentcolor|inset|solid|dashed|dotted|double|-?\d*\.?\d+(?:px|em|rem|%)?)$/i;
+
+test("Majorana color properties only use theme tokens or neutral values", () => {
+  const declarations = [...majoranaCss.matchAll(/\{([^{}]*)\}/g)]
+    .flatMap(([, body]) => [...body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)])
+    .filter(([, property]) => colorProperty.test(property));
+  assert.ok(declarations.length > 0);
+  for (const [, property, value] of declarations) {
+    const rest = value.replace(themeReference, " ").trim().split(/\s+/);
+    for (const part of rest.filter(Boolean)) {
+      assert.match(
+        part,
+        neutralValue,
+        `${property}: ${value.trim()} uses a color outside --qdk-* tokens`,
+      );
+    }
+  }
 });
