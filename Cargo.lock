@@ -602,6 +602,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "executor_protocol_core"
+version = "0.0.0"
+dependencies = [
+ "futures",
+ "serde",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
 name = "expect-test"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

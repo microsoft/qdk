@@ -1,0 +1,31 @@
+[package]
+name = "executor_protocol_core"
+
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# A shot set holds one shot inline, with no allocation. `union` lays the
+# inline item over the heap pointer with no tag word, which keeps a shot
+# set smaller. Cargo unifies features across the workspace, so other
+# crates' small vectors get it too in a shared build.
+smallvec = { workspace = true, features = ["union"] }
+# A set, its values and the core's crossing types are serde values, so that a
+# link can carry them to another process.
+serde = { workspace = true }
+
+[dev-dependencies]
+# The tests wait for runs on the calling thread.
+futures = { workspace = true }
+# The round-trip tests read serde values back through JSON's data model.
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+bench = false
