@@ -30,7 +30,7 @@ export type TetronGeometry = {
 
 export type LinearIsland = LineGeometry & {
   upperQubitId: number;
-  lowerQubitId: number;
+  lowerQubitId: number | undefined;
 };
 
 export type LineGeometry = {
@@ -93,19 +93,20 @@ export function createMajoranaLayout(
     routingObstacles.push(...createTetronRoutingObstacles(tetron));
   }
 
-  for (let id = 0; id < device.qubitCount - device.tetronColumns; id++) {
+  const islandCount = device.tetronColumns * Math.max(1, device.tetronRows - 1);
+  for (let id = 0; id < islandCount; id++) {
     const upper = tetrons[id];
     const lower = tetrons[id + device.tetronColumns];
     const { row, column } = getTetronGridPosition(id, device);
     const islandId = getLinearIslandId(row, column);
     const center = {
       x: upper.center.x,
-      y: (upper.center.y + lower.center.y) / 2,
+      y: upper.center.y + MAJORANA_GEOMETRY.tetronRowPitch / 2,
     };
     const island = {
       id: islandId,
       upperQubitId: id,
-      lowerQubitId: lower.qubitId,
+      lowerQubitId: lower?.qubitId,
       start: { x: center.x - MAJORANA_GEOMETRY.islandWidth / 2, y: center.y },
       end: { x: center.x + MAJORANA_GEOMETRY.islandWidth / 2, y: center.y },
     };
@@ -161,7 +162,8 @@ export function createMajoranaLayout(
   const height =
     MAJORANA_GEOMETRY.outerMargin * 2 +
     MAJORANA_GEOMETRY.tetronHeight +
-    (device.tetronRows - 1) * MAJORANA_GEOMETRY.tetronRowPitch;
+    (device.tetronRows === 1 ? 0.5 : device.tetronRows - 1) *
+      MAJORANA_GEOMETRY.tetronRowPitch;
 
   return {
     device,
