@@ -210,6 +210,7 @@ function validateSingleOperation(
   }
   if (
     metadata.islandRoute === "lower" &&
+    device.tetronRows > 1 &&
     position.row === device.tetronRows - 1
   ) {
     fail(
