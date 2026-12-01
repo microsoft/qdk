@@ -150,38 +150,18 @@ function parseMove(
 export function parseGate(
   op: string,
 ): { gate: string; qubits: number[]; arg?: string } | undefined {
-  const trimmed = op.trim();
-  const gateMatch = /^\w+/.exec(trimmed);
-  if (!gateMatch) return undefined;
-
-  const gate = gateMatch[0];
-  let rest = trimmed.slice(gate.length).trimStart();
-  let arg: string | undefined;
-
-  if (rest.startsWith("(")) {
-    const closeIdx = rest.lastIndexOf(")");
-    if (closeIdx === -1) return undefined;
-    const parenToken = rest.slice(0, closeIdx + 1);
-    arg = parenToken.substring(1, parenToken.length - 2);
-    rest = rest.slice(closeIdx + 1);
-    if (!rest.startsWith(" ")) return undefined;
-    rest = rest.slice(1);
-  } else {
-    // Require whitespace separating gate name from the qubit list
-    if (trimmed.length === gate.length || !/\s/.test(trimmed[gate.length])) {
-      return undefined;
-    }
+  const match = op.trim().match(/^(\w+)(?:\s*(\([^)]*\)))?\s+(\d[\d,\s]*)$/);
+  if (match) {
+    const gate = match[1];
+    const qubits = match[3]
+      .split(",")
+      .map((s) => parseInt(s.trim(), 10))
+      .filter((n) => !Number.isNaN(n));
+    const arg = match[2]
+      ? match[2].substring(1, match[2].length - 2)
+      : undefined;
+    return { gate, qubits, arg };
   }
-
-  if (!/^[\d,\s]+$/.test(rest)) return undefined;
-
-  const qubits = rest
-    .split(",")
-    .map((s) => parseInt(s.trim(), 10))
-    .filter((n) => !Number.isNaN(n));
-  if (qubits.length === 0) return undefined;
-
-  return { gate, qubits, arg };
 }
 
 function parseZoneOp(
