@@ -593,33 +593,31 @@ fn qubit_relabel_uses_expected_ids_in_adaptive_global_arrays() {
                     Variable(4, Boolean) = Icmp Slt, Variable(3, Integer), Integer(2)
                     Branch Variable(4, Boolean), 3, 2
                 Block 2: Block:
-                    Variable(10, Integer) = Store Integer(0)
+                    Variable(9, Integer) = Store Integer(0)
                     Jump(5)
                 Block 3: Block:
                     Variable(5, Qubit) = Index Array(0), Variable(2, Integer)
                     Variable(6, Qubit) = Store Variable(5, Qubit)
                     Call id(2), args( Variable(6, Qubit), )
-                    Variable(8, Integer) = Store Variable(2, Integer)
-                    Variable(9, Integer) = Add Variable(8, Integer), Integer(1)
-                    Variable(2, Integer) = Store Variable(9, Integer)
+                    Variable(8, Integer) = Add Variable(2, Integer), Integer(1)
+                    Variable(2, Integer) = Store Variable(8, Integer)
                     Jump(1)
                 Block 4: Block:
                     Call id(3), args( Variable(7, Qubit), )
                     Return
                 Block 5: Block:
-                    Variable(11, Integer) = Store Variable(10, Integer)
-                    Variable(12, Boolean) = Icmp Slt, Variable(11, Integer), Integer(2)
-                    Branch Variable(12, Boolean), 7, 6
+                    Variable(10, Integer) = Store Variable(9, Integer)
+                    Variable(11, Boolean) = Icmp Slt, Variable(10, Integer), Integer(2)
+                    Branch Variable(11, Boolean), 7, 6
                 Block 6: Block:
                     Call id(4), args( Integer(0), Tag(0, 3), )
                     Return Integer(0)
                 Block 7: Block:
-                    Variable(13, Qubit) = Index Array(0), Variable(10, Integer)
-                    Variable(14, Qubit) = Store Variable(13, Qubit)
-                    Call id(2), args( Variable(14, Qubit), )
-                    Variable(15, Integer) = Store Variable(10, Integer)
-                    Variable(16, Integer) = Add Variable(15, Integer), Integer(1)
-                    Variable(10, Integer) = Store Variable(16, Integer)
+                    Variable(12, Qubit) = Index Array(0), Variable(9, Integer)
+                    Variable(13, Qubit) = Store Variable(12, Qubit)
+                    Call id(2), args( Variable(13, Qubit), )
+                    Variable(14, Integer) = Add Variable(9, Integer), Integer(1)
+                    Variable(9, Integer) = Store Variable(14, Integer)
                     Jump(5)
             config: Config:
                 capabilities: TargetCapabilityFlags(Adaptive | IntegerComputations | FloatingPointComputations | BackwardsBranching | StaticSizedArrays | CallSupport)

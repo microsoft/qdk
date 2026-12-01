@@ -685,7 +685,7 @@ fn assign_index_emits_store_and_expr_unit() {
             2: Expr(ExprId(8)) [Lit(Int(0))]
             3: Store
             4: Expr(ExprId(9)) [Lit(Int(42))]
-            5: Expr [AssignIndex { var_id: LocalVarId(1), mid_span: Span { lo: 63, hi: 64 } }]
+            5: Expr [AssignIndex { var_id: LocalVarId(1), lhs_span: Span { lo: 55, hi: 58 }, mid_span: Span { lo: 63, hi: 64 } }]
             6: Unit
             7: Expr [Var(Local(LocalVarId(1)))]
             8: Ret"#]],

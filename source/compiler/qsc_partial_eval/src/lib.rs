@@ -37,10 +37,12 @@ use qsc_eval::{
 use qsc_fir::{
     fir::{
         self, BinOp, Block, BlockId, CallableDecl, CallableImpl, ExecGraph, ExecGraphConfig, Expr,
-        ExprId, ExprKind, Field, Functor, Global, Ident, LocalVarId, Mutability, PackageId,
-        PackageStore, PackageStoreLookup, Pat, PatId, PatKind, PrimField, Res, SpecDecl, SpecImpl,
-        Stmt, StmtId, StmtKind, StoreBlockId, StoreExprId, StoreItemId, StorePatId, StoreStmtId,
-        StringComponent, UnOp,
+        ExprId, ExprKind,
+        Field::{self},
+        Functor, Global, Ident, LocalVarId, Mutability, PackageId, PackageStore,
+        PackageStoreLookup, Pat, PatId, PatKind, PrimField, Res, SpecDecl, SpecImpl, Stmt, StmtId,
+        StmtKind, StoreBlockId, StoreExprId, StoreItemId, StorePatId, StoreStmtId, StringComponent,
+        UnOp,
     },
     ty::{FunctorSetValue, Prim, Ty},
 };
@@ -667,121 +669,32 @@ impl<'a> PartialEvaluator<'a> {
         lhs_span: PackageSpan,         // For diagnostic purposes only.
         bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
     ) -> Result<EvalControlFlow, Error> {
-        // Evaluate the binary operation differently depending on the LHS value variant.
-        match lhs_value {
-            Value::Array(lhs_array) => self.eval_bin_op_with_lhs_array_operand(
-                bin_op,
-                &lhs_array,
-                rhs_expr_id,
-                bin_op_expr_span,
-            ),
-            Value::Tuple(ref tuple) if tuple.values.is_empty() => {
-                self.eval_bin_op_with_lhs_unit_operand(bin_op, rhs_expr_id)
-            }
-            Value::Result(_) => self.eval_bin_op_with_lhs_result_operand(
-                bin_op,
-                &lhs_value,
-                rhs_expr_id,
-                bin_op_expr_span,
-            ),
-            Value::Var(ref v) if v.ty == VarTy::Result => self.eval_bin_op_with_lhs_result_operand(
-                bin_op,
-                &lhs_value,
-                rhs_expr_id,
-                bin_op_expr_span,
-            ),
-            Value::Bool(lhs_bool) => {
-                self.eval_bin_op_with_lhs_classical_bool_operand(bin_op, lhs_bool, rhs_expr_id)
-            }
-            Value::Int(lhs_int) => {
-                let lhs_operand = Operand::Literal(Literal::Integer(lhs_int));
-                self.eval_bin_op_with_lhs_integer_operand(
-                    bin_op,
-                    lhs_operand,
-                    rhs_expr_id,
-                    bin_op_expr_span,
-                )
-            }
-            Value::Double(lhs_double) => {
-                let lhs_operand = Operand::Literal(Literal::Double(lhs_double));
-                self.eval_bin_op_with_lhs_double_operand(
-                    bin_op,
-                    lhs_operand,
-                    rhs_expr_id,
-                    bin_op_expr_span,
-                )
-            }
-            Value::Var(lhs_eval_var) => {
-                if let Some(literal) = self.safe_static_value(lhs_eval_var.id.into())
-                    && let Some(lhs_value) = map_rir_literal_to_eval_value(literal, lhs_eval_var.ty)
-                {
-                    self.eval_bin_op(bin_op, lhs_value, rhs_expr_id, lhs_span, bin_op_expr_span)
-                } else {
-                    self.eval_bin_op_with_lhs_var(
-                        bin_op,
-                        *lhs_eval_var,
-                        rhs_expr_id,
-                        bin_op_expr_span,
-                    )
-                }
-            }
-            Value::String(_) => {
-                // Strings are a special case that we always treat as empty string during partial evaluation,
-                // but we still need to evaluate the RHS expression in case it contains side effects.
-                let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
-                let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
-                    return Err(Error::Unexpected(
-                        "embedded return in RHS expression".to_string(),
-                        self.get_expr_package_span(rhs_expr_id),
-                    ));
-                };
-                Ok(EvalControlFlow::Continue(rhs_value))
-            }
-            Value::Pauli(p) => {
-                let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
-                let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
-                    return Err(Error::Unexpected(
-                        "embedded return in RHS expression".to_string(),
-                        self.get_expr_package_span(rhs_expr_id),
-                    ));
-                };
-                match bin_op {
-                    BinOp::Eq => {
-                        let Value::Pauli(rhs_pauli) = rhs_value else {
-                            panic!("expected pauli value from RHS expression");
-                        };
-                        Ok(EvalControlFlow::Continue(Value::Bool(p == rhs_pauli)))
-                    }
-                    BinOp::Neq => {
-                        let Value::Pauli(rhs_pauli) = rhs_value else {
-                            panic!("expected pauli value from RHS expression");
-                        };
-                        Ok(EvalControlFlow::Continue(Value::Bool(p != rhs_pauli)))
-                    }
-                    _ => Err(Error::Unimplemented(
-                        "pauli binary operation".to_string(),
-                        bin_op_expr_span,
-                    )),
-                }
-            }
-            Value::BigInt(lhs_bigint) => self.eval_binop_with_lhs_bigint(
-                bin_op,
-                Rc::unwrap_or_clone(lhs_bigint),
-                rhs_expr_id,
-            ),
-            _ => Err(Error::Unexpected(
-                format!("unsupported LHS value: {lhs_value}"),
-                lhs_span,
-            )),
+        if let Value::Bool(lhs_bool) = lhs_value {
+            return self.eval_bin_op_with_lhs_classical_bool_operand(bin_op, lhs_bool, rhs_expr_id);
         }
-    }
 
-    fn eval_bin_op_with_lhs_unit_operand(
-        &mut self,
-        bin_op: BinOp,
-        rhs_expr_id: ExprId,
-    ) -> Result<EvalControlFlow, Error> {
-        // Unit has no runtime payload, but evaluating the RHS can still have effects.
+        if matches!(bin_op, BinOp::AndL | BinOp::OrL) {
+            let Value::Var(lhs_eval_var) = lhs_value else {
+                return Err(Error::Unexpected(
+                    format!("unsupported LHS value: {lhs_value}"),
+                    lhs_span,
+                ));
+            };
+            return if let Some(literal) = self.safe_static_value(lhs_eval_var.id.into())
+                && let Some(Value::Bool(lhs_bool)) =
+                    map_rir_literal_to_eval_value(literal, lhs_eval_var.ty)
+            {
+                self.eval_bin_op_with_lhs_classical_bool_operand(bin_op, lhs_bool, rhs_expr_id)
+            } else {
+                self.eval_bin_op_with_lhs_dynamic_bool_operand(
+                    bin_op,
+                    *lhs_eval_var,
+                    rhs_expr_id,
+                    bin_op_expr_span,
+                )
+            };
+        }
+
         let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
         let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
             return Err(Error::Unexpected(
@@ -789,34 +702,57 @@ impl<'a> PartialEvaluator<'a> {
                 self.get_expr_package_span(rhs_expr_id),
             ));
         };
-        assert!(
-            matches!(&rhs_value, Value::Tuple(tuple) if tuple.values.is_empty()),
-            "expected Unit value from RHS expression"
-        );
-        Ok(EvalControlFlow::Continue(Value::Bool(bin_op == BinOp::Eq)))
+
+        self.eval_binop_from_values(
+            bin_op,
+            lhs_value,
+            rhs_value,
+            lhs_span,
+            self.get_expr_package_span(rhs_expr_id),
+            bin_op_expr_span,
+        )
     }
 
-    fn eval_bin_op_with_lhs_array_operand(
+    #[allow(clippy::too_many_lines)]
+    fn eval_assign_op(
         &mut self,
         bin_op: BinOp,
-        lhs_array: &Rc<Vec<Value>>,
+        lhs_var_id: LocalVarId,
         rhs_expr_id: ExprId,
+        lhs_span: PackageSpan,         // For diagnostic purposes only.
         bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
     ) -> Result<EvalControlFlow, Error> {
-        // Check that the binary operation is currently supported.
-        if matches!(bin_op, BinOp::Eq | BinOp::Neq) {
-            return Err(Error::Unimplemented(
-                "array comparison".to_string(),
-                bin_op_expr_span,
-            ));
+        if matches!(bin_op, BinOp::AndL | BinOp::OrL) {
+            let lhs_value = self.resolve_local_var_id(lhs_var_id);
+            if let Value::Bool(lhs_bool) = lhs_value {
+                return self.eval_bin_op_with_lhs_classical_bool_operand(
+                    bin_op,
+                    lhs_bool,
+                    rhs_expr_id,
+                );
+            }
+            let Value::Var(lhs_eval_var) = lhs_value else {
+                return Err(Error::Unexpected(
+                    format!("unsupported LHS value: {lhs_value}"),
+                    lhs_span,
+                ));
+            };
+            return if let Some(literal) = self.safe_static_value(lhs_eval_var.id.into())
+                && let Some(Value::Bool(lhs_bool)) =
+                    map_rir_literal_to_eval_value(literal, lhs_eval_var.ty)
+            {
+                self.eval_bin_op_with_lhs_classical_bool_operand(bin_op, lhs_bool, rhs_expr_id)
+            } else {
+                self.eval_bin_op_with_lhs_dynamic_bool_operand(
+                    bin_op,
+                    *lhs_eval_var,
+                    rhs_expr_id,
+                    bin_op_expr_span,
+                )
+            };
         }
 
-        // The only possible binary operation with array operands at this point is addition.
-        assert!(
-            matches!(bin_op, BinOp::Add),
-            "expected array addition operation, got {bin_op:?}"
-        );
-
+        // Evaluate the RHS expression first, to match evaluation order in the interpreter.
         // Try to evaluate the RHS array expression to get its value.
         let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
         let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
@@ -825,32 +761,138 @@ impl<'a> PartialEvaluator<'a> {
                 self.get_expr_package_span(rhs_expr_id),
             ));
         };
-        let Value::Array(rhs_array) = rhs_value else {
-            panic!("expected array value from RHS expression");
-        };
 
-        // Concatenate the arrays.
-        let concatenated_array: Vec<Value> =
-            lhs_array.iter().chain(rhs_array.iter()).cloned().collect();
-        let array_value = Value::Array(concatenated_array.into());
-        Ok(EvalControlFlow::Continue(array_value))
+        // Retrieve the LHS value from the local variable.
+        let lhs_value = self.resolve_local_var_id(lhs_var_id);
+
+        self.eval_binop_from_values(
+            bin_op,
+            lhs_value,
+            rhs_value,
+            lhs_span,
+            self.get_expr_package_span(rhs_expr_id),
+            bin_op_expr_span,
+        )
+    }
+
+    fn eval_binop_from_values(
+        &mut self,
+        bin_op: BinOp,
+        lhs_value: Value,
+        rhs_value: Value,
+        lhs_span: PackageSpan,
+        rhs_span: PackageSpan,
+        bin_op_expr_span: PackageSpan,
+    ) -> Result<EvalControlFlow, Error> {
+        // Evaluate the binary operation differently depending on the LHS value variant.
+        match lhs_value {
+            Value::Array(lhs_array) => {
+                eval_bin_op_with_lhs_array_operand(bin_op, &lhs_array, rhs_value, bin_op_expr_span)
+            }
+            Value::Tuple(ref tuple) if tuple.values.is_empty() => {
+                Ok(EvalControlFlow::Continue(Value::Bool(bin_op == BinOp::Eq)))
+            }
+            Value::Result(_) => self.eval_bin_op_with_lhs_result_operand(
+                bin_op,
+                &lhs_value,
+                &rhs_value,
+                bin_op_expr_span,
+            ),
+            Value::Var(ref v) if v.ty == VarTy::Result => self.eval_bin_op_with_lhs_result_operand(
+                bin_op,
+                &lhs_value,
+                &rhs_value,
+                bin_op_expr_span,
+            ),
+            Value::Bool(_) => Err(Error::Unexpected(
+                "boolean operation should already be handled".to_string(),
+                bin_op_expr_span,
+            )),
+            Value::Int(lhs_int) => {
+                let lhs_operand = Operand::Literal(Literal::Integer(lhs_int));
+                self.eval_bin_op_with_lhs_integer_operand(
+                    bin_op,
+                    lhs_operand,
+                    &rhs_value,
+                    bin_op_expr_span,
+                )
+            }
+            Value::Double(lhs_double) => {
+                let lhs_operand = Operand::Literal(Literal::Double(lhs_double));
+                self.eval_bin_op_with_lhs_double_operand(
+                    bin_op,
+                    lhs_operand,
+                    &rhs_value,
+                    bin_op_expr_span,
+                )
+            }
+            Value::Var(lhs_eval_var) => {
+                if let Some(literal) = self.safe_static_value(lhs_eval_var.id.into())
+                    && let Some(lhs_value) = map_rir_literal_to_eval_value(literal, lhs_eval_var.ty)
+                {
+                    self.eval_binop_from_values(
+                        bin_op,
+                        lhs_value,
+                        rhs_value,
+                        lhs_span,
+                        rhs_span,
+                        bin_op_expr_span,
+                    )
+                } else {
+                    self.eval_bin_op_with_lhs_var(
+                        bin_op,
+                        *lhs_eval_var,
+                        &rhs_value,
+                        rhs_span,
+                        bin_op_expr_span,
+                    )
+                }
+            }
+            Value::String(_) => {
+                // Strings are a special case that we always treat as empty string during partial evaluation,
+                // but we still evaluate the RHS expression in case it contains side effects.
+                Ok(EvalControlFlow::Continue(rhs_value))
+            }
+            Value::Pauli(p) => match bin_op {
+                BinOp::Eq => {
+                    let Value::Pauli(rhs_pauli) = rhs_value else {
+                        panic!("expected pauli value from RHS expression");
+                    };
+                    Ok(EvalControlFlow::Continue(Value::Bool(p == rhs_pauli)))
+                }
+                BinOp::Neq => {
+                    let Value::Pauli(rhs_pauli) = rhs_value else {
+                        panic!("expected pauli value from RHS expression");
+                    };
+                    Ok(EvalControlFlow::Continue(Value::Bool(p != rhs_pauli)))
+                }
+                _ => Err(Error::Unimplemented(
+                    "pauli binary operation".to_string(),
+                    bin_op_expr_span,
+                )),
+            },
+            Value::BigInt(lhs_bigint) => {
+                Ok(EvalControlFlow::Continue(eval_bin_op_with_bigint_literals(
+                    bin_op,
+                    Rc::unwrap_or_clone(lhs_bigint),
+                    rhs_value,
+                    rhs_span,
+                )?))
+            }
+            _ => Err(Error::Unexpected(
+                format!("unsupported LHS value: {lhs_value}"),
+                lhs_span,
+            )),
+        }
     }
 
     fn eval_bin_op_with_lhs_result_operand(
         &mut self,
         bin_op: BinOp,
         lhs_value: &Value,
-        rhs_expr_id: ExprId,
+        rhs_value: &Value,
         bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
     ) -> Result<EvalControlFlow, Error> {
-        let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
-        let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
-            return Err(Error::Unexpected(
-                "embedded return in RHS expression".to_string(),
-                self.get_expr_package_span(rhs_expr_id),
-            ));
-        };
-
         // Even though to get to this path, an expression would have to be categorized as hybrid by RCA, it is
         // possible that the expression is in fact purely classical.
         // This can happen in cases where a data structure such an array, tuple or UDT contains a mix of static and
@@ -877,7 +919,7 @@ impl<'a> PartialEvaluator<'a> {
 
         // Get the operands to use when generating the binary operation instruction.
         let lhs_operand = self.eval_result_as_bool_operand(lhs_value);
-        let rhs_operand = self.eval_result_as_bool_operand(&rhs_value);
+        let rhs_operand = self.eval_result_as_bool_operand(rhs_value);
 
         // Create a variable to store the result of the expression.
         let variable_id = self.resource_manager.next_var();
@@ -1019,7 +1061,7 @@ impl<'a> PartialEvaluator<'a> {
     ) -> Result<EvalControlFlow, Error> {
         let result_var = match bin_op {
             BinOp::Eq | BinOp::Neq => {
-                self.eval_comparison_bool_bin_op(bin_op, lhs_eval_var, rhs_expr_id)?
+                unreachable!("dynamic Boolean comparison should not be evaluated here");
             }
             BinOp::AndL => {
                 // Logical AND Boolean operations short-circuit on false.
@@ -1046,17 +1088,10 @@ impl<'a> PartialEvaluator<'a> {
         &mut self,
         bin_op: BinOp,
         lhs_eval_var: Var,
-        rhs_expr_id: ExprId,
-    ) -> Result<Var, Error> {
-        // Try to evaluate the RHS expression to get its value and create a RHS operand.
-        let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
-        let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
-            return Err(Error::Unexpected(
-                "embedded return in RHS expression".to_string(),
-                self.get_expr_package_span(rhs_expr_id),
-            ));
-        };
-        let rhs_operand = self.map_eval_value_to_rir_operand(&rhs_value);
+        rhs_val: &Value,
+        rhs_span: PackageSpan,
+    ) -> Result<EvalControlFlow, Error> {
+        let rhs_operand = self.map_eval_value_to_rir_operand(rhs_val);
 
         // Get the comparison result depending on the operator and the RHS value.
         let result_var = match (bin_op, rhs_operand) {
@@ -1079,13 +1114,13 @@ impl<'a> PartialEvaluator<'a> {
                 map_rir_var_to_eval_var(rir_variable).map_err(|()| {
                     Error::Unexpected(
                         format!("{} type in comparison binop", rir_variable.ty),
-                        self.get_expr_package_span(rhs_expr_id),
+                        rhs_span,
                     )
                 })?
             }
             (_, _) => panic!("invalid Boolean comparison operator {bin_op:?}"),
         };
-        Ok(result_var)
+        Ok(EvalControlFlow::Continue(Value::Var(Box::new(result_var))))
     }
 
     fn eval_logical_bool_bin_op(
@@ -1190,7 +1225,7 @@ impl<'a> PartialEvaluator<'a> {
         &mut self,
         bin_op: BinOp,
         lhs_operand: Operand,
-        rhs_expr_id: ExprId,
+        rhs_value: &Value,
         bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
     ) -> Result<EvalControlFlow, Error> {
         assert!(
@@ -1198,18 +1233,10 @@ impl<'a> PartialEvaluator<'a> {
             "LHS is expected to be of double type"
         );
 
-        // Try to evaluate the RHS expression to get its value and construct its operand.
-        let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
-        let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
-            return Err(Error::Unexpected(
-                "embedded return in RHS expression".to_string(),
-                self.get_expr_package_span(rhs_expr_id),
-            ));
-        };
-        let rhs_operand = self.map_eval_value_to_rir_operand(&rhs_value);
+        let rhs_operand = self.map_eval_value_to_rir_operand(rhs_value);
         assert!(
             matches!(rhs_operand.get_type(), rir::Ty::Prim(rir::Prim::Double)),
-            "LHS value is expected to be of double type"
+            "RHS value is expected to be of double type"
         );
 
         // If both operands are literals, evaluate the binary operation and return its value.
@@ -1248,7 +1275,7 @@ impl<'a> PartialEvaluator<'a> {
         &mut self,
         bin_op: BinOp,
         lhs_operand: Operand,
-        rhs_expr_id: ExprId,
+        rhs_value: &Value,
         bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
     ) -> Result<EvalControlFlow, Error> {
         assert!(
@@ -1256,15 +1283,7 @@ impl<'a> PartialEvaluator<'a> {
             "LHS is expected to be of integer type"
         );
 
-        // Try to evaluate the RHS expression to get its value and construct its operand.
-        let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
-        let EvalControlFlow::Continue(rhs_value) = rhs_control_flow else {
-            return Err(Error::Unexpected(
-                "embedded return in RHS expression".to_string(),
-                self.get_expr_package_span(rhs_expr_id),
-            ));
-        };
-        let rhs_operand = self.map_eval_value_to_rir_operand(&rhs_value);
+        let rhs_operand = self.map_eval_value_to_rir_operand(rhs_value);
         assert!(
             matches!(rhs_operand.get_type(), rir::Ty::Prim(rir::Prim::Integer)),
             "RHS value is expected to be of integer type"
@@ -1302,52 +1321,29 @@ impl<'a> PartialEvaluator<'a> {
         Ok(EvalControlFlow::Continue(value))
     }
 
-    fn eval_binop_with_lhs_bigint(
-        &mut self,
-        bin_op: BinOp,
-        lhs_bigint: BigInt,
-        rhs_expr_id: ExprId,
-    ) -> Result<EvalControlFlow, Error> {
-        // Try to evaluate the RHS expression to get its value and construct its operand.
-        let rhs_control_flow = self.try_eval_expr(rhs_expr_id)?;
-        let EvalControlFlow::Continue(rhs_val) = rhs_control_flow else {
-            return Err(Error::Unexpected(
-                "embedded return in RHS expression".to_string(),
-                self.get_expr_package_span(rhs_expr_id),
-            ));
-        };
-
-        let value = eval_bin_op_with_bigint_literals(
-            bin_op,
-            lhs_bigint,
-            rhs_val,
-            self.get_expr_package_span(rhs_expr_id),
-        )?;
-
-        Ok(EvalControlFlow::Continue(value))
-    }
-
     fn eval_bin_op_with_lhs_var(
         &mut self,
         bin_op: BinOp,
         lhs_eval_var: Var,
-        rhs_expr_id: ExprId,
+        rhs_value: &Value,
+        rhs_span: PackageSpan,
         bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
     ) -> Result<EvalControlFlow, Error> {
         match lhs_eval_var.ty {
-            VarTy::Boolean => self.eval_bin_op_with_lhs_dynamic_bool_operand(
-                bin_op,
-                lhs_eval_var,
-                rhs_expr_id,
-                bin_op_expr_span,
-            ),
+            VarTy::Boolean => {
+                assert!(
+                    matches!(bin_op, BinOp::Eq | BinOp::Neq),
+                    "Boolean binary operation must be Eq or Neq"
+                );
+                self.eval_comparison_bool_bin_op(bin_op, lhs_eval_var, rhs_value, rhs_span)
+            }
             VarTy::Integer => {
                 let lhs_rir_var = map_eval_var_to_rir_var(lhs_eval_var);
                 let lhs_operand = Operand::Variable(lhs_rir_var);
                 self.eval_bin_op_with_lhs_integer_operand(
                     bin_op,
                     lhs_operand,
-                    rhs_expr_id,
+                    rhs_value,
                     bin_op_expr_span,
                 )
             }
@@ -1357,7 +1353,7 @@ impl<'a> PartialEvaluator<'a> {
                 self.eval_bin_op_with_lhs_double_operand(
                     bin_op,
                     lhs_operand,
-                    rhs_expr_id,
+                    rhs_value,
                     bin_op_expr_span,
                 )
             }
@@ -1634,6 +1630,7 @@ impl<'a> PartialEvaluator<'a> {
         bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
     ) -> Result<EvalControlFlow, Error> {
         let lhs_expr = self.get_expr(lhs_expr_id);
+        let lhs_span = self.get_expr_package_span(lhs_expr_id);
         let lhs_expr_package_span = self.get_expr_package_span(lhs_expr_id);
         if matches!(lhs_expr.ty, Ty::Array(_)) {
             let ExprKind::Var(Res::Local(lhs_loc_id), _) = &lhs_expr.kind else {
@@ -1655,7 +1652,7 @@ impl<'a> PartialEvaluator<'a> {
             self.update_bindings(lhs_expr_id, Value::Array(lhs_array))?;
             return Ok(EvalControlFlow::Continue(Value::unit()));
         }
-        let lhs_value = if matches!(bin_op, BinOp::AndL | BinOp::OrL) {
+        let bin_op_control_flow = if matches!(bin_op, BinOp::AndL | BinOp::OrL) {
             let lhs_control_flow = self.try_eval_expr(lhs_expr_id)?;
             if lhs_control_flow.is_return() {
                 return Err(Error::Unexpected(
@@ -1663,21 +1660,20 @@ impl<'a> PartialEvaluator<'a> {
                     lhs_expr_package_span,
                 ));
             }
-            lhs_control_flow.into_value()
+            let lhs_value = self.copy_value_if_needed(lhs_control_flow.into_value());
+            self.eval_bin_op(
+                bin_op,
+                lhs_value,
+                rhs_expr_id,
+                lhs_expr_package_span,
+                bin_op_expr_span,
+            )?
         } else {
-            let ExprKind::Var(Res::Local(local_var_id), _) = &lhs_expr.kind else {
+            let ExprKind::Var(Res::Local(lhs_var_id), _) = &lhs_expr.kind else {
                 panic!("lhs of AssignOp should be local variable");
             };
-            self.resolve_local_var_id(*local_var_id)
+            self.eval_assign_op(bin_op, *lhs_var_id, rhs_expr_id, lhs_span, bin_op_expr_span)?
         };
-        let lhs_value = self.copy_value_if_needed(lhs_value);
-        let bin_op_control_flow = self.eval_bin_op(
-            bin_op,
-            lhs_value,
-            rhs_expr_id,
-            lhs_expr_package_span,
-            bin_op_expr_span,
-        )?;
         let EvalControlFlow::Continue(bin_op_value) = bin_op_control_flow else {
             panic!(
                 "evaluating a binary operation is expected to result in an error or a continue, but never in a return"
@@ -5395,6 +5391,37 @@ fn resolve_entry_callable_item(
             _ => return None,
         }
     }
+}
+
+fn eval_bin_op_with_lhs_array_operand(
+    bin_op: BinOp,
+    lhs_array: &Rc<Vec<Value>>,
+    rhs_value: Value,
+    bin_op_expr_span: PackageSpan, // For diagnostic purposes only.
+) -> Result<EvalControlFlow, Error> {
+    // Check that the binary operation is currently supported.
+    if matches!(bin_op, BinOp::Eq | BinOp::Neq) {
+        return Err(Error::Unimplemented(
+            "array comparison".to_string(),
+            bin_op_expr_span,
+        ));
+    }
+
+    // The only possible binary operation with array operands at this point is addition.
+    assert!(
+        matches!(bin_op, BinOp::Add),
+        "expected array addition operation, got {bin_op:?}"
+    );
+
+    let Value::Array(rhs_array) = rhs_value else {
+        panic!("expected array value from RHS expression");
+    };
+
+    // Concatenate the arrays.
+    let concatenated_array: Vec<Value> =
+        lhs_array.iter().chain(rhs_array.iter()).cloned().collect();
+    let array_value = Value::Array(concatenated_array.into());
+    Ok(EvalControlFlow::Continue(array_value))
 }
 
 fn eval_un_op_with_literals(un_op: UnOp, value: Value) -> Value {

@@ -1094,7 +1094,7 @@ fn evaluation_order_effectful_callable_and_replacement() {
                 block_0:
                   %var_3 = alloca i1
                   %var_4 = alloca i64
-                  %var_9 = alloca i64
+                  %var_8 = alloca i64
                   call void @__quantum__rt__initialize(ptr null)
                   call void @X(ptr inttoptr (i64 0 to ptr))
                   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1104,25 +1104,25 @@ fn evaluation_order_effectful_callable_and_replacement() {
                   %var_5 = load i1, ptr %var_3
                   br i1 %var_5, label %block_1, label %block_2
                 block_1:
-                  %var_7 = load i64, ptr %var_4
-                  %var_8 = add i64 %var_7, 7
-                  store i64 %var_8, ptr %var_4
+                  %var_19 = load i64, ptr %var_4
+                  %var_7 = add i64 %var_19, 7
+                  store i64 %var_7, ptr %var_4
                   br label %block_2
                 block_2:
-                  %var_16 = load i1, ptr %var_3
-                  br i1 %var_16, label %block_3, label %block_4
+                  %var_15 = load i1, ptr %var_3
+                  br i1 %var_15, label %block_3, label %block_4
                 block_3:
-                  store i64 12, ptr %var_9
+                  store i64 12, ptr %var_8
                   br label %block_5
                 block_4:
-                  store i64 11, ptr %var_9
+                  store i64 11, ptr %var_8
                   br label %block_5
                 block_5:
-                  %var_10 = load i64, ptr %var_9
-                  %var_11 = mul i64 %var_10, 100
-                  %var_18 = load i64, ptr %var_4
-                  %var_13 = add i64 %var_11, %var_18
-                  call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
+                  %var_9 = load i64, ptr %var_8
+                  %var_10 = mul i64 %var_9, 100
+                  %var_17 = load i64, ptr %var_4
+                  %var_12 = add i64 %var_10, %var_17
+                  call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
                   ret i64 0"#]],
             &expect![[r#"
             block_0:
@@ -1149,7 +1149,7 @@ fn evaluation_order_effectful_callable_and_replacement() {
                 block_0:
                   %var_2 = alloca i1
                   %var_3 = alloca i64
-                  %var_8 = alloca i64
+                  %var_7 = alloca i64
                   call void @__quantum__rt__initialize(ptr null)
                   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
                   %var_0 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
@@ -1158,25 +1158,25 @@ fn evaluation_order_effectful_callable_and_replacement() {
                   %var_4 = load i1, ptr %var_2
                   br i1 %var_4, label %block_1, label %block_2
                 block_1:
-                  %var_6 = load i64, ptr %var_3
-                  %var_7 = add i64 %var_6, 7
-                  store i64 %var_7, ptr %var_3
+                  %var_18 = load i64, ptr %var_3
+                  %var_6 = add i64 %var_18, 7
+                  store i64 %var_6, ptr %var_3
                   br label %block_2
                 block_2:
-                  %var_15 = load i1, ptr %var_2
-                  br i1 %var_15, label %block_3, label %block_4
+                  %var_14 = load i1, ptr %var_2
+                  br i1 %var_14, label %block_3, label %block_4
                 block_3:
-                  store i64 12, ptr %var_8
+                  store i64 12, ptr %var_7
                   br label %block_5
                 block_4:
-                  store i64 11, ptr %var_8
+                  store i64 11, ptr %var_7
                   br label %block_5
                 block_5:
-                  %var_9 = load i64, ptr %var_8
-                  %var_10 = mul i64 %var_9, 100
-                  %var_17 = load i64, ptr %var_3
-                  %var_12 = add i64 %var_10, %var_17
-                  call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
+                  %var_8 = load i64, ptr %var_7
+                  %var_9 = mul i64 %var_8, 100
+                  %var_16 = load i64, ptr %var_3
+                  %var_11 = add i64 %var_9, %var_16
+                  call void @__quantum__rt__int_record_output(i64 %var_11, ptr @0)
                   ret i64 0"#]],
         );
     }
@@ -1194,7 +1194,7 @@ fn evaluation_order_effectful_callable_or_replacement() {
             block_0:
               %var_3 = alloca i1
               %var_4 = alloca i64
-              %var_9 = alloca i64
+              %var_8 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @X(ptr inttoptr (i64 0 to ptr))
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1207,22 +1207,22 @@ fn evaluation_order_effectful_callable_or_replacement() {
               %var_17 = load i1, ptr %var_3
               br i1 %var_17, label %block_3, label %block_4
             block_2:
-              %var_7 = load i64, ptr %var_4
-              %var_8 = add i64 %var_7, 7
-              store i64 %var_8, ptr %var_4
+              %var_15 = load i64, ptr %var_4
+              %var_7 = add i64 %var_15, 7
+              store i64 %var_7, ptr %var_4
               br label %block_1
             block_3:
-              store i64 11, ptr %var_9
+              store i64 11, ptr %var_8
               br label %block_5
             block_4:
-              store i64 12, ptr %var_9
+              store i64 12, ptr %var_8
               br label %block_5
             block_5:
-              %var_10 = load i64, ptr %var_9
-              %var_11 = mul i64 %var_10, 100
+              %var_9 = load i64, ptr %var_8
+              %var_10 = mul i64 %var_9, 100
               %var_19 = load i64, ptr %var_4
-              %var_13 = add i64 %var_11, %var_19
-              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
+              %var_12 = add i64 %var_10, %var_19
+              call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1249,7 +1249,7 @@ fn evaluation_order_effectful_callable_or_replacement() {
             block_0:
               %var_2 = alloca i1
               %var_3 = alloca i64
-              %var_8 = alloca i64
+              %var_7 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
               %var_0 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
@@ -1261,22 +1261,22 @@ fn evaluation_order_effectful_callable_or_replacement() {
               %var_16 = load i1, ptr %var_2
               br i1 %var_16, label %block_3, label %block_4
             block_2:
-              %var_6 = load i64, ptr %var_3
-              %var_7 = add i64 %var_6, 7
-              store i64 %var_7, ptr %var_3
+              %var_14 = load i64, ptr %var_3
+              %var_6 = add i64 %var_14, 7
+              store i64 %var_6, ptr %var_3
               br label %block_1
             block_3:
-              store i64 11, ptr %var_8
+              store i64 11, ptr %var_7
               br label %block_5
             block_4:
-              store i64 12, ptr %var_8
+              store i64 12, ptr %var_7
               br label %block_5
             block_5:
-              %var_9 = load i64, ptr %var_8
-              %var_10 = mul i64 %var_9, 100
+              %var_8 = load i64, ptr %var_7
+              %var_9 = mul i64 %var_8, 100
               %var_18 = load i64, ptr %var_3
-              %var_12 = add i64 %var_10, %var_18
-              call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
+              %var_11 = add i64 %var_9, %var_18
+              call void @__quantum__rt__int_record_output(i64 %var_11, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -1294,7 +1294,7 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
             block_0:
               %var_0 = alloca i1
               %var_5 = alloca i64
-              %var_11 = alloca i64
+              %var_10 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @X(ptr inttoptr (i64 0 to ptr))
@@ -1305,25 +1305,25 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
               %var_7 = load i1, ptr %var_0
               br i1 %var_7, label %block_1, label %block_2
             block_1:
-              %var_9 = load i64, ptr %var_5
-              %var_10 = add i64 %var_9, 7
-              store i64 %var_10, ptr %var_5
+              %var_22 = load i64, ptr %var_5
+              %var_9 = add i64 %var_22, 7
+              store i64 %var_9, ptr %var_5
               br label %block_2
             block_2:
-              %var_19 = load i1, ptr %var_0
-              br i1 %var_19, label %block_3, label %block_4
+              %var_18 = load i1, ptr %var_0
+              br i1 %var_18, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_11
+              store i64 12, ptr %var_10
               br label %block_5
             block_4:
-              store i64 11, ptr %var_11
+              store i64 11, ptr %var_10
               br label %block_5
             block_5:
-              %var_12 = load i64, ptr %var_11
-              %var_13 = mul i64 %var_12, 100
-              %var_21 = load i64, ptr %var_5
-              %var_15 = add i64 %var_13, %var_21
-              call void @__quantum__rt__int_record_output(i64 %var_15, ptr @0)
+              %var_11 = load i64, ptr %var_10
+              %var_12 = mul i64 %var_11, 100
+              %var_20 = load i64, ptr %var_5
+              %var_14 = add i64 %var_12, %var_20
+              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1350,7 +1350,7 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
             block_0:
               %var_0 = alloca i1
               %var_4 = alloca i64
-              %var_10 = alloca i64
+              %var_9 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1360,25 +1360,25 @@ fn evaluation_order_effectful_callable_and_assign_replacement() {
               %var_6 = load i1, ptr %var_0
               br i1 %var_6, label %block_1, label %block_2
             block_1:
-              %var_8 = load i64, ptr %var_4
-              %var_9 = add i64 %var_8, 7
-              store i64 %var_9, ptr %var_4
+              %var_21 = load i64, ptr %var_4
+              %var_8 = add i64 %var_21, 7
+              store i64 %var_8, ptr %var_4
               br label %block_2
             block_2:
-              %var_18 = load i1, ptr %var_0
-              br i1 %var_18, label %block_3, label %block_4
+              %var_17 = load i1, ptr %var_0
+              br i1 %var_17, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_10
+              store i64 12, ptr %var_9
               br label %block_5
             block_4:
-              store i64 11, ptr %var_10
+              store i64 11, ptr %var_9
               br label %block_5
             block_5:
-              %var_11 = load i64, ptr %var_10
-              %var_12 = mul i64 %var_11, 100
-              %var_20 = load i64, ptr %var_4
-              %var_14 = add i64 %var_12, %var_20
-              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
+              %var_10 = load i64, ptr %var_9
+              %var_11 = mul i64 %var_10, 100
+              %var_19 = load i64, ptr %var_4
+              %var_13 = add i64 %var_11, %var_19
+              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -1397,7 +1397,7 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               %var_0 = alloca i1
               %var_5 = alloca i64
               %var_8 = alloca i1
-              %var_11 = alloca i64
+              %var_10 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @X(ptr inttoptr (i64 0 to ptr))
@@ -1413,23 +1413,23 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               %var_22 = load i1, ptr %var_0
               br i1 %var_22, label %block_3, label %block_4
             block_2:
-              %var_9 = load i64, ptr %var_5
-              %var_10 = add i64 %var_9, 7
-              store i64 %var_10, ptr %var_5
+              %var_19 = load i64, ptr %var_5
+              %var_9 = add i64 %var_19, 7
+              store i64 %var_9, ptr %var_5
               store i1 false, ptr %var_8
               br label %block_1
             block_3:
-              store i64 11, ptr %var_11
+              store i64 11, ptr %var_10
               br label %block_5
             block_4:
-              store i64 12, ptr %var_11
+              store i64 12, ptr %var_10
               br label %block_5
             block_5:
-              %var_12 = load i64, ptr %var_11
-              %var_13 = mul i64 %var_12, 100
+              %var_11 = load i64, ptr %var_10
+              %var_12 = mul i64 %var_11, 100
               %var_24 = load i64, ptr %var_5
-              %var_15 = add i64 %var_13, %var_24
-              call void @__quantum__rt__int_record_output(i64 %var_15, ptr @0)
+              %var_14 = add i64 %var_12, %var_24
+              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1458,7 +1458,7 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               %var_0 = alloca i1
               %var_4 = alloca i64
               %var_7 = alloca i1
-              %var_10 = alloca i64
+              %var_9 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               store i1 false, ptr %var_0
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1473,23 +1473,23 @@ fn evaluation_order_effectful_callable_or_assign_replacement() {
               %var_21 = load i1, ptr %var_0
               br i1 %var_21, label %block_3, label %block_4
             block_2:
-              %var_8 = load i64, ptr %var_4
-              %var_9 = add i64 %var_8, 7
-              store i64 %var_9, ptr %var_4
+              %var_18 = load i64, ptr %var_4
+              %var_8 = add i64 %var_18, 7
+              store i64 %var_8, ptr %var_4
               store i1 false, ptr %var_7
               br label %block_1
             block_3:
-              store i64 11, ptr %var_10
+              store i64 11, ptr %var_9
               br label %block_5
             block_4:
-              store i64 12, ptr %var_10
+              store i64 12, ptr %var_9
               br label %block_5
             block_5:
-              %var_11 = load i64, ptr %var_10
-              %var_12 = mul i64 %var_11, 100
+              %var_10 = load i64, ptr %var_9
+              %var_11 = mul i64 %var_10, 100
               %var_23 = load i64, ptr %var_4
-              %var_14 = add i64 %var_12, %var_23
-              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
+              %var_13 = add i64 %var_11, %var_23
+              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -1510,7 +1510,7 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
             block_0:
               %var_3 = alloca i1
               %var_4 = alloca i64
-              %var_9 = alloca i64
+              %var_8 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @X(ptr inttoptr (i64 0 to ptr))
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -1520,26 +1520,26 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
               %var_5 = load i1, ptr %var_3
               br i1 %var_5, label %block_1, label %block_2
             block_1:
-              %var_7 = load i64, ptr %var_4
-              %var_8 = add i64 %var_7, 7
-              store i64 %var_8, ptr %var_4
+              %var_21 = load i64, ptr %var_4
+              %var_7 = add i64 %var_21, 7
+              store i64 %var_7, ptr %var_4
               br label %block_2
             block_2:
-              %var_18 = load i1, ptr %var_3
-              br i1 %var_18, label %block_3, label %block_4
+              %var_17 = load i1, ptr %var_3
+              br i1 %var_17, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_9
+              store i64 12, ptr %var_8
               br label %block_5
             block_4:
-              store i64 11, ptr %var_9
+              store i64 11, ptr %var_8
               br label %block_5
             block_5:
-              %var_10 = load i64, ptr %var_9
-              %var_11 = mul i64 %var_10, 10000
-              %var_13 = add i64 %var_11, 1100
-              %var_20 = load i64, ptr %var_4
-              %var_15 = add i64 %var_13, %var_20
-              call void @__quantum__rt__int_record_output(i64 %var_15, ptr @0)
+              %var_9 = load i64, ptr %var_8
+              %var_10 = mul i64 %var_9, 10000
+              %var_12 = add i64 %var_10, 1100
+              %var_19 = load i64, ptr %var_4
+              %var_14 = add i64 %var_12, %var_19
+              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
               ret i64 0"#]],
         &expect![[r#"
             block_0:
@@ -1567,7 +1567,7 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
             block_0:
               %var_2 = alloca i1
               %var_3 = alloca i64
-              %var_8 = alloca i64
+              %var_7 = alloca i64
               call void @__quantum__rt__initialize(ptr null)
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
               %var_0 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
@@ -1576,26 +1576,26 @@ fn evaluation_order_effectful_callable_saved_snapshot_replacement() {
               %var_4 = load i1, ptr %var_2
               br i1 %var_4, label %block_1, label %block_2
             block_1:
-              %var_6 = load i64, ptr %var_3
-              %var_7 = add i64 %var_6, 7
-              store i64 %var_7, ptr %var_3
+              %var_20 = load i64, ptr %var_3
+              %var_6 = add i64 %var_20, 7
+              store i64 %var_6, ptr %var_3
               br label %block_2
             block_2:
-              %var_17 = load i1, ptr %var_2
-              br i1 %var_17, label %block_3, label %block_4
+              %var_16 = load i1, ptr %var_2
+              br i1 %var_16, label %block_3, label %block_4
             block_3:
-              store i64 12, ptr %var_8
+              store i64 12, ptr %var_7
               br label %block_5
             block_4:
-              store i64 11, ptr %var_8
+              store i64 11, ptr %var_7
               br label %block_5
             block_5:
-              %var_9 = load i64, ptr %var_8
-              %var_10 = mul i64 %var_9, 10000
-              %var_12 = add i64 %var_10, 1100
-              %var_19 = load i64, ptr %var_3
-              %var_14 = add i64 %var_12, %var_19
-              call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
+              %var_8 = load i64, ptr %var_7
+              %var_9 = mul i64 %var_8, 10000
+              %var_11 = add i64 %var_9, 1100
+              %var_18 = load i64, ptr %var_3
+              %var_13 = add i64 %var_11, %var_18
+              call void @__quantum__rt__int_record_output(i64 %var_13, ptr @0)
               ret i64 0"#]],
     );
 }
@@ -2283,16 +2283,16 @@ fn loop_condition_assignment_qir_reads_value_after_one_iteration() {
           br i1 %var_3, label %block_2, label %block_3
         block_2:
           store i64 0, ptr %var_1
-          %var_5 = load i64, ptr %var_2
-          %var_6 = add i64 %var_5, 1
-          store i64 %var_6, ptr %var_2
+          %var_12 = load i64, ptr %var_2
+          %var_5 = add i64 %var_12, 1
+          store i64 %var_5, ptr %var_2
           br label %block_1
         block_3:
-          %var_7 = load i64, ptr %var_1
-          %var_8 = load i64, ptr %var_2
+          %var_6 = load i64, ptr %var_1
+          %var_7 = load i64, ptr %var_2
           call void @__quantum__rt__tuple_record_output(i64 2, ptr @0)
-          call void @__quantum__rt__int_record_output(i64 %var_7, ptr @1)
-          call void @__quantum__rt__int_record_output(i64 %var_8, ptr @2)
+          call void @__quantum__rt__int_record_output(i64 %var_6, ptr @1)
+          call void @__quantum__rt__int_record_output(i64 %var_7, ptr @2)
           ret i64 0"#]].assert_eq(qir_entry_body(&qir));
 }
 
@@ -2338,18 +2338,18 @@ fn loop_condition_assignment_qir_reads_value_after_two_iterations() {
           br i1 %var_3, label %block_2, label %block_3
         block_2:
           store i64 0, ptr %var_1
-          %var_5 = load i64, ptr %var_2
-          %var_6 = add i64 %var_5, 1
-          store i64 %var_6, ptr %var_2
-          %var_7 = load i64, ptr %var_2
-          %var_8 = icmp slt i64 %var_7, 2
-          br i1 %var_8, label %block_4, label %block_5
+          %var_14 = load i64, ptr %var_2
+          %var_5 = add i64 %var_14, 1
+          store i64 %var_5, ptr %var_2
+          %var_6 = load i64, ptr %var_2
+          %var_7 = icmp slt i64 %var_6, 2
+          br i1 %var_7, label %block_4, label %block_5
         block_3:
-          %var_9 = load i64, ptr %var_1
-          %var_10 = load i64, ptr %var_2
+          %var_8 = load i64, ptr %var_1
+          %var_9 = load i64, ptr %var_2
           call void @__quantum__rt__tuple_record_output(i64 2, ptr @0)
-          call void @__quantum__rt__int_record_output(i64 %var_9, ptr @1)
-          call void @__quantum__rt__int_record_output(i64 %var_10, ptr @2)
+          call void @__quantum__rt__int_record_output(i64 %var_8, ptr @1)
+          call void @__quantum__rt__int_record_output(i64 %var_9, ptr @2)
           ret i64 0
         block_4:
           call void @X(ptr inttoptr (i64 0 to ptr))
@@ -6859,16 +6859,16 @@ fn runtime_callable_captures_operation_and_repeat_count() {
               store i1 true, ptr %var_5
               br i1 %var_3, label %block_2, label %block_3
             block_2:
-              %var_12 = load i1, ptr %var_5
-              br i1 %var_12, label %block_4, label %block_5
+              %var_11 = load i1, ptr %var_5
+              br i1 %var_11, label %block_4, label %block_5
             block_3:
               store i1 false, ptr %var_5
               br label %block_2
             block_4:
               call void @X(ptr inttoptr (i64 0 to ptr))
-              %var_7 = load i64, ptr %var_1
-              %var_8 = add i64 %var_7, 1
-              store i64 %var_8, ptr %var_1
+              %var_12 = load i64, ptr %var_1
+              %var_7 = add i64 %var_12, 1
+              store i64 %var_7, ptr %var_1
               br label %block_1
             block_5:
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -6915,17 +6915,17 @@ fn runtime_callable_captures_tuple_entry_with_count() {
               store i1 true, ptr %var_5
               br i1 %var_3, label %block_2, label %block_3
             block_2:
-              %var_12 = load i1, ptr %var_5
-              br i1 %var_12, label %block_4, label %block_5
+              %var_11 = load i1, ptr %var_5
+              br i1 %var_11, label %block_4, label %block_5
             block_3:
               store i1 false, ptr %var_5
               br label %block_2
             block_4:
               call void @X(ptr inttoptr (i64 0 to ptr))
               call void @X(ptr inttoptr (i64 1 to ptr))
-              %var_7 = load i64, ptr %var_1
-              %var_8 = add i64 %var_7, 1
-              store i64 %var_8, ptr %var_1
+              %var_12 = load i64, ptr %var_1
+              %var_7 = add i64 %var_12, 1
+              store i64 %var_7, ptr %var_1
               br label %block_1
             block_5:
               call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -12076,17 +12076,17 @@ fn array_entry_used_as_argument_to_callable_with_inner_branch() {
           store i1 true, ptr %var_5
           br i1 %var_3, label %block_2, label %block_3
         block_2:
-          %var_16 = load i1, ptr %var_5
-          br i1 %var_16, label %block_4, label %block_5
+          %var_15 = load i1, ptr %var_5
+          br i1 %var_15, label %block_4, label %block_5
         block_3:
           store i1 false, ptr %var_5
           br label %block_2
         block_4:
           %var_6 = load i64, ptr %var_1
-          %var_17_offset_chk = icmp slt i64 %var_6, 0
-          %var_17_offset = select i1 %var_17_offset_chk, i64 1, i64 0
-          %var_17 = getelementptr [1 x ptr], ptr @array0, i64 %var_17_offset, i64 %var_6
-          %var_7 = load ptr, ptr %var_17
+          %var_16_offset_chk = icmp slt i64 %var_6, 0
+          %var_16_offset = select i1 %var_16_offset_chk, i64 1, i64 0
+          %var_16 = getelementptr [1 x ptr], ptr @array0, i64 %var_16_offset, i64 %var_6
+          %var_7 = load ptr, ptr %var_16
           call void @__quantum__qis__m__body(ptr inttoptr (i64 1 to ptr), ptr inttoptr (i64 0 to ptr))
           %var_8 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
           br i1 %var_8, label %block_6, label %block_7
@@ -12097,9 +12097,9 @@ fn array_entry_used_as_argument_to_callable_with_inner_branch() {
           call void @X(ptr %var_7)
           br label %block_7
         block_7:
-          %var_11 = load i64, ptr %var_1
-          %var_12 = add i64 %var_11, 1
-          store i64 %var_12, ptr %var_1
+          %var_17 = load i64, ptr %var_1
+          %var_11 = add i64 %var_17, 1
+          store i64 %var_11, ptr %var_1
           br label %block_1
         }
 

@@ -401,8 +401,8 @@ fn nested_for_over_qubit_slice_succeeds() {
           store i1 true, ptr %var_6
           br i1 %var_4, label %block_2, label %block_3
         block_2:
-          %var_24 = load i1, ptr %var_6
-          br i1 %var_24, label %block_4, label %block_5
+          %var_22 = load i1, ptr %var_6
+          br i1 %var_22, label %block_4, label %block_5
         block_3:
           store i1 false, ptr %var_6
           br label %block_2
@@ -417,20 +417,19 @@ fn nested_for_over_qubit_slice_succeeds() {
           %var_9 = icmp slt i64 %var_8, 2
           br i1 %var_9, label %block_7, label %block_8
         block_7:
-          %var_27 = load i64, ptr %var_7
-          %var_28_offset_chk = icmp slt i64 %var_27, 0
-          %var_28_offset = select i1 %var_28_offset_chk, i64 1, i64 0
-          %var_28 = getelementptr [2 x ptr], ptr @array0, i64 %var_28_offset, i64 %var_27
-          %var_10 = load ptr, ptr %var_28
+          %var_26 = load i64, ptr %var_7
+          %var_27_offset_chk = icmp slt i64 %var_26, 0
+          %var_27_offset = select i1 %var_27_offset_chk, i64 1, i64 0
+          %var_27 = getelementptr [2 x ptr], ptr @array0, i64 %var_27_offset, i64 %var_26
+          %var_10 = load ptr, ptr %var_27
           call void @CNOT(ptr inttoptr (i64 0 to ptr), ptr %var_10)
-          %var_17 = load i64, ptr %var_7
-          %var_18 = add i64 %var_17, 1
-          store i64 %var_18, ptr %var_7
+          %var_17 = add i64 %var_26, 1
+          store i64 %var_17, ptr %var_7
           br label %block_6
         block_8:
-          %var_19 = load i64, ptr %var_2
-          %var_20 = add i64 %var_19, 1
-          store i64 %var_20, ptr %var_2
+          %var_24 = load i64, ptr %var_2
+          %var_18 = add i64 %var_24, 1
+          store i64 %var_18, ptr %var_2
           br label %block_1
         }
 
@@ -516,8 +515,8 @@ fn constant_folding_pattern_succeeds() {
           store i1 true, ptr %var_6
           br i1 %var_4, label %block_2, label %block_3
         block_2:
-          %var_24 = load i1, ptr %var_6
-          br i1 %var_24, label %block_4, label %block_5
+          %var_22 = load i1, ptr %var_6
+          br i1 %var_22, label %block_4, label %block_5
         block_3:
           store i1 false, ptr %var_6
           br label %block_2
@@ -538,20 +537,19 @@ fn constant_folding_pattern_succeeds() {
           %var_9 = icmp slt i64 %var_8, 2
           br i1 %var_9, label %block_7, label %block_8
         block_7:
-          %var_27 = load i64, ptr %var_7
-          %var_28_offset_chk = icmp slt i64 %var_27, 0
-          %var_28_offset = select i1 %var_28_offset_chk, i64 1, i64 0
-          %var_28 = getelementptr [2 x ptr], ptr @array0, i64 %var_28_offset, i64 %var_27
-          %var_10 = load ptr, ptr %var_28
+          %var_26 = load i64, ptr %var_7
+          %var_27_offset_chk = icmp slt i64 %var_26, 0
+          %var_27_offset = select i1 %var_27_offset_chk, i64 1, i64 0
+          %var_27 = getelementptr [2 x ptr], ptr @array0, i64 %var_27_offset, i64 %var_26
+          %var_10 = load ptr, ptr %var_27
           call void @CNOT(ptr inttoptr (i64 0 to ptr), ptr %var_10)
-          %var_17 = load i64, ptr %var_7
-          %var_18 = add i64 %var_17, 1
-          store i64 %var_18, ptr %var_7
+          %var_17 = add i64 %var_26, 1
+          store i64 %var_17, ptr %var_7
           br label %block_6
         block_8:
-          %var_19 = load i64, ptr %var_2
-          %var_20 = add i64 %var_19, 1
-          store i64 %var_20, ptr %var_2
+          %var_24 = load i64, ptr %var_2
+          %var_18 = add i64 %var_24, 1
+          store i64 %var_18, ptr %var_2
           br label %block_1
         }
 
@@ -639,7 +637,7 @@ fn three_qubit_repetition_code_pattern_succeeds() {
           %var_2 = alloca i64
           %var_6 = alloca i1
           %var_7 = alloca i64
-          %var_19 = alloca i64
+          %var_18 = alloca i64
           call void @__quantum__rt__initialize(ptr null)
           call void @X(ptr inttoptr (i64 0 to ptr))
           store i64 1, ptr %var_2
@@ -650,8 +648,8 @@ fn three_qubit_repetition_code_pattern_succeeds() {
           store i1 true, ptr %var_6
           br i1 %var_4, label %block_2, label %block_3
         block_2:
-          %var_36 = load i1, ptr %var_6
-          br i1 %var_36, label %block_4, label %block_5
+          %var_33 = load i1, ptr %var_6
+          br i1 %var_33, label %block_4, label %block_5
         block_3:
           store i1 false, ptr %var_6
           br label %block_2
@@ -672,38 +670,36 @@ fn three_qubit_repetition_code_pattern_succeeds() {
           %var_9 = icmp slt i64 %var_8, 2
           br i1 %var_9, label %block_7, label %block_8
         block_7:
-          %var_43 = load i64, ptr %var_7
-          %var_44_offset_chk = icmp slt i64 %var_43, 0
-          %var_44_offset = select i1 %var_44_offset_chk, i64 1, i64 0
-          %var_44 = getelementptr [2 x ptr], ptr @array0, i64 %var_44_offset, i64 %var_43
-          %var_10 = load ptr, ptr %var_44
+          %var_41 = load i64, ptr %var_7
+          %var_42_offset_chk = icmp slt i64 %var_41, 0
+          %var_42_offset = select i1 %var_42_offset_chk, i64 1, i64 0
+          %var_42 = getelementptr [2 x ptr], ptr @array0, i64 %var_42_offset, i64 %var_41
+          %var_10 = load ptr, ptr %var_42
           call void @CNOT(ptr inttoptr (i64 0 to ptr), ptr %var_10)
-          %var_17 = load i64, ptr %var_7
-          %var_18 = add i64 %var_17, 1
-          store i64 %var_18, ptr %var_7
+          %var_17 = add i64 %var_41, 1
+          store i64 %var_17, ptr %var_7
           br label %block_6
         block_8:
-          store i64 0, ptr %var_19
+          store i64 0, ptr %var_18
           br label %block_9
         block_9:
-          %var_20 = load i64, ptr %var_19
-          %var_21 = icmp slt i64 %var_20, 3
-          br i1 %var_21, label %block_10, label %block_11
+          %var_19 = load i64, ptr %var_18
+          %var_20 = icmp slt i64 %var_19, 3
+          br i1 %var_20, label %block_10, label %block_11
         block_10:
-          %var_40 = load i64, ptr %var_19
-          %var_41_offset_chk = icmp slt i64 %var_40, 0
-          %var_41_offset = select i1 %var_41_offset_chk, i64 1, i64 0
-          %var_41 = getelementptr [3 x ptr], ptr @array1, i64 %var_41_offset, i64 %var_40
-          %var_22 = load ptr, ptr %var_41
-          call void @Rx(double 6.2831853, ptr %var_22)
-          %var_29 = load i64, ptr %var_19
-          %var_30 = add i64 %var_29, 1
-          store i64 %var_30, ptr %var_19
+          %var_38 = load i64, ptr %var_18
+          %var_39_offset_chk = icmp slt i64 %var_38, 0
+          %var_39_offset = select i1 %var_39_offset_chk, i64 1, i64 0
+          %var_39 = getelementptr [3 x ptr], ptr @array1, i64 %var_39_offset, i64 %var_38
+          %var_21 = load ptr, ptr %var_39
+          call void @Rx(double 6.2831853, ptr %var_21)
+          %var_28 = add i64 %var_38, 1
+          store i64 %var_28, ptr %var_18
           br label %block_9
         block_11:
-          %var_31 = load i64, ptr %var_2
-          %var_32 = add i64 %var_31, 1
-          store i64 %var_32, ptr %var_2
+          %var_36 = load i64, ptr %var_2
+          %var_29 = add i64 %var_36, 1
+          store i64 %var_29, ptr %var_2
           br label %block_1
         }
 
@@ -725,9 +721,9 @@ fn three_qubit_repetition_code_pattern_succeeds() {
 
         declare void @__quantum__qis__cx__body(ptr, ptr)
 
-        define internal void @Rx(double %var_25, ptr %var_26) {
+        define internal void @Rx(double %var_24, ptr %var_25) {
         block_14:
-          call void @__quantum__qis__rx__body(double %var_25, ptr %var_26)
+          call void @__quantum__qis__rx__body(double %var_24, ptr %var_25)
           ret void
         }
 
@@ -790,8 +786,8 @@ fn for_over_qubit_slice_inside_dynamic_while_succeeds() {
           store i1 false, ptr %var_1
           br label %block_1
         block_1:
-          %var_17 = load i1, ptr %var_1
-          %var_2 = xor i1 %var_17, true
+          %var_16 = load i1, ptr %var_1
+          %var_2 = xor i1 %var_16, true
           br i1 %var_2, label %block_2, label %block_3
         block_2:
           store i64 0, ptr %var_3
@@ -804,20 +800,19 @@ fn for_over_qubit_slice_inside_dynamic_while_succeeds() {
           %var_5 = icmp slt i64 %var_4, 2
           br i1 %var_5, label %block_5, label %block_6
         block_5:
-          %var_20 = load i64, ptr %var_3
-          %var_21_offset_chk = icmp slt i64 %var_20, 0
-          %var_21_offset = select i1 %var_21_offset_chk, i64 1, i64 0
-          %var_21 = getelementptr [2 x ptr], ptr @array0, i64 %var_21_offset, i64 %var_20
-          %var_6 = load ptr, ptr %var_21
+          %var_19 = load i64, ptr %var_3
+          %var_20_offset_chk = icmp slt i64 %var_19, 0
+          %var_20_offset = select i1 %var_20_offset_chk, i64 1, i64 0
+          %var_20 = getelementptr [2 x ptr], ptr @array0, i64 %var_20_offset, i64 %var_19
+          %var_6 = load ptr, ptr %var_20
           call void @CNOT(ptr inttoptr (i64 0 to ptr), ptr %var_6)
-          %var_13 = load i64, ptr %var_3
-          %var_14 = add i64 %var_13, 1
-          store i64 %var_14, ptr %var_3
+          %var_13 = add i64 %var_19, 1
+          store i64 %var_13, ptr %var_3
           br label %block_4
         block_6:
           call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
-          %var_15 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
-          store i1 %var_15, ptr %var_1
+          %var_14 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
+          store i1 %var_14, ptr %var_1
           br label %block_1
         }
 
@@ -900,32 +895,32 @@ fn result_array_dynamic_index_succeeds() {
           store i1 true, ptr %var_7
           br i1 %var_5, label %block_2, label %block_3
         block_2:
-          %var_22 = load i1, ptr %var_7
-          br i1 %var_22, label %block_4, label %block_5
+          %var_20 = load i1, ptr %var_7
+          br i1 %var_20, label %block_4, label %block_5
         block_3:
           store i1 false, ptr %var_7
           br label %block_2
         block_4:
           %var_8 = load i64, ptr %var_3
-          %var_23_offset_chk = icmp slt i64 %var_8, 0
-          %var_23_offset = select i1 %var_23_offset_chk, i64 1, i64 0
-          %var_23 = getelementptr [4 x ptr], ptr @array0, i64 %var_23_offset, i64 %var_8
-          %var_9 = load ptr, ptr %var_23
+          %var_21_offset_chk = icmp slt i64 %var_8, 0
+          %var_21_offset = select i1 %var_21_offset_chk, i64 1, i64 0
+          %var_21 = getelementptr [4 x ptr], ptr @array0, i64 %var_21_offset, i64 %var_8
+          %var_9 = load ptr, ptr %var_21
           %var_11 = call zeroext i1 @__quantum__rt__read_result(ptr %var_9)
           br i1 %var_11, label %block_6, label %block_7
         block_5:
-          %var_17 = load i64, ptr %var_2
-          call void @__quantum__rt__int_record_output(i64 %var_17, ptr @0)
+          %var_15 = load i64, ptr %var_2
+          call void @__quantum__rt__int_record_output(i64 %var_15, ptr @0)
           ret i64 0
         block_6:
-          %var_13 = load i64, ptr %var_2
-          %var_14 = add i64 %var_13, 1
-          store i64 %var_14, ptr %var_2
+          %var_24 = load i64, ptr %var_2
+          %var_13 = add i64 %var_24, 1
+          store i64 %var_13, ptr %var_2
           br label %block_7
         block_7:
-          %var_15 = load i64, ptr %var_3
-          %var_16 = add i64 %var_15, 1
-          store i64 %var_16, ptr %var_3
+          %var_22 = load i64, ptr %var_3
+          %var_14 = add i64 %var_22, 1
+          store i64 %var_14, ptr %var_3
           br label %block_1
         }
 
@@ -1010,26 +1005,26 @@ fn result_array_while_loop_dynamic_index_succeeds() {
           %var_5 = icmp slt i64 %var_4, 4
           br i1 %var_5, label %block_2, label %block_3
         block_2:
-          %var_17 = load i64, ptr %var_3
-          %var_18_offset_chk = icmp slt i64 %var_17, 0
-          %var_18_offset = select i1 %var_18_offset_chk, i64 1, i64 0
-          %var_18 = getelementptr [4 x ptr], ptr @array0, i64 %var_18_offset, i64 %var_17
-          %var_6 = load ptr, ptr %var_18
+          %var_15 = load i64, ptr %var_3
+          %var_16_offset_chk = icmp slt i64 %var_15, 0
+          %var_16_offset = select i1 %var_16_offset_chk, i64 1, i64 0
+          %var_16 = getelementptr [4 x ptr], ptr @array0, i64 %var_16_offset, i64 %var_15
+          %var_6 = load ptr, ptr %var_16
           %var_8 = call zeroext i1 @__quantum__rt__read_result(ptr %var_6)
           br i1 %var_8, label %block_4, label %block_5
         block_3:
-          %var_14 = load i64, ptr %var_2
-          call void @__quantum__rt__int_record_output(i64 %var_14, ptr @0)
+          %var_12 = load i64, ptr %var_2
+          call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
           ret i64 0
         block_4:
-          %var_10 = load i64, ptr %var_2
-          %var_11 = add i64 %var_10, 1
-          store i64 %var_11, ptr %var_2
+          %var_19 = load i64, ptr %var_2
+          %var_10 = add i64 %var_19, 1
+          store i64 %var_10, ptr %var_2
           br label %block_5
         block_5:
-          %var_12 = load i64, ptr %var_3
-          %var_13 = add i64 %var_12, 1
-          store i64 %var_13, ptr %var_3
+          %var_17 = load i64, ptr %var_3
+          %var_11 = add i64 %var_17, 1
+          store i64 %var_11, ptr %var_3
           br label %block_1
         }
 
@@ -1269,7 +1264,7 @@ fn for_loop_over_qubits_with_reset_all_succeeds() {
         define i64 @ENTRYPOINT__main() #0 {
         block_0:
           %var_1 = alloca i64
-          %var_9 = alloca i64
+          %var_8 = alloca i64
           call void @__quantum__rt__initialize(ptr null)
           store i64 0, ptr %var_1
           br label %block_1
@@ -1278,34 +1273,32 @@ fn for_loop_over_qubits_with_reset_all_succeeds() {
           %var_3 = icmp slt i64 %var_2, 4
           br i1 %var_3, label %block_2, label %block_3
         block_2:
-          %var_22 = load i64, ptr %var_1
-          %var_23_offset_chk = icmp slt i64 %var_22, 0
-          %var_23_offset = select i1 %var_23_offset_chk, i64 1, i64 0
-          %var_23 = getelementptr [4 x ptr], ptr @array0, i64 %var_23_offset, i64 %var_22
-          %var_4 = load ptr, ptr %var_23
+          %var_20 = load i64, ptr %var_1
+          %var_21_offset_chk = icmp slt i64 %var_20, 0
+          %var_21_offset = select i1 %var_21_offset_chk, i64 1, i64 0
+          %var_21 = getelementptr [4 x ptr], ptr @array0, i64 %var_21_offset, i64 %var_20
+          %var_4 = load ptr, ptr %var_21
           call void @H(ptr %var_4)
-          %var_7 = load i64, ptr %var_1
-          %var_8 = add i64 %var_7, 1
-          store i64 %var_8, ptr %var_1
+          %var_7 = add i64 %var_20, 1
+          store i64 %var_7, ptr %var_1
           br label %block_1
         block_3:
           call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
-          store i64 0, ptr %var_9
+          store i64 0, ptr %var_8
           br label %block_4
         block_4:
-          %var_10 = load i64, ptr %var_9
-          %var_11 = icmp slt i64 %var_10, 3
-          br i1 %var_11, label %block_5, label %block_6
+          %var_9 = load i64, ptr %var_8
+          %var_10 = icmp slt i64 %var_9, 3
+          br i1 %var_10, label %block_5, label %block_6
         block_5:
-          %var_19 = load i64, ptr %var_9
-          %var_20_offset_chk = icmp slt i64 %var_19, 0
-          %var_20_offset = select i1 %var_20_offset_chk, i64 1, i64 0
-          %var_20 = getelementptr [3 x ptr], ptr @array1, i64 %var_20_offset, i64 %var_19
-          %var_12 = load ptr, ptr %var_20
-          call void @Reset(ptr %var_12)
-          %var_15 = load i64, ptr %var_9
-          %var_16 = add i64 %var_15, 1
-          store i64 %var_16, ptr %var_9
+          %var_17 = load i64, ptr %var_8
+          %var_18_offset_chk = icmp slt i64 %var_17, 0
+          %var_18_offset = select i1 %var_18_offset_chk, i64 1, i64 0
+          %var_18 = getelementptr [3 x ptr], ptr @array1, i64 %var_18_offset, i64 %var_17
+          %var_11 = load ptr, ptr %var_18
+          call void @Reset(ptr %var_11)
+          %var_14 = add i64 %var_17, 1
+          store i64 %var_14, ptr %var_8
           br label %block_4
         block_6:
           call void @__quantum__rt__result_record_output(ptr inttoptr (i64 0 to ptr), ptr @0)
@@ -1324,9 +1317,9 @@ fn for_loop_over_qubits_with_reset_all_succeeds() {
 
         declare void @__quantum__qis__mresetz__body(ptr, ptr) #1
 
-        define internal void @Reset(ptr %var_14) {
+        define internal void @Reset(ptr %var_13) {
         block_8:
-          call void @__quantum__qis__reset__body(ptr %var_14)
+          call void @__quantum__qis__reset__body(ptr %var_13)
           ret void
         }
 
@@ -1473,20 +1466,20 @@ fn static_while_inside_emit_while_succeeds() {
           store i64 0, ptr %var_3
           br label %block_4
         block_3:
-          %var_10 = load i64, ptr %var_0
-          call void @__quantum__rt__int_record_output(i64 %var_10, ptr @0)
+          %var_8 = load i64, ptr %var_0
+          call void @__quantum__rt__int_record_output(i64 %var_8, ptr @0)
           ret i64 0
         block_4:
           %var_4 = load i64, ptr %var_3
           %var_5 = icmp slt i64 %var_4, 3
           br i1 %var_5, label %block_5, label %block_6
         block_5:
-          %var_6 = load i64, ptr %var_0
-          %var_7 = add i64 %var_6, 1
-          store i64 %var_7, ptr %var_0
-          %var_8 = load i64, ptr %var_3
-          %var_9 = add i64 %var_8, 1
-          store i64 %var_9, ptr %var_3
+          %var_11 = load i64, ptr %var_0
+          %var_6 = add i64 %var_11, 1
+          store i64 %var_6, ptr %var_0
+          %var_13 = load i64, ptr %var_3
+          %var_7 = add i64 %var_13, 1
+          store i64 %var_7, ptr %var_3
           br label %block_4
         block_6:
           br label %block_1
@@ -1562,8 +1555,8 @@ fn nested_emit_while_loops_succeeds() {
           store i64 0, ptr %var_5
           br label %block_4
         block_3:
-          %var_12 = load i64, ptr %var_1
-          call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
+          %var_10 = load i64, ptr %var_1
+          call void @__quantum__rt__int_record_output(i64 %var_10, ptr @0)
           ret i64 0
         block_4:
           %var_6 = load i64, ptr %var_5
@@ -1571,14 +1564,14 @@ fn nested_emit_while_loops_succeeds() {
           br i1 %var_7, label %block_5, label %block_6
         block_5:
           call void @H(ptr inttoptr (i64 1 to ptr))
-          %var_8 = load i64, ptr %var_5
-          %var_9 = add i64 %var_8, 1
-          store i64 %var_9, ptr %var_5
+          %var_15 = load i64, ptr %var_5
+          %var_8 = add i64 %var_15, 1
+          store i64 %var_8, ptr %var_5
           br label %block_4
         block_6:
-          %var_10 = load i64, ptr %var_1
-          %var_11 = add i64 %var_10, 1
-          store i64 %var_11, ptr %var_1
+          %var_13 = load i64, ptr %var_1
+          %var_9 = add i64 %var_13, 1
+          store i64 %var_9, ptr %var_1
           br label %block_1
         }
 
@@ -1653,28 +1646,28 @@ fn for_loop_over_qubits_with_dynamic_exit_succeeds() {
           %var_5 = icmp slt i64 %var_4, 3
           br i1 %var_5, label %block_2, label %block_3
         block_2:
-          %var_17 = load i64, ptr %var_3
-          %var_18_offset_chk = icmp slt i64 %var_17, 0
-          %var_18_offset = select i1 %var_18_offset_chk, i64 1, i64 0
-          %var_18 = getelementptr [3 x ptr], ptr @array0, i64 %var_18_offset, i64 %var_17
-          %var_6 = load ptr, ptr %var_18
+          %var_16 = load i64, ptr %var_3
+          %var_17_offset_chk = icmp slt i64 %var_16, 0
+          %var_17_offset = select i1 %var_17_offset_chk, i64 1, i64 0
+          %var_17 = getelementptr [3 x ptr], ptr @array0, i64 %var_17_offset, i64 %var_16
+          %var_6 = load ptr, ptr %var_17
           call void @H(ptr %var_6)
           call void @__quantum__qis__mresetz__body(ptr %var_6, ptr inttoptr (i64 0 to ptr))
           %var_9 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
           store i1 %var_9, ptr %var_0
-          %var_20 = load i1, ptr %var_0
-          br i1 %var_20, label %block_4, label %block_5
+          %var_19 = load i1, ptr %var_0
+          br i1 %var_19, label %block_4, label %block_5
         block_3:
-          %var_13 = load i1, ptr %var_2
-          call void @__quantum__rt__bool_record_output(i1 zeroext %var_13, ptr @0)
+          %var_12 = load i1, ptr %var_2
+          call void @__quantum__rt__bool_record_output(i1 zeroext %var_12, ptr @0)
           ret i64 0
         block_4:
           store i1 true, ptr %var_2
           br label %block_5
         block_5:
-          %var_11 = load i64, ptr %var_3
-          %var_12 = add i64 %var_11, 1
-          store i64 %var_12, ptr %var_3
+          %var_20 = load i64, ptr %var_3
+          %var_11 = add i64 %var_20, 1
+          store i64 %var_11, ptr %var_3
           br label %block_1
         }
 
@@ -3387,8 +3380,8 @@ fn unused_variables_do_not_have_load_instr() {
           store i64 20, ptr %var_3
           br label %block_3
         block_3:
-          %var_13 = load i64, ptr %var_3
-          store i64 %var_13, ptr %var_4
+          %var_12 = load i64, ptr %var_3
+          store i64 %var_12, ptr %var_4
           call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 1 to ptr), ptr inttoptr (i64 1 to ptr))
           %var_5 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 1 to ptr))
           br i1 %var_5, label %block_4, label %block_5
@@ -3396,11 +3389,11 @@ fn unused_variables_do_not_have_load_instr() {
           store i64 0, ptr %var_4
           br label %block_5
         block_5:
-          %var_9 = load i64, ptr %var_4
-          %var_10 = add i64 %var_9, 1
-          store i64 %var_10, ptr %var_4
-          %var_11 = load i64, ptr %var_4
-          call void @__quantum__rt__int_record_output(i64 %var_11, ptr @0)
+          %var_14 = load i64, ptr %var_4
+          %var_9 = add i64 %var_14, 1
+          store i64 %var_9, ptr %var_4
+          %var_10 = load i64, ptr %var_4
+          call void @__quantum__rt__int_record_output(i64 %var_10, ptr @0)
           ret i64 0
         }
 
@@ -3476,9 +3469,9 @@ fn variables_used_multiple_times_in_block_generate_unique_load_instr() {
         block_2:
           %var_5 = load i64, ptr %var_1
           %var_7 = mul i64 %var_5, 2
-          %var_8 = load i64, ptr %var_1
-          %var_9 = add i64 %var_8, 10
-          store i64 %var_9, ptr %var_1
+          %var_10 = load i64, ptr %var_1
+          %var_8 = add i64 %var_10, 10
+          store i64 %var_8, ptr %var_1
           %var_12 = load i64, ptr %var_1
           call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
           ret i64 0
