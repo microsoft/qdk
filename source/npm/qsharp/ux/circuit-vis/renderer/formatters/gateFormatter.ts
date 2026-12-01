@@ -384,27 +384,33 @@ function createLinkElement(href: string, title: string) {
 function _style_gate_text(gate: SVGTextElement) {
   if (!use_katex) return;
   const label = gate.textContent || "";
-  // A trailing ' becomes the dagger below; style the rest first.
+
+  // Adjoint gates carry a trailing `'` appended by `process.ts` (`isAdjoint`).
+  // Strip it before splitting so it renders only as the raised dagger tspan below.
   const hasDagger = label.endsWith("'");
   const body = hasDagger ? label.slice(0, -1) : label;
 
   // In general, use the regular math font
   gate.classList.add("qs-maintext");
 
-  // Rebuild the label from Text nodes and <tspan>s, never from markup, so characters such as `<`
-  // and `&` always render as literal text.
+  // Rebuild the label from Text nodes and <tspan>s (never `innerHTML`) so markup
+  // characters such as `<` and `&` always render as literal text.
   gate.textContent = "";
   const italicAttrs = { class: "qs-mathtext" };
   const subscriptAttrs = { "baseline-shift": "sub", "font-size": "65%" };
   const daggerAttrs = { dx: "2", dy: "-3", style: "font-size: 0.8em;" };
 
-  // Wrap any latin or greek letters in tspan with KaTeX_Math font Style the entire Greek + Coptic
-  // block (https://unicodeplus.com/block/0370) Note this deliberately leaves ASCII digits [0-9]
-  // non-italic. Subscript any `_0`, `_1`, etc. in the label.
+  // Split plain gate/argument text into runs that need distinct SVG `<tspan>` styling:
+  //   1. `[a-zA-Z\u{0370}-\u{03ff}]+`: ASCII Latin and Greek+Coptic letters
+  //      (https://unicodeplus.com/block/0370) -> italic KaTeX math font (digits stay upright).
+  //   2. `_\d+`: underscore followed by ASCII digits (e.g. `_0`, `_12`) -> subscript.
   //
-  // split() on one capturing group alternates unstyled text (even indices) with styled runs (odd
-  // indices); unstyled text is "" where two runs touch or a run starts or ends the label.
-  // Odd parts: _<digits> is a subscript, anything else a letter run.
+  // Using a single capturing group with `split()` interleaves plain text at even indices and
+  // matched styled runs at odd indices (with `""` where runs touch or sit at the edges).
+  // Example: `"Rx_0(0.5)"` -> `["", "Rx", "", "_0", "(0.5)"]`
+  //   -> italic("Rx"), sub("0"), plain("(0.5)").
+  // Because the two branches start with disjoint characters (`_` vs letters), matching is linear
+  // and `part.startsWith("_")` unambiguously identifies subscript runs.
   const styledRun = /([a-zA-Z\u{0370}-\u{03ff}]+|_\d+)/u;
   for (const [i, part] of body.split(styledRun).entries()) {
     if (i % 2 === 0) {
