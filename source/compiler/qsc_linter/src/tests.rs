@@ -265,6 +265,60 @@ fn division_by_zero() {
 }
 
 #[test]
+fn repeated_qubit() {
+    check(
+        "import Std.Intrinsic.CNOT as Flip;
+         operation Run(q : Qubit, qs : Qubit[], i : Int) : Unit {
+             CX(q, q);
+             CX(qs[0x0], qs[0]);
+             Flip(qs[i], qs[i]);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[0]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[i]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_only_flags_proven_duplicates_on_standard_gates() {
+    check(
+        "operation CX(a : Qubit, b : Qubit) : Unit { X(a); X(b); }
+         operation Run(qs : Qubit[], rs : Qubit[], i : Int, j : Int, next : Unit => Int) : Unit {
+             CX(qs[i], qs[i]);
+             CNOT(qs[0], qs[1]);
+             CNOT(qs[i], qs[j]);
+             CNOT(qs[i], rs[i]);
+             CNOT(qs[next()], qs[next()]);
+         }",
+        &expect![[r#"
+            []
+        "#]],
+    );
+}
+
+#[test]
 fn double_equality() {
     check(
         &wrap_in_callable("1.0 == 1.01;", CallableKind::Function),

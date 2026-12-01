@@ -2,10 +2,11 @@
 // Licensed under the MIT License.
 
 use qsc_data_structures::span::Span;
+use qsc_frontend::resolve::{self, NameKind};
 use qsc_hir::{
     hir::{
-        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, ItemKind, Res, SpecBody,
-        SpecDecl, Stmt, StmtKind, UnOp,
+        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, ItemId, ItemKind, Lit,
+        Res, SpecBody, SpecDecl, Stmt, StmtKind, UnOp,
     },
     ty::{Prim, Ty},
     visit::{self, Visitor},
@@ -36,11 +37,59 @@ use super::lint;
 //  in qsc_linter/lib.rs.
 declare_hir_lints! {
     (DoubleEquality, LintLevel::Warn, "strict comparison of doubles", "consider comparing them with some margin of error"),
+    (RepeatedQubit, LintLevel::Error, "the control and target are the same qubit", "use different qubits for the control and target"),
     (NeedlessOperation, LintLevel::Allow, "operation does not contain any quantum operations", "this callable can be declared as a function instead"),
     (DeprecatedFunctionConstructor, LintLevel::Allow, "deprecated function constructors", "function constructors for struct types are deprecated, use `new` instead"),
     (DeprecatedWithOperator, LintLevel::Allow, "deprecated `w/` and `w/=` operators for structs", "`w/` and `w/=` operators for structs are deprecated, use `new` instead"),
     (DeprecatedDoubleColonOperator, LintLevel::Allow, "deprecated `::` for field access", "`::` operator is deprecated, use `.` instead"),
     (AmbiguousUnaryOperatorAfterIf, LintLevel::Warn, "ambiguous unary operator after if-expression", "consider wrapping the if-expression in parentheses or using a semicolon to clarify the intended use of the operator"),
+}
+
+#[derive(Default)]
+struct RepeatedQubit {
+    level: LintLevel,
+}
+
+impl HirLintPass for RepeatedQubit {
+    fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, compilation: Compilation) {
+        if let ExprKind::Call(callee, args) = &expr.kind
+            && let ExprKind::Var(Res::Item(id), _) = callee.kind
+            && id.package != compilation.compile_unit.package_id()
+            && let ExprKind::Tuple(args) = &args.kind
+            && let [control, target] = args.as_slice()
+            && control.ty == Ty::Prim(Prim::Qubit)
+            && same_operand(control, target)
+            && is_cx_or_cnot(id, compilation)
+        {
+            buffer.push(lint!(self, target.span));
+        }
+    }
+}
+
+fn is_cx_or_cnot(id: ItemId, compilation: Compilation) -> bool {
+    let globals = &compilation.compile_unit.ast.globals;
+    [("Canon", "CX"), ("Intrinsic", "CNOT")]
+        .into_iter()
+        .any(|(namespace, name)| {
+            globals
+                .find_namespace(["Std", namespace], None)
+                .and_then(|ns| globals.table(NameKind::Term).get(ns))
+                .and_then(|items| items.get(name))
+                .and_then(resolve::Res::item_id)
+                == Some(id)
+        })
+}
+
+// Only compare reads: two calls with identical source text can return different qubits or indices.
+fn same_operand(lhs: &Expr, rhs: &Expr) -> bool {
+    match (&lhs.kind, &rhs.kind) {
+        (ExprKind::Var(Res::Local(l), _), ExprKind::Var(Res::Local(r), _)) => l == r,
+        (ExprKind::Lit(Lit::Int(l)), ExprKind::Lit(Lit::Int(r))) => l == r,
+        (ExprKind::Index(lhs_array, lhs_index), ExprKind::Index(rhs_array, rhs_index)) => {
+            same_operand(lhs_array, rhs_array) && same_operand(lhs_index, rhs_index)
+        }
+        _ => false,
+    }
 }
 
 #[derive(Default)]
