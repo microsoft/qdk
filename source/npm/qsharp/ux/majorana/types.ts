@@ -80,6 +80,7 @@ export type MajoranaView = (typeof MAJORANA_VIEWS)[number];
 export type MajoranaTransitionPhase = "stable" | "out" | "in";
 export type Pauli = "X" | "Y" | "Z";
 
+/** Device dimensions in tetrons, ordered `[tetronRows, tetronColumns]`. */
 export type MajoranaDeviceSize = readonly [
   tetronRows: number,
   tetronColumns: number,
@@ -134,6 +135,7 @@ export type MajoranaValidationErrorCode =
   | "invalid-adjacency"
   | "invalid-target-order"
   | "unavailable-island"
+  | "island-conflict"
   | "invalid-options";
 
 export type ValidatedMajoranaDevice = {

@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { getTetronGridPosition } from "./layout.js";
+import { getLinearIslandId, getTetronGridPosition } from "./layout.js";
 import {
   JOINT_OPERATIONS,
   MAJORANA_VIEWS,
@@ -17,6 +17,13 @@ import {
   type ValidatedMajoranaOperation,
   type ValidatedSingleOperation,
 } from "./types.js";
+
+/** Largest device the widget renders interactively. */
+export const MAJORANA_DEVICE_LIMITS = {
+  maxDimension: 32,
+  maxQubits: 256,
+} as const;
+const MAX_DESCRIPTION_LENGTH = 120;
 
 const PRESENTATION_OPTION_NAMES = ["showQubitLabels", "showMzmLabels"] as const;
 const OPTION_NAMES = new Set([...PRESENTATION_OPTION_NAMES, "initialView"]);
@@ -97,34 +104,45 @@ function validateDeviceSize(value: unknown): ValidatedMajoranaDevice {
     fail(
       "invalid-device-size",
       "deviceSize",
-      "expected [tetronColumns, tetronRows]",
+      "expected [tetronRows, tetronColumns]",
       value,
     );
   }
 
   const [tetronRows, tetronColumns] = value;
-  if (!isDimension(tetronColumns)) {
+  validateDimension(tetronRows, "deviceSize[0]");
+  validateDimension(tetronColumns, "deviceSize[1]");
+  const qubitCount = tetronRows * tetronColumns;
+  if (qubitCount > MAJORANA_DEVICE_LIMITS.maxQubits) {
     fail(
       "invalid-device-size",
-      "deviceSize[0]",
-      "expected a positive integer",
-      tetronColumns,
-    );
-  }
-  if (!isDimension(tetronRows)) {
-    fail(
-      "invalid-device-size",
-      "deviceSize[1]",
-      "expected a positive integer",
-      tetronRows,
+      "deviceSize",
+      `expected at most ${MAJORANA_DEVICE_LIMITS.maxQubits} tetrons in total`,
+      value,
     );
   }
 
-  return {
-    tetronRows,
-    tetronColumns,
-    qubitCount: tetronRows * tetronColumns,
-  };
+  return { tetronRows, tetronColumns, qubitCount };
+}
+
+function validateDimension(
+  value: unknown,
+  path: string,
+): asserts value is number {
+  const limit = MAJORANA_DEVICE_LIMITS.maxDimension;
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > limit
+  ) {
+    fail(
+      "invalid-device-size",
+      path,
+      `expected an integer from 1 through ${limit}`,
+      value,
+    );
+  }
 }
 
 function validateStep(
@@ -137,12 +155,63 @@ function validateStep(
     fail("invalid-step", path, "expected a non-empty array", value);
   }
 
-  return Array.from({ length: value.length }, (_, operationIndex) =>
-    validateOperation(
+  // Operations in one step run in parallel, so they may not share a qubit or
+  // a linear island. This also keeps their rendered loops from overlapping.
+  const usedQubits = new Set<number>();
+  const usedIslands = new Set<string>();
+  return Array.from({ length: value.length }, (_, operationIndex) => {
+    const operationPath = `${path}[${operationIndex}]`;
+    const operation = validateOperation(
       value[operationIndex],
-      `${path}[${operationIndex}]`,
+      operationPath,
       device,
-    ),
+    );
+    const targets =
+      operation.kind === "single"
+        ? [operation.target]
+        : [operation.firstTarget, operation.secondTarget];
+    targets.forEach((target, targetIndex) => {
+      if (usedQubits.has(target)) {
+        fail(
+          "duplicate-target",
+          `${operationPath}.targets[${targetIndex}]`,
+          "expected each qubit at most once per step",
+          target,
+        );
+      }
+      usedQubits.add(target);
+    });
+
+    const island =
+      operation.kind === "single"
+        ? getSingleOperationIsland(operation, device)
+        : undefined;
+    if (operation.kind === "single" && island !== undefined) {
+      if (usedIslands.has(island)) {
+        fail(
+          "island-conflict",
+          `${operationPath}.targets[0]`,
+          `expected linear island ${island} at most once per step`,
+          operation.target,
+        );
+      }
+      usedIslands.add(island);
+    }
+    return operation;
+  });
+}
+
+function getSingleOperationIsland(
+  operation: ValidatedSingleOperation,
+  device: ValidatedMajoranaDevice,
+): string | undefined {
+  if (operation.islandRoute === "none") {
+    return undefined;
+  }
+  const { row, column } = getTetronGridPosition(operation.target, device);
+  return getLinearIslandId(
+    operation.islandRoute === "upper" ? row - 1 : row,
+    column,
   );
 }
 
@@ -374,10 +443,6 @@ function validateBooleanOption(
   return value;
 }
 
-function isDimension(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 1;
-}
-
 function fail(
   code: MajoranaValidationErrorCode,
   path: string,
@@ -392,8 +457,20 @@ function fail(
 }
 
 function describeValue(value: unknown): string {
+  const description = describeValueWithin(value, MAX_DESCRIPTION_LENGTH + 1);
+  return description.length > MAX_DESCRIPTION_LENGTH
+    ? `${description.slice(0, MAX_DESCRIPTION_LENGTH - 1)}…`
+    : description;
+}
+
+// Stops describing once `limit` characters are reached, so very large or
+// cyclic inputs produce a short message quickly.
+function describeValueWithin(value: unknown, limit: number): string {
+  if (limit <= 0) {
+    return "";
+  }
   if (typeof value === "string") {
-    return JSON.stringify(value);
+    return JSON.stringify(value.slice(0, limit));
   }
   if (
     value === null ||
@@ -405,8 +482,17 @@ function describeValue(value: unknown): string {
     return String(value);
   }
   if (Array.isArray(value)) {
-    // Describe the array by recursively describing its elements.
-    return `[${value.map(describeValue).join(", ")}]`;
+    let description = "[";
+    for (let index = 0; index < value.length; index++) {
+      if (description.length >= limit) {
+        return description;
+      }
+      description += `${index === 0 ? "" : ", "}${describeValueWithin(
+        value[index],
+        limit - description.length,
+      )}`;
+    }
+    return `${description}]`;
   }
   return typeof value;
 }

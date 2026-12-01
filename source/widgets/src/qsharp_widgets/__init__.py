@@ -249,9 +249,10 @@ class Atoms(anywidget.AnyWidget):
 class Majorana(anywidget.AnyWidget):
     """Display a Majorana device and its operation trace.
 
-    ``device_size`` is ``[tetronColumns, tetronRows]``, with each dimension a
-    positive integer. Qubit IDs start at zero and increase left to right across
-    each row, then continue from top to bottom. For example, ``[4, 4]`` has 16
+    ``device_size`` is ``[tetronRows, tetronColumns]``, with each dimension a
+    positive integer of at most 32 and at most 256 tetrons in total. Qubit IDs
+    start at zero and increase left to right across each row, then continue
+    from top to bottom. For example, ``[4, 4]`` has 16
     tetrons, with IDs 0-3 in the top row and 12-15 in the bottom row.
     Device sizes and traces accept lists or tuples. Each trace step contains
     operations of the form ``[name, targets]`` using these row-major IDs.
