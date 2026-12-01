@@ -31,6 +31,9 @@
       "include": "#gadget-definition"
     },
     {
+      "include": "#action-block"
+    },
+    {
       "include": "#compose-definition"
     },
     {
@@ -54,7 +57,19 @@
       }
     },
     "decorator": {
-      "begin": "(@[a-zA-Z][a-zA-Z0-9_]*)\\s*(\\()?",
+      "patterns": [
+        {
+          "include": "#decorator-arguments"
+        },
+        {
+          "match": "@[a-zA-Z][a-zA-Z0-9_]*",
+          "name": "entity.name.function.decorator.deq"
+        }
+      ]
+    },
+    "decorator-arguments": {
+      "name": "meta.annotation.deq",
+      "begin": "(@[a-zA-Z][a-zA-Z0-9_]*)\\s*(\\()",
       "beginCaptures": {
         "1": {
           "name": "entity.name.function.decorator.deq"
@@ -63,7 +78,7 @@
           "name": "punctuation.bracket.deq"
         }
       },
-      "end": "(\\))|(?=$|#)",
+      "end": "(\\))",
       "endCaptures": {
         "1": {
           "name": "punctuation.bracket.deq"
@@ -71,14 +86,112 @@
       },
       "patterns": [
         {
-          "include": "#decorator-string"
-        },
-        {
           "include": "#decorator-kwarg"
         },
         {
-          "match": "-?\\d+(?:\\.\\d*)?(?:[eE][+-]?\\d+)?",
+          "include": "#decorator-value"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.deq"
+        }
+      ]
+    },
+    "decorator-value": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#decorator-object"
+        },
+        {
+          "include": "#decorator-array"
+        },
+        {
+          "include": "#decorator-string"
+        },
+        {
+          "match": "\\b(?:true|false)\\b",
+          "name": "constant.language.boolean.deq"
+        },
+        {
+          "match": "\\bnull\\b",
+          "name": "constant.language.null.deq"
+        },
+        {
+          "match": "(?<![a-zA-Z0-9_.])-?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?![a-zA-Z0-9_.])",
           "name": "constant.numeric.deq"
+        }
+      ]
+    },
+    "decorator-object": {
+      "name": "meta.mapping.deq",
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.bracket.deq"
+        }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.bracket.deq"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#decorator-object-entry"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.deq"
+        }
+      ]
+    },
+    "decorator-object-entry": {
+      "name": "meta.mapping.entry.deq",
+      "begin": "\"(?:[^\"\\\\]|\\\\.)*\"",
+      "beginCaptures": {
+        "0": {
+          "name": "support.type.property-name.deq"
+        }
+      },
+      "end": "(?=[,}])",
+      "patterns": [
+        {
+          "match": ":",
+          "name": "punctuation.separator.key-value.deq"
+        },
+        {
+          "include": "#decorator-value"
+        }
+      ]
+    },
+    "decorator-array": {
+      "name": "meta.sequence.deq",
+      "begin": "\\[",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.bracket.deq"
+        }
+      },
+      "end": "\\]",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.bracket.deq"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#decorator-value"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.deq"
         }
       ]
     },
@@ -87,7 +200,7 @@
       "name": "string.quoted.double.deq"
     },
     "decorator-kwarg": {
-      "match": "\\b([a-zA-Z][a-zA-Z0-9_]*)\\s*(=)",
+      "match": "(?<!\\.)\\b([a-zA-Z][a-zA-Z0-9_]*)\\s*(=)",
       "captures": {
         "1": {
           "name": "variable.parameter.deq"
@@ -125,6 +238,9 @@
         },
         {
           "include": "#mako-expression"
+        },
+        {
+          "include": "#decorator"
         },
         {
           "include": "#logical-declaration"
@@ -220,6 +336,28 @@
         }
       ]
     },
+    "action-block": {
+      "begin": "\\b(ACTION)\\s*(\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.deq"
+        },
+        "2": {
+          "name": "punctuation.bracket.deq"
+        }
+      },
+      "end": "(\\})",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.bracket.deq"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#gadget-body"
+        }
+      ]
+    },
     "compose-definition": {
       "begin": "\\b(COMPOSE)\\s+((?:[a-zA-Z][a-zA-Z0-9_]*|\\$\\{[^}]*\\})+)\\s*(\\{)",
       "beginCaptures": {
@@ -298,6 +436,9 @@
         },
         {
           "include": "#error-statement"
+        },
+        {
+          "include": "#loss-statement"
         },
         {
           "include": "#conditional-statement"
@@ -493,7 +634,7 @@
           "include": "#mako-expression"
         },
         {
-          "match": "\\b(FLIP)\\b",
+          "match": "\\b(AUTO|FLIP)\\b|(?<!\\w)_(?!\\w)",
           "name": "keyword.directive.deq"
         },
         {
@@ -559,16 +700,68 @@
           "name": "entity.name.tag.logical.deq"
         },
         {
-          "match": "[XYZ]\\d+",
-          "name": "storage.type.pauli.deq"
-        },
-        {
           "match": "C\\d+",
           "name": "support.class.check.deq"
         },
         {
           "match": "R\\d+",
           "name": "support.variable.readout.deq"
+        }
+      ]
+    },
+    "loss-statement": {
+      "begin": "\\b(LOSS)(?![A-Za-z0-9_])\\s*(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.directive.deq"
+        },
+        "2": {
+          "name": "punctuation.bracket.deq"
+        }
+      },
+      "end": "(?=#)|$",
+      "patterns": [
+        {
+          "include": "#mako-expression"
+        },
+        {
+          "match": "IN\\d+\\.L\\d+",
+          "name": "entity.name.tag.logical.deq"
+        },
+        {
+          "include": "#loss-targets"
+        },
+        {
+          "match": "-?\\d+(?:\\.\\d*)?(?:[eE][+-]?\\d+)?",
+          "name": "constant.numeric.deq"
+        },
+        {
+          "match": "\\)",
+          "name": "punctuation.bracket.deq"
+        }
+      ]
+    },
+    "loss-targets": {
+      "patterns": [
+        {
+          "match": "SE\\d+",
+          "name": "support.class.loss.source.deq"
+        },
+        {
+          "match": "CE\\d+",
+          "name": "support.class.loss.continuation.deq"
+        },
+        {
+          "match": "OUT\\d+\\.L\\d+",
+          "name": "entity.name.tag.logical.deq"
+        },
+        {
+          "match": "L\\d+",
+          "name": "support.class.loss.child.deq"
+        },
+        {
+          "match": "M\\d+",
+          "name": "variable.other.deq"
         }
       ]
     },
@@ -882,7 +1075,7 @@
       },
       "patterns": [
         {
-          "match": "-?\\d+(?:\\.\\d*)?(?:[eE][+-]?\\d+)?",
+          "match": "[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?(?:rad\\b)?",
           "name": "constant.numeric.deq"
         }
       ]
@@ -908,6 +1101,10 @@
         {
           "match": "!?[XYZ]\\d+",
           "name": "storage.type.pauli.deq"
+        },
+        {
+          "match": "\\bL\\d+\\b",
+          "name": "support.class.loss.deq"
         },
         {
           "match": "\\*",
