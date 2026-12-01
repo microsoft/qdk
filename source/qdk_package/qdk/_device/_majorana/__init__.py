@@ -91,7 +91,11 @@ def schedule_tetrons(
         match event[0]:
             case "X" | "Y" | "Z":
                 continue
-        if event[0].endswith("-lw") and event[1][0] in tetron_bottom_row_ids(layout):
+        if (
+            event[0].endswith("-lw")
+            and layout[0] > 1
+            and event[1][0] in tetron_bottom_row_ids(layout)
+        ):
             event = (event[0].replace("-lw", "-up"), event[1])
 
         # Find the last step in the scheduled trace that includes this event's qubits,
