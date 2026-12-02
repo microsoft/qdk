@@ -302,6 +302,37 @@ fn repeated_qubit() {
 }
 
 #[test]
+fn repeated_qubit_in_cy_and_cz() {
+    check(
+        "import Std.Canon.CZ as PhaseFlip;
+         operation Run(qs : Qubit[]) : Unit {
+             CY(qs[0], qs[0]);
+             PhaseFlip(qs[1], qs[1]);
+             CY(qs[0], qs[1]);
+             PhaseFlip(qs[1], qs[0]);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "qs[0]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[1]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
 fn repeated_qubit_only_flags_proven_duplicates_on_standard_gates() {
     check(
         "operation CX(a : Qubit, b : Qubit) : Unit { X(a); X(b); }

@@ -59,28 +59,34 @@ impl HirLintPass for RepeatedQubit {
             && let [control, target] = args.as_slice()
             && control.ty == Ty::Prim(Prim::Qubit)
             && same_operand(control, target)
-            && is_cx_or_cnot(id, compilation)
+            && is_single_control_pauli_gate(id, compilation)
         {
             buffer.push(lint!(self, target.span));
         }
     }
 }
 
-fn is_cx_or_cnot(id: ItemId, compilation: Compilation) -> bool {
+fn is_single_control_pauli_gate(id: ItemId, compilation: Compilation) -> bool {
     let globals = &compilation.compile_unit.ast.globals;
-    [("Canon", "CX"), ("Intrinsic", "CNOT")]
-        .into_iter()
-        .any(|(namespace, name)| {
-            globals
-                .find_namespace(["Std", namespace], None)
-                .and_then(|ns| globals.table(NameKind::Term).get(ns))
-                .and_then(|items| items.get(name))
-                .and_then(resolve::Res::item_id)
-                == Some(id)
-        })
+    [
+        ("Canon", "CX"),
+        ("Canon", "CY"),
+        ("Canon", "CZ"),
+        ("Intrinsic", "CNOT"),
+    ]
+    .into_iter()
+    .any(|(namespace, name)| {
+        globals
+            .find_namespace(["Std", namespace], None)
+            .and_then(|ns| globals.table(NameKind::Term).get(ns))
+            .and_then(|items| items.get(name))
+            .and_then(resolve::Res::item_id)
+            == Some(id)
+    })
 }
 
-// Only compare reads: two calls with identical source text can return different qubits or indices.
+// Compare locals, integer literals, and indexed reads. Don't fold arithmetic or assume
+// two calls with identical source text return the same qubits or indices.
 fn same_operand(lhs: &Expr, rhs: &Expr) -> bool {
     match (&lhs.kind, &rhs.kind) {
         (ExprKind::Var(Res::Local(l), _), ExprKind::Var(Res::Local(r), _)) => l == r,

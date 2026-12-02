@@ -167,7 +167,7 @@ operation CX(control : Qubit, target : Qubit) : Unit is Adj + Ctl {
 /// ## control
 /// Control qubit for the CY gate.
 /// ## target
-/// Target qubit for the CY gate.
+/// Must differ from the control.
 ///
 /// # Remarks
 /// This operation can be simulated by the unitary matrix
@@ -204,7 +204,7 @@ operation CY(control : Qubit, target : Qubit) : Unit is Adj + Ctl {
 /// ## control
 /// Control qubit for the CZ gate.
 /// ## target
-/// Target qubit for the CZ gate.
+/// Must differ from the control.
 ///
 /// # Remarks
 /// This operation can be simulated by the unitary matrix
