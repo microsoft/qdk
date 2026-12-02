@@ -13,11 +13,16 @@ export type MajoranaControlsProps = {
   maximumStep: number;
   playing: boolean;
   presentation: Required<MajoranaPresentationOptions>;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  helpOpen: boolean;
+  helpPanelId: string;
   onViewChange(view: MajoranaView): void;
   onStepChange(step: number): void;
   onPlayPause(): void;
   onZoomIn(): void;
   onZoomOut(): void;
+  onHelpToggle(): void;
   onShowQubitLabelsChange(show: boolean): void;
   onShowMzmLabelsChange(show: boolean): void;
 };
@@ -28,11 +33,16 @@ export function MajoranaControls({
   maximumStep,
   playing,
   presentation: { showQubitLabels, showMzmLabels },
+  canZoomIn,
+  canZoomOut,
+  helpOpen,
+  helpPanelId,
   onViewChange,
   onStepChange,
   onPlayPause,
   onZoomIn,
   onZoomOut,
+  onHelpToggle,
   onShowQubitLabelsChange,
   onShowMzmLabelsChange,
 }: MajoranaControlsProps) {
@@ -45,10 +55,26 @@ export function MajoranaControls({
           aria-label="Visualization zoom"
         >
           <div class="qs-majorana-keyboard-help">
-            <IconButton label="Keyboard shortcuts" icon="info" />
+            <IconButton
+              label="Keyboard shortcuts"
+              icon="info"
+              expanded={helpOpen}
+              controls={helpPanelId}
+              onClick={onHelpToggle}
+            />
           </div>
-          <IconButton label="Zoom in" icon="zoom-in" onClick={onZoomIn} />
-          <IconButton label="Zoom out" icon="zoom-out" onClick={onZoomOut} />
+          <IconButton
+            label="Zoom in"
+            icon="zoom-in"
+            disabled={!canZoomIn}
+            onClick={onZoomIn}
+          />
+          <IconButton
+            label="Zoom out"
+            icon="zoom-out"
+            disabled={!canZoomOut}
+            onClick={onZoomOut}
+          />
         </div>
         <div
           class="qs-majorana-view-control"
@@ -121,6 +147,7 @@ export function MajoranaControls({
             label={playing ? "Pause playback" : "Play visualization"}
             icon={playing ? "pause" : "play"}
             pressed={playing}
+            disabled={maximumStep === 0}
             onClick={onPlayPause}
           />
           <IconButton
@@ -131,14 +158,14 @@ export function MajoranaControls({
           />
         </div>
       </div>
-      <KeyboardHelpPanel />
+      <KeyboardHelpPanel id={helpPanelId} open={helpOpen} />
     </div>
   );
 }
 
-function KeyboardHelpPanel() {
+function KeyboardHelpPanel({ id, open }: { id: string; open: boolean }) {
   return (
-    <div class="qs-majorana-keyboard-help-panel" role="tooltip">
+    <div class="qs-majorana-keyboard-help-panel" id={id} hidden={!open}>
       <strong>Keyboard shortcuts</strong>
       <div class="qs-majorana-keyboard-help-grid">
         {[
@@ -150,6 +177,7 @@ function KeyboardHelpPanel() {
           ["F", "Faster playback"],
           ["S", "Slower playback"],
           ["T", "Toggle Tetrons / Qubits"],
+          ["Esc", "Close shortcuts"],
         ].flatMap(([key, description]) => [
           <span key={key}>{key}</span>,
           <span key={`${key}-description`}>{description}</span>,
@@ -175,22 +203,34 @@ function IconButton({
   icon,
   disabled,
   pressed,
+  expanded,
+  controls,
   onClick,
 }: {
   label: string;
   icon: IconName;
   disabled?: boolean;
   pressed?: boolean;
-  onClick?(): void;
+  expanded?: boolean;
+  controls?: string;
+  onClick(): void;
 }) {
+  // aria-disabled keeps the button focusable, so focus stays put when a
+  // step or zoom limit is reached.
   return (
     <button
       class="qs-majorana-icon-button"
       type="button"
       aria-label={label}
       aria-pressed={pressed}
-      disabled={disabled}
-      onClick={onClick}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      aria-disabled={disabled ? "true" : undefined}
+      onClick={() => {
+        if (!disabled) {
+          onClick();
+        }
+      }}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         {icon === "info" && (
