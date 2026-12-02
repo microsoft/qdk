@@ -4,7 +4,11 @@
 import { h, render } from "preact";
 import { MajoranaScene, type MajoranaSceneProps } from "./app.js";
 import { createMajoranaLayout, type MajoranaLayout } from "./layout.js";
-import { normalizeMajoranaInput, resolveMajoranaOptions } from "./input.js";
+import {
+  normalizeMajoranaInput,
+  resolveMajoranaOptions,
+  resolveMajoranaView,
+} from "./input.js";
 import { projectTraceStep, type OperationProjection } from "./operations.js";
 import {
   MAJORANA_VIEWS,
@@ -218,7 +222,7 @@ export function Majorana(
 
   function setView(nextView: MajoranaView): void {
     assertActive();
-    view = nextView;
+    view = resolveMajoranaView(nextView);
     renderScene();
   }
 
@@ -404,6 +408,9 @@ export function Majorana(
         renderedStep = selectedStep;
         error = undefined;
       } catch (caught) {
+        scene = undefined;
+        selectedStep = 0;
+        renderedStep = 0;
         error = asError(caught);
       }
       renderScene();
