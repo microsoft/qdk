@@ -495,8 +495,9 @@ impl GpuContext {
         };
 
         // Figure out some limits based on buffer size limits, structure sizes, and number of qubits
-        // SPIKE: GL adapters (QDK_GPU_ALLOW_GL) bind at most 128 MiB.
-        let max_buffer_size = if std::env::var_os("QDK_GPU_ALLOW_GL").is_some() {
+        // SPIKE: GL adapters, and the Adreno X1 on Vulkan, bind at most
+        // 128 MiB (`gpu_resources::small_bindings_allowed`).
+        let max_buffer_size = if crate::gpu_resources::small_bindings_allowed() {
             MAX_BUFFER_SIZE.min(1 << 27)
         } else {
             MAX_BUFFER_SIZE

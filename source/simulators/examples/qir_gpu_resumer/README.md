@@ -297,10 +297,14 @@ included in its numbers above:
 
 - `gpu_context.rs`: the compiled shader was never marked clean, so every run
   recompiled it, which takes most of the first run's 11.5–14.4 s; it now is.
-  On a GL adapter buffers are capped at 128 MiB.
+  On a GL adapter, or with `QDK_GPU_ALLOW_128MIB_BINDINGS`, buffers are capped
+  at 128 MiB.
 - `gpu_resources.rs`: `QDK_GPU_ALLOW_GL` accepts a GL adapter, with GL's
-  binding limits; `QDK_GPU_STRIP_DX12` strips the shader's DX12-only sections
-  there; `QDK_GPU_BACKEND` restricts the adapter to one backend. The resumer
+  binding limits; `QDK_GPU_ALLOW_128MIB_BINDINGS` accepts any adapter whose
+  storage bindings hold 128 MiB (the Adreno X1's Vulkan driver reports that,
+  below the usual 1 GiB floor); `QDK_GPU_STRIP_DX12` strips the shader's
+  DX12-only sections there; `QDK_GPU_BACKEND` restricts the adapter to one
+  backend. The resumer
   selects its adapter with the same function, so both run on the same one.
   Both files and the shader also gained debug switches (`QDK_GPU_TRACE`,
   `QDK_GPU_TRACE_STOP`, `QDK_GPU_DUMP_WGSL`), off by default.
@@ -367,7 +371,9 @@ Both simulators pick their GPU with the same rule, the current simulator's
 ([`gpu_resources.rs`](../../src/gpu_full_state_simulator/gpu_resources.rs),
 `GpuResources::try_get_adapter`): a discrete GPU before an integrated one,
 Vulkan or Metal before DX12; a GL adapter only with `QDK_GPU_ALLOW_GL`, after
-both; never a CPU adapter, nor the Adreno X1 on DX12. `adapters` lists every
+both; never a CPU adapter, nor the Adreno X1 on DX12; storage bindings of at
+least 1 GiB, or 128 MiB with `QDK_GPU_ALLOW_GL` or
+`QDK_GPU_ALLOW_128MIB_BINDINGS` (the Adreno X1 on Vulkan needs it). `adapters` lists every
 adapter wgpu sees, marks the Adreno X1 on DX12 as refused, and prints the one
 both would use, or fails. `QDK_GPU_BACKEND` (`vulkan`, `dx12`, `metal` or
 `gl`) restricts both to one backend, so that a comparison runs both on the

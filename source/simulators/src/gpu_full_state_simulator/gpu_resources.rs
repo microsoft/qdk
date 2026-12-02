@@ -23,6 +23,16 @@ pub fn is_unsupported_adapter(info: &wgpu::AdapterInfo) -> bool {
     info.backend == wgpu::Backend::Dx12 && info.name.to_lowercase().contains("adreno(tm) x1")
 }
 
+/// SPIKE: whether adapters whose storage bindings hold only 128 MiB are
+/// accepted, with every buffer capped at 128 MiB (states up to 24 qubits).
+/// GL adapters need it (`QDK_GPU_ALLOW_GL`), and so does the Adreno X1 on
+/// Vulkan, whose driver reports 128 MiB (`QDK_GPU_ALLOW_128MIB_BINDINGS`).
+#[must_use]
+pub fn small_bindings_allowed() -> bool {
+    std::env::var_os("QDK_GPU_ALLOW_GL").is_some()
+        || std::env::var_os("QDK_GPU_ALLOW_128MIB_BINDINGS").is_some()
+}
+
 /// SPIKE: `QDK_GPU_BACKEND` (`vulkan`, `dx12`, `metal` or `gl`) restricts
 /// the adapter search to one backend, so that a comparison runs every
 /// simulator on the same one. Unset, every backend the search allows is
@@ -315,7 +325,7 @@ impl GpuResources {
                 score.0 > 0 /* discrete or integrated */ &&
                 score.1 > 0 /* supported backend */ &&
                 score.2 >= (1u32 << 14) /* at least 16KB compute workgroup storage (which implies compute capabilities also) */ &&
-                score.3 >= if allow_gl { 1u64 << 27 } else { 1u64 << 30 } /* at least 1GB storage buffers */
+                score.3 >= if small_bindings_allowed() { 1u64 << 27 } else { 1u64 << 30 } /* at least 1GB storage buffers */
             })
             .max_by_key(score_adapter)
             .ok_or_else(|| match &restriction {
