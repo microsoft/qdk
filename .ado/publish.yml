@@ -217,7 +217,11 @@ extends:
               # build steps
               # we use xvfb-run to provide a virtual framebuffer for the VS Code tester,
               # which requires a display to run
+              # Route the VS Code test runners' downloads of VS Code through the network isolation
+              # proxy (@vscode/test-web and @vscode/test-electron honor npm_config_https_proxy).
+              # Otherwise they connect directly, which violates the Default Deny policy.
               - script: |
+                  if [ -n "${HTTPS_PROXY:-}" ]; then export npm_config_https_proxy="$HTTPS_PROXY"; fi
                   xvfb-run -a python build.py --wasm --npm --vscode --integration-tests --no-check-prereqs
                 displayName: Build VSCode Extension
 
