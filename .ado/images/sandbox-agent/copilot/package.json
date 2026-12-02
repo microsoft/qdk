@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "@github/copilot": "1.0.93"
+    "@github/copilot": "1.0.115"
   }
 }
