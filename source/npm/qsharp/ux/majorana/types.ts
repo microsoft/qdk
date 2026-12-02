@@ -123,21 +123,6 @@ export type MajoranaController = {
   dispose(): void;
 };
 
-export type MajoranaValidationErrorCode =
-  | "invalid-input-shape"
-  | "invalid-device-size"
-  | "invalid-trace"
-  | "invalid-step"
-  | "unknown-operation"
-  | "invalid-target-count"
-  | "invalid-target"
-  | "duplicate-target"
-  | "invalid-adjacency"
-  | "invalid-target-order"
-  | "unavailable-island"
-  | "island-conflict"
-  | "invalid-options";
-
 export type ValidatedMajoranaDevice = {
   tetronRows: number;
   tetronColumns: number;

@@ -4,7 +4,8 @@
 // Majorana routing tests — property checks over every valid operation on grids from 1×1 to 6×6.
 // Each operation loop must be a closed, simple, axis-aligned polygon inside the view box that
 // passes through exactly the operation's Majorana zero modes and avoids other tetrons' rails. Any
-// two operations that validation accepts in one step must draw loops that do not touch.
+// two operations the scheduler may place in one step (distinct qubits and linear islands) must
+// draw loops that do not touch.
 
 // @ts-check
 
@@ -16,40 +17,39 @@ import {
   JOINT_OPERATIONS,
   SINGLE_OPERATIONS,
 } from "../../dist/ux/majorana/types.js";
-import {
-  MajoranaValidationError,
-  validateMajoranaInput,
-} from "../../dist/ux/majorana/validation.js";
+import { normalizeMajoranaInput } from "../../dist/ux/majorana/input.js";
 
 /** @typedef {{ x: number, y: number }} Point */
 /** @typedef {[Point, Point]} Segment */
 
 /**
- * Returns every operation that validation accepts on a `rows`×`columns` device, with the qubits
- * and Majorana zero modes it targets.
+ * Returns every valid operation on a `rows`×`columns` device, with the Majorana zero modes it
+ * targets and the linear island it borrows, if any.
  * @param {number} rows
  * @param {number} columns
  */
 function validOperations(rows, columns) {
-  /** @type {{ raw: [string, number[]], mzms: [number, number][] }[]} */
+  /** @type {{ raw: [string, number[]], mzms: [number, number][], island?: string }[]} */
   const operations = [];
-  /** @param {[string, number[]]} raw @param {[number, number][]} mzms */
-  const tryAdd = (raw, mzms) => {
-    try {
-      validateMajoranaInput([[rows, columns], [[raw]]]);
-    } catch (error) {
-      if (error instanceof MajoranaValidationError) return;
-      throw error;
-    }
-    operations.push({ raw, mzms });
-  };
   const qubitCount = rows * columns;
   for (let qubit = 0; qubit < qubitCount; qubit++) {
-    for (const [name, { mzmIds }] of Object.entries(SINGLE_OPERATIONS)) {
-      tryAdd(
-        [name, [qubit]],
-        mzmIds.map((mzm) => [qubit, mzm]),
-      );
+    const row = Math.floor(qubit / columns);
+    const column = qubit % columns;
+    for (const [name, { mzmIds, islandRoute }] of Object.entries(
+      SINGLE_OPERATIONS,
+    )) {
+      if (
+        (islandRoute === "upper" && row === 0) ||
+        (islandRoute === "lower" && row === rows - 1)
+      ) {
+        continue;
+      }
+      const islandRow = islandRoute === "upper" ? row - 1 : row;
+      operations.push({
+        raw: [name, [qubit]],
+        mzms: mzmIds.map((mzm) => [qubit, mzm]),
+        island: islandRoute === "none" ? undefined : `${islandRow},${column}`,
+      });
     }
     for (const [name, { orientation, mzmIds }] of Object.entries(
       JOINT_OPERATIONS,
@@ -61,9 +61,9 @@ function validOperations(rows, columns) {
       ) {
         continue;
       }
-      tryAdd(
-        [name, [qubit, other]],
-        [
+      operations.push({
+        raw: [name, [qubit, other]],
+        mzms: [
           ...mzmIds[0].map(
             (mzm) => /** @type {[number, number]} */ ([qubit, mzm]),
           ),
@@ -71,7 +71,7 @@ function validOperations(rows, columns) {
             (mzm) => /** @type {[number, number]} */ ([other, mzm]),
           ),
         ],
-      );
+      });
     }
   }
   return operations;
@@ -155,7 +155,7 @@ function projectAll(rows, columns) {
     qubitCount: rows * columns,
   });
   return validOperations(rows, columns).map((operation) => {
-    const [validated] = validateMajoranaInput([
+    const [validated] = normalizeMajoranaInput([
       [rows, columns],
       [[operation.raw]],
     ]).trace[0];
@@ -267,7 +267,17 @@ test("operation loops never touch the rails or bridge of an untargeted tetron", 
   }
 });
 
-test("operations accepted together in one step draw loops that never touch", () => {
+/**
+ * The scheduler's contract for operations in one step: no shared qubit and no shared linear
+ * island.
+ * @param {{ raw: [string, number[]], island?: string }} first
+ * @param {{ raw: [string, number[]], island?: string }} second
+ */
+const canShareStep = (first, second) =>
+  !first.raw[1].some((qubit) => second.raw[1].includes(qubit)) &&
+  (first.island === undefined || first.island !== second.island);
+
+test("operations the scheduler may run in one step draw loops that never touch", () => {
   let acceptedPairs = 0;
   let rejectedPairs = 0;
   for (const [rows, columns] of GRID_SIZES.filter(
@@ -278,14 +288,7 @@ test("operations accepted together in one step draw loops that never touch", () 
       for (let j = i + 1; j < operations.length; j++) {
         const first = operations[i];
         const second = operations[j];
-        try {
-          validateMajoranaInput([[rows, columns], [[first.raw, second.raw]]]);
-        } catch (error) {
-          if (!(error instanceof MajoranaValidationError)) throw error;
-          assert.ok(
-            ["duplicate-target", "island-conflict"].includes(error.code),
-            error.message,
-          );
+        if (!canShareStep(first, second)) {
           rejectedPairs++;
           continue;
         }

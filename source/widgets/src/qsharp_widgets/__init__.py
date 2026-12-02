@@ -256,7 +256,8 @@ class Majorana(anywidget.AnyWidget):
     tetrons, with IDs 0-3 in the top row and 12-15 in the bottom row.
     Device sizes and traces accept lists or tuples. Each trace step contains
     operations of the form ``[name, targets]`` using these row-major IDs.
-    Device and operation validation is performed by the frontend when rendering.
+    Traces are expected to come from a scheduler that produces valid steps; the
+    frontend shows a single error message if it cannot draw the input.
     ``initial_view`` is read when the browser component mounts. Changing it
     later does not override the view selected by the user.
     """

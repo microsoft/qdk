@@ -4,7 +4,8 @@
 import { h, render } from "preact";
 import { MajoranaScene, type MajoranaSceneProps } from "./app.js";
 import { createMajoranaLayout, type MajoranaLayout } from "./layout.js";
-import { projectTraceStep } from "./operations.js";
+import { normalizeMajoranaInput, resolveMajoranaOptions } from "./input.js";
+import { projectTraceStep, type OperationProjection } from "./operations.js";
 import {
   MAJORANA_VIEWS,
   type MajoranaController,
@@ -16,12 +17,6 @@ import {
   type ResolvedMajoranaOptions,
   type ValidatedMajoranaInput,
 } from "./types.js";
-import {
-  MajoranaValidationError,
-  validateMajoranaInput,
-  validateMajoranaOptions,
-  validateMajoranaPresentationOptions,
-} from "./validation.js";
 import {
   MAJORANA_ZOOM_LIMITS,
   adjustPlaybackSpeed,
@@ -36,13 +31,20 @@ let nextInstanceId = 0;
 type MajoranaSceneModel = {
   validatedInput: ValidatedMajoranaInput;
   layout: MajoranaLayout;
+  projectedSteps: readonly (readonly OperationProjection[])[];
 };
 
+// Projecting every step up front surfaces any input the widget cannot draw
+// as one error, before anything is rendered.
 function createSceneModel(input: MajoranaInput): MajoranaSceneModel {
-  const validatedInput = validateMajoranaInput(input);
+  const validatedInput = normalizeMajoranaInput(input);
+  const layout = createMajoranaLayout(validatedInput.device);
   return {
     validatedInput,
-    layout: createMajoranaLayout(validatedInput.device),
+    layout,
+    projectedSteps: validatedInput.trace.map((step) =>
+      projectTraceStep(layout, step),
+    ),
   };
 }
 
@@ -53,7 +55,7 @@ export function Majorana(
 ): MajoranaController {
   const transitionDuration = 75;
   const helpPanelId = `qs-majorana-help-${nextInstanceId++}`;
-  const resolvedOptions = validateMajoranaOptions(options);
+  const resolvedOptions = resolveMajoranaOptions(options);
   let disposed = false;
   let scene: MajoranaSceneModel | undefined;
   let view = resolvedOptions.initialView;
@@ -65,7 +67,7 @@ export function Majorana(
   let zoom = 1;
   let helpOpen = false;
   let availableWidth = getAvailableWidth(container);
-  let error: MajoranaValidationError | undefined;
+  let error: Error | undefined;
   let presentation = presentationFromOptions(resolvedOptions);
   let playbackTimer: ReturnType<typeof setTimeout> | undefined;
   let fadeOutTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,10 +78,7 @@ export function Majorana(
   try {
     scene = createSceneModel(input);
   } catch (caught) {
-    if (!(caught instanceof MajoranaValidationError)) {
-      throw caught;
-    }
-    error = caught;
+    error = asError(caught);
   }
 
   const root = document.createElement("div");
@@ -100,9 +99,9 @@ export function Majorana(
 
   function renderScene(): void {
     const operations =
-      scene === undefined
+      scene === undefined || renderedStep === 0
         ? []
-        : projectTraceStep(scene.layout, traceStep(renderedStep));
+        : scene.projectedSteps[renderedStep - 1];
     const maximumStep = getMaximumStep();
     const props: MajoranaSceneProps = {
       layout: scene?.layout,
@@ -219,14 +218,17 @@ export function Majorana(
 
   function setView(nextView: MajoranaView): void {
     assertActive();
-    view = validateMajoranaOptions({ initialView: nextView }).initialView;
+    view = nextView;
     renderScene();
   }
 
   function updatePresentation(nextOptions: MajoranaPresentationOptions): void {
     assertActive();
-    const validatedOptions = validateMajoranaPresentationOptions(nextOptions);
-    presentation = { ...presentation, ...validatedOptions };
+    presentation = {
+      showQubitLabels:
+        nextOptions.showQubitLabels ?? presentation.showQubitLabels,
+      showMzmLabels: nextOptions.showMzmLabels ?? presentation.showMzmLabels,
+    };
     renderScene();
   }
 
@@ -402,10 +404,7 @@ export function Majorana(
         renderedStep = selectedStep;
         error = undefined;
       } catch (caught) {
-        if (!(caught instanceof MajoranaValidationError)) {
-          throw caught;
-        }
-        error = caught;
+        error = asError(caught);
       }
       renderScene();
     },
@@ -434,6 +433,10 @@ function isRangeInput(target: EventTarget | null): boolean {
   );
 }
 
+function asError(caught: unknown): Error {
+  return caught instanceof Error ? caught : new Error(String(caught));
+}
+
 function getAvailableWidth(container: HTMLElement): number | undefined {
   return container.clientWidth > 0 ? container.clientWidth : undefined;
 }
@@ -447,13 +450,6 @@ function presentationFromOptions(
   };
 }
 
-export {
-  MajoranaValidationError,
-  validateMajoranaInput,
-  validateMajoranaOptions,
-  validateMajoranaPresentationOptions,
-} from "./validation.js";
-
 export type {
   JointQubitOperation,
   JointQubitOperationName,
@@ -466,10 +462,8 @@ export type {
   MajoranaPresentationOptions,
   MajoranaTrace,
   MajoranaTraceStep,
-  MajoranaValidationErrorCode,
   MajoranaView,
   ResolvedMajoranaOptions,
   SingleQubitOperation,
   SingleQubitOperationName,
-  ValidatedMajoranaInput,
 } from "./types.js";
