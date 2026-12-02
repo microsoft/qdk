@@ -134,6 +134,13 @@ async function runSuite(name) {
           workspacePath,
           "--log=info",
           "--disable-extensions",
+          // Match the flags VS Code's own integration tests use to suppress
+          // background network traffic (scripts/test-integration.sh).
+          "--disable-telemetry",
+          "--disable-experiments",
+          "--disable-updates",
+          "--skip-welcome",
+          "--skip-release-notes",
           hostResolverRules,
         ],
       });
