@@ -312,6 +312,7 @@ Estimates; the rows marked prototyped are built here as a spike only:
 | Item                                                                                                                                   | Estimate             |
 | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
 | Qubit loss (loss noise, `PeekLoss`): refused today                                                                                     | 2–3 days             |
+| Measurement in the X or Y basis (`mx`, `my`): refused today                                                                            | about 1 day          |
 | Idle noise: refused today                                                                                                              | about 1 day          |
 | Heavily divergent shots: each group of equal batches costs its passes                                                                  | 1–2 weeks            |
 | States over 128 MiB (more than 24 qubits)                                                                                              | about 1 week         |
