@@ -8,10 +8,12 @@
 
 import {
   JOINT_OPERATIONS,
+  MAJORANA_VIEWS,
   SINGLE_OPERATIONS,
   type MajoranaOptions,
   type ResolvedMajoranaOptions,
   type ValidatedMajoranaInput,
+  type MajoranaView,
   type ValidatedMajoranaOperation,
 } from "./types.js";
 
@@ -56,8 +58,13 @@ export function resolveMajoranaOptions(
   return {
     showQubitLabels: options.showQubitLabels ?? true,
     showMzmLabels: options.showMzmLabels ?? false,
-    initialView: options.initialView ?? "Tetrons",
+    initialView: resolveMajoranaView(options.initialView),
   };
+}
+
+/** Returns `view` when it is a known view, otherwise the default view. */
+export function resolveMajoranaView(view: unknown): MajoranaView {
+  return MAJORANA_VIEWS.find((known) => known === view) ?? MAJORANA_VIEWS[0];
 }
 
 function normalizeOperation(

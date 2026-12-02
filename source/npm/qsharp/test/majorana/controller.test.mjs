@@ -292,6 +292,16 @@ test("shows one error banner for input it cannot draw, ignores controls, then re
   assert.equal(container.querySelector('[role="alert"]'), null);
   assert.equal(selectedStep(), 0);
   assert.equal(zoom(), 1);
+
+  controller.setStep(2);
+  clock.tick(150);
+  controller.updateInput([[2, 2], [[["Mx", [9]]]]]);
+  assert.equal(container.querySelectorAll('[role="alert"]').length, 1);
+  assert.throws(() => controller.setStep(1), RangeError);
+
+  controller.updateInput(INPUT);
+  assert.equal(container.querySelector('[role="alert"]'), null);
+  assert.equal(selectedStep(), 0);
 });
 
 test("clamps zoom between 0.25x and 8x and marks zoom buttons disabled at the limits", () => {
