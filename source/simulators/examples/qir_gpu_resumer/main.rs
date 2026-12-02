@@ -281,10 +281,27 @@ fn case_noise(value: &serde_json::Value) -> NoiseConfig<f64, f64> {
     config
 }
 
+/// Each outcome's count, keyed by the records' values (a result's 0, 1 or L,
+/// an int's value), so a simulator that reports values without their kind
+/// (the current GPU simulator) compares with one that reports both.
 fn counts(shots: &[Vec<OutputRecord>]) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
     for records in shots {
-        *counts.entry(format!("{records:?}")).or_default() += 1;
+        let key: Vec<String> = records
+            .iter()
+            .map(|record| match record {
+                OutputRecord::Result(MeasurementResult::Zero) | OutputRecord::Bool(false) => {
+                    "0".to_string()
+                }
+                OutputRecord::Result(MeasurementResult::One) | OutputRecord::Bool(true) => {
+                    "1".to_string()
+                }
+                OutputRecord::Result(MeasurementResult::Loss) => "L".to_string(),
+                OutputRecord::Int(v) => v.to_string(),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        *counts.entry(key.join(",")).or_default() += 1;
     }
     counts
 }
@@ -923,13 +940,10 @@ fn compare_mode(gpu: &Rc<Gpu>, words: &[&str]) -> bool {
                 .map(|values| {
                     values
                         .iter()
-                        .map(|&v| {
-                            OutputRecord::Result(match v {
-                                0 => MeasurementResult::Zero,
-                                1 => MeasurementResult::One,
-                                _ => MeasurementResult::Loss,
-                            })
-                        })
+                        // SPIKE: the current simulator's records carry no
+                        // kind, only a value; `counts` keys both sides by
+                        // value, so an int record (Oscar's `total`) compares.
+                        .map(|&v| OutputRecord::Int(i64::from(v)))
                         .collect()
                 })
                 .collect();
@@ -949,9 +963,13 @@ fn compare_mode(gpu: &Rc<Gpu>, words: &[&str]) -> bool {
                 let t = Instant::now();
                 let records = expect_ready(resumer.run(machine, ids)).expect("the resumer runs");
                 let seconds = t.elapsed().as_secs_f64();
-                if !warm {
+                let stats = resumer.stats.since(&before);
+                if warm {
+                    // SPIKE: where each timed run's time went (the machine's
+                    // share against the GPU's).
+                    println!("STATS {label}: {who}: {seconds:.4} s; {stats}");
+                } else {
                     warm = true;
-                    let stats = resumer.stats.since(&before);
                     #[allow(clippy::cast_precision_loss)]
                     let per = |count: u64, by: u64| count as f64 / by.max(1) as f64;
                     println!(

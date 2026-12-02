@@ -250,6 +250,14 @@ impl Strategy {
                 monomial: true,
                 ..Self::ALL
             },
+            // SPIKE: `mono`'s kernels on plain batches (no conditioned
+            // batches, so no frame): what the kernels give without the
+            // machine's extension.
+            "jointmono" => Self {
+                joint: true,
+                monomial: true,
+                ..Self::ALL
+            },
             "condframe" => Self {
                 conditions: true,
                 frame: true,
