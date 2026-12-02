@@ -1384,17 +1384,12 @@
         ],
         "toolReferenceName": "qdkLearningGetState",
         "displayName": "QDK Learning: Get State",
-        "modelDescription": "Read the current learning position and progress without opening the active learning surface or requiring initialization. Returns { initialized: false } if the workspace is not yet set up. Use at startup to check status before calling show. Set includeQuiz only when the user asks for help with a checked quiz answer.",
+        "modelDescription": "Read the current learning position and progress without opening the active learning surface or requiring initialization. Includes quiz context if a saved submission matches the selected quiz. Returns { initialized: false } if the workspace is not yet set up. Use at startup to check status before calling show.",
         "canBeReferencedInPrompt": true,
         "icon": "./resources/file-icon-light.svg",
         "inputSchema": {
           "type": "object",
-          "properties": {
-            "includeQuiz": {
-              "type": "boolean",
-              "description": "Include the selected quiz and its checked choices, if the answer is available."
-            }
-          },
+          "properties": {},
           "required": [],
           "additionalProperties": false
         }

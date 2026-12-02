@@ -1,7 +1,7 @@
 """Refresh saved quiz outputs from the author notebook's literal definitions.
 
 Only quiz outputs are regenerated; no notebook cells are executed. Source,
-cell IDs, quiz check cells and unrelated outputs are preserved. Materialization
+cell IDs, `quiz-check` cells and unrelated outputs are preserved. Materialization
 copies these outputs into the learner workbook and replaces quiz definitions
 with ID-only calls. Learner reruns read author source, not these saved outputs.
 

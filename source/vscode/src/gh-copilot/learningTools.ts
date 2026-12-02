@@ -105,12 +105,13 @@ export class LearningTools {
   // ─── Read-only queries (do not open the panel) ───
 
   /**
-   * Read the current learning position and progress.
+   * Read the current learning position, progress, and any submitted answer
+   * that matches the selected quiz.
    *
    * Returns `{ initialized: false }` when the workspace is not yet set up,
    * so the caller can decide whether to prompt for initialization.
    */
-  async getState(includeQuiz = false): Promise<
+  async getState(): Promise<
     | { initialized: false; error?: string }
     | ({
         initialized: true;
@@ -130,7 +131,7 @@ export class LearningTools {
       await this.ensureInitialized();
     }
     const state = this.serializeState(true);
-    const cell = includeQuiz ? this.selectedNotebookCell() : undefined;
+    const cell = this.selectedNotebookCell();
     const quiz = cell ? await this.service.getQuizHelpContext(cell) : undefined;
     return {
       initialized: true,
@@ -459,7 +460,7 @@ export class LearningTools {
   private selectedNotebookCell(): vscode.NotebookCell | undefined {
     const editor = vscode.window.activeNotebookEditor;
     const selection = editor?.selections[0];
-    if (!editor || !selection || selection.start >= editor.notebook.cellCount) {
+    if (!editor || !selection || selection.isEmpty) {
       return undefined;
     }
     return editor.notebook.cellAt(selection.start);

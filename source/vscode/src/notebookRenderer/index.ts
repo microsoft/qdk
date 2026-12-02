@@ -51,7 +51,9 @@ export const activate: ActivationFunction = (context: RendererContext) => {
     }
 
     if (!isRendererToExtensionMessage(message)) {
-      console.warn("QDK Learning: discarding an invalid quiz message.");
+      console.debug(
+        "QDK Learning: discarding an invalid quiz renderer message.",
+      );
       return false;
     }
 

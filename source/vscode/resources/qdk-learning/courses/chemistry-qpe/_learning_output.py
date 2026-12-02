@@ -124,7 +124,7 @@ def multiple_choice(
 
     ``options`` are ``(id, text, correct, explanation)`` tuples. Option ids must
     be unique, and a question needs at least two options, so authoring mistakes
-    fail when the author runs the cell that declares the quiz.
+    fail when the author runs the individual quiz cell.
 
     A single-select question needs exactly one correct option. Pass
     ``multi_select=True`` to show checkboxes. The learner must select every

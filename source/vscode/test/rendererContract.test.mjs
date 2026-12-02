@@ -65,7 +65,7 @@ test("the renderer parses single-select and select-all output emitted by Python"
 
   const results = JSON.parse(
     execFileSync(
-      "python",
+      process.env.QDK_TEST_PYTHON ?? "python",
       [
         "-B",
         "-c",

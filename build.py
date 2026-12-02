@@ -738,6 +738,16 @@ if build_vscode:
     vscode_args = [npm_cmd, "run", "build"]
     subprocess.run(vscode_args, check=True, text=True, cwd=vscode_src)
     step_end()
+    if run_tests:
+        step_start("Testing the learning notebook renderer contract")
+        subprocess.run(
+            [npm_cmd, "run", "test:renderer-contract"],
+            check=True,
+            text=True,
+            cwd=vscode_src,
+            env={**os.environ, "QDK_TEST_PYTHON": sys.executable},
+        )
+        step_end()
     if args.integration_tests:
         step_start("Running the VS Code integration tests")
         vscode_args = [npm_cmd, "test"]

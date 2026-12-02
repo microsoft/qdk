@@ -109,8 +109,7 @@ const toolDefinitions: {
   // ─── QDK Learning tools ───
   {
     name: "qdk-learning-get-state",
-    tool: async (input: { includeQuiz?: boolean } | undefined) =>
-      await learningTools!.getState(input?.includeQuiz),
+    tool: async () => await learningTools!.getState(),
   },
   {
     name: "qdk-learning-show",

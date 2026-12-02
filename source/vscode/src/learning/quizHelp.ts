@@ -11,20 +11,15 @@ export function quizHelpContext(
   question: MultipleChoicePayload,
   optionIds: readonly string[],
 ) {
-  const checkedIds = new Set(optionIds);
+  const selectedIds = new Set(optionIds);
   return {
-    question: question.prompt.slice(0, 1000),
+    question: question.prompt,
     multiSelect: question.multiSelect === true,
     correct: isCorrectQuizAnswer(question.options, optionIds),
     choices: question.options.map(({ id, text, correct, explanation }) =>
-      checkedIds.has(id)
-        ? {
-            text: text.slice(0, 500),
-            checked: true,
-            correct,
-            explanation: explanation?.slice(0, 500),
-          }
-        : { text: text.slice(0, 500), checked: false },
+      selectedIds.has(id)
+        ? { text, selected: true, correct, explanation }
+        : { text, selected: false },
     ),
   };
 }

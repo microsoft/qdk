@@ -16,8 +16,9 @@ environment. Source validation remains in the lightweight test runner.
 
 The renderer contract tests are separate from the notebook suite. They check
 Python-generated quiz output against the VS Code parser and registration.
-After installing the repository's npm dependencies, run them from the root with
-`npm --prefix source/vscode run test:renderer-contract`. They do not start a
+`build.py --vscode` runs them unless you pass `--no-test`. To run only these
+tests, use `npm --prefix source/vscode run test:renderer-contract` from the
+repository root after installing the npm dependencies. They do not start a
 notebook kernel.
 
 ## Local setup

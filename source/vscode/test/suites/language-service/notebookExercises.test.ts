@@ -362,7 +362,7 @@ suite("Learning notebook quiz activities", () => {
     );
   });
 
-  test("quiz help exposes feedback only for checked choices", () => {
+  test("quiz help exposes feedback only for selected choices", () => {
     const question = {
       ...quiz,
       options: [
@@ -375,10 +375,10 @@ suite("Learning notebook quiz activities", () => {
       multiSelect: false,
       correct: false,
       choices: [
-        { text: "Right", checked: false },
+        { text: "Right", selected: false },
         {
           text: "Wrong",
-          checked: true,
+          selected: true,
           correct: false,
           explanation: "This choice does not apply",
         },
@@ -386,30 +386,33 @@ suite("Learning notebook quiz activities", () => {
     });
   });
 
-  test("quiz help distinguishes a partial select-all answer without exposing the missing choice", () => {
+  test("quiz help preserves full text without exposing the missing select-all answer", () => {
+    const prompt = "q".repeat(1500);
+    const choiceText = "c".repeat(750);
+    const explanation = "e".repeat(1000);
     const question = {
       ...quiz,
       multiSelect: true,
-      prompt: "q".repeat(1500),
+      prompt,
       options: [
-        { ...quiz.options[0], explanation: "e".repeat(1000) },
+        { ...quiz.options[0], text: choiceText, explanation },
         quiz.options[1],
         { id: "another", text: "Another", correct: true },
       ],
     };
     const context = quizHelpContext(question, ["right"]);
-    assert.lengthOf(context.question, 1000);
+    assert.equal(context.question, prompt);
     assert.isTrue(context.multiSelect);
     assert.isFalse(context.correct);
     assert.deepEqual(context.choices, [
       {
-        text: "Right",
-        checked: true,
+        text: choiceText,
+        selected: true,
         correct: true,
-        explanation: "e".repeat(500),
+        explanation,
       },
-      { text: "Wrong", checked: false },
-      { text: "Another", checked: false },
+      { text: "Wrong", selected: false },
+      { text: "Another", selected: false },
     ]);
   });
 
