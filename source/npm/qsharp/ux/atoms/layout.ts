@@ -147,13 +147,17 @@ function parseMove(
   return undefined;
 }
 
-function parseGate(
+/** @internal Exported for unit testing. */
+export function parseGate(
   op: string,
 ): { gate: string; qubits: number[]; arg?: string } | undefined {
-  const match = op.match(/(\w+)\s*(\(.*\))? ([\d,\s]+)/);
+  const match = op.trim().match(/^(\w+)(?:\s*(\([^)]*\)))?\s+(\d[\d,\s]*)$/);
   if (match) {
     const gate = match[1];
-    const qubits = match[3].split(",").map((s) => parseInt(s.trim()));
+    const qubits = match[3]
+      .split(",")
+      .map((s) => parseInt(s.trim(), 10))
+      .filter((n) => !Number.isNaN(n));
     const arg = match[2]
       ? match[2].substring(1, match[2].length - 2)
       : undefined;
