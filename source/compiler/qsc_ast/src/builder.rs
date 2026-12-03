@@ -665,7 +665,7 @@ pub fn build_call_with_params(
         span: name_span,
         ..Default::default()
     };
-    let call = ExprKind::Call(Box::new(path_expr), Box::new(build_tuple_expr(operands)));
+    let call = ExprKind::Call(Box::new(path_expr), Box::new(build_call_args_expr(operands)));
 
     Expr {
         id: NodeId::default(),
