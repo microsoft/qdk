@@ -158,11 +158,15 @@ function interceptConsoleWithStackMapping() {
    * @param {string} lineStr
    */
   function parseStackTraceLine(lineStr) {
-    const header = /^(\s*)at\s+/.exec(lineStr);
+    // Capture leading indentation (`ws`) and the frame body (`rest`) after `at `:
+    //   1. `(\s*)`: leading indentation before `at`
+    //   2. `(\S.*)` with `/s`: non-whitespace start + remainder of line (including any `\r`),
+    //      keeping group 2 disjoint from `\s+` so `split("\n")` lines with `\r` cannot backtrack.
+    // Example: `"  at fn (/a.js:1:2)"` -> `ws = "  "`, `rest = "fn (/a.js:1:2)"`.
+    const header = /^(\s*)at\s+(\S.*)$/s.exec(lineStr);
     if (!header) return undefined;
 
-    const ws = header[1];
-    let rest = lineStr.slice(header[0].length);
+    let [, ws, rest] = header;
     const hasParen = rest.endsWith(")");
     if (hasParen) rest = rest.slice(0, -1);
 
