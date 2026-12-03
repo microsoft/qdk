@@ -160,12 +160,20 @@ Start the call with a plain quoted quiz ID. Write the arguments directly as
 literal values, not variables or function calls, so the saved definition can
 be read without executing the cell.
 
-In `_unit.py`, import `quiz_for_notebook` from `_learning_output` and set
-`_notebook` to the absolute path of the author notebook. Bind `quiz` once per unit:
+In `_unit.py`, set `_notebook` to the absolute path of the author notebook and
+bind both `quiz` and `validate_quizzes` once per unit:
 
 ```python
+from functools import partial
+from _learning_output import quiz_for_notebook, validate_quizzes as _validate_quizzes
+
 quiz = quiz_for_notebook(_notebook)
+validate_quizzes = partial(_validate_quizzes, _notebook)
 ```
+
+See the chemistry course's
+[`_unit.py`](resources/qdk-learning/courses/chemistry-qpe/01-energy-and-accuracy/_unit.py)
+for the complete setup, including how to find `_notebook`.
 
 Learner workbooks keep the saved output and a call such as `quiz("grid-spacing")`.
 The binding tells that call where to read the quiz definition on rerun. It does
