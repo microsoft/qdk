@@ -103,13 +103,6 @@ export type RendererToExtensionMessage =
 /** The shape every ID crossing the bridge must have. */
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-/**
- * Caps how many choices an answer can carry, and so how many
- * options a question may have — the emitter refuses more, so the limit lands on
- * the author. Keep in step with `_MAX_OPTIONS` in `_learning_output.py`.
- */
-const MAX_OPTION_IDS = 8;
-
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === "object" &&
@@ -211,11 +204,7 @@ export function isLearningId(value: unknown): value is string {
 }
 
 export function isQuizOptionIds(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= MAX_OPTION_IDS &&
-    value.every(isLearningId)
-  );
+  return Array.isArray(value) && value.every(isLearningId);
 }
 
 export function isCorrectQuizAnswer(

@@ -376,14 +376,13 @@ function setOptionState(view: OptionView, state: OptionState): void {
     state === "correct" ? "Correct choice" : "Incorrect choice";
 }
 
-/**
- * A, B, C… for the option badges.
- *
- * Wraps back to A past 26 rather than carrying into AA: a question with that
- * many options is an authoring problem, not a labelling one.
- */
+/** A, B, ..., Z, AA, AB, ... for the option badges. */
 function optionLetter(index: number): string {
-  return String.fromCharCode(65 + (index % 26));
+  let label = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    label = String.fromCharCode(65 + ((n - 1) % 26)) + label;
+  }
+  return label;
 }
 
 function appendActionUnavailableNote(parent: HTMLElement): void {

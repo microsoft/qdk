@@ -44,9 +44,6 @@ _QUIZ_HEADER = re.compile(
     rf"""^{_QUIZ_TRIVIA}quiz[ \t]*\({_QUIZ_TRIVIA}(["'])([^"'\\\r\n]*)\1{_QUIZ_TRIVIA},"""
 )
 
-# The VS Code extension host limits the number of IDs in a quiz message
-# (MAX_OPTION_IDS in source/vscode/src/notebookRenderer/schema.ts in microsoft/qdk).
-_MAX_OPTIONS = 8
 _QuizOption = tuple[str, str, bool, str | None]
 
 _CARD_STYLE = (
@@ -474,11 +471,6 @@ def _normalize_options(
     """
     if len(options) < 2:
         raise ValueError("multiple_choice requires at least two options")
-    if len(options) > _MAX_OPTIONS:
-        raise ValueError(
-            f"multiple_choice takes at most {_MAX_OPTIONS} options; "
-            f"got {len(options)}"
-        )
 
     normalized: list[dict[str, Any]] = []
     seen_ids: set[str] = set()

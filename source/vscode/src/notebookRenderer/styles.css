@@ -166,7 +166,6 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 1.75em;
   min-width: 1.75em;
   height: 1.75em;
   border: 1px solid var(--qdk-l-border);

@@ -19,6 +19,7 @@ const { outputFiles } = await build({
   write: false,
 });
 const {
+  canRestoreQuizAnswer,
   MIME_TYPE,
   RENDERER_ID,
   isCorrectQuizAnswer,
@@ -44,7 +45,7 @@ test("the renderer parses single-select and select-all output emitted by Python"
       id: maxLengthId,
       prompt: "Pick all the even numbers",
       multiSelect: true,
-      options: Array.from({ length: 8 }, (_, i) => [
+      options: Array.from({ length: 18 }, (_, i) => [
         `option-${i}`,
         String(i),
         i % 2 === 0,
@@ -56,11 +57,6 @@ test("the renderer parses single-select and select-all output emitted by Python"
   const invalidCases = [
     { ...cases[0], id: `${maxLengthId}0` },
     { ...cases[0], id: "Pick-one" },
-    {
-      ...cases[1],
-      id: "too-many-options",
-      options: [...cases[1].options, ["nine", "9", false, null]],
-    },
   ];
 
   const results = JSON.parse(
@@ -127,18 +123,24 @@ print(json.dumps(results))
       })),
     );
 
+    const correctIds = options
+      .filter((option) => option[2])
+      .map((option) => option[0]);
     const message = {
       type: "qdk-learning/quiz-answered",
       rendererId: RENDERER_ID,
       quizId: quiz.payloadId,
-      optionIds: quiz.options.map((option) => option.id),
+      optionIds: correctIds,
     };
     assert.ok(isRendererToExtensionMessage(message));
-    const correctIds = options
-      .filter((option) => option[2])
-      .map((option) => option[0]);
+    assert.ok(canRestoreQuizAnswer(quiz, correctIds));
     assert.ok(isCorrectQuizAnswer(quiz.options, correctIds));
-    assert.ok(!isCorrectQuizAnswer(quiz.options, message.optionIds));
+    assert.ok(
+      !isCorrectQuizAnswer(
+        quiz.options,
+        quiz.options.map((option) => option.id),
+      ),
+    );
   }
 
   for (const { id, options } of invalidCases) {
