@@ -134,15 +134,15 @@ fn repeat_with_classically_controlled_gate() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         X(qs[1]);
                     };
                     let r_1 = M(qs[0]);
-                    if r_1 == One {
+                    if not IsLossResult(r_1) and r_1 == One {
                         X(qs[1]);
                     };
                     let r_2 = M(qs[0]);
-                    if r_2 == One {
+                    if not IsLossResult(r_2) and r_2 == One {
                         X(qs[1]);
                     };
                     [r_0, r_1, r_2]
@@ -173,7 +173,7 @@ fn repeat_with_classically_controlled_gate_after_loop() {
                     let r_0 = M(qs[0]);
                     H(qs[0]);
                     let r_1 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         X(qs[0]);
                     };
                     [r_0, r_1]
@@ -258,9 +258,11 @@ fn select_inside_repeat() {
                     while true {
                         set r_0 = M(qs[0]);
                         let loss_0 = IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_0 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -268,9 +270,11 @@ fn select_inside_repeat() {
                     while true {
                         set r_1 = M(qs[0]);
                         let loss_1 = IsLossResult(r_1);
+                        if loss_1 {
+                            continue;
+                        };
                         let parity_1 = r_1 == One;
-                        let restart_1 = loss_1 or parity_1;
-                        if restart_1 {
+                        if parity_1 {
                             continue;
                         };
                         break;
@@ -306,9 +310,11 @@ fn repeat_inside_select() {
                         set r_1 = M(qs[0]);
                         set r_2 = M(qs[0]);
                         let loss_0 = IsLossResult(r_2);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_2 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;

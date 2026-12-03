@@ -25,9 +25,11 @@ fn simple_select_block() {
                     while true {
                         set r_0 = M(qs[0]);
                         let loss_0 = IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_0 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -59,9 +61,11 @@ fn require_with_negated_record_yields_expected_qsharp() {
                         set r_0 = M(qs[0]);
                         set r_1 = M(qs[1]);
                         let loss_0 = IsLossResult(r_1) or IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = (r_1 == Zero) != (r_0 == One);
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -103,9 +107,11 @@ fn long_select_block() {
                         set r_1 = M(qs[1]);
                         set r_2 = M(qs[2]);
                         let loss_0 = IsLossResult(r_2) or IsLossResult(r_1) or IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = (r_2 == One) != (r_1 == One) != (r_0 == One);
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -138,16 +144,20 @@ fn multiple_requires_in_block() {
                     while true {
                         set r_0 = M(qs[0]);
                         let loss_0 = IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_0 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         set r_1 = M(qs[1]);
                         let loss_1 = IsLossResult(r_1) or IsLossResult(r_0);
+                        if loss_1 {
+                            continue;
+                        };
                         let parity_1 = (r_1 == One) != (r_0 == One);
-                        let restart_1 = loss_1 or parity_1;
-                        if restart_1 {
+                        if parity_1 {
                             continue;
                         };
                         break;
@@ -186,9 +196,11 @@ fn multiple_targets_in_require() {
                         set r_2 = M(qs[2]);
                         set r_3 = M(qs[3]);
                         let loss_0 = IsLossResult(r_3) or IsLossResult(r_2) or IsLossResult(r_1) or IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = (r_3 == One) != (r_2 == One) != (r_1 == One) != (r_0 == One);
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -268,18 +280,22 @@ fn nested_select_blocks() {
                         while true {
                             set r_0 = M(qs[0]);
                             let loss_0 = IsLossResult(r_0);
+                            if loss_0 {
+                                continue;
+                            };
                             let parity_0 = r_0 == One;
-                            let restart_0 = loss_0 or parity_0;
-                            if restart_0 {
+                            if parity_0 {
                                 continue;
                             };
                             break;
                         }
                         set r_1 = M(qs[1]);
                         let loss_1 = IsLossResult(r_1);
+                        if loss_1 {
+                            continue;
+                        };
                         let parity_1 = r_1 == One;
-                        let restart_1 = loss_1 or parity_1;
-                        if restart_1 {
+                        if parity_1 {
                             continue;
                         };
                         break;
@@ -321,27 +337,33 @@ fn deeply_nested_select_blocks() {
                             while true {
                                 set r_0 = M(qs[0]);
                                 let loss_0 = IsLossResult(r_0);
+                                if loss_0 {
+                                    continue;
+                                };
                                 let parity_0 = r_0 == One;
-                                let restart_0 = loss_0 or parity_0;
-                                if restart_0 {
+                                if parity_0 {
                                     continue;
                                 };
                                 break;
                             }
                             set r_1 = M(qs[1]);
                             let loss_1 = IsLossResult(r_1);
+                            if loss_1 {
+                                continue;
+                            };
                             let parity_1 = r_1 == One;
-                            let restart_1 = loss_1 or parity_1;
-                            if restart_1 {
+                            if parity_1 {
                                 continue;
                             };
                             break;
                         }
                         set r_2 = M(qs[2]);
                         let loss_2 = IsLossResult(r_2);
+                        if loss_2 {
+                            continue;
+                        };
                         let parity_2 = r_2 == One;
-                        let restart_2 = loss_2 or parity_2;
-                        if restart_2 {
+                        if parity_2 {
                             continue;
                         };
                         break;
@@ -373,9 +395,11 @@ fn outer_select_reaches_into_inner_select() {
                     while true {
                         set r_0 = M(qs[0]);
                         let loss_0 = IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_0 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -409,9 +433,11 @@ fn outer_select_reaches_into_deeply_nested_inner_select() {
                     while true {
                         set r_0 = M(qs[0]);
                         let loss_0 = IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_0 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -446,9 +472,11 @@ fn sibling_select_blocks() {
                     while true {
                         set r_0 = M(qs[0]);
                         let loss_0 = IsLossResult(r_0);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_0 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -456,9 +484,11 @@ fn sibling_select_blocks() {
                     while true {
                         set r_1 = M(qs[1]);
                         let loss_1 = IsLossResult(r_1);
+                        if loss_1 {
+                            continue;
+                        };
                         let parity_1 = r_1 == One;
-                        let restart_1 = loss_1 or parity_1;
-                        if restart_1 {
+                        if parity_1 {
                             continue;
                         };
                         break;
@@ -599,9 +629,11 @@ fn require_and_notleaked_in_block() {
                         set r_0 = M(qs[0]);
                         set r_1 = M(qs[1]);
                         let loss_0 = IsLossResult(r_1);
+                        if loss_0 {
+                            continue;
+                        };
                         let parity_0 = r_1 == One;
-                        let restart_0 = loss_0 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         let loss_1 = IsLossResult(r_0);
@@ -646,9 +678,11 @@ fn require_and_notleaked_with_multiple_targets() {
                             continue;
                         };
                         let loss_1 = IsLossResult(r_2) or IsLossResult(r_1) or IsLossResult(r_0);
+                        if loss_1 {
+                            continue;
+                        };
                         let parity_0 = (r_2 == One) != (r_1 == One) != (r_0 == One);
-                        let restart_0 = loss_1 or parity_0;
-                        if restart_0 {
+                        if parity_0 {
                             continue;
                         };
                         break;
@@ -672,25 +706,27 @@ fn records_after_restartable_select_are_not_hoisted() {
     check(
         source,
         &expect![[r#"
-        namespace Stim {
-            @EntryPoint()
-            operation Main() : Result[] {
-                use qs = Qubit[3];
-                mutable r_1 = Zero;
-                let r_0 = M(qs[0]);
-                while true {
-                    set r_1 = M(qs[1]);
-                    let loss_0 = IsLossResult(r_1);
-                    let parity_0 = r_1 == One;
-                    let restart_0 = loss_0 or parity_0;
-                    if restart_0 {
-                        continue;
-                    };
-                    break;
+            namespace Stim {
+                @EntryPoint()
+                operation Main() : Result[] {
+                    use qs = Qubit[3];
+                    mutable r_1 = Zero;
+                    let r_0 = M(qs[0]);
+                    while true {
+                        set r_1 = M(qs[1]);
+                        let loss_0 = IsLossResult(r_1);
+                        if loss_0 {
+                            continue;
+                        };
+                        let parity_0 = r_1 == One;
+                        if parity_0 {
+                            continue;
+                        };
+                        break;
+                    }
+                    let r_2 = M(qs[2]);
+                    [r_0, r_1, r_2]
                 }
-                let r_2 = M(qs[2]);
-                [r_0, r_1, r_2]
-            }
-        }"#]],
+            }"#]],
     );
 }

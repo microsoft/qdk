@@ -10,20 +10,20 @@ use qdk_simulators::noise_config::{
 };
 use qsc::ast;
 use qsc::ast::builder::{
-    build_binary_expr, build_block, build_break_stmt, build_expr_array_expr,
-    build_if_expr_then_block, build_lit_bool_expr, build_lit_double_expr, build_local_decl,
-    build_path_ident_expr, build_stmt_semi_from_expr, build_top_level_ns_with_items,
-    build_while_stmt, managed_qubit_alloc_array, wrap_expr_in_parens,
+    build_block, build_break_stmt, build_expr_array_expr, build_if_expr_then_block,
+    build_lit_bool_expr, build_lit_double_expr, build_local_decl, build_path_ident_expr,
+    build_stmt_semi_from_expr, build_top_level_ns_with_items, build_while_stmt,
+    managed_qubit_alloc_array, wrap_expr_in_parens,
 };
 use qsc_data_structures::span::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
 use thiserror::Error;
 
 use crate::ast_builder::{
-    build_any_loss_expr, build_continue_if_stmt, build_controlled_qsharp_op_call_stmt,
-    build_intrinsic_call_expr, build_intrinsic_call_stmt, build_intrinsic_decl, build_main,
-    build_qsharp_op_call_expr, build_qubit_expr, build_record_assign_stmt,
-    build_record_equals_expr, build_record_expr, build_record_let_stmt,
+    build_any_loss_expr, build_classical_control_condition_expr, build_continue_if_stmt,
+    build_controlled_qsharp_op_call_stmt, build_intrinsic_call_expr, build_intrinsic_call_stmt,
+    build_intrinsic_decl, build_main, build_qsharp_op_call_expr, build_qubit_expr,
+    build_record_assign_stmt, build_record_equals_expr, build_record_expr, build_record_let_stmt,
     build_record_mutable_decl_stmt, build_records_return_stmt, build_within_apply_expr,
     build_within_apply_stmts, fold_exprs_with_op,
 };
@@ -1220,14 +1220,12 @@ impl<'noise> Compiler<'noise> {
 
         let (loss, loss_stmt) = self.bind_local("loss", loss_expr, span);
         let (parity, parity_stmt) = self.bind_local("parity", parity_expr, span);
-        let restart_expr = build_binary_expr(false, ast::BinOp::OrL, loss, parity, span);
-        let (restart, restart_stmt) = self.bind_local("restart", restart_expr, span);
 
         vec![
             loss_stmt,
+            build_continue_if_stmt(loss, span),
             parity_stmt,
-            restart_stmt,
-            build_continue_if_stmt(restart, span),
+            build_continue_if_stmt(parity, span),
         ]
     }
 
@@ -1454,7 +1452,7 @@ impl<'noise> Compiler<'noise> {
         build_controlled_qsharp_op_call_stmt(op, controls, target, span)
     }
 
-    /// `if r_k == One { {pauli}(qs[a]); }`
+    /// `if not IsLossResult(r_k) and r_k == One { {pauli}(qs[a]); }`
     fn conditional_pauli_stmt(
         &mut self,
         pauli: Pauli,
@@ -1467,7 +1465,7 @@ impl<'noise> Compiler<'noise> {
             Y => QSharpOp::Y,
             Z => QSharpOp::Z,
         };
-        let condition = build_record_equals_expr(result_id, ast::Result::One, span);
+        let condition = build_classical_control_condition_expr(result_id, span);
         let then_block = build_block(vec![self.op_call_stmt(op, &[target], span)], span);
         build_stmt_semi_from_expr(build_if_expr_then_block(condition, then_block, span))
     }

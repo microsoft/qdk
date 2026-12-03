@@ -19,7 +19,7 @@ fn cx_with_rec_control_yields_expected_qsharp() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         X(qs[1]);
                     };
                     [r_0]
@@ -44,7 +44,7 @@ fn cx_with_older_rec_control_yields_expected_qsharp() {
                     use qs = Qubit[3];
                     let r_0 = M(qs[0]);
                     let r_1 = M(qs[1]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         X(qs[2]);
                     };
                     [r_0, r_1]
@@ -67,7 +67,7 @@ fn cy_with_rec_control_yields_expected_qsharp() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         Y(qs[1]);
                     };
                     [r_0]
@@ -90,7 +90,7 @@ fn cz_with_rec_on_first_target_yields_expected_qsharp() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         Z(qs[1]);
                     };
                     [r_0]
@@ -113,7 +113,7 @@ fn cz_with_rec_on_second_target_yields_expected_qsharp() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         Z(qs[1]);
                     };
                     [r_0]
@@ -136,7 +136,7 @@ fn xcz_with_rec_on_second_target_yields_expected_qsharp() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         X(qs[1]);
                     };
                     [r_0]
@@ -159,7 +159,7 @@ fn ycz_with_rec_on_second_target_yields_expected_qsharp() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         Y(qs[1]);
                     };
                     [r_0]
@@ -184,7 +184,7 @@ fn cx_with_rec_control_crossing_select_boundary() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         X(qs[1]);
                     };
                     [r_0]
@@ -209,7 +209,7 @@ fn top_level_classical_control_reaches_into_select() {
                 operation Main() : Result[] {
                     use qs = Qubit[2];
                     let r_0 = M(qs[0]);
-                    if r_0 == One {
+                    if not IsLossResult(r_0) and r_0 == One {
                         X(qs[1]);
                     };
                     [r_0]

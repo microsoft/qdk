@@ -157,17 +157,27 @@ pub(crate) fn build_record_equals_expr(
     )
 }
 
+/// `not IsLossResult(r_k) and r_k == One`, the condition for a classically controlled Pauli.
+pub(crate) fn build_classical_control_condition_expr(result_id: ResultId, span: Span) -> ast::Expr {
+    let not_lost = build_unary_op_expr(ast::UnOp::NotL, build_is_loss_expr(result_id, span), span);
+    let is_one = build_record_equals_expr(result_id, ast::Result::One, span);
+    build_binary_expr(false, ast::BinOp::AndL, not_lost, is_one, span)
+}
+
+/// `IsLossResult(r_k)`
+fn build_is_loss_expr(result_id: ResultId, span: Span) -> ast::Expr {
+    build_qsharp_op_call_expr(
+        QSharpOp::IsLossResult,
+        vec![build_record_expr(result_id, span)],
+        span,
+    )
+}
+
 /// `IsLossResult(r_a) or IsLossResult(r_b) or …`
 pub(crate) fn build_any_loss_expr(result_ids: &[ResultId], span: Span) -> ast::Expr {
     let losses = result_ids
         .iter()
-        .map(|&result_id| {
-            build_qsharp_op_call_expr(
-                QSharpOp::IsLossResult,
-                vec![build_record_expr(result_id, span)],
-                span,
-            )
-        })
+        .map(|&result_id| build_is_loss_expr(result_id, span))
         .collect();
     fold_exprs_with_op(ast::BinOp::OrL, losses, span)
 }
