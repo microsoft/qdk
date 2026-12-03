@@ -1,0 +1,4 @@
+hypothesis
+pyqir>=0.12.8,<0.13
+pytest
+z3-solver
