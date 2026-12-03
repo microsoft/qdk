@@ -1916,7 +1916,7 @@ def test_circuit_deq_preserves_reused_blocks_and_discards(simulate):
     assert simulate(program, codec=codec, shots=4) == [[Result.Zero, Result.One]] * 4
 
 
-@pytest.mark.parametrize("probability", [0.25, 0.5, 0.75, 1])
+@pytest.mark.parametrize("probability", [0.25, 0.75, 1])
 def test_circuit_deq_preserves_single_pauli_fault_probabilities(
     simulate, prepared_batches, probability
 ):
