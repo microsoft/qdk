@@ -57,7 +57,9 @@ const formatRegisters = (
           // If this is a measurement gate, there is a vertical line going down from the gate to the
           // wire
           const verticalY =
-            gate.type === GateType.Measure ? gate.controlsY[0] : undefined;
+            gate.type === GateType.Measure
+              ? Math.max(...gate.controlsY)
+              : undefined;
 
           classicalRegs.push(_classicalRegister(gate.x, endX, y, verticalY));
         }
