@@ -8,7 +8,9 @@ Part 1 uses Z3 to prove the layout and routing rules for every device size
 tests that compare the production scheduler, the virtual-gate decomposition,
 and QIR tracing against small declarative reference models, and (when the npm
 package has been built) feeds the scheduler's output through the TypeScript
-widget to check the two halves agree end to end.
+widget to check the two halves agree end to end. Example counts follow the
+suite's ``HYPOTHESIS_PROFILE`` setting (``fast`` by default; ``thorough`` for
+1,000-example sweeps).
 
 The reference geometry below restates the constants and routing rules of
 `source/npm/qsharp/ux/majorana/layout.ts` and `operations.ts`; the
@@ -17,7 +19,6 @@ cross-language tests check that the TypeScript code matches it exactly.
 
 import importlib
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -63,12 +64,17 @@ majorana = _load_majorana()
 from pyqir import Context, Module, Opcode
 
 SEED = 20261203
-HYPOTHESIS = settings(
-    deadline=None,
-    database=None,
-    print_blob=True,
-    suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
-)
+_COMMON_SETTINGS = {
+    "deadline": None,
+    "database": None,
+    "print_blob": True,
+    "suppress_health_check": [HealthCheck.too_slow, HealthCheck.data_too_large],
+}
+
+
+def _profile_examples() -> int:
+    return settings().max_examples
+
 
 # ---------------------------------------------------------------------------
 # Reference geometry (layout.ts MAJORANA_GEOMETRY and operations.ts routing).
@@ -384,11 +390,6 @@ def loop_points(name, r, c):
     return [(x + center_x(c), y + center_y(r)) for x, y in LOOPS[name]]
 
 
-def loop_segments(name, r, c):
-    points = loop_points(name, r, c)
-    return list(zip(points, points[1:]))
-
-
 def reference_layout(rows, cols):
     """Every element of a rows x cols layout, keyed like layout.ts."""
     obstacles = []
@@ -622,22 +623,25 @@ def test_z3_qubits_view_contains_every_element():
 
 
 def _touch(first, second):
-    (a0, a1), (b0, b1) = first, second
-
-    def lo_hi(p, q, i):
-        return (z3.If(p[i] < q[i], p[i], q[i]), z3.If(p[i] < q[i], q[i], p[i]))
-
-    (ax0, ax1), (ay0, ay1) = lo_hi(a0, a1, 0), lo_hi(a0, a1, 1)
-    (bx0, bx1), (by0, by1) = lo_hi(b0, b1, 0), lo_hi(b0, b1, 1)
+    (ax0, ay0, ax1, ay1), (bx0, by0, bx1, by1) = first, second
     return z3.And(ax0 <= bx1, bx0 <= ax1, ay0 <= by1, by0 <= ay1)
+
+
+def _loop_boxes(name, row, col):
+    cx, cy = center_x(col), center_y(row)
+    pts = LOOPS[name]
+    return [
+        (cx + min(x0, x1), cy + min(y0, y1), cx + max(x0, x1), cy + max(y0, y1))
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:])
+    ]
 
 
 def _loops_touch(first, second):
     return z3.Or(
         *[
             _touch(s, t)
-            for s in loop_segments(first, r, c)
-            for t in loop_segments(second, r2, c2)
+            for s in _loop_boxes(first, r, c)
+            for t in _loop_boxes(second, r2, c2)
         ]
     )
 
@@ -885,9 +889,10 @@ def native_traces(draw, max_events=24):
 
 
 @seed(SEED)
-@settings(HYPOTHESIS, max_examples=600)
+@settings(**_COMMON_SETTINGS)
 @given(native_traces())
 @example(((3, 1), [("M", [2]), ("M", [1])]))
+@example(((3, 1), [("M", [0]), ("My", [1]), ("M", [1])]))
 @example(((1, 3), [("M", [0]), ("My", [1]), ("T", [2]), ("Mxx", [0, 1])]))
 @example(((1, 1), [("T", [0]), ("T", [0])]))
 def test_schedule_tetrons_matches_reference(case):
@@ -902,7 +907,7 @@ def test_reference_scheduler_branches_are_reachable():
     branches = Counter()
 
     @seed(SEED)
-    @settings(HYPOTHESIS, max_examples=600)
+    @settings(**_COMMON_SETTINGS, max_examples=max(_profile_examples(), 200))
     @given(native_traces())
     def run(case):
         reference_schedule(*case, branches)
@@ -1039,7 +1044,7 @@ def virtual_traces(draw, max_gates=8):
 
 
 @seed(SEED)
-@settings(HYPOTHESIS, max_examples=400)
+@settings(**_COMMON_SETTINGS)
 @given(virtual_traces())
 @example(((4, 3), [("CZ", [0, 3])]))
 @example(((4, 2), [("CX", [2, 0])]))
@@ -1222,8 +1227,14 @@ def reference_return_dominators(successors):
 
 
 @seed(SEED)
-@settings(HYPOTHESIS, max_examples=500)
+@settings(**_COMMON_SETTINGS)
 @given(acyclic_cfgs())
+@example(
+    (
+        {0: [1, 2], 1: [3], 2: [3], 3: [4, 5], 4: [6], 5: [6], 6: []},
+        [0, 6, 4, 5, 3, 1, 2],
+    )
+)
 def test_dom_builder_matches_reference_dominators(cfg):
     successors, order = cfg
     blocks = {i: _Block(f"block_{i}") for i in successors}
@@ -1339,7 +1350,7 @@ def _check_rendered(layout, steps, response):
 
 
 @seed(SEED)
-@settings(HYPOTHESIS, max_examples=12)
+@settings(**_COMMON_SETTINGS, max_examples=max(2, _profile_examples() // 25))
 @given(
     st.lists(native_traces(), min_size=1, max_size=40),
     st.lists(virtual_traces(), min_size=1, max_size=20),
