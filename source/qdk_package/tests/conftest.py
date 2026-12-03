@@ -7,10 +7,12 @@
 # does not contain the compiled extension module.
 
 import pytest
-from qdk import Context
 
 
 @pytest.fixture(scope="session")
-def context() -> Context:
+def context():
     """Shared qdk.Context object to be reused accross tests."""
+    # Imported here so pure-Python tests can run without the native build.
+    from qdk import Context
+
     return Context()

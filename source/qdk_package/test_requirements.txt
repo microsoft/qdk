@@ -8,4 +8,5 @@ pandas>=2.1
 # not listed here: those distributions are not on PyPI yet, and tests/ec_tests
 # skips itself when they are missing.
 hypothesis
+z3-solver
 multiset
