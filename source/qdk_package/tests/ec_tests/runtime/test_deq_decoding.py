@@ -1916,16 +1916,26 @@ def test_circuit_deq_preserves_reused_blocks_and_discards(simulate):
     assert simulate(program, codec=codec, shots=4) == [[Result.Zero, Result.One]] * 4
 
 
-@pytest.mark.parametrize("probability", [0.25, 0.75, 1])
+@pytest.mark.parametrize("probability", [0.25, 0.5, 0.75, 1])
 def test_circuit_deq_preserves_single_pauli_fault_probabilities(
     simulate, prepared_batches, probability
 ):
+    from deq.runtime import Runtime
+
     noise = NoiseConfig()
     noise.x.x = probability
     program = compile_qasm(
         'include "stdgates.inc"; qubit data; x data; bit r = measure data;'
     )
-    simulate(program, noise=noise)
+    # Tesseract decodes every prior here. Relay-BP cannot converge when all
+    # priors are 1/2, and MWPF rejects priors above 1/2.
+    simulate(
+        program,
+        noise=noise,
+        runtime_factory=lambda seed: Runtime(
+            decoder="tesseract", coordinator="monolithic", controller="jit"
+        ),
+    )
     (batch,) = prepared_batches
     assert [
         error.base.probability
