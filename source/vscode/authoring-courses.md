@@ -65,9 +65,6 @@ Exercises are one of the main value-adds of the QDK Learning courses.
 You can tag individual code cells as exercises and associate hints, solutions, and explanations with them.
 Each exercise also has associated validation logic to tell a learner whether their solution is correct.
 Progress reflects learner code cells, not just the cells tagged as exercises.
-Each quiz cell contains one question and is one activity, complete after a
-correct checked answer. Running its cell alone does not grant completion.
-Cells tagged `quiz-check` are not progress activities.
 
 An exercise code cell is preceded by a markdown cell giving the name of the exercise (as a header) and a brief description of what's to be accomplished.
 The exercise code cell itself is tagged `exercise` using the `Add Cell Tag` functionality in VS Code (or by editing the JSON directly).
@@ -124,65 +121,50 @@ Once the cell runs successfully, the exercise will be considered to be complete.
 
 ## Quizzes
 
-A quiz is a multiple-choice question the learner answers in the cell output.
-Write one `quiz(...)` call in a code cell tagged `quiz`.
-Run that cell in the author notebook to preview the question.
-Import `quiz` in the setup cell:
+Write quizzes in the author notebook. Learners answer them in their workbook.
+For a new unit, bind `quiz` and `validate_quizzes` to the author notebook in
+`_unit.py`:
 
 ```python
-from _unit import quiz
-```
-
-In the quiz cell:
-
-```python
-quiz(
-    "grid-spacing",
-    prompt="Which control changes the energy-grid spacing?",
-    options=[
-        ("bits", "The number of phase bits", True, "It sets how finely the interval is discretized."),
-        ("shots", "The number of shots per bit", False, None),
-    ],
-)
-```
-
-Each choice is `(id, text, correct, explanation)`. Set `correct` to `True` or
-`False`. Use `explanation` to say why that choice is right or wrong. The quiz
-shows it next to the choice when the learner selects it and clicks **Check
-answer**. Use `None` to omit the explanation; the choice is still graded.
-
-Quiz IDs must be unique within the notebook and choice IDs within the quiz.
-
-Use `multi_select=True` for "Select all that apply". Choices are shuffled in a
-repeatable order by default; use `shuffle=False` to keep the written order.
-
-Start the call with a plain quoted quiz ID. Write the arguments directly as
-literal values, not variables or function calls, so the saved definition can
-be read without executing the cell.
-
-In `_unit.py`, set `_notebook` to the absolute path of the author notebook and
-bind both `quiz` and `validate_quizzes` once per unit:
-
-```python
-from functools import partial
-from _learning_output import quiz_for_notebook, validate_quizzes as _validate_quizzes
-
+_notebook = find_author_notebook(Path(__file__).resolve().parent)
 quiz = quiz_for_notebook(_notebook)
 validate_quizzes = partial(_validate_quizzes, _notebook)
 ```
 
 See the chemistry course's
-[`_unit.py`](resources/qdk-learning/courses/chemistry-qpe/01-energy-and-accuracy/_unit.py)
-for the complete setup, including how to find `_notebook`.
+[`_unit.py`](./resources/qdk-learning/courses/chemistry-qpe/01-energy-and-accuracy/_unit.py)
+for the imports and complete setup.
 
-Learner workbooks keep the saved output and a call such as `quiz("grid-spacing")`.
-The binding tells that call where to read the quiz definition on rerun. It does
-not generate or save output.
+Import `quiz` from `_unit` in the notebook's setup cell. In a separate code
+cell tagged `quiz`, write one question. Here's a shortened example from
+[Energy and Accuracy](./resources/qdk-learning/courses/chemistry-qpe/01-energy-and-accuracy/energy_and_accuracy.ipynb):
 
-### Author validation
+```python
+quiz(
+    "energy-total-components",
+    prompt="Which contributions make up the fixed-geometry total energy?",
+    options=[
+        (
+            "electronic-and-nuclear",
+            "The electronic energy plus the repulsion between nuclei.",
+            True,
+            "The fixed nuclei still repel each other.",
+        ),
+        ("electronic-only", "The electronic energy alone.", False, None),
+    ],
+)
+```
 
-Before publishing a quiz notebook, save it and run a final code cell tagged
-`quiz-check`:
+The first argument is a plain quoted quiz ID, unique within the notebook. Each
+choice is `(id, text, correct, explanation)` and has its own ID within the quiz.
+Set `correct` to `True` or `False`.
+The explanation is feedback shown after **Check answer**; use `None` to omit it.
+Write the prompt and choices directly in the call rather than using variables
+or generating them with code. Use `multi_select=True` for "Select all that apply".
+
+## Quiz Validation
+
+Add a final code cell tagged `quiz-check`:
 
 ```python
 from _unit import validate_quizzes
@@ -190,20 +172,9 @@ from _unit import validate_quizzes
 validate_quizzes()
 ```
 
-This validates the saved definitions and tags without writing outputs. The
-course tests run this cell, so don't tag it `skip-test`. Learner workbooks
-omit it.
-
-### Saved quiz outputs
-
-Before publishing, run the quiz cells and save the notebook. The chemistry
-course also has a
-[quiz-baking utility](./resources/qdk-learning/utils/chemistry-qpe/README.md#self-check-questions)
-that can refresh or check those outputs.
-
-A correct answer marks the quiz complete in the Learning progress tree.
-These quizzes are self-checks, not secure assessments: saved outputs include
-the answers.
+Run the quiz cells, save the author notebook, then run the check. Saving
+preserves the quiz cards learners see on first open. The check validates the
+saved definitions, and learner workbooks omit the `quiz-check` cell.
 
 ## Editing a published course
 

@@ -82,7 +82,7 @@ export function registerNotebookRendererMessaging(
               rendererId: RENDERER_ID,
               quizId: message.quizId,
               requestId: message.requestId,
-              optionIds: await service.getQuizAnswer(
+              optionIds: service.getQuizAnswer(
                 event.editor.notebook,
                 message.quizId,
               ),

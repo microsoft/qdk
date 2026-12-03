@@ -116,7 +116,7 @@ export class LearningTools {
     | ({
         initialized: true;
         courseSelected: boolean;
-        quiz?: Awaited<ReturnType<LearningService["getQuizHelpContext"]>>;
+        quiz?: ReturnType<LearningService["getQuizHelpContext"]>;
       } & StateSnapshot)
   > {
     if (!this.service.initialized) {
@@ -132,7 +132,7 @@ export class LearningTools {
     }
     const state = this.serializeState(true);
     const cell = this.selectedNotebookCell();
-    const quiz = cell ? await this.service.getQuizHelpContext(cell) : undefined;
+    const quiz = cell ? this.service.getQuizHelpContext(cell) : undefined;
     return {
       initialized: true,
       courseSelected: this.service.hasUserSelectedCourse(),

@@ -15,7 +15,6 @@ import {
   isRecord,
   MIME_TYPE,
   parseLearningPayload,
-  quizQuestionFingerprint,
   type MultipleChoicePayload,
 } from "../notebookRenderer/schema.js";
 import { ProgramRunStatus, runProgram } from "../run.js";
@@ -61,7 +60,6 @@ import type {
   PrimaryAction,
   ProgressFileData,
   RunResult,
-  SavedQuizAnswer,
   SolutionCheckResult,
   TelemetrySource,
   UnitProgress,
@@ -150,10 +148,6 @@ export class LearningService {
   private _jupyterEnvSubscription: vscode.Disposable | undefined;
   private _writingProgress = false;
   private _writeQueue: Promise<void> = Promise.resolve();
-  private readonly pendingQuizFingerprints = new WeakMap<
-    SavedQuizAnswer,
-    Promise<string>
-  >();
   private _initPromise: Promise<boolean> | undefined;
   /** Whether {@link _initPromise} was started with `createIfMissing`. */
   private _initCreates = false;
@@ -506,8 +500,10 @@ export class LearningService {
     }
     const ws = this.requireWorkspace();
     ws.progressData.quizAnswers ??= {};
-    const saved: SavedQuizAnswer = { quizId, optionIds: [...optionIds] };
-    ws.progressData.quizAnswers[this.completionKey(location)] = saved;
+    ws.progressData.quizAnswers[this.completionKey(location)] = {
+      quizId,
+      optionIds: [...optionIds],
+    };
     const correct = isCorrectQuizAnswer(question.options, optionIds);
     if (correct && !this.isComplete(location)) {
       this.markComplete(location);
@@ -522,25 +518,16 @@ export class LearningService {
     ) {
       ws.progressData.position = location;
     }
-    // A retry can delete this record while hashing. Fill it in without
-    // reinserting it after the await.
-    const fingerprint = quizQuestionFingerprint(question);
-    this.pendingQuizFingerprints.set(saved, fingerprint);
-    try {
-      saved.questionFingerprint = await fingerprint;
-    } finally {
-      this.pendingQuizFingerprints.delete(saved);
-    }
     await this.saveProgress();
     this._onDidChangeState.fire(this.getState());
     return correct;
   }
 
   /** Read compatible checked choices without grading again for completion. */
-  async getQuizAnswer(
+  getQuizAnswer(
     workbook: vscode.NotebookDocument,
     quizId: string,
-  ): Promise<string[] | undefined> {
+  ): string[] | undefined {
     const matched = this.resolveWorkbookQuiz(workbook, quizId);
     return matched
       ? this.readSavedQuizAnswer(matched.location, matched.question)
@@ -548,8 +535,11 @@ export class LearningService {
   }
 
   /** Get chat context for the selected learner cell, without updating progress. */
-  async getQuizHelpContext(cell: vscode.NotebookCell) {
+  getQuizHelpContext(cell: vscode.NotebookCell) {
     const workbook = cell.notebook;
+    if (workbook.isClosed) {
+      return undefined;
+    }
     const resolved = this.resolveWorkbookLocation(workbook.uri);
     const activity = resolved?.unit.activities.find(
       (entry) => entry.type === "quiz" && entry.id === cell.metadata.id,
@@ -561,8 +551,7 @@ export class LearningService {
     if (!question) {
       return undefined;
     }
-    const version = workbook.version;
-    const optionIds = await this.readSavedQuizAnswer(
+    const optionIds = this.readSavedQuizAnswer(
       {
         courseId: resolved.course.id,
         unitId: resolved.unit.id,
@@ -570,9 +559,7 @@ export class LearningService {
       },
       question,
     );
-    return optionIds && workbook.version === version && !workbook.isClosed
-      ? quizHelpContext(question, optionIds)
-      : undefined;
+    return optionIds ? quizHelpContext(question, optionIds) : undefined;
   }
 
   getWorkbookQuizCell(
@@ -582,13 +569,12 @@ export class LearningService {
     return this.resolveWorkbookQuiz(workbook, quizId)?.cell;
   }
 
-  private async readSavedQuizAnswer(
+  private readSavedQuizAnswer(
     location: ActivityLocation,
     question: MultipleChoicePayload,
-  ): Promise<string[] | undefined> {
+  ): string[] | undefined {
     const ws = this.requireWorkspace();
-    const key = this.completionKey(location);
-    const saved = ws.progressData.quizAnswers?.[key];
+    const saved = ws.progressData.quizAnswers?.[this.completionKey(location)];
     if (saved === undefined) {
       return undefined;
     }
@@ -600,16 +586,6 @@ export class LearningService {
       log.warn(
         `Learning: ignoring an incompatible saved answer for quiz "${question.payloadId}".`,
       );
-      return undefined;
-    }
-    const fingerprint =
-      saved.questionFingerprint ??
-      (await this.pendingQuizFingerprints.get(saved));
-    if (
-      fingerprint === undefined ||
-      fingerprint !== (await quizQuestionFingerprint(question)) ||
-      ws.progressData.quizAnswers?.[key] !== saved
-    ) {
       return undefined;
     }
     return [...saved.optionIds];
