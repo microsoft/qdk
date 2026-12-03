@@ -396,7 +396,7 @@ function _style_gate_text(gate: SVGTextElement) {
   // Rebuild the label from Text nodes and <tspan>s (never `innerHTML`) so markup
   // characters such as `<` and `&` always render as literal text.
   gate.textContent = "";
-  const italicAttrs = { class: "qs-mathtext" };
+  const mathTextAttrs = { class: "qs-mathtext" };
   const subscriptAttrs = { "baseline-shift": "sub", "font-size": "65%" };
   const daggerAttrs = { dx: "2", dy: "-3", style: "font-size: 0.8em;" };
 
@@ -418,7 +418,7 @@ function _style_gate_text(gate: SVGTextElement) {
     } else if (part.startsWith("_")) {
       gate.appendChild(_tspan(part.slice(1), subscriptAttrs));
     } else {
-      gate.appendChild(_tspan(part, italicAttrs));
+      gate.appendChild(_tspan(part, mathTextAttrs));
     }
   }
 
