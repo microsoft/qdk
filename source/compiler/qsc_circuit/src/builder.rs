@@ -131,6 +131,42 @@ impl Tracer for CircuitTracer {
         }
     }
 
+    fn measure_joint(
+        &mut self,
+        stack: &[Frame],
+        name: &str,
+        q0: usize,
+        q1: usize,
+        val: &val::Result,
+    ) {
+        let called_at = LogicalStack::from_evaluator_trace(stack);
+        let r = match val {
+            val::Result::Id(id) => *id,
+            val::Result::Loss | val::Result::Val(_) => {
+                let id = self.next_result_id;
+                self.next_result_id += 1;
+                id
+            }
+        };
+        // The result hangs off the lower wire. Compare wire positions, not qubit ids: they can
+        // differ once qubits are released and reused.
+        let wire_map = self.wire_map_builder.current();
+        let lower = if wire_map.qubit_wire(q1) > wire_map.qubit_wire(q0) {
+            q1
+        } else {
+            q0
+        };
+        self.wire_map_builder.link_result_to_qubit(lower, r);
+        self.circuit_builder.joint_measurement(
+            self.wire_map_builder.current(),
+            name,
+            q0,
+            q1,
+            r,
+            called_at,
+        );
+    }
+
     fn reset(&mut self, stack: &[Frame], q: usize) {
         let called_at = LogicalStack::from_evaluator_trace(stack);
         self.classical_one_qubits
@@ -1350,6 +1386,34 @@ impl OperationOrGroup {
         }))
     }
 
+    fn new_joint_measurement(
+        label: &str,
+        qubit1: QubitWire,
+        qubit2: QubitWire,
+        result: ResultWire,
+    ) -> Self {
+        Self::new_single(Operation::Measurement(Measurement {
+            gate: label.to_string(),
+            args: vec![],
+            children: vec![],
+            qubits: vec![
+                Register {
+                    qubit: qubit1.0,
+                    result: None,
+                },
+                Register {
+                    qubit: qubit2.0,
+                    result: None,
+                },
+            ],
+            results: vec![Register {
+                qubit: result.0,
+                result: Some(result.1),
+            }],
+            metadata: None,
+        }))
+    }
+
     fn new_reset(qubit: QubitWire) -> Self {
         Self::new_single(Operation::Ket(Ket {
             gate: "0".to_string(),
@@ -1753,6 +1817,16 @@ pub(crate) trait OperationReceiver {
         call_stack: LogicalStack,
     );
 
+    fn joint_measurement(
+        &mut self,
+        wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    );
+
     fn reset(&mut self, wire_map: &WireMap, qubit: usize, call_stack: LogicalStack);
 }
 
@@ -1820,6 +1894,26 @@ impl OperationReceiver for OperationListBuilder {
         if name != "M" && name != "MResetZ" {
             self.has_non_z_measurements = true;
         }
+    }
+
+    fn joint_measurement(
+        &mut self,
+        wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    ) {
+        let qubit1 = wire_map.qubit_wire(qubit1);
+        let qubit2 = wire_map.qubit_wire(qubit2);
+        let result = wire_map.result_wire(result);
+        self.push_op(
+            OperationOrGroup::new_joint_measurement(name, qubit1, qubit2, result),
+            call_stack.clone(),
+            wire_map,
+        );
+        self.has_non_z_measurements = true;
     }
 
     fn reset(&mut self, wire_map: &WireMap, qubit: usize, call_stack: LogicalStack) {

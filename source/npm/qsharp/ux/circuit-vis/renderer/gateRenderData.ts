@@ -44,6 +44,14 @@ export interface GateRenderData {
   x: number;
   /** Array of y coords of control registers. */
   controlsY: number[];
+  /** For measurements, the IDs of the measured qubits in operand order (aligned with `controlsY`). */
+  measuredQubits?: number[];
+  /**
+   * For multi-qubit measurements, the measured wires' y coords grouped into contiguous runs (see
+   * `_splitTargetsY`). Each run is drawn as one meter box; separate runs are joined by a connector.
+   * When absent, every measured wire gets its own meter box.
+   */
+  measuredQubitGroupsY?: number[][];
   /** Whether each control is inverted. */
   controlsInverted?: boolean[];
   /** Array of y coords of target registers.
