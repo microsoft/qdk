@@ -147,6 +147,7 @@ function parseMove(
   return undefined;
 }
 
+/** @internal Exported for unit testing. */
 export function parseGate(
   op: string,
 ): { gate: string; qubits: number[]; arg?: string } | undefined {
