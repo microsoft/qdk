@@ -214,7 +214,7 @@ describe("logRedaction helpers", () => {
     mod = await loadTsModule(join(azureDir, "logRedaction.ts"));
   });
 
-  test("redactAuthSession preserves metadata and redacts tokens without mutating input", () => {
+  test("redactAuthSession returns only allowlisted metadata and redacts accessToken without mutating input", () => {
     const session = {
       id: "session-123",
       accessToken: "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.super-secret-jwt",
@@ -225,18 +225,14 @@ describe("logRedaction helpers", () => {
     };
 
     const redacted = mod.redactAuthSession(session);
-    assert.equal(redacted.id, "session-123");
-    assert.deepEqual(redacted.account, {
-      id: "acct-1",
-      label: "user@contoso.com",
+    assert.deepEqual(redacted, {
+      id: "session-123",
+      account: { id: "acct-1", label: "user@contoso.com" },
+      scopes: ["https://quantum.microsoft.com/user_impersonation"],
+      accessToken: "[REDACTED]",
     });
-    assert.deepEqual(redacted.scopes, [
-      "https://quantum.microsoft.com/user_impersonation",
-    ]);
-    assert.equal(redacted.accessToken, "[REDACTED]");
-    assert.equal(redacted.idToken, "[REDACTED]");
-    assert.equal(redacted.refreshToken, "[REDACTED]");
-    // Original object must not be mutated
+    assert.equal("idToken" in redacted, false);
+    assert.equal("refreshToken" in redacted, false);
     assert.equal(
       session.accessToken,
       "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.super-secret-jwt",
@@ -245,7 +241,7 @@ describe("logRedaction helpers", () => {
     assert.equal(mod.redactAuthSession(null), null);
   });
 
-  test("redactHeaders handles tuple arrays, objects, and case-insensitive header names", () => {
+  test("redactHeaders handles tuple arrays, objects, Headers, and case-insensitive header names", () => {
     const tuples = [
       ["Content-Type", "application/json"],
       ["x-ms-useragent", "qdk/1.0"],
@@ -269,7 +265,6 @@ describe("logRedaction helpers", () => {
       ["Cookie", "[REDACTED]"],
       ["X-Proxy-To", "https://acct.blob.core.windows.net/c/b?[REDACTED]"],
     ]);
-    // Original array must not be mutated
     assert.equal(tuples[2][1], "Bearer super-secret-token");
 
     const record = {
@@ -296,90 +291,6 @@ describe("logRedaction helpers", () => {
       ["content-type", "application/json"],
       ["x-ms-quantum-api-key", "[REDACTED]"],
     ]);
-  });
-
-  test("redactWorkspace, redactWorkspaces, and redactWorkspacesJson redact apiKey and handle malformed JSON", () => {
-    const wsWithKey = {
-      id: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Quantum/Workspaces/ws-1",
-      name: "ws-1",
-      endpointUri: "https://westus.quantum.azure.com",
-      tenantId: "",
-      apiKey: "secret-api-key==",
-      providers: [],
-      jobs: [],
-    };
-    const wsEntra = {
-      id: "/subscriptions/sub-2/resourceGroups/rg-2/providers/Microsoft.Quantum/Workspaces/ws-2",
-      name: "ws-2",
-      endpointUri: "https://eastus.quantum.azure.com",
-      tenantId: "tenant-guid",
-      providers: [],
-      jobs: [],
-    };
-
-    const redacted = mod.redactWorkspaces([wsWithKey, wsEntra]);
-    assert.equal(redacted[0].name, "ws-1");
-    assert.equal(redacted[0].apiKey, "[REDACTED]");
-    assert.equal("apiKey" in redacted[1], false);
-    assert.equal(redacted[1].tenantId, "tenant-guid");
-    assert.equal(wsWithKey.apiKey, "secret-api-key==");
-
-    const jsonRedacted = mod.redactWorkspacesJson(
-      JSON.stringify([wsWithKey, wsEntra]),
-    );
-    assert.ok(!jsonRedacted.includes("secret-api-key=="));
-    assert.ok(jsonRedacted.includes("[REDACTED]"));
-    assert.ok(jsonRedacted.includes("ws-1"));
-
-    const malformed = '[{"name":"ws-1","apiKey":"leaked-raw-secret==';
-    const malformedRedacted = mod.redactWorkspacesJson(malformed);
-    assert.ok(!malformedRedacted.includes("leaked-raw-secret=="));
-    assert.ok(malformedRedacted.includes("[REDACTED"));
-
-    assert.equal(mod.redactWorkspace(undefined), undefined);
-  });
-
-  test("redactConnectionString preserves safe fields and redacts ApiKey with base64 padding, case variations, and malformed inputs", () => {
-    const valid =
-      "SubscriptionId=sub-1;ResourceGroupName=rg-1;WorkspaceName=ws-1;ApiKey=AbCdEf123456+789/0==;QuantumEndpoint=https://westus.quantum.azure.com";
-    assert.equal(
-      mod.redactConnectionString(valid),
-      "SubscriptionId=sub-1;ResourceGroupName=rg-1;WorkspaceName=ws-1;ApiKey=[REDACTED];QuantumEndpoint=https://westus.quantum.azure.com",
-    );
-
-    const lowerCaseEmbeddedEq =
-      "subscriptionid=sub-1;apikey=part1=part2==;workspacename=ws-1";
-    assert.equal(
-      mod.redactConnectionString(lowerCaseEmbeddedEq),
-      "subscriptionid=sub-1;apikey=[REDACTED];workspacename=ws-1",
-    );
-
-    const emptyApiKey = "SubscriptionId=sub-1;ApiKey=;WorkspaceName=ws-1";
-    assert.equal(
-      mod.redactConnectionString(emptyApiKey),
-      "SubscriptionId=sub-1;ApiKey=;WorkspaceName=ws-1",
-    );
-
-    const badEndpoint =
-      "SubscriptionId=sub-1;ApiKey=secret==;QuantumEndpoint=https://user:pass@evil.example/p?sig=tok";
-    const redactedBadEndpoint = mod.redactConnectionString(badEndpoint);
-    assert.ok(!redactedBadEndpoint.includes("secret=="));
-    assert.ok(!redactedBadEndpoint.includes("pass"));
-    assert.ok(!redactedBadEndpoint.includes("tok"));
-    assert.ok(redactedBadEndpoint.includes("SubscriptionId=sub-1"));
-
-    const bareSecret = "RawSecretKeyWithNoKeyValueStructure==";
-    assert.equal(mod.redactConnectionString(bareSecret), "[REDACTED]");
-
-    const unknownKey = "SubscriptionId=sub-1;CustomKey=top-secret-val";
-    assert.equal(
-      mod.redactConnectionString(unknownKey),
-      "SubscriptionId=sub-1;CustomKey=[REDACTED]",
-    );
-
-    assert.equal(mod.redactConnectionString(null), "null");
-    assert.equal(mod.redactConnectionString(undefined), "undefined");
-    assert.equal(mod.redactConnectionString(""), "");
   });
 
   test("redactUriQuery redacts query strings and credentials, including malformed URLs", () => {
@@ -415,67 +326,107 @@ describe("logRedaction helpers", () => {
     assert.equal(mod.redactUriQuery(undefined), "undefined");
   });
 
-  test("redactSearchParams preserves parameter names and empty values while redacting non-empty values", () => {
-    const params = new URLSearchParams(
-      "connectionString=&ConnectionString=SubscriptionId%3Dsub%3BApiKey%3Dsecret%3D%3D&apiKey=rawkey",
+  test("formatSafeError and redactTextSecrets scrub SAS URIs, Bearer tokens, and secret params without dumping extra Error properties", () => {
+    const err = new Error(
+      "Failed to access https://acct.blob.core.windows.net/job-1/out?sv=2023&sig=ERR_SIG== with Bearer eyJ.SECRET.TOK and ApiKey=KEY_SECRET==",
     );
-    const redacted = mod.redactSearchParams(params);
-    assert.equal(
-      redacted,
-      "connectionString=&ConnectionString=[REDACTED]&apiKey=[REDACTED]",
+    err.status = 403;
+    err.headers = { Authorization: "Bearer HIDDEN_PROP_SECRET" };
+
+    const formatted = mod.formatSafeError(err);
+    assert.ok(!formatted.includes("ERR_SIG=="));
+    assert.ok(!formatted.includes("eyJ.SECRET.TOK"));
+    assert.ok(!formatted.includes("KEY_SECRET=="));
+    assert.ok(!formatted.includes("HIDDEN_PROP_SECRET"));
+    assert.ok(formatted.includes("403"));
+    assert.ok(
+      formatted.includes(
+        "https://acct.blob.core.windows.net/job-1/out?[REDACTED]",
+      ),
     );
-    assert.ok(!redacted.includes("secret"));
-    assert.ok(!redacted.includes("rawkey"));
+    assert.ok(formatted.includes("Bearer [REDACTED]"));
+    assert.ok(formatted.includes("ApiKey=[REDACTED]"));
   });
 
-  test("redactRequestBody and redactSensitiveData redact nested SAS URIs and keys", () => {
-    const payload = JSON.stringify({
-      id: "job-1",
-      containerUri:
-        "https://acct.blob.core.windows.net/job-1?sv=2023&sig=CONTAINER_SIG==",
-      inputDataUri: "https://acct.blob.core.windows.net/job-1/inputData",
-    });
-    const redactedBody = mod.redactRequestBody(payload);
-    assert.ok(!redactedBody.includes("CONTAINER_SIG=="));
-    assert.ok(
-      redactedBody.includes(
-        "https://acct.blob.core.windows.net/job-1?[REDACTED]",
-      ),
+  test("summarizeWorkspace, summarizeWorkspaces, summarizeResponseBody, and summarizeJobs return only allowlisted non-secret fields", () => {
+    const wsWithKey = {
+      id: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Quantum/Workspaces/ws-1",
+      name: "ws-1",
+      endpointUri: "https://westus.quantum.azure.com",
+      tenantId: "",
+      apiKey: "secret-api-key==",
+      providers: [],
+      jobs: [],
+    };
+    const wsEntra = {
+      id: "/subscriptions/sub-2/resourceGroups/rg-2/providers/Microsoft.Quantum/Workspaces/ws-2",
+      name: "ws-2",
+      endpointUri: "https://user:pass@eastus.quantum.azure.com?sig=tok",
+      tenantId: "tenant-guid",
+      providers: [],
+      jobs: [],
+    };
+
+    const summaries = mod.summarizeWorkspaces([wsWithKey, wsEntra]);
+    assert.deepEqual(summaries, [
+      {
+        id: wsWithKey.id,
+        name: "ws-1",
+        endpointUri: "https://westus.quantum.azure.com",
+        tenantId: "",
+        hasApiKey: true,
+      },
+      {
+        id: wsEntra.id,
+        name: "ws-2",
+        endpointUri: "https://[REDACTED]@eastus.quantum.azure.com/?[REDACTED]",
+        tenantId: "tenant-guid",
+        hasApiKey: false,
+      },
+    ]);
+    assert.equal("apiKey" in summaries[0], false);
+    assert.equal(wsWithKey.apiKey, "secret-api-key==");
+    assert.equal(mod.summarizeWorkspace(undefined), undefined);
+
+    assert.deepEqual(
+      mod.summarizeResponseBody({
+        sasUri: "https://acct.blob.core.windows.net/c?sig=SECRET",
+      }),
+      { keys: ["sasUri"] },
     );
-    assert.ok(redactedBody.includes("job-1"));
-
-    const sasResp = mod.redactSensitiveData({
-      sasUri:
-        "https://acct.blob.core.windows.net/job-1/outputData?sv=2023&sig=RESP_SIG==",
-    });
-    assert.deepEqual(sasResp, {
-      sasUri: "https://acct.blob.core.windows.net/job-1/outputData?[REDACTED]",
+    assert.deepEqual(mod.summarizeResponseBody({ value: [{ id: "1" }] }), {
+      keys: ["value"],
+      itemCount: 1,
     });
 
-    const keysResp = mod.redactSensitiveData({
-      primaryKey: "pk-secret==",
-      secondaryConnectionString: "SubscriptionId=s;ApiKey=sk-secret==",
-    });
-    assert.equal(keysResp.primaryKey, "[REDACTED]");
-    assert.equal(
-      keysResp.secondaryConnectionString,
-      "SubscriptionId=s;ApiKey=[REDACTED]",
-    );
-
-    const circular = { name: "node", apiKey: "circ-secret" };
-    circular.self = circular;
-    const redactedCircular = mod.redactSensitiveData(circular);
-    assert.equal(redactedCircular.apiKey, "[REDACTED]");
-    assert.equal(redactedCircular.self, "[Circular]");
-
-    const plainBody =
-      "uploading to https://acct.blob.core.windows.net/c/b?sv=2023&sig=PLAIN_SIG==";
-    const redactedPlainBody = mod.redactRequestBody(plainBody);
-    assert.ok(!redactedPlainBody.includes("PLAIN_SIG=="));
-    assert.ok(
-      redactedPlainBody.includes(
-        "https://acct.blob.core.windows.net/c/b?[REDACTED]",
-      ),
+    assert.deepEqual(
+      mod.summarizeJobs([
+        {
+          id: "job-1",
+          name: "Test Job",
+          target: "ionq.simulator",
+          status: "Failed",
+          creationTime: "2026-01-01T00:00:00Z",
+          containerUri: "https://acct.blob.core.windows.net/job-1?sig=SECRET",
+          errorData: {
+            code: "BlobError",
+            message:
+              "Failed at https://acct.blob.core.windows.net/job-1?sig=PROSE_SIG==",
+          },
+        },
+      ]),
+      {
+        count: 1,
+        jobs: [
+          {
+            id: "job-1",
+            name: "Test Job",
+            target: "ionq.simulator",
+            status: "Failed",
+            creationTime: "2026-01-01T00:00:00Z",
+          },
+        ],
+      },
     );
   });
 });
@@ -625,6 +576,83 @@ describe("Azure Output Channel log redaction regression tests", () => {
     );
   });
 
+  test("networkRequests.ts error catch blocks redact SAS URIs quoted in rejected fetch errors and 403 error bodies", async () => {
+    const fetchRejectSig = "FETCH_REJECT_SAS_SIG==";
+    const errorBodySig = "ERROR_BODY_SAS_SIG==";
+    const storageRejectSig = "STORAGE_REJECT_SAS_SIG==";
+
+    const netMod = await loadTsModule(join(azureDir, "networkRequests.ts"), [
+      createAzureTestStubsPlugin(hookKey),
+    ]);
+
+    // 1. azureRequest: fetch throws an Error whose message quotes a SAS URI
+    globalThis.fetch = async () => {
+      throw new TypeError(
+        `Network failure contacting https://acct.blob.core.windows.net/job-1/out?sv=2023&sig=${fetchRejectSig}`,
+      );
+    };
+    await assert.rejects(() =>
+      netMod.azureRequest(
+        "https://westus.quantum.azure.com/jobs/1?api-version=2026-01-15-preview",
+        "token-1",
+      ),
+    );
+
+    // 2. azureRequest: 403 JSON error response quotes a rejected SAS URI in error.message
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 403,
+      statusText: "Forbidden",
+      url: "https://westus.quantum.azure.com/jobs/1?api-version=2026-01-15-preview",
+      headers: new Headers({ "x-ms-request-id": "req-403" }),
+      json: async () => ({
+        error: {
+          code: "InvalidSasUri",
+          message: `Denied access to https://acct.blob.core.windows.net/job-1?sv=2023&sig=${errorBodySig}`,
+        },
+      }),
+    });
+    await assert.rejects(
+      () =>
+        netMod.azureRequest(
+          "https://westus.quantum.azure.com/jobs/1?api-version=2026-01-15-preview",
+          "token-2",
+        ),
+      (err) => err instanceof netMod.AzureError && err.status === 403,
+    );
+
+    // 3. storageRequest: fetch rejects with an Error quoting the direct SAS URI
+    globalThis.fetch = async () => {
+      throw new Error(
+        `Fetch aborted for https://acct.blob.core.windows.net/job-1/out?sv=2023&sig=${storageRejectSig}`,
+      );
+    };
+    await assert.rejects(() =>
+      netMod.storageRequest(
+        `https://acct.blob.core.windows.net/job-1/out?sv=2023&sig=${storageRejectSig}`,
+        "GET",
+      ),
+    );
+
+    const errorLogs = serializeLogs(
+      globalThis[hookKey].logs.filter((entry) => entry.level === "error"),
+    );
+    assert.ok(
+      !errorLogs.includes(fetchRejectSig),
+      `Leaked fetch-reject SAS sig at error level:\n${errorLogs}`,
+    );
+    assert.ok(
+      !errorLogs.includes(errorBodySig),
+      `Leaked 403 body SAS sig at error level:\n${errorLogs}`,
+    );
+    assert.ok(
+      !errorLogs.includes(storageRejectSig),
+      `Leaked storage-reject SAS sig at error level:\n${errorLogs}`,
+    );
+    assert.ok(errorLogs.includes("req-403"));
+    assert.ok(errorLogs.includes("[REDACTED]"));
+  });
+
   test("workspaceActions.ts getJobFiles and queryWorkspace redact SAS URIs in trace logs", async () => {
     const fileSasSig = "GET_JOB_FILES_SAS_SIG==";
     const jobOutputSasSig = "JOB_OUTPUT_SAS_SIG==";
@@ -692,6 +720,10 @@ describe("Azure Output Channel log redaction regression tests", () => {
                 creationTime: "2026-01-01T00:00:00Z",
                 beginExecutionTime: "2026-01-01T00:00:01Z",
                 endExecutionTime: "2026-01-01T00:00:02Z",
+                errorData: {
+                  code: "StorageError",
+                  message: `Could not read https://acct.blob.core.windows.net/job-1/err?sv=2023&sig=${jobOutputSasSig}`,
+                },
               },
             ],
           }),
@@ -733,10 +765,12 @@ describe("Azure Output Channel log redaction regression tests", () => {
     );
   });
 
-  test("commands.ts redacts savedWorkspaces and connectWorkspace connection strings across debug and error logs", async () => {
+  test("commands.ts logs only allowlisted workspace summaries and never echoes raw/malformed deep links", async () => {
     const savedKey = "SAVED_WORKSPACE_API_KEY==";
     const validDeepLinkKey = "VALID_DEEPLINK_API_KEY+123/45==";
     const missingParamKey = "WRONG_CASE_PARAM_API_KEY==";
+    const unlabeledParamSecret = "UNLABELED_SECRET_AS_PARAM_NAME==";
+    const missingSemicolonSecret = "MISSING_SEMICOLON_API_KEY==";
     const invalidConnStrKey = "INVALID_CONNSTR_API_KEY==";
     const badEndpointKey = "BAD_ENDPOINT_API_KEY==";
 
@@ -798,17 +832,23 @@ describe("Azure Output Channel log redaction regression tests", () => {
     const { connectWorkspaceUriHandler } =
       await commandsMod.initAzureWorkspaces(context);
 
-    // 1. Missing/empty connectionString param (with secret in wrong-cased param)
+    // 1. Missing/empty connectionString param (with secret in wrong-cased param or unlabeled query param name)
     await connectWorkspaceUriHandler(
       new URLSearchParams(
         `ConnectionString=SubscriptionId=sub;ApiKey=${missingParamKey}`,
       ),
     );
+    await connectWorkspaceUriHandler(new URLSearchParams(unlabeledParamSecret));
 
-    // 2. Invalid connection string (missing QuantumEndpoint, still contains ApiKey)
+    // 2. Invalid connection string (missing QuantumEndpoint, or missing semicolon before ApiKey)
     await connectWorkspaceUriHandler(
       new URLSearchParams({
         connectionString: `SubscriptionId=sub;ResourceGroupName=rg;WorkspaceName=ws;ApiKey=${invalidConnStrKey}`,
+      }),
+    );
+    await connectWorkspaceUriHandler(
+      new URLSearchParams({
+        connectionString: `SubscriptionId=sub;WorkspaceName=fooApiKey=${missingSemicolonSecret}`,
       }),
     );
 
@@ -840,6 +880,8 @@ describe("Azure Output Channel log redaction regression tests", () => {
       savedKey,
       validDeepLinkKey,
       missingParamKey,
+      unlabeledParamSecret,
+      missingSemicolonSecret,
       invalidConnStrKey,
       badEndpointKey,
     ]) {
@@ -850,6 +892,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
     }
     assert.ok(output.includes("ws-saved"));
     assert.ok(output.includes("ws-new"));
-    assert.ok(output.includes("[REDACTED]"));
+    assert.ok(output.includes('"hasApiKey":true'));
+    assert.ok(!output.includes('"apiKey"'));
   });
 });

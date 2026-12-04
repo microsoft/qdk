@@ -20,11 +20,9 @@ import { getRandomGuid } from "../utils";
 import { sendMessageToPanel } from "../webviewPanel";
 import { getTokenForWorkspace } from "./auth";
 import {
-  redactConnectionString,
-  redactSearchParams,
-  redactWorkspace,
-  redactWorkspaces,
-  redactWorkspacesJson,
+  formatSafeError,
+  summarizeWorkspace,
+  summarizeWorkspaces,
 } from "./logRedaction";
 import { QuantumUris, StorageUris } from "./networkRequests";
 import {
@@ -72,8 +70,8 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
   // Add any previously saved workspaces
   const savedWorkspaces = await context.secrets.get(workspacesSecret);
   if (savedWorkspaces) {
-    log.debug("Loading workspaces: ", redactWorkspacesJson(savedWorkspaces));
     const workspaces: WorkspaceConnection[] = JSON.parse(savedWorkspaces);
+    log.debug("Loading workspaces: ", summarizeWorkspaces(workspaces));
     for (const workspace of workspaces) {
       workspaceTreeProvider.updateWorkspace(workspace);
       // Start refreshing each workspace until pending jobs are complete
@@ -207,7 +205,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
             target,
           );
         } catch (e: unknown) {
-          log.warn("Failed to submit job. ", e);
+          log.warn("Failed to submit job. ", formatSafeError(e));
 
           if (e instanceof QirGenerationError) {
             vscode.window.showErrorMessage(e.message, { modal: true });
@@ -259,7 +257,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
         jobs: [],
       });
     }
-    log.debug("Saving workspaces: ", redactWorkspaces(savedWorkspaces));
+    log.debug("Saving workspaces: ", summarizeWorkspaces(savedWorkspaces));
     await context.secrets.store(
       workspacesSecret,
       JSON.stringify(savedWorkspaces),
@@ -325,7 +323,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
         "The delete request has been submitted.",
       );
     } catch (e: any) {
-      log.error("Failed to delete the job: ", e);
+      log.error("Failed to delete the job: ", formatSafeError(e));
       vscode.window.showErrorMessage("Failed to delete the job.", {
         modal: true,
         detail: e instanceof Error ? e.message : undefined,
@@ -362,7 +360,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
         "The cancel request has been submitted.",
       );
     } catch (e: any) {
-      log.error("Failed to cancel the job: ", e);
+      log.error("Failed to cancel the job: ", formatSafeError(e));
       vscode.window.showErrorMessage("Failed to cancel the job.", {
         modal: true,
         detail: e instanceof Error ? e.message : undefined,
@@ -413,7 +411,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
         vscode.window.showTextDocument(doc);
       }
     } catch (e: any) {
-      log.error("Failed to download result file. ", e);
+      log.error("Failed to download result file. ", formatSafeError(e));
       vscode.window.showErrorMessage("Failed to download the results file.", {
         modal: true,
         detail: e instanceof Error ? e.message : undefined,
@@ -487,7 +485,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
           const link = await getQuantumOsJobLink(treeItem.workspace, job.id);
           vscode.env.openExternal(vscode.Uri.parse(link));
         } catch (e) {
-          log.error("Failed to build job portal link", e);
+          log.error("Failed to build job portal link", formatSafeError(e));
           vscode.window.showErrorMessage(
             "Unable to open the job in the portal because the tenant ID for this workspace could not be determined. Try removing and re-adding the workspace.",
           );
@@ -510,7 +508,10 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
           vscode.env.openExternal(vscode.Uri.parse(link));
         } catch (e) {
           const errorMsg = e instanceof Error ? ` Details: ${e.message}` : "";
-          log.error("Failed to build workspace portal link", e);
+          log.error(
+            "Failed to build workspace portal link",
+            formatSafeError(e),
+          );
           vscode.window.showErrorMessage(
             `Unable to open a link to the workspace portal.${errorMsg}`,
           );
@@ -530,29 +531,25 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
   const connectWorkspaceUriHandler: UriRouteHandler = async (params) => {
     log.info("Handling connectWorkspace URI route");
     const connStr = params.get("connectionString");
-    log.debug(`Received connection string: ${redactConnectionString(connStr)}`);
+    log.debug("Received connectWorkspace URI request");
     if (!connStr) {
       vscode.window.showErrorMessage(
         "No connection string provided in the workspace URI.",
       );
-      log.error(
-        `VS Code deep link has missing or empty connection string: ${redactSearchParams(params)}`,
-      );
+      log.error("VS Code deep link has missing or empty connection string");
       return;
     }
 
     const workspace = parseConnectionString(connStr);
     log.debug(
-      `Parsed workspace connection: ${JSON.stringify(redactWorkspace(workspace))}`,
+      `Parsed workspace connection: ${JSON.stringify(summarizeWorkspace(workspace))}`,
     );
 
     if (!workspace) {
       vscode.window.showErrorMessage(
         "The workspace URI contained an invalid connection string.",
       );
-      log.error(
-        `Received invalid connection string: ${redactConnectionString(connStr)}`,
-      );
+      log.error("Received invalid connection string");
       return;
     }
 
@@ -573,9 +570,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
       vscode.window.showErrorMessage(
         "The workspace endpoint URI is not valid. It must be an HTTPS URL pointing to azure.com.",
       );
-      log.error(
-        `Invalid endpoint URI in connection string: ${redactConnectionString(connStr)}`,
-      );
+      log.error("Invalid endpoint URI in connection string");
       return;
     }
 
@@ -751,7 +746,7 @@ export async function compileAndSubmit(
       token,
       associationId,
     ).catch((e) => {
-      log.warn("Failed to upload supplemental job data", e);
+      log.warn("Failed to upload supplemental job data", formatSafeError(e));
     });
   }
 

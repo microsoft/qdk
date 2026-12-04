@@ -17,68 +17,10 @@ const SENSITIVE_HEADER_NAMES = new Set([
 const SENSITIVE_HEADER_PATTERN =
   /token|secret|password|credential|apikey|api-key/i;
 
-const SENSITIVE_OBJECT_KEYS = new Set([
-  "apikey",
-  "api_key",
-  "api-key",
-  "accesstoken",
-  "access_token",
-  "idtoken",
-  "id_token",
-  "refreshtoken",
-  "refresh_token",
-  "sastoken",
-  "sas_token",
-  "primarykey",
-  "secondarykey",
-  "token",
-  "secret",
-  "password",
-  "authorization",
-  "x-ms-quantum-api-key",
-  "clientsecret",
-  "client_secret",
-]);
-
-const SAFE_CONNECTION_STRING_KEYS = new Set([
-  "subscriptionid",
-  "resourcegroupname",
-  "workspacename",
-  "tenantid",
-  "location",
-]);
-
-const URI_CONNECTION_STRING_KEYS = new Set(["quantumendpoint", "endpoint"]);
-
-const KNOWN_SENSITIVE_CONNECTION_STRING_KEYS = new Set([
-  "apikey",
-  "api_key",
-  "api-key",
-  "sharedaccesskey",
-  "accountkey",
-  "sharedaccesssignature",
-  "secret",
-  "token",
-  "password",
-  "pwd",
-]);
-
-function isKnownConnectionStringKey(key: string): boolean {
-  return (
-    SAFE_CONNECTION_STRING_KEYS.has(key) ||
-    URI_CONNECTION_STRING_KEYS.has(key) ||
-    KNOWN_SENSITIVE_CONNECTION_STRING_KEYS.has(key)
-  );
-}
-
-const INLINE_URL_WITH_QUERY_PATTERN = /https?:\/\/[^\s"'<>]+\?[^\s"'<>]+/g;
-
-function hasNonEmptyValue(value: unknown): boolean {
-  if (typeof value === "string") {
-    return value.length > 0;
-  }
-  return value !== undefined && value !== null;
-}
+const INLINE_URL_PATTERN = /https?:\/\/[^\s"'<>)\]]+/g;
+const BEARER_TOKEN_PATTERN = /\b(Bearer)\s+[^\s"',;)]+/gi;
+const INLINE_SECRET_PARAM_PATTERN =
+  /\b(api[_-]?key|sharedaccesskey|accountkey|access_token|id_token|refresh_token|client_secret|sig)\s*=\s*[^;\s&"',)]+/gi;
 
 function isSensitiveHeaderName(name: string): boolean {
   const lower = name.trim().toLowerCase();
@@ -98,28 +40,50 @@ function redactHeaderValue(name: string, value: string): string {
   return value;
 }
 
-export function redactAuthSession<T extends object>(session: T): T;
-export function redactAuthSession<T extends object>(
-  session: T | null | undefined,
-): T | null | undefined;
-export function redactAuthSession(session: unknown): unknown {
+export type AuthSessionSummary = {
+  id: string;
+  account: unknown;
+  scopes: readonly string[];
+  accessToken: string;
+};
+
+export function redactAuthSession(session: {
+  id: string;
+  account: unknown;
+  scopes: readonly string[];
+  accessToken?: string;
+}): AuthSessionSummary;
+export function redactAuthSession(
+  session:
+    | {
+        id: string;
+        account: unknown;
+        scopes: readonly string[];
+        accessToken?: string;
+      }
+    | null
+    | undefined,
+): AuthSessionSummary | null | undefined;
+export function redactAuthSession(
+  session:
+    | {
+        id: string;
+        account: unknown;
+        scopes: readonly string[];
+        accessToken?: string;
+      }
+    | null
+    | undefined,
+): AuthSessionSummary | null | undefined {
   if (!session || typeof session !== "object") {
     return session;
   }
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(
-    session as Record<string, unknown>,
-  )) {
-    if (
-      SENSITIVE_OBJECT_KEYS.has(key.toLowerCase()) &&
-      hasNonEmptyValue(value)
-    ) {
-      result[key] = REDACTED;
-    } else {
-      result[key] = value;
-    }
-  }
-  return result;
+  return {
+    id: session.id,
+    account: session.account,
+    scopes: [...session.scopes],
+    accessToken: session.accessToken ? REDACTED : "",
+  };
 }
 
 export function redactHeaders(
@@ -192,7 +156,6 @@ export function redactUriQuery(uri: string | null | undefined): string {
     const hash = hasSensitiveHash ? `#${REDACTED}` : url.hash;
     return `${base}${query}${hash}`;
   } catch {
-    // Fallback for malformed URIs: strip any userinfo and redact query string.
     let sanitized = uri;
     const schemeIdx = sanitized.indexOf("://");
     if (schemeIdx !== -1) {
@@ -231,127 +194,103 @@ export function redactUriQuery(uri: string | null | undefined): string {
   }
 }
 
-export function redactSearchParams(
-  params: URLSearchParams | string | null | undefined,
-): string {
-  if (params === null || params === undefined) {
-    return String(params);
-  }
-  const searchParams =
-    typeof params === "string"
-      ? new URLSearchParams(params.startsWith("?") ? params.slice(1) : params)
-      : params;
-  const parts: string[] = [];
-  searchParams.forEach((value, key) => {
-    parts.push(value.length > 0 ? `${key}=${REDACTED}` : `${key}=`);
-  });
-  return parts.join("&");
+export function redactTextSecrets(text: string): string {
+  return text
+    .replace(INLINE_URL_PATTERN, (match) => redactUriQuery(match))
+    .replace(BEARER_TOKEN_PATTERN, `$1 ${REDACTED}`)
+    .replace(INLINE_SECRET_PARAM_PATTERN, `$1=${REDACTED}`);
 }
 
-export function redactConnectionString(
-  connStr: string | null | undefined,
-): string {
-  if (connStr === null || connStr === undefined) {
-    return String(connStr);
+export function formatSafeError(error: unknown): string {
+  if (error instanceof Error) {
+    const name = error.name || "Error";
+    const status =
+      "status" in error &&
+      typeof (error as { status?: unknown }).status === "number"
+        ? (error as { status: number }).status
+        : undefined;
+    const message = redactTextSecrets(error.message || "");
+    const statusPrefix =
+      status !== undefined && !message.includes(String(status))
+        ? ` (status ${status})`
+        : "";
+    return message
+      ? `${name}${statusPrefix}: ${message}`
+      : `${name}${statusPrefix}`;
   }
-  if (connStr === "") {
-    return "";
+  if (typeof error === "string") {
+    return redactTextSecrets(error);
   }
-
-  const segments = connStr.split(";");
-  let hasRecognizedKey = false;
-
-  const redactedSegments = segments.map((segment) => {
-    const eqIdx = segment.indexOf("=");
-    if (eqIdx === -1) {
-      return segment.trim().length > 0 ? REDACTED : segment;
-    }
-    const rawKey = segment.slice(0, eqIdx);
-    const rawValue = segment.slice(eqIdx + 1);
-    const key = rawKey.trim().toLowerCase();
-    const isKnown = isKnownConnectionStringKey(key);
-    if (isKnown) {
-      hasRecognizedKey = true;
-    }
-
-    // A bare base64 secret ending in "=" or "==" has "=" only as padding, not a key=value separator.
-    if (!isKnown && /^=*$/.test(rawValue.trim())) {
-      return REDACTED;
-    }
-    if (rawValue.trim().length === 0) {
-      return `${rawKey}=${rawValue}`;
-    }
-    if (SAFE_CONNECTION_STRING_KEYS.has(key)) {
-      return segment;
-    }
-    if (URI_CONNECTION_STRING_KEYS.has(key)) {
-      return `${rawKey}=${redactUriQuery(rawValue.trim())}`;
-    }
-    return `${rawKey}=${REDACTED}`;
-  });
-
-  if (!hasRecognizedKey) {
-    return REDACTED;
-  }
-
-  return redactedSegments.join(";");
+  return redactTextSecrets(String(error));
 }
 
-export function redactWorkspace<T extends { apiKey?: string }>(workspace: T): T;
-export function redactWorkspace<T extends { apiKey?: string }>(
-  workspace: T | null | undefined,
-): T | null | undefined;
-export function redactWorkspace<T extends { apiKey?: string }>(
-  workspace: T | null | undefined,
-): T | null | undefined {
+export type WorkspaceSummary = {
+  id: string;
+  name: string;
+  endpointUri: string;
+  tenantId: string;
+  hasApiKey: boolean;
+};
+
+export function summarizeWorkspace(workspace: {
+  id: string;
+  name: string;
+  endpointUri: string;
+  tenantId: string;
+  apiKey?: string;
+}): WorkspaceSummary;
+export function summarizeWorkspace(
+  workspace:
+    | {
+        id: string;
+        name: string;
+        endpointUri: string;
+        tenantId: string;
+        apiKey?: string;
+      }
+    | null
+    | undefined,
+): WorkspaceSummary | null | undefined;
+export function summarizeWorkspace(
+  workspace:
+    | {
+        id: string;
+        name: string;
+        endpointUri: string;
+        tenantId: string;
+        apiKey?: string;
+      }
+    | null
+    | undefined,
+): WorkspaceSummary | null | undefined {
   if (!workspace || typeof workspace !== "object") {
     return workspace;
   }
-  const cloned = { ...workspace } as T & {
-    endpointUri?: string;
-    jobs?: Array<{ outputDataUri?: string }>;
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    endpointUri: redactUriQuery(workspace.endpointUri),
+    tenantId: workspace.tenantId,
+    hasApiKey: Boolean(workspace.apiKey),
   };
-  if (hasNonEmptyValue(cloned.apiKey)) {
-    cloned.apiKey = REDACTED;
-  }
-  if (typeof cloned.endpointUri === "string" && cloned.endpointUri.length > 0) {
-    cloned.endpointUri = redactUriQuery(cloned.endpointUri);
-  }
-  if (Array.isArray(cloned.jobs)) {
-    cloned.jobs = cloned.jobs.map((job) =>
-      job && typeof job === "object" && typeof job.outputDataUri === "string"
-        ? { ...job, outputDataUri: redactUriQuery(job.outputDataUri) }
-        : job,
-    );
-  }
-  return cloned;
 }
 
-export function redactWorkspaces<T extends { apiKey?: string }>(
-  workspaces: readonly T[],
-): T[] {
+export function summarizeWorkspaces(
+  workspaces: ReadonlyArray<{
+    id: string;
+    name: string;
+    endpointUri: string;
+    tenantId: string;
+    apiKey?: string;
+  }>,
+): WorkspaceSummary[] {
   if (!Array.isArray(workspaces)) {
     return [];
   }
-  return workspaces.map((ws) => redactWorkspace(ws));
+  return workspaces.map((ws) => summarizeWorkspace(ws));
 }
 
-export function redactWorkspacesJson(rawJson: string): string {
-  try {
-    const parsed: unknown = JSON.parse(rawJson);
-    if (Array.isArray(parsed)) {
-      return JSON.stringify(redactWorkspaces(parsed));
-    }
-    if (parsed && typeof parsed === "object") {
-      return JSON.stringify(redactSensitiveData(parsed));
-    }
-    return JSON.stringify(parsed);
-  } catch {
-    return "[REDACTED: invalid workspaces JSON]";
-  }
-}
-
-export function redactResponse(
+export function summarizeResponse(
   response:
     | { status?: number; statusText?: string; url?: string }
     | null
@@ -367,64 +306,43 @@ export function redactResponse(
   };
 }
 
-export function redactSensitiveData(
-  value: unknown,
-  seen: WeakSet<object> = new WeakSet(),
-): unknown {
-  if (typeof value === "string") {
-    if (
-      (value.startsWith("http://") || value.startsWith("https://")) &&
-      value.includes("?")
-    ) {
-      return redactUriQuery(value);
+export function summarizeResponseBody(
+  result: unknown,
+): Record<string, unknown> {
+  if (Array.isArray(result)) {
+    return { type: "array", itemCount: result.length };
+  }
+  if (result && typeof result === "object") {
+    const obj = result as Record<string, unknown>;
+    const summary: Record<string, unknown> = { keys: Object.keys(obj) };
+    if (Array.isArray(obj.value)) {
+      summary.itemCount = obj.value.length;
     }
-    return value;
+    return summary;
   }
-  if (!value || typeof value !== "object") {
-    return value;
-  }
-  if (seen.has(value)) {
-    return "[Circular]";
-  }
-  seen.add(value);
-
-  if (Array.isArray(value)) {
-    return value.map((item) => redactSensitiveData(item, seen));
-  }
-
-  const out: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-    const lower = key.toLowerCase();
-    if (SENSITIVE_OBJECT_KEYS.has(lower) && hasNonEmptyValue(val)) {
-      out[key] = REDACTED;
-    } else if (lower.includes("connectionstring") && typeof val === "string") {
-      out[key] = redactConnectionString(val);
-    } else if (
-      (lower.endsWith("uri") ||
-        lower.endsWith("url") ||
-        lower === "nextlink") &&
-      typeof val === "string"
-    ) {
-      out[key] = redactUriQuery(val);
-    } else {
-      out[key] = redactSensitiveData(val, seen);
-    }
-  }
-  return out;
+  return { type: typeof result };
 }
 
-export function redactRequestBody(
-  body: string | undefined,
-): string | undefined {
-  if (body === undefined || body === "") {
-    return body;
+export function summarizeJobs(
+  jobs: ReadonlyArray<{
+    id: string;
+    name: string;
+    target: string;
+    status: string;
+    creationTime: string;
+  }>,
+) {
+  if (!Array.isArray(jobs)) {
+    return { count: 0, jobs: [] };
   }
-  try {
-    const parsed: unknown = JSON.parse(body);
-    return JSON.stringify(redactSensitiveData(parsed));
-  } catch {
-    return body.replace(INLINE_URL_WITH_QUERY_PATTERN, (match) =>
-      redactUriQuery(match),
-    );
-  }
+  return {
+    count: jobs.length,
+    jobs: jobs.map((job) => ({
+      id: job.id,
+      name: job.name,
+      target: job.target,
+      status: job.status,
+      creationTime: job.creationTime,
+    })),
+  };
 }

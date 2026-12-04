@@ -25,9 +25,10 @@ import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
 import {
-  redactSensitiveData,
+  formatSafeError,
   redactUriQuery,
-  redactWorkspace,
+  summarizeJobs,
+  summarizeWorkspace,
 } from "./logRedaction";
 
 function getQuantumOsRoot(): string {
@@ -139,7 +140,7 @@ export async function getTenantIdForSubscription(
     log.error(
       "Failed to discover tenant ID for subscription",
       subscriptionId,
-      e,
+      formatSafeError(e),
     );
     throw Error(
       `Unable to discover Entra tenant for subscription "${subscriptionId}"`,
@@ -492,7 +493,7 @@ async function getWorkspaceWithAzureAD(
   };
   if (log.getLogLevel() >= 5) {
     log.trace(
-      `Workspace object: ${JSON.stringify(redactWorkspace(result), null, 2)}`,
+      `Workspace object: ${JSON.stringify(summarizeWorkspace(result), null, 2)}`,
     );
   }
 
@@ -557,7 +558,7 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
 
     if (log.getLogLevel() >= 5) {
       log.trace(
-        `Got jobs: ${JSON.stringify(redactSensitiveData(jobs), null, 2)}`,
+        `Got jobs: ${JSON.stringify(summarizeJobs(jobs.value), null, 2)}`,
       );
     }
 
@@ -585,7 +586,7 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
       { timeToCompleteMs: performance.now() - start },
     );
   } catch (e: unknown) {
-    log.debug("Workspace connection error", e);
+    log.debug("Workspace connection error", formatSafeError(e));
     // e.g. check for 401 (invalid key / no access), 403 (no access), 404 (invalid
     // workspace), failed network requests (invalid endpoint), or a failed/cancelled
     // interactive sign-in when authenticating via Entra ID (tenant id).

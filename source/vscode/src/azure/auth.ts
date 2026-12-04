@@ -7,7 +7,7 @@ import { log } from "qsharp-lang";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getRandomGuid } from "../utils";
 import { azureRequest, AzureUris, ResponseTypes } from "./networkRequests";
-import { redactAuthSession } from "./logRedaction";
+import { formatSafeError, redactAuthSession } from "./logRedaction";
 import { EndEventProperties } from "./workspaceActions";
 
 export const scopes = {
@@ -56,7 +56,7 @@ export async function getAuthSession(
       },
       { timeToCompleteMs: performance.now() - start },
     );
-    log.error("Exception occurred in getAuthSession: ", e);
+    log.error("Exception occurred in getAuthSession: ", formatSafeError(e));
     throw e;
   }
 }
