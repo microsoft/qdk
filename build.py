@@ -579,12 +579,6 @@ if build_qdk:
         # install the wheel here. Dependencies (pyqir, etc.) come from
         # test_requirements; --no-index can't resolve them from PyPI.
         install_python_test_requirements(qdk_python_src, python_bin)
-        if args.optional_dependencies:
-            # tests/ec_tests needs the `ec` extra. Install its requirements
-            # directly: installing qdk[ec] would replace the qdk under test.
-            with open(os.path.join(qdk_python_src, "pyproject.toml"), "rb") as f:
-                ec = tomllib.load(f)["project"]["optional-dependencies"]["ec"]
-            pip_install(python_bin, *ec, cwd=qdk_python_src, env=pip_env)
         if not args.editable:
             install_from_wheels(
                 python_bin, args.qdk_wheel or "qdk", cwd=qdk_python_src
