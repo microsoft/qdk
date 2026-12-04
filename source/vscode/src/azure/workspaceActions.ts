@@ -315,7 +315,7 @@ export function parseConnectionString(
   };
 }
 
-async function getWorkspaceWithConnectionString(
+export async function getWorkspaceWithConnectionString(
   endEventProperties: EndEventProperties,
 ): Promise<WorkspaceConnection | undefined> {
   for (;;) {
@@ -516,6 +516,10 @@ async function getWorkspaceWithAzureAD(
 // - https://github.com/microsoft/qdk-python/blob/main/azure-quantum/azure/quantum/_client/aio/operations/_operations.py
 // - https://github.com/Azure/azure-rest-api-specs/blob/main/specification/quantum/data-plane/Microsoft.Quantum/preview/2022-09-12-preview/quantum.json
 export async function queryWorkspace(workspace: WorkspaceConnection) {
+  if (!isValidQuantumEndpointUri(workspace.endpointUri)) {
+    throw new Error(INVALID_QUANTUM_ENDPOINT_MESSAGE);
+  }
+
   try {
     const start = performance.now();
     const token = await getTokenForWorkspace(workspace);

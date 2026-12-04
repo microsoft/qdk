@@ -71,10 +71,23 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
   if (savedWorkspaces) {
     log.debug("Loading workspaces: ", savedWorkspaces);
     const workspaces: WorkspaceConnection[] = JSON.parse(savedWorkspaces);
+    const skippedWorkspaces: string[] = [];
     for (const workspace of workspaces) {
+      if (!isValidQuantumEndpointUri(workspace.endpointUri)) {
+        log.warn(
+          `Skipping saved workspace "${workspace.name}" because its endpoint URI is invalid.`,
+        );
+        skippedWorkspaces.push(workspace.name || "(unnamed)");
+        continue;
+      }
       workspaceTreeProvider.updateWorkspace(workspace);
       // Start refreshing each workspace until pending jobs are complete
       startRefreshCycle(workspaceTreeProvider, workspace);
+    }
+    if (skippedWorkspaces.length > 0) {
+      vscode.window.showWarningMessage(
+        `Skipped loading Azure Quantum workspace connection(s) with an invalid endpoint URI (${skippedWorkspaces.join(", ")}). Please reconnect the workspace.`,
+      );
     }
   } else {
     log.debug("No saved workspaces found.");

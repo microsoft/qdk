@@ -29,9 +29,127 @@ const bundled = await esbuild({
 });
 
 /** @type {typeof import("../../src/azure/endpointValidation.ts")} */
-const { isValidQuantumEndpointUri, stripWorkspaceFromEndpoint } = await import(
+const {
+  INVALID_QUANTUM_ENDPOINT_MESSAGE,
+  isValidQuantumEndpointUri,
+  stripWorkspaceFromEndpoint,
+} = await import(
   `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`
 );
+
+/**
+ * Bundles `workspaceActions.ts` with minimal stubs for `vscode`, `qsharp-lang`,
+ * and `../telemetry` so the real `getWorkspaceWithConnectionString` and
+ * `queryWorkspace` flows can be tested directly under `node:test`.
+ */
+async function loadWorkspaceActions() {
+  const workspaceActionsPath = join(
+    thisDir,
+    "..",
+    "..",
+    "src",
+    "azure",
+    "workspaceActions.ts",
+  );
+
+  /** @type {import("esbuild").Plugin} */
+  const stubPlugin = {
+    name: "vscode-unit-test-stubs",
+    setup(build) {
+      build.onResolve({ filter: /^(vscode|qsharp-lang)$/ }, (args) => ({
+        path: args.path,
+        namespace: "test-stub",
+      }));
+      build.onResolve({ filter: /^\.\.\/telemetry$/ }, (args) => ({
+        path: args.path,
+        namespace: "test-stub",
+      }));
+      build.onLoad({ filter: /.*/, namespace: "test-stub" }, (args) => {
+        if (args.path === "vscode") {
+          return {
+            loader: "js",
+            contents: `
+              export class TreeItem {}
+              export class EventEmitter { event = () => {}; fire() {} }
+              export class ThemeIcon {}
+              export class MarkdownString {}
+              export const TreeItemCollapsibleState = { None: 0, Collapsed: 1, Expanded: 2 };
+              export const window = {
+                showInputBox: (...a) => globalThis.__vscodeTestHooks.showInputBox(...a),
+                showErrorMessage: (...a) => globalThis.__vscodeTestHooks.showErrorMessage(...a),
+              };
+              export const authentication = {
+                getSession: (...a) => globalThis.__vscodeTestHooks.getSession(...a),
+              };
+              export const workspace = {
+                getConfiguration: () => ({ get: () => undefined }),
+              };
+              export const Uri = { parse: (s) => new URL(s) };
+            `,
+          };
+        }
+        if (args.path === "qsharp-lang") {
+          return {
+            loader: "js",
+            contents: `
+              export const qsharpLibraryUriScheme = "qsharp-library-source";
+              export const log = {
+                debug() {},
+                info() {},
+                warn() {},
+                error() {},
+                trace() {},
+                getLogLevel: () => 0,
+              };
+            `,
+          };
+        }
+        return {
+          loader: "js",
+          contents: `
+            export const EventType = {
+              QueryWorkspaceStart: "Qsharp.QueryWorkspaceStart",
+              QueryWorkspaceEnd: "Qsharp.QueryWorkspaceEnd",
+              AuthSessionStart: "Qsharp.AuthSessionStart",
+              AuthSessionEnd: "Qsharp.AuthSessionEnd",
+              AzureRequestFailed: "Qsharp.AzureRequestFailed",
+              StorageRequestFailed: "Qsharp.StorageRequestFailed",
+              GetJobFilesStart: "Qsharp.GetJobFilesStart",
+              GetJobFilesEnd: "Qsharp.GetJobFilesEnd",
+              SubmitToAzureStart: "Qsharp.SubmitToAzureStart",
+              SubmitToAzureEnd: "Qsharp.SubmitToAzureEnd",
+            };
+            export const UserFlowStatus = {
+              Succeeded: "succeeded",
+              Failed: "failed",
+              Aborted: "aborted",
+            };
+            export function sendTelemetryEvent() {}
+            export function getUserAgent() { return "test-agent"; }
+          `,
+        };
+      });
+    },
+  };
+
+  const result = await esbuild({
+    entryPoints: [workspaceActionsPath],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    target: ["es2022"],
+    plugins: [stubPlugin],
+  });
+
+  /** @type {typeof import("../../src/azure/workspaceActions.ts")} */
+  return await import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`
+  );
+}
+
+const { getWorkspaceWithConnectionString, queryWorkspace } =
+  await loadWorkspaceActions();
 
 describe("isValidQuantumEndpointUri", () => {
   const validEndpoints = [
@@ -157,6 +275,152 @@ describe("stripWorkspaceFromEndpoint", () => {
         false,
         `expected ${JSON.stringify(endpoint)} (workspace ${JSON.stringify(workspaceName)}) to stay invalid`,
       );
+    }
+  });
+});
+
+describe("manual connection string and queryWorkspace endpoint guards", () => {
+  const invalidApiKeyConnStr =
+    "SubscriptionId=00000000-0000-0000-0000-000000000000;ResourceGroupName=rg;WorkspaceName=ws;ApiKey=secret-key;QuantumEndpoint=https://evil.com";
+  const invalidEntraConnStr =
+    "SubscriptionId=00000000-0000-0000-0000-000000000000;ResourceGroupName=rg;WorkspaceName=ws;TenantId=11111111-1111-1111-1111-111111111111;QuantumEndpoint=https://westus.quantum.azure.com@evil.com";
+
+  test("getWorkspaceWithConnectionString rejects invalid endpoint before auth/fetch and aborts on cancel", async () => {
+    const errorCalls = [];
+    let authCalls = 0;
+    let fetchCalls = 0;
+    const originalFetch = globalThis.fetch;
+
+    /** @type {any} */ (globalThis).__vscodeTestHooks = {
+      showInputBox: async () => invalidApiKeyConnStr,
+      showErrorMessage: async (...args) => {
+        errorCalls.push(args);
+        return undefined;
+      },
+      getSession: async () => {
+        authCalls++;
+        throw new Error("getSession must not be called for invalid endpoint");
+      },
+    };
+    globalThis.fetch = async () => {
+      fetchCalls++;
+      throw new Error("fetch must not be called for invalid endpoint");
+    };
+
+    try {
+      const endEventProperties = {
+        associationId: "test-assoc-1",
+        reason: "",
+        flowStatus: /** @type {any} */ ("succeeded"),
+      };
+      const result = await getWorkspaceWithConnectionString(endEventProperties);
+
+      assert.equal(result, undefined);
+      assert.equal(authCalls, 0);
+      assert.equal(fetchCalls, 0);
+      assert.equal(errorCalls.length, 1);
+      assert.deepEqual(errorCalls[0], [
+        INVALID_QUANTUM_ENDPOINT_MESSAGE,
+        { modal: true },
+        "Retry",
+      ]);
+      assert.equal(endEventProperties.flowStatus, "aborted");
+      assert.equal(
+        endEventProperties.reason,
+        "invalid workspace endpoint URI entered",
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete (/** @type {any} */ (globalThis).__vscodeTestHooks);
+    }
+  });
+
+  test("getWorkspaceWithConnectionString retries on invalid endpoint and never calls auth or fetch", async () => {
+    const inputs = [invalidEntraConnStr, undefined];
+    const errorCalls = [];
+    let inputCalls = 0;
+    let authCalls = 0;
+    let fetchCalls = 0;
+    const originalFetch = globalThis.fetch;
+
+    /** @type {any} */ (globalThis).__vscodeTestHooks = {
+      showInputBox: async () => inputs[inputCalls++],
+      showErrorMessage: async (...args) => {
+        errorCalls.push(args);
+        return "Retry";
+      },
+      getSession: async () => {
+        authCalls++;
+        throw new Error("getSession must not be called for invalid endpoint");
+      },
+    };
+    globalThis.fetch = async () => {
+      fetchCalls++;
+      throw new Error("fetch must not be called for invalid endpoint");
+    };
+
+    try {
+      const endEventProperties = {
+        associationId: "test-assoc-2",
+        reason: "",
+        flowStatus: /** @type {any} */ ("succeeded"),
+      };
+      const result = await getWorkspaceWithConnectionString(endEventProperties);
+
+      assert.equal(result, undefined);
+      assert.equal(inputCalls, 2);
+      assert.equal(authCalls, 0);
+      assert.equal(fetchCalls, 0);
+      assert.equal(errorCalls.length, 1);
+      assert.deepEqual(errorCalls[0], [
+        INVALID_QUANTUM_ENDPOINT_MESSAGE,
+        { modal: true },
+        "Retry",
+      ]);
+      assert.equal(endEventProperties.flowStatus, "aborted");
+      assert.equal(endEventProperties.reason, "no connection string entered");
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete (/** @type {any} */ (globalThis).__vscodeTestHooks);
+    }
+  });
+
+  test("queryWorkspace rejects invalid endpoint before acquiring auth token or calling fetch", async () => {
+    let authCalls = 0;
+    let fetchCalls = 0;
+    const originalFetch = globalThis.fetch;
+
+    /** @type {any} */ (globalThis).__vscodeTestHooks = {
+      showInputBox: async () => undefined,
+      showErrorMessage: async () => undefined,
+      getSession: async () => {
+        authCalls++;
+        throw new Error("getSession must not be called for invalid endpoint");
+      },
+    };
+    globalThis.fetch = async () => {
+      fetchCalls++;
+      throw new Error("fetch must not be called for invalid endpoint");
+    };
+
+    try {
+      await assert.rejects(
+        () =>
+          queryWorkspace({
+            id: "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Quantum/Workspaces/ws",
+            name: "ws",
+            endpointUri: "https://evil.com",
+            tenantId: "11111111-1111-1111-1111-111111111111",
+            providers: [],
+            jobs: [],
+          }),
+        { message: INVALID_QUANTUM_ENDPOINT_MESSAGE },
+      );
+      assert.equal(authCalls, 0);
+      assert.equal(fetchCalls, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete (/** @type {any} */ (globalThis).__vscodeTestHooks);
     }
   });
 });

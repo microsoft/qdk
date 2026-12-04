@@ -15,6 +15,7 @@ export const INVALID_QUANTUM_ENDPOINT_MESSAGE =
  */
 export function isValidQuantumEndpointUri(endpointUri: string): boolean {
   if (
+    typeof endpointUri !== "string" ||
     !endpointUri ||
     !/^https:\/\/[^/]/i.test(endpointUri) ||
     /\s/.test(endpointUri) ||
