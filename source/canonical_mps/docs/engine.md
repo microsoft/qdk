@@ -261,9 +261,10 @@ state's retained weight is the product of the retained fractions,
 $W = \prod_i f_i$. It does not count the part of a window's operator
 that its factorisation drops, at or below the operator's rank cutoff
 ([Windows applied as an MPO](#windows-applied-as-an-mpo)). The engine
-keeps $W$ apart from the chain's norm. Callers divide by $W$, so it must
-not reach zero. So the engine fails a split with `WeightUnderflow` when
-$W$ would fall below the smallest normal `f64`, about `2.2e-308`.
+keeps $W$ apart from the chain's norm. Below the smallest normal `f64`,
+about `2.2e-308`, $W$ would lose digits, down to zero. So, as the
+`MpsEngine::retained_weight` contract says, the engine fails a split with
+`WeightUnderflow` when $W$ would fall below it.
 
 **A probability.** With the centre on site $s$, the rest of the chain
 drops out of the site's reads. Let $T$ be the centre's tensor, its

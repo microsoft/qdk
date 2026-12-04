@@ -44,8 +44,9 @@ pub enum CanonicalMpsError<E> {
     #[error("the site algebra failed")]
     Algebra(#[source] E),
 
-    /// A sample whose values do not fit in memory: `shots × sites`
-    /// overflows a `usize`, or the allocation fails. The arguments break no
+    /// A sample that does not fit in memory, as [`TooManyValues`] says:
+    /// `shots × sites` overflows a `usize`, or an allocation of the values,
+    /// or of what the draw keeps to make them, fails. The arguments break no
     /// rule, so it is a failure, not a refusal.
     #[error("{shots} shots of {sites} sites are more values than memory holds")]
     TooManyValues {
@@ -56,9 +57,9 @@ pub enum CanonicalMpsError<E> {
     },
 
     /// A split whose truncation would take the retained weight below the
-    /// smallest normal `f64` ([`f64::MIN_POSITIVE`]). Below it, the weight
-    /// loses precision, down to zero. Callers divide by it, so the contract
-    /// keeps it above zero.
+    /// smallest normal `f64` ([`f64::MIN_POSITIVE`]), which
+    /// [`MpsEngine::retained_weight`]'s contract makes a failure. Below it,
+    /// the weight loses precision, down to zero.
     #[error("a truncation would take the retained weight below the smallest normal f64")]
     WeightUnderflow,
 
