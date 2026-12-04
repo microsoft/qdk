@@ -4,6 +4,13 @@
 import { log } from "qsharp-lang";
 import { EventType, getUserAgent, sendTelemetryEvent } from "../telemetry";
 import * as vscode from "vscode";
+import {
+  redactHeaders,
+  redactRequestBody,
+  redactResponse,
+  redactSensitiveData,
+  redactUriQuery,
+} from "./logRedaction";
 
 export async function azureRequest(
   uri: string,
@@ -26,8 +33,12 @@ export async function azureRequest(
   }
 
   try {
-    log.debug(`Fetching ${uri} with method ${method}`);
-    log.trace("Request headers & body: ", headers, body);
+    log.debug(`Fetching ${redactUriQuery(uri)} with method ${method}`);
+    log.trace(
+      "Request headers & body: ",
+      redactHeaders(headers),
+      redactRequestBody(body),
+    );
     const response = await fetch(uri, {
       headers,
       method,
@@ -35,7 +46,7 @@ export async function azureRequest(
     });
 
     if (!response.ok) {
-      log.error("Azure request failed", response);
+      log.error("Azure request failed", redactResponse(response));
       if (associationId) {
         sendTelemetryEvent(
           EventType.AzureRequestFailed,
@@ -53,7 +64,7 @@ export async function azureRequest(
 
     if (expectResponse) {
       const result = await response.json();
-      log.trace("Response value: ", result);
+      log.trace("Response value: ", redactSensitiveData(result));
 
       return result;
     } else {
@@ -67,7 +78,7 @@ export async function azureRequest(
         {},
       );
     }
-    log.error(`Failed to fetch ${uri}: ${e}`);
+    log.error(`Failed to fetch ${redactUriQuery(uri)}: ${e}`);
     // Preserve the typed AzureError (including its status code) so callers can
     // branch on it directly rather than string-matching the message.
     if (e instanceof AzureError) throw e;
@@ -101,15 +112,15 @@ export async function storageRequest(
 
   if (extraHeaders?.length) headers.push(...extraHeaders);
   if (proxy) {
-    log.debug(`Setting x-proxy-to header to ${uri}`);
+    log.debug(`Setting x-proxy-to header to ${redactUriQuery(uri)}`);
     headers.push(["x-proxy-to", uri]);
     uri = proxy;
   }
   try {
-    log.debug(`Fetching ${uri} with method ${method}`);
+    log.debug(`Fetching ${redactUriQuery(uri)} with method ${method}`);
     const response = await fetch(uri, { method, headers, body });
     if (!response.ok) {
-      log.error("Storage request failed", response);
+      log.error("Storage request failed", redactResponse(response));
       if (associationId) {
         sendTelemetryEvent(
           EventType.StorageRequestFailed,
@@ -125,7 +136,7 @@ export async function storageRequest(
     log.debug(`Got response ${response.status} ${response.statusText}`);
     return response;
   } catch (e) {
-    log.error(`Failed to fetch ${uri}: ${e}`);
+    log.error(`Failed to fetch ${redactUriQuery(uri)}: ${e}`);
     if (associationId) {
       sendTelemetryEvent(
         EventType.StorageRequestFailed,

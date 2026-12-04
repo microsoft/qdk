@@ -24,6 +24,11 @@ import {
 import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
+import {
+  redactSensitiveData,
+  redactUriQuery,
+  redactWorkspace,
+} from "./logRedaction";
 
 function getQuantumOsRoot(): string {
   return (
@@ -486,7 +491,9 @@ async function getWorkspaceWithAzureAD(
     jobs: [],
   };
   if (log.getLogLevel() >= 5) {
-    log.trace(`Workspace object: ${JSON.stringify(result, null, 2)}`);
+    log.trace(
+      `Workspace object: ${JSON.stringify(redactWorkspace(result), null, 2)}`,
+    );
   }
 
   return result;
@@ -549,7 +556,9 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
     log.debug(`Query returned ${jobs.value.length} jobs`);
 
     if (log.getLogLevel() >= 5) {
-      log.trace(`Got jobs: ${JSON.stringify(jobs, null, 2)}`);
+      log.trace(
+        `Got jobs: ${JSON.stringify(redactSensitiveData(jobs), null, 2)}`,
+      );
     }
 
     if (jobs.value.length === 0) {
@@ -653,7 +662,7 @@ export async function getJobFiles(
     body,
   );
   const sasUri = decodeURI(sasResponse.sasUri);
-  log.trace(`Got SAS URI: ${sasUri}`);
+  log.trace(`Got SAS URI: ${redactUriQuery(sasUri)}`);
 
   const file = await storageRequest(
     sasUri,

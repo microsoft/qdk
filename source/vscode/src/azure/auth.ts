@@ -7,6 +7,7 @@ import { log } from "qsharp-lang";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getRandomGuid } from "../utils";
 import { azureRequest, AzureUris, ResponseTypes } from "./networkRequests";
+import { redactAuthSession } from "./logRedaction";
 import { EndEventProperties } from "./workspaceActions";
 
 export const scopes = {
@@ -32,7 +33,10 @@ export async function getAuthSession(
         createIfNone: true,
       });
     }
-    log.debug("Got session: ", JSON.stringify(session, null, 2));
+    log.debug(
+      "Got session: ",
+      JSON.stringify(redactAuthSession(session), null, 2),
+    );
     sendTelemetryEvent(
       EventType.AuthSessionEnd,
       {

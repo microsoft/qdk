@@ -19,6 +19,13 @@ import {
 import { getRandomGuid } from "../utils";
 import { sendMessageToPanel } from "../webviewPanel";
 import { getTokenForWorkspace } from "./auth";
+import {
+  redactConnectionString,
+  redactSearchParams,
+  redactWorkspace,
+  redactWorkspaces,
+  redactWorkspacesJson,
+} from "./logRedaction";
 import { QuantumUris, StorageUris } from "./networkRequests";
 import {
   getPreferredTargetProfile,
@@ -65,7 +72,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
   // Add any previously saved workspaces
   const savedWorkspaces = await context.secrets.get(workspacesSecret);
   if (savedWorkspaces) {
-    log.debug("Loading workspaces: ", savedWorkspaces);
+    log.debug("Loading workspaces: ", redactWorkspacesJson(savedWorkspaces));
     const workspaces: WorkspaceConnection[] = JSON.parse(savedWorkspaces);
     for (const workspace of workspaces) {
       workspaceTreeProvider.updateWorkspace(workspace);
@@ -252,7 +259,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
         jobs: [],
       });
     }
-    log.debug("Saving workspaces: ", savedWorkspaces);
+    log.debug("Saving workspaces: ", redactWorkspaces(savedWorkspaces));
     await context.secrets.store(
       workspacesSecret,
       JSON.stringify(savedWorkspaces),
@@ -523,25 +530,29 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
   const connectWorkspaceUriHandler: UriRouteHandler = async (params) => {
     log.info("Handling connectWorkspace URI route");
     const connStr = params.get("connectionString");
-    log.debug(`Received connection string: ${connStr}`);
+    log.debug(`Received connection string: ${redactConnectionString(connStr)}`);
     if (!connStr) {
       vscode.window.showErrorMessage(
         "No connection string provided in the workspace URI.",
       );
       log.error(
-        `VS Code deep link has missing or empty connection string: ${params.toString()}`,
+        `VS Code deep link has missing or empty connection string: ${redactSearchParams(params)}`,
       );
       return;
     }
 
     const workspace = parseConnectionString(connStr);
-    log.debug(`Parsed workspace connection: ${JSON.stringify(workspace)}`);
+    log.debug(
+      `Parsed workspace connection: ${JSON.stringify(redactWorkspace(workspace))}`,
+    );
 
     if (!workspace) {
       vscode.window.showErrorMessage(
         "The workspace URI contained an invalid connection string.",
       );
-      log.error(`Received invalid connection string: ${connStr}`);
+      log.error(
+        `Received invalid connection string: ${redactConnectionString(connStr)}`,
+      );
       return;
     }
 
@@ -562,7 +573,9 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
       vscode.window.showErrorMessage(
         "The workspace endpoint URI is not valid. It must be an HTTPS URL pointing to azure.com.",
       );
-      log.error(`Invalid endpoint URI in connection string: ${connStr}`);
+      log.error(
+        `Invalid endpoint URI in connection string: ${redactConnectionString(connStr)}`,
+      );
       return;
     }
 
