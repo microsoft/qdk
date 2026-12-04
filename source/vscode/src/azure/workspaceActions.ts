@@ -24,6 +24,11 @@ import {
 import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
+import {
+  INVALID_QUANTUM_ENDPOINT_MESSAGE,
+  isValidQuantumEndpointUri,
+  stripWorkspaceFromEndpoint,
+} from "./endpointValidation";
 
 function getQuantumOsRoot(): string {
   return (
@@ -341,6 +346,21 @@ async function getWorkspaceWithConnectionString(
       }
     }
 
+    if (!isValidQuantumEndpointUri(workspace.endpointUri)) {
+      const action = await vscode.window.showErrorMessage(
+        INVALID_QUANTUM_ENDPOINT_MESSAGE,
+        { modal: true },
+        "Retry",
+      );
+      if (action === "Retry") {
+        continue;
+      } else {
+        endEventProperties.reason = "invalid workspace endpoint URI entered";
+        endEventProperties.flowStatus = UserFlowStatus.Aborted;
+        return;
+      }
+    }
+
     try {
       await queryWorkspace(workspace);
       return workspace;
@@ -490,15 +510,6 @@ async function getWorkspaceWithAzureAD(
   }
 
   return result;
-}
-
-function stripWorkspaceFromEndpoint(
-  endpointUri: string,
-  workspaceName: string,
-): string {
-  // Sometimes the endpoint URI includes the workspace name as a subdomain, e.g. https://ws-devtools-prod.westus-v2.quantum.azure.com
-  // whereas we want to remove it to get the base endpoint for the workspace.
-  return endpointUri.replace(`https://${workspaceName}.`, "https://");
 }
 
 // Reference for existing queries in Python SDK and Azure schema:
