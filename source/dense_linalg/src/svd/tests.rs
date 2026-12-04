@@ -50,7 +50,9 @@ mod decomposition {
     /// `R` that the pivoting leaves at rounding's size. Among the products,
     /// a 128 × 128 one of rank 64, the size of a split of an MPS at bond
     /// 64. The zero matrix gives one value, exactly 0: the trim would keep
-    /// none of its rows.
+    /// none of its rows. A 4 × 4 matrix of rank 2 whose entries of size
+    /// 1e-8 are not rounding ([`with_small_genuine_entries`]) gives √½
+    /// twice, where a count of elimination pivots finds rank 3.
     #[test]
     fn gives_back_a_rank_deficient_matrix_with_exactly_its_rank_values() {
         for (rows, cols) in [(4, 3), (3, 4)] {
@@ -71,6 +73,12 @@ mod decomposition {
             let (rows, cols) = (n + case % 3, n + (case / 3) % 3);
             products.push((rows, cols, rank, 3 * seed + 1, 3 * seed + 2));
         }
+        let values = check_svd(&with_small_genuine_entries(1e-8));
+        assert_eq!(values.len(), 2, "small genuine entries: {values:?}");
+        assert!(
+            values.iter().all(|s| (s - half).abs() < 1e-13),
+            "small genuine entries: {values:?}"
+        );
         // faer 0.24.4's default SVD diagonalizes by divide and conquer from
         // size 128. On this product it returned a spurious singular value
         // of 2.4e-4 where the matrix has 0, and an entry error of 4e-5,
@@ -137,6 +145,26 @@ mod decomposition {
             Complex64::new(if i == j && i < rank { value } else { 0.0 }, 0.0)
         });
         naive_product(naive_product(u.view(), diagonal.view()).view(), v.view())
+    }
+
+    /// `(u₁·v₁ᵀ + u₂·v₂ᵀ)/√2`, 4 × 4, with `u₁ = (.36, .48, .48, .64)`,
+    /// `u₂ = (−.8, 0, .6, 0)`, `v₁ = (.6, .8, 0, 0)` and
+    /// `v₂ = (−.8t, .6t, √(1 − t²), 0)`: both pairs orthonormal, so its
+    /// singular values are √½ twice and 0 twice. With `t` = 1e-8, Gaussian
+    /// elimination with partial pivoting down its columns meets a genuine
+    /// pivot of −9.4e-9, which magnifies rounding into a third pivot of
+    /// about 3e-9: a count of the pivots above 1e-10 finds rank 3.
+    fn with_small_genuine_entries(t: f64) -> Matrix {
+        let left = [[0.36, 0.48, 0.48, 0.64], [-0.8, 0.0, 0.6, 0.0]];
+        let right = [
+            [0.6, 0.8, 0.0, 0.0],
+            [-0.8 * t, 0.6 * t, (1.0 - t * t).sqrt(), 0.0],
+        ];
+        let half = 0.5_f64.sqrt();
+        Matrix::from_fn(4, 4, |i, j| {
+            let entry: f64 = left.iter().zip(&right).map(|(u, v)| u[i] * v[j]).sum();
+            Complex64::new(entry * half, 0.0)
+        })
     }
 }
 
