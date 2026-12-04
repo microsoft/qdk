@@ -479,10 +479,19 @@ impl<'a> Parser<'a> {
         let mut items = Vec::new();
         self.expect_token(TokenKind::Open(Brace))?;
         self.expect_token(TokenKind::Newline)?;
-        while self
-            .peek()
-            .is_some_and(|t| t.kind != TokenKind::Close(Brace))
-        {
+        loop {
+            // Skip blank and comment-only lines first: the lexer turns each
+            // into a newline, so one right before `}` would otherwise reach
+            // `parse_item` and be reported as a missing instruction.
+            while self.peek().is_some_and(|t| t.kind == TokenKind::Newline) {
+                self.next();
+            }
+            if self
+                .peek()
+                .is_none_or(|t| t.kind == TokenKind::Close(Brace))
+            {
+                break;
+            }
             match self.parse_item() {
                 Some(item) => items.push(item),
                 None => self.recover_to_line_end(),
