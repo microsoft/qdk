@@ -77,6 +77,18 @@ body[data-vscode-theme-kind="vscode-high-contrast-light"] {
     monospace
   );
   --qdk-mid-gray: #888;
+
+  /* QDK brand palette (theme-independent primitives) */
+  --qdk-brand-blue-black: #091f2c;
+  --qdk-brand-white: #ffffff;
+  --qdk-brand-teal: #49c5b1;
+  --qdk-brand-dark-teal: #225b62;
+  --qdk-brand-light-teal: #b9dcd2;
+  --qdk-brand-deep-teal: #297071;
+  --qdk-brand-grey-300: #d9d9d6;
+  --qdk-brand-grey-500: #858585;
+  --qdk-brand-grey-700: #454142;
+  --qdk-brand-grey-900: #1f1f1f;
   /* End non-theme specific values */
 
   /* Use the host foreground/background if available */
@@ -121,20 +133,44 @@ body[data-vscode-theme-kind="vscode-high-contrast-light"] {
   --qdk-atom-fill: #0078d4;
   --qdk-atom-trail: #fa0;
 
+  /* Circuit diagram: background, labels, wires, and quantum controls */
+  --qdk-circuit-background: var(--qdk-host-background);
+  --qdk-circuit-label: var(--qdk-brand-blue-black);
+  --qdk-circuit-qubit-wire: var(--qdk-brand-grey-500);
+  --qdk-circuit-classical-wire: var(--qdk-brand-grey-700);
+  --qdk-circuit-control: var(--qdk-brand-blue-black);
+  --qdk-circuit-link-hover: var(--qdk-brand-deep-teal);
+
   /* Circuit diagram: unitary gate box colors */
-  --qdk-circuit-unitary-fill: #ffffff;
-  --qdk-circuit-unitary-text: #3b3b3b;
-  --qdk-circuit-unitary-hover: #cccccc;
+  --qdk-circuit-unitary-fill: var(--qdk-brand-teal);
+  --qdk-circuit-unitary-stroke: var(--qdk-brand-dark-teal);
+  --qdk-circuit-unitary-text: var(--qdk-brand-blue-black);
+  --qdk-circuit-unitary-hover: var(--qdk-brand-light-teal);
+
+  /* Circuit diagram: unitary gates with arguments, e.g. Ry(1.2) */
+  --qdk-circuit-unitary-args-fill: var(--qdk-brand-light-teal);
+  --qdk-circuit-unitary-args-text: var(--qdk-brand-dark-teal);
+  --qdk-circuit-unitary-args-hover: var(--qdk-brand-teal);
 
   /* Circuit diagram: measurement gate colors */
-  --qdk-circuit-measure-fill: #005fb8;
-  --qdk-circuit-measure-text: #ffffff;
-  --qdk-circuit-measure-hover: #0258a8;
+  --qdk-circuit-measure-fill: var(--qdk-brand-dark-teal);
+  --qdk-circuit-measure-text: var(--qdk-brand-white);
+  --qdk-circuit-measure-hover: var(--qdk-brand-deep-teal);
 
   /* Circuit diagram: ket/state-prep gate colors */
-  --qdk-circuit-ket-fill: #005fb8;
-  --qdk-circuit-ket-text: #ffffff;
-  --qdk-circuit-ket-hover: #0258a8;
+  --qdk-circuit-ket-fill: var(--qdk-brand-dark-teal);
+  --qdk-circuit-ket-text: var(--qdk-brand-white);
+  --qdk-circuit-ket-hover: var(--qdk-brand-deep-teal);
+
+  /* Circuit diagram: classical control circles and connectors */
+  --qdk-circuit-classical-control-fill: var(--qdk-brand-white);
+  --qdk-circuit-classical-control-stroke: var(--qdk-brand-deep-teal);
+  --qdk-circuit-classical-control-text: var(--qdk-brand-blue-black);
+
+  /* Circuit diagram: expanded group containers */
+  --qdk-circuit-group-fill: var(--qdk-brand-teal);
+  --qdk-circuit-group-fill-opacity: 0.08;
+  --qdk-circuit-group-stroke: var(--qdk-brand-deep-teal);
 
   /* Chord diagram: 3-stop colormaps (low → mid → high) */
   --qdk-chord-node-lo: #d8d8d8;
@@ -201,18 +237,42 @@ body[data-vscode-theme-kind="vscode-high-contrast"] {
   --qdk-chord-edge-mid: #4090e0;
   --qdk-chord-edge-hi: #f0f0f0;
 
+  /* Circuit diagram: background, labels, wires, and quantum controls */
+  --qdk-circuit-background: var(--qdk-host-background);
+  --qdk-circuit-label: var(--qdk-brand-white);
+  --qdk-circuit-qubit-wire: var(--qdk-brand-grey-500);
+  --qdk-circuit-classical-wire: var(--qdk-brand-grey-300);
+  --qdk-circuit-control: var(--qdk-brand-white);
+  --qdk-circuit-link-hover: var(--qdk-brand-teal);
+
   /* Circuit diagram: unitary gate box colors */
-  --qdk-circuit-unitary-fill: #313131;
-  --qdk-circuit-unitary-text: #cccccc;
-  --qdk-circuit-unitary-hover: #2b2b2b;
+  --qdk-circuit-unitary-fill: var(--qdk-brand-dark-teal);
+  --qdk-circuit-unitary-stroke: var(--qdk-brand-teal);
+  --qdk-circuit-unitary-text: var(--qdk-brand-white);
+  --qdk-circuit-unitary-hover: var(--qdk-brand-deep-teal);
+
+  /* Circuit diagram: unitary gates with arguments, e.g. Ry(1.2) */
+  --qdk-circuit-unitary-args-fill: var(--qdk-brand-dark-teal);
+  --qdk-circuit-unitary-args-text: var(--qdk-brand-light-teal);
+  --qdk-circuit-unitary-args-hover: var(--qdk-brand-deep-teal);
 
   /* Circuit diagram: measurement gate colors */
-  --qdk-circuit-measure-fill: #0078d4;
-  --qdk-circuit-measure-text: #ffffff;
-  --qdk-circuit-measure-hover: #026ec1;
+  --qdk-circuit-measure-fill: var(--qdk-brand-teal);
+  --qdk-circuit-measure-text: var(--qdk-brand-blue-black);
+  --qdk-circuit-measure-hover: var(--qdk-brand-light-teal);
 
   /* Circuit diagram: ket/state-prep gate colors */
-  --qdk-circuit-ket-fill: #0078d4;
-  --qdk-circuit-ket-text: #ffffff;
-  --qdk-circuit-ket-hover: #026ec1;
+  --qdk-circuit-ket-fill: var(--qdk-brand-teal);
+  --qdk-circuit-ket-text: var(--qdk-brand-blue-black);
+  --qdk-circuit-ket-hover: var(--qdk-brand-light-teal);
+
+  /* Circuit diagram: classical control circles and connectors */
+  --qdk-circuit-classical-control-fill: var(--qdk-brand-grey-900);
+  --qdk-circuit-classical-control-stroke: var(--qdk-brand-teal);
+  --qdk-circuit-classical-control-text: var(--qdk-brand-white);
+
+  /* Circuit diagram: expanded group containers */
+  --qdk-circuit-group-fill: var(--qdk-brand-teal);
+  --qdk-circuit-group-fill-opacity: 0.08;
+  --qdk-circuit-group-stroke: var(--qdk-brand-teal);
 }
