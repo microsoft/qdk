@@ -508,7 +508,7 @@ fn qubit_relabel_in_dynamic_block_triggers_capability_error() {
     assert_error(
         &error,
         &expect![
-            "CapabilityError(UseOfDynamicQubit(PackageSpan { package: PackageId(1), span: Span { lo: 67204, hi: 67217 } }))"
+            "CapabilityError(UseOfDynamicQubit(PackageSpan { package: PackageId(1), span: Span { lo: 67268, hi: 67281 } }))"
         ],
     );
 }
