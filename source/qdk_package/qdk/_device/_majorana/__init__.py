@@ -1,8 +1,6 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-from ..._native import GlobalCallable, Closure
-from ...qsharp import run
 from ..._types import QirInputData
 from typing import (
     Dict,
@@ -124,11 +122,14 @@ def schedule_tetrons(
                 and len(other_event[1]) == 1
                 and (other_event[0].split("-")[0], other_event[1][0])
                 == (event[0].split("-")[0], event[1][0])
+                # Repeated measurements are idempotent, but repeated T gates are not.
+                and not event[0].startswith("T")
             ):
                 # The same qubit already has the same operation scheduled, so don't schedule it twice in a row.
                 continue
 
             step_idx += 1
+            first_step = step_idx
             if event[0].endswith("-lw"):
                 # If the event is a lower wire operation, ensure it's bottom neighbor
                 # doesn't have an upper wire operation scheduled in the same step.
@@ -143,7 +144,7 @@ def schedule_tetrons(
                         # to see if there is a better spot for an upper wire operation on the same qubit.
                         if event[1][0] not in tetron_top_row_ids(layout):
                             neighbor = event[1][0] - num_cols
-                            upper_step = step_idx
+                            upper_step = first_step
                             while any(
                                 neighbor in step_qubits and op.endswith("-lw")
                                 for op, step_qubits in scheduled_trace[upper_step]
@@ -194,6 +195,8 @@ def schedule_tetrons(
                 and len(other_event[1]) == 1
                 and (other_event[0].split("-")[0], other_event[1][0])
                 == (event[0].split("-")[0], event[1][0])
+                # Repeated measurements are idempotent, but repeated T gates are not.
+                and not event[0].startswith("T")
             ):
                 # Skip scheduling this event if the same qubit already has the same operation scheduled.
                 continue
@@ -267,7 +270,8 @@ def physical_and_ancilla_from_virtual(
     physical_row = virtual_row * 2
     t1 = physical_row * num_cols + col
     t2 = (physical_row + 1) * num_cols + col
-    if virtual % 2 == 0:
+    # Alternate by column (not by id) so vertical neighbors match on any width.
+    if col % 2 == 0:
         return (t1, t2)
     else:
         return (t2, t1)
@@ -286,6 +290,7 @@ def decompose(
     layout: Tuple[int, int], event: Tuple[str, List[int]]
 ) -> List[Tuple[str, List[int], Tuple[str, List[int]]]]:
     name, targets = event
+    _, num_cols = layout
     tetron_targets = [physical_and_ancilla_from_virtual(layout, t) for t in targets]
     adjacency = None
     if len(targets) == 2:
@@ -298,7 +303,7 @@ def decompose(
                 f"Targets for {name} must be either horizontal or vertical neighbors, got {targets}"
             )
     match name:
-        case "X" | "Y" | "Z" | "T" | "M" | "Mx" | "My" | "Mresetz" | "Reset":
+        case "X" | "Y" | "Z" | "T" | "Tadj" | "M" | "Mx" | "My" | "Mresetz" | "Reset":
             virtual_name = name
             match name:
                 case "M" | "Mresetz" | "Reset":
@@ -310,7 +315,7 @@ def decompose(
         case "S" | "Sadj":
             tetron_target, tetron_ancilla = tetron_targets[0][0], tetron_targets[0][1]
             return apply_S(tetron_target, tetron_ancilla, targets)
-        case "SX":
+        case "SX" | "Sx":
             tetron_target, tetron_ancilla = tetron_targets[0][0], tetron_targets[0][1]
             return apply_SX(tetron_target, tetron_ancilla, targets)
         case "CX":
@@ -323,8 +328,8 @@ def decompose(
                 )
             else:
                 assert adjacency == "vertical"
-                if (targets[0] % 2 == 0 and targets[0] < targets[1]) or (
-                    targets[0] % 2 == 1 and targets[0] > targets[1]
+                if (targets[0] % num_cols % 2 == 0 and targets[0] < targets[1]) or (
+                    targets[0] % num_cols % 2 == 1 and targets[0] > targets[1]
                 ):
                     return apply_CX_vertical(
                         tetron_targets[0][0],
@@ -334,17 +339,18 @@ def decompose(
                         targets,
                     )
                 else:
+                    # Keep the control and target; only the shared ancilla changes.
                     return apply_CX_vertical(
-                        tetron_targets[1][0],
                         tetron_targets[0][0],
+                        tetron_targets[1][0],
                         tetron_targets[1][1],
-                        tetron_targets[0][1],
+                        tetron_targets[1][1],
                         targets,
                     )
         case "CZ":
             if adjacency == "vertical":
-                if (targets[0] % 2 == 0 and targets[0] < targets[1]) or (
-                    targets[0] % 2 == 1 and targets[0] > targets[1]
+                if (targets[0] % num_cols % 2 == 0 and targets[0] < targets[1]) or (
+                    targets[0] % num_cols % 2 == 1 and targets[0] > targets[1]
                 ):
                     return apply_CZ_vertical(
                         tetron_targets[0][0],
@@ -370,8 +376,8 @@ def decompose(
                 )
         case "CY":
             if adjacency == "vertical":
-                if (targets[0] % 2 == 0 and targets[0] < targets[1]) or (
-                    targets[0] % 2 == 1 and targets[0] > targets[1]
+                if (targets[0] % num_cols % 2 == 0 and targets[0] < targets[1]) or (
+                    targets[0] % num_cols % 2 == 1 and targets[0] > targets[1]
                 ):
                     return apply_CY_vertical(
                         tetron_targets[0][0],
@@ -397,8 +403,8 @@ def decompose(
                 )
         case "Swap":
             if adjacency == "vertical":
-                if (targets[0] % 2 == 0 and targets[0] < targets[1]) or (
-                    targets[0] % 2 == 1 and targets[0] > targets[1]
+                if (targets[0] % num_cols % 2 == 0 and targets[0] < targets[1]) or (
+                    targets[0] % num_cols % 2 == 1 and targets[0] > targets[1]
                 ):
                     return apply_SWAP_vertical(
                         tetron_targets[0][0],
@@ -610,7 +616,7 @@ class DomBuilder(QirModuleVisitor):
                 "Majorana tracing of programs that may contain loops is not supported (try using a simpler QIR Profile)"
             )
         calls_flag = module.get_flag("ir_functions")
-        if calls_flag and str(calls_flag) != "i1 true":
+        if calls_flag and str(calls_flag) != "i1 false":
             # We can't construct the tree from calls, so bail out here.
             raise RuntimeError(
                 "Majorana tracing of programs that may contain IR emitted functions is not supported (try using a simpler QIR Profile)"
@@ -685,11 +691,12 @@ def intersect(
 ) -> BasicBlock:
     # Find the closest common dominator of b1 and b2, falling back to the entry block if any
     # intermediate dominators are missing in the map since the entry dominates all blocks.
-    curr1 = b1
-    curr2 = b2
-    while curr1 != curr2:
-        while curr1 != curr2 and curr1 != entry:
-            curr1 = dom_map.get(curr1, entry)
-        while curr1 != curr2 and curr2 != entry:
-            curr2 = dom_map.get(curr2, entry)
-    return curr1
+    dominators_of_b1 = {b1, entry}
+    curr = b1
+    while curr != entry:
+        curr = dom_map.get(curr, entry)
+        dominators_of_b1.add(curr)
+    curr = b2
+    while curr not in dominators_of_b1:
+        curr = dom_map.get(curr, entry)
+    return curr
