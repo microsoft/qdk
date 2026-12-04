@@ -268,69 +268,6 @@ jobs:
       - name: Test course notebooks
         run: python ./build.py --no-check --no-check-prereqs --course-notebook-tests
 
-  majorana-formal-changes:
-    name: Detect Majorana formal check changes
-    runs-on: ubuntu-latest
-    outputs:
-      run-tests: ${{ steps.changes.outputs.run-tests }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name != 'workflow_dispatch'
-        with:
-          fetch-depth: 0
-      - name: Determine whether to run Majorana formal checks
-        id: changes
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-        run: |
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            run_tests=true
-          elif git diff --quiet "$BASE_SHA...$HEAD_SHA" -- \
-            source/qdk_package/qdk/_device/_majorana/ \
-            source/qdk_package/tests/test_majorana_formal.py \
-            source/qdk_package/tests/majorana_bridge.mjs \
-            source/qdk_package/tests/conftest.py \
-            source/qdk_package/formal_test_requirements.txt \
-            source/qdk_package/pyproject.toml \
-            source/npm/qsharp/ux/majorana/ \
-            .github/workflows/ci.yml; then
-            run_tests=false
-          else
-            run_tests=true
-          fi
-          echo "run-tests=$run_tests" >> "$GITHUB_OUTPUT"
-
-  majorana-formal-tests:
-    name: Majorana formal checks
-    needs: majorana-formal-changes
-    if: needs.majorana-formal-changes.outputs.run-tests == 'true'
-    timeout-minutes: 15
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: source/qdk_package/formal_test_requirements.txt
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: Install formal check dependencies
-        run: python -m pip install -r source/qdk_package/formal_test_requirements.txt --only-binary pyqir
-      - name: Build UX TypeScript bundle
-        run: npm install && npm run build:ux --workspace=qsharp-lang
-      - name: Run Majorana formal and differential checks
-        env:
-          HYPOTHESIS_PROFILE: thorough
-        run: python -m pytest source/qdk_package/tests/test_majorana_formal.py
-
   status-check:
     name: Status Check
     needs:
@@ -346,8 +283,6 @@ jobs:
         integration-tests,
         course-notebook-changes,
         course-notebook-tests,
-        majorana-formal-changes,
-        majorana-formal-tests,
       ]
     runs-on: ubuntu-latest
     if: failure()

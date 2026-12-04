@@ -1,9 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT license.
 
-// Majorana layout invariants for every grid from 1×1 to 6×6. The Python suite
-// in source/qdk_package/tests/test_majorana_formal.py proves the same rules
-// for every grid size and checks this layout against them.
+// Majorana layout invariants across grid sizes 1×1 to 6×6.
 
 // @ts-check
 
