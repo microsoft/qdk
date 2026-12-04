@@ -184,9 +184,9 @@ export async function queryWorkspaces(): Promise<
       default:
         throw Error("Unexpected connection type");
     }
-  } catch (e: any) {
+  } catch (e: unknown) {
     // Handle exceptions in Azure requests, etc.
-    endEventProperties.reason = e.message || "Unexpected exception occurred";
+    endEventProperties.reason = formatSafeError(e);
     endEventProperties.flowStatus = UserFlowStatus.Failed;
   } finally {
     sendTelemetryEvent(EventType.QueryWorkspaceEnd, endEventProperties, {
@@ -360,7 +360,16 @@ async function getWorkspaceWithConnectionString(
       if (action === "Retry") {
         continue;
       } else {
-        endEventProperties.reason = errorText;
+        const cause = e instanceof Error ? e.cause : undefined;
+        const status =
+          e instanceof AzureError
+            ? e.status
+            : cause instanceof AzureError
+              ? cause.status
+              : undefined;
+        endEventProperties.reason = status
+          ? `workspace query failed with status ${status}`
+          : "workspace query failed";
         endEventProperties.flowStatus = UserFlowStatus.Aborted;
         return;
       }
@@ -379,9 +388,7 @@ async function chooseWorkspaceFromSubscription(
     token,
     endEventProperties.associationId,
   );
-  if (log.getLogLevel() >= 5) {
-    log.trace(`Got workspaces: ${JSON.stringify(workspaces, null, 2)}`);
-  }
+  log.trace(`Got ${workspaces.value.length} workspaces`);
   if (!workspaces.value.length) {
     log.info("No workspaces returned for the subscription");
     endEventProperties.reason = "no quantum workspaces in azure subscription";
@@ -425,7 +432,7 @@ async function chooseSubscriptionFromTenant(
     tenantToken,
     endEventProperties.associationId,
   );
-  log.trace(`Got subscriptions: ${JSON.stringify(subs, null, 2)}`);
+  log.trace(`Got ${subs?.value?.length ?? 0} subscriptions`);
   if (!subs?.value?.length) {
     log.info("No subscriptions returned for the AAD account and tenant");
     vscode.window.showErrorMessage(
@@ -527,11 +534,7 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
       token,
       associationId,
     );
-    if (log.getLogLevel() >= 5) {
-      log.trace(
-        `Got provider status: ${JSON.stringify(providerStatus, null, 2)}`,
-      );
-    }
+    log.trace(`Got ${providerStatus.value.length} providers`);
 
     // Update the providers with the target list
     workspace.providers = providerStatus.value.map((provider) => {

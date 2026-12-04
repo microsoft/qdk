@@ -19,11 +19,7 @@ import {
 import { getRandomGuid } from "../utils";
 import { sendMessageToPanel } from "../webviewPanel";
 import { getTokenForWorkspace } from "./auth";
-import {
-  formatSafeError,
-  summarizeWorkspace,
-  summarizeWorkspaces,
-} from "./logRedaction";
+import { formatSafeError, summarizeWorkspaces } from "./logRedaction";
 import { QuantumUris, StorageUris } from "./networkRequests";
 import {
   getPreferredTargetProfile,
@@ -542,7 +538,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
 
     const workspace = parseConnectionString(connStr);
     log.debug(
-      `Parsed workspace connection: ${JSON.stringify(summarizeWorkspace(workspace))}`,
+      `Parsed workspace connection (valid=${Boolean(workspace)}, hasApiKey=${Boolean(workspace?.apiKey)})`,
     );
 
     if (!workspace) {

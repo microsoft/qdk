@@ -17,10 +17,7 @@ const SENSITIVE_HEADER_NAMES = new Set([
 const SENSITIVE_HEADER_PATTERN =
   /token|secret|password|credential|apikey|api-key/i;
 
-const INLINE_URL_PATTERN = /https?:\/\/[^\s"'<>)\]]+/g;
-const BEARER_TOKEN_PATTERN = /\b(Bearer)\s+[^\s"',;)]+/gi;
-const INLINE_SECRET_PARAM_PATTERN =
-  /\b(api[_-]?key|sharedaccesskey|accountkey|access_token|id_token|refresh_token|client_secret|sig)\s*=\s*[^;\s&"',)]+/gi;
+const SAFE_ERROR_CODE_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/;
 
 function isSensitiveHeaderName(name: string): boolean {
   const lower = name.trim().toLowerCase();
@@ -194,34 +191,22 @@ export function redactUriQuery(uri: string | null | undefined): string {
   }
 }
 
-export function redactTextSecrets(text: string): string {
-  return text
-    .replace(INLINE_URL_PATTERN, (match) => redactUriQuery(match))
-    .replace(BEARER_TOKEN_PATTERN, `$1 ${REDACTED}`)
-    .replace(INLINE_SECRET_PARAM_PATTERN, `$1=${REDACTED}`);
-}
-
 export function formatSafeError(error: unknown): string {
   if (error instanceof Error) {
-    const name = error.name || "Error";
-    const status =
-      "status" in error &&
-      typeof (error as { status?: unknown }).status === "number"
-        ? (error as { status: number }).status
-        : undefined;
-    const message = redactTextSecrets(error.message || "");
-    const statusPrefix =
-      status !== undefined && !message.includes(String(status))
-        ? ` (status ${status})`
-        : "";
-    return message
-      ? `${name}${statusPrefix}: ${message}`
-      : `${name}${statusPrefix}`;
+    const parts: string[] = [error.name || "Error"];
+    const errObj = error as { status?: unknown; code?: unknown };
+    if (typeof errObj.status === "number" && Number.isFinite(errObj.status)) {
+      parts.push(`status=${errObj.status}`);
+    }
+    if (
+      typeof errObj.code === "string" &&
+      SAFE_ERROR_CODE_PATTERN.test(errObj.code)
+    ) {
+      parts.push(`code=${errObj.code}`);
+    }
+    return parts.join(" ");
   }
-  if (typeof error === "string") {
-    return redactTextSecrets(error);
-  }
-  return redactTextSecrets(String(error));
+  return `NonError(${typeof error})`;
 }
 
 export type WorkspaceSummary = {

@@ -87,7 +87,7 @@ export async function getTenantIdAndToken(
     firstToken,
     associationId,
   );
-  log.trace(`Got tenants: ${JSON.stringify(tenants, null, 2)}`);
+  log.trace(`Got ${tenants?.value?.length ?? 0} tenants`);
   if (!tenants?.value?.length) {
     log.error("No tenants returned");
     endEventProperties.reason = "no tenants exist for account";

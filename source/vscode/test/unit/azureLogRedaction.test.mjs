@@ -326,26 +326,25 @@ describe("logRedaction helpers", () => {
     assert.equal(mod.redactUriQuery(undefined), "undefined");
   });
 
-  test("formatSafeError and redactTextSecrets scrub SAS URIs, Bearer tokens, and secret params without dumping extra Error properties", () => {
+  test("formatSafeError returns only allowlisted error metadata and never echoes arbitrary message text", () => {
     const err = new Error(
-      "Failed to access https://acct.blob.core.windows.net/job-1/out?sv=2023&sig=ERR_SIG== with Bearer eyJ.SECRET.TOK and ApiKey=KEY_SECRET==",
+      "Failed with x-ms-quantum-api-key: COLON_SECRET and https://acct.blob.core.windows.net/job-1/out?sv=2023&sig=ERR_SIG==",
     );
     err.status = 403;
+    err.code = "InvalidSasUri";
     err.headers = { Authorization: "Bearer HIDDEN_PROP_SECRET" };
 
     const formatted = mod.formatSafeError(err);
+    assert.equal(formatted, "Error status=403 code=InvalidSasUri");
+    assert.ok(!formatted.includes("COLON_SECRET"));
     assert.ok(!formatted.includes("ERR_SIG=="));
-    assert.ok(!formatted.includes("eyJ.SECRET.TOK"));
-    assert.ok(!formatted.includes("KEY_SECRET=="));
     assert.ok(!formatted.includes("HIDDEN_PROP_SECRET"));
-    assert.ok(formatted.includes("403"));
-    assert.ok(
-      formatted.includes(
-        "https://acct.blob.core.windows.net/job-1/out?[REDACTED]",
-      ),
-    );
-    assert.ok(formatted.includes("Bearer [REDACTED]"));
-    assert.ok(formatted.includes("ApiKey=[REDACTED]"));
+
+    const unsafeCodeErr = new TypeError("secret message");
+    unsafeCodeErr.code = "bad code with secret=123";
+    assert.equal(mod.formatSafeError(unsafeCodeErr), "TypeError");
+
+    assert.equal(mod.formatSafeError("raw secret string"), "NonError(string)");
   });
 
   test("summarizeWorkspace, summarizeWorkspaces, summarizeResponseBody, and summarizeJobs return only allowlisted non-secret fields", () => {
@@ -476,6 +475,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
     const bearerSecret = "BEARER_SECRET_TOKEN_VALUE";
     const apiKeySecret = "API_KEY_SECRET_BASE64==";
     const bodySasSig = "BODY_SAS_SIGNATURE_SECRET==";
+    const bodyJsonSecret = "CUSTOM_JSON_BODY_SECRET==";
     const responseSasSig = "RESPONSE_SAS_SIGNATURE_SECRET==";
 
     globalThis.fetch = async () => ({
@@ -500,6 +500,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
       JSON.stringify({
         id: "job-1",
         containerUri: `https://acct.blob.core.windows.net/job-1?sv=2023&sig=${bodySasSig}`,
+        inputParams: { customCredential: bodyJsonSecret },
       }),
     );
 
@@ -519,9 +520,14 @@ describe("Azure Output Channel log redaction regression tests", () => {
     assert.ok(!output.includes(apiKeySecret), `Leaked API key:\n${output}`);
     assert.ok(!output.includes(bodySasSig), `Leaked body SAS sig:\n${output}`);
     assert.ok(
+      !output.includes(bodyJsonSecret),
+      `Leaked body JSON secret:\n${output}`,
+    );
+    assert.ok(
       !output.includes(responseSasSig),
       `Leaked response SAS sig:\n${output}`,
     );
+    assert.ok(output.includes("bodyLength"));
     assert.ok(output.includes("[REDACTED]"));
   });
 
@@ -579,6 +585,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
   test("networkRequests.ts error catch blocks redact SAS URIs quoted in rejected fetch errors and 403 error bodies", async () => {
     const fetchRejectSig = "FETCH_REJECT_SAS_SIG==";
     const errorBodySig = "ERROR_BODY_SAS_SIG==";
+    const colonHeaderSecret = "COLON_DELIMITED_KEY_SECRET==";
     const storageRejectSig = "STORAGE_REJECT_SAS_SIG==";
 
     const netMod = await loadTsModule(join(azureDir, "networkRequests.ts"), [
@@ -598,7 +605,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
       ),
     );
 
-    // 2. azureRequest: 403 JSON error response quotes a rejected SAS URI in error.message
+    // 2. azureRequest: 403 JSON error response quotes a rejected SAS URI and colon-delimited key in error.message
     globalThis.fetch = async () => ({
       ok: false,
       status: 403,
@@ -608,7 +615,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
       json: async () => ({
         error: {
           code: "InvalidSasUri",
-          message: `Denied access to https://acct.blob.core.windows.net/job-1?sv=2023&sig=${errorBodySig}`,
+          message: `Denied access for x-ms-quantum-api-key: ${colonHeaderSecret} at https://acct.blob.core.windows.net/job-1?sv=2023&sig=${errorBodySig}`,
         },
       }),
     });
@@ -646,11 +653,15 @@ describe("Azure Output Channel log redaction regression tests", () => {
       `Leaked 403 body SAS sig at error level:\n${errorLogs}`,
     );
     assert.ok(
+      !errorLogs.includes(colonHeaderSecret),
+      `Leaked colon-delimited secret at error level:\n${errorLogs}`,
+    );
+    assert.ok(
       !errorLogs.includes(storageRejectSig),
       `Leaked storage-reject SAS sig at error level:\n${errorLogs}`,
     );
-    assert.ok(errorLogs.includes("req-403"));
-    assert.ok(errorLogs.includes("[REDACTED]"));
+    assert.ok(errorLogs.includes("status=403"));
+    assert.ok(errorLogs.includes("code=InvalidSasUri"));
   });
 
   test("workspaceActions.ts getJobFiles and queryWorkspace redact SAS URIs in trace logs", async () => {
@@ -771,6 +782,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
     const missingParamKey = "WRONG_CASE_PARAM_API_KEY==";
     const unlabeledParamSecret = "UNLABELED_SECRET_AS_PARAM_NAME==";
     const missingSemicolonSecret = "MISSING_SEMICOLON_API_KEY==";
+    const embeddedInWorkspaceNameSecret = "EMBEDDED_IN_WORKSPACE_NAME_SECRET==";
     const invalidConnStrKey = "INVALID_CONNSTR_API_KEY==";
     const badEndpointKey = "BAD_ENDPOINT_API_KEY==";
 
@@ -859,7 +871,17 @@ describe("Azure Output Channel log redaction regression tests", () => {
       }),
     );
 
+    // 3b. Unconfirmed deep link missing ";" before ApiKey= while TenantId is present
+    // (parseConnectionString succeeds with the secret embedded inside workspace.name)
+    globalThis[hookKey].showInformationMessage = async () => undefined;
+    await connectWorkspaceUriHandler(
+      new URLSearchParams({
+        connectionString: `SubscriptionId=sub;ResourceGroupName=rg;WorkspaceName=fooApiKey=${embeddedInWorkspaceNameSecret};TenantId=tenant-1;QuantumEndpoint=https://westus.quantum.azure.com`,
+      }),
+    );
+
     // 4. Valid connection string -> saves workspace to secret storage
+    globalThis[hookKey].showInformationMessage = async () => "Add Workspace";
     await connectWorkspaceUriHandler(
       new URLSearchParams({
         connectionString: `SubscriptionId=sub-new;ResourceGroupName=rg-new;WorkspaceName=ws-new;ApiKey=${validDeepLinkKey};QuantumEndpoint=https://westus.quantum.azure.com`,
@@ -882,6 +904,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
       missingParamKey,
       unlabeledParamSecret,
       missingSemicolonSecret,
+      embeddedInWorkspaceNameSecret,
       invalidConnStrKey,
       badEndpointKey,
     ]) {
