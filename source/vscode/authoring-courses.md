@@ -161,6 +161,8 @@ Set `correct` to `True` or `False`.
 The explanation is feedback shown after **Check answer**; use `None` to omit it.
 Write the prompt and choices directly in the call rather than using variables
 or generating them with code. Use `multi_select=True` for "Select all that apply".
+Choices are shuffled in a repeatable order by default. Set `shuffle=False` to
+keep them in the order you wrote them.
 
 ## Quiz Validation
 
