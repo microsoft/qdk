@@ -586,6 +586,7 @@ describe("Azure Output Channel log redaction regression tests", () => {
     const fetchRejectSig = "FETCH_REJECT_SAS_SIG==";
     const errorBodySig = "ERROR_BODY_SAS_SIG==";
     const colonHeaderSecret = "COLON_DELIMITED_KEY_SECRET==";
+    const statusTextSecret = "STATUS_TEXT_SECRET_TOKEN==";
     const storageRejectSig = "STORAGE_REJECT_SAS_SIG==";
 
     const netMod = await loadTsModule(join(azureDir, "networkRequests.ts"), [
@@ -605,11 +606,11 @@ describe("Azure Output Channel log redaction regression tests", () => {
       ),
     );
 
-    // 2. azureRequest: 403 JSON error response quotes a rejected SAS URI and colon-delimited key in error.message
+    // 2. azureRequest: 403 JSON error response quotes a rejected SAS URI, colon-delimited key, and sensitive statusText
     globalThis.fetch = async () => ({
       ok: false,
       status: 403,
-      statusText: "Forbidden",
+      statusText: `Forbidden: ${statusTextSecret}`,
       url: "https://westus.quantum.azure.com/jobs/1?api-version=2026-01-15-preview",
       headers: new Headers({ "x-ms-request-id": "req-403" }),
       json: async () => ({
@@ -655,6 +656,10 @@ describe("Azure Output Channel log redaction regression tests", () => {
     assert.ok(
       !errorLogs.includes(colonHeaderSecret),
       `Leaked colon-delimited secret at error level:\n${errorLogs}`,
+    );
+    assert.ok(
+      !errorLogs.includes(statusTextSecret),
+      `Leaked statusText secret at error level:\n${errorLogs}`,
     );
     assert.ok(
       !errorLogs.includes(storageRejectSig),

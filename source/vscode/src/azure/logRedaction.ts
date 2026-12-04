@@ -276,17 +276,13 @@ export function summarizeWorkspaces(
 }
 
 export function summarizeResponse(
-  response:
-    | { status?: number; statusText?: string; url?: string }
-    | null
-    | undefined,
-): { status?: number; statusText?: string; url?: string } | null | undefined {
+  response: { status?: number; url?: string } | null | undefined,
+): { status?: number; url?: string } | null | undefined {
   if (!response || typeof response !== "object") {
     return response;
   }
   return {
     status: response.status,
-    statusText: response.statusText,
     url: typeof response.url === "string" ? redactUriQuery(response.url) : "",
   };
 }

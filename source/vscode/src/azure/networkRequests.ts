@@ -60,7 +60,7 @@ export async function azureRequest(
       throw await getAzureQuantumError(response);
     }
 
-    log.debug(`Got response ${response.status} ${response.statusText}`);
+    log.debug(`Got response ${response.status}`);
 
     if (expectResponse) {
       const result = await response.json();
@@ -135,7 +135,7 @@ export async function storageRequest(
       }
       throw await getAzureStorageError(response);
     }
-    log.debug(`Got response ${response.status} ${response.statusText}`);
+    log.debug(`Got response ${response.status}`);
     return response;
   } catch (e) {
     log.error(`Failed to fetch ${redactUriQuery(uri)}: ${formatSafeError(e)}`);
