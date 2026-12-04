@@ -116,9 +116,9 @@ use tensornet::{MpsEngine, MpsShape, PauliSum, checks, sampling};
 /// those bounds for every backend. A split normalises the values it keeps,
 /// so the chain keeps a norm of about 1. It multiplies the state's retained
 /// weight, which [`MpsEngine::retained_weight`] reports, by the share of
-/// the squared values they held. Callers divide by the weight, so a split
-/// that would take it below the smallest normal `f64` fails with
-/// [`CanonicalMpsError::WeightUnderflow`].
+/// the squared values they held. A split that would take it below the
+/// smallest normal `f64` fails with [`CanonicalMpsError::WeightUnderflow`],
+/// as that method's contract says.
 ///
 /// **Fusion.** The engine defers gates until an operation needs the
 /// tensors they change. Two-site gates on up to three sites, neighbours or
@@ -322,7 +322,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// drawn, and a probability of NaN is refused, as
     /// [`conditional_probability_of_one`](Self::conditional_probability_of_one)
     /// refuses it. Fails with [`CanonicalMpsError::TooManyValues`] when the
-    /// values cannot be held.
+    /// sample does not fit in memory, possibly during the draw.
     fn sample(
         &self,
         state: &Self::State,
