@@ -415,7 +415,7 @@ impl From<ProgramType> for qsc::openqasm::ProgramType {
 pub(crate) struct Interpreter {
     pub(crate) interpreter: interpret::Interpreter,
     /// Shared with opaque callables without retaining their interpreter.
-    callable_owner: Rc<()>,
+    pub(crate) callable_owner: Rc<()>,
     /// The Python function to call to create a new function wrapping a callable invocation.
     pub(crate) make_callable: Option<Py<PyAny>>,
     /// The Python function to call to create a class representing a qsharp struct.
@@ -1188,7 +1188,7 @@ impl Interpreter {
 /// Callers must first validate the handle with `extract_callable_value`.
 /// Keeping extraction separate lets `run` check ownership before noise settings,
 /// then prepare arguments after those settings have been validated.
-fn prepare_callable_args(
+pub(crate) fn prepare_callable_args(
     ctx: &interpret::Interpreter,
     py: Python,
     callable: &Value,
@@ -1231,7 +1231,12 @@ fn prepare_callable_args(
     }
 }
 
-fn extract_callable_value(py: Python, callable: &Py<PyAny>, owner: &Rc<()>) -> PyResult<Value> {
+/// Extracts a Q# callable, checking interpreter ownership and rejecting applied functors.
+pub(crate) fn extract_callable_value(
+    py: Python,
+    callable: &Py<PyAny>,
+    owner: &Rc<()>,
+) -> PyResult<Value> {
     let callable_val = if let Ok(global_callable) = callable.extract::<GlobalCallable>(py) {
         check_callable_owner(&global_callable.1, owner)?;
         global_callable.0
