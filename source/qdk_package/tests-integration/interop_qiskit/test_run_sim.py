@@ -1,7 +1,9 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+import math
 import pytest
 from qdk import TargetProfile
 from qdk._native import QSharpError
@@ -17,7 +19,9 @@ if QISKIT_AVAILABLE:
     from qiskit.qasm3 import loads as from_qasm3
     from qiskit.providers import JobStatus
     from qiskit import ClassicalRegister
+    from qdk.openqasm import run as run_qasm
     from qdk.qiskit import QSharpBackend
+    from qdk.simulation import NoiseConfig
     from .test_circuits import (
         generate_repro_information,
     )
@@ -184,6 +188,84 @@ def test_zero_seed_is_reproducible(backend_options) -> None:
     first = backend.run(circuit, **run_options).result().get_counts()
     second = backend.run(circuit, **run_options).result().get_counts()
     assert first == second
+
+
+@pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("backend_options", [False, True])
+def test_noise_config_is_applied(backend_options) -> None:
+    shots = 8
+    circuit = QuantumCircuit(1, 1)
+    circuit.rx(math.pi, 0)
+    circuit.measure(0, 0)
+    noise = NoiseConfig()
+    noise.rx.set_bitflip(1.0)
+    options = {"noise": noise, "shots": shots}
+    backend = QSharpBackend(**options) if backend_options else QSharpBackend()
+    run_options = {} if backend_options else options
+
+    qasm = backend._qasm(circuit)
+    assert "rx(" in qasm
+    assert QSharpBackend().run(circuit, shots=shots).result().get_counts() == {
+        "1": shots
+    }
+    assert backend.run(circuit, **run_options).result().get_counts() == {"0": shots}
+
+
+@pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("backend_options", [False, True])
+def test_pauli_tuple_noise_is_applied(backend_options) -> None:
+    shots = 16
+    circuit = QuantumCircuit(1, 1)
+    circuit.x(0)
+    circuit.measure(0, 0)
+    noise = (0.5, 0.0, 0.0)
+    options = {"noise": noise, "seed": 42, "shots": shots}
+    backend = QSharpBackend(**options) if backend_options else QSharpBackend()
+    run_options = {} if backend_options else options
+
+    expected = dict(
+        Counter(
+            run_qasm(
+                backend._qasm(circuit),
+                shots=shots,
+                noise=noise,
+                seed=42,
+                as_bitstring=True,
+            )
+        )
+    )
+    assert expected != {"1": shots}
+    assert backend.run(circuit, **run_options).result().get_counts() == expected
+
+
+@pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("backend_options", [False, True])
+def test_unsupported_noise_type_raises(backend_options) -> None:
+    circuit = QuantumCircuit(1, 1)
+    circuit.measure(0, 0)
+    backend = QSharpBackend(noise="invalid") if backend_options else QSharpBackend()
+    run_options = {} if backend_options else {"noise": "invalid"}
+
+    with pytest.raises(ValueError, match="noise must be a NoiseConfig"):
+        backend.run(circuit, **run_options)
+
+
+@pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
+def test_qubit_loss_raises() -> None:
+    circuit = QuantumCircuit(1, 1)
+    circuit.rx(math.pi, 0)
+    circuit.measure(0, 0)
+    noise = NoiseConfig()
+    noise.rx.loss = 1.0
+
+    with pytest.raises(
+        ValueError,
+        match=(
+            "QSharpBackend does not support qubit loss; use NeutralAtomBackend "
+            "for loss-aware simulation"
+        ),
+    ):
+        QSharpBackend().run(circuit, noise=noise, shots=1).result()
 
 
 @pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
