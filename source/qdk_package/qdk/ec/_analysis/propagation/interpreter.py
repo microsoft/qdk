@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from numbers import Real
 import re
 from typing import (
     TYPE_CHECKING,
@@ -20,6 +21,7 @@ from qodec.actions import (
     Clifford as CliffordAction,
     Observe,
     Pauli as PauliAction,
+    Rotate,
     Stabilize,
 )
 from qodec.gadgets import Circuit
@@ -29,6 +31,8 @@ from ..._readouts import observe_count_of
 from ..._references import Outcome, reference_term
 from .isa_actions import (
     build_clifford_images,
+    build_rotation_images,
+    quarter_turns_of,
     remap_pauli,
 )
 from .pauli import Pauli, PauliCharacter, characters_of
@@ -149,6 +153,27 @@ def _eigenstate_correction(observable: Pauli) -> Pauli:
     if observable.commutes_with(correction):
         correction = Pauli.x(qubit)
     return correction
+
+
+def _rotation_quarter_turns(
+    action: Rotate, arguments: Mapping[str, object], mnemonic: str
+) -> int:
+    """The ``k mod 4`` with ``angle = k·π/2``; only such rotations are Clifford."""
+    angle = action.angle
+    if isinstance(angle, str):
+        angle = arguments.get(angle, angle)
+    if isinstance(angle, bool) or not isinstance(angle, Real):
+        raise TypeError(
+            f"Rotate angle {action.angle!r} in instruction {mnemonic!r} is not "
+            "bound to a number; only concrete Clifford angles can be analyzed"
+        )
+    quarter_turns = quarter_turns_of(float(angle))
+    if quarter_turns is None:
+        raise TypeError(
+            f"Rotate angle {float(angle)!r} in instruction {mnemonic!r} is not a "
+            "multiple of pi/2; only Clifford rotations can be analyzed"
+        )
+    return quarter_turns
 
 
 def _condition_indices(
@@ -293,15 +318,25 @@ def walk_program(
                         engine_outcome = engine.measure(remapped)
                         engine.apply_conditional_pauli(correction, [engine_outcome])
                     hidden_count += 1
-            elif isinstance(action, CliffordAction):
+            elif isinstance(action, (CliffordAction, Rotate)):
                 qubits = sorted(set(qubit_map.values()))
                 local_map = {qubit: index for index, qubit in enumerate(qubits)}
-                images = build_clifford_images(
-                    action.generators,
-                    qubit_map,
-                    local_map,
-                    len(qubits),
-                )
+                if isinstance(action, Rotate):
+                    images = build_rotation_images(
+                        action.pauli,
+                        _rotation_quarter_turns(action, call.arguments, call.mnemonic),
+                        qubit_map,
+                        local_map,
+                        len(qubits),
+                        arguments=call.arguments,
+                    )
+                else:
+                    images = build_clifford_images(
+                        action.generators,
+                        qubit_map,
+                        local_map,
+                        len(qubits),
+                    )
                 clifford = CliffordUnitary.from_images(images)
                 oracle.apply_clifford(clifford, qubits)
                 for engine in extra_engines:
