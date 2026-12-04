@@ -6,6 +6,7 @@ import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { JSDOM } from "jsdom";
 
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const webviewHtmlPath = resolve(thisDir, "../../src/webviewHtml.ts");
@@ -37,15 +38,15 @@ const EXTENSION_OUT_ROOT = { path: "/ext/out" };
  * directive -> tokens map.
  */
 function parseCspDirectives(html) {
-  const metaMatch = html.match(
-    /<meta\s+[^>]*http-equiv\s*=\s*["']Content-Security-Policy["'][^>]*>/i,
+  const { document } = new JSDOM(html).window;
+  const meta = [...document.querySelectorAll("meta[http-equiv]")].find(
+    (el) =>
+      el.getAttribute("http-equiv")?.toLowerCase() ===
+      "content-security-policy",
   );
-  assert.ok(metaMatch, "Expected a Content-Security-Policy <meta> tag");
+  assert.ok(meta, "Expected a Content-Security-Policy <meta> tag");
 
-  const contentMatch = metaMatch[0].match(
-    /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i,
-  );
-  const content = contentMatch?.[1] ?? contentMatch?.[2];
+  const content = meta.getAttribute("content")?.trim();
   assert.ok(content, "Expected non-empty CSP content attribute");
 
   const directives = new Map();
@@ -63,18 +64,19 @@ function parseCspDirectives(html) {
  * and contains no inline code.
  */
 function assertNoInlineScripts(html) {
-  const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  const { document } = new JSDOM(html).window;
+  const scripts = [...document.querySelectorAll("script")];
   assert.ok(scripts.length > 0, "Expected at least one external <script> tag");
-  for (const [, attrs, body] of scripts) {
-    assert.match(
-      attrs,
-      /\bsrc\s*=\s*["'][^"']+["']/i,
-      `Expected <script> tag to have a src attribute, got: <script${attrs}>`,
+  for (const script of scripts) {
+    const src = script.getAttribute("src")?.trim();
+    assert.ok(
+      src,
+      `Expected <script> tag to have a non-empty src attribute, got: ${script.outerHTML}`,
     );
     assert.equal(
-      body.trim(),
+      (script.textContent ?? "").trim(),
       "",
-      `Expected no inline script body, got: ${body.trim()}`,
+      `Expected no inline script body, got: ${(script.textContent ?? "").trim()}`,
     );
   }
   assert.ok(
