@@ -100,9 +100,12 @@ it; otherwise a program that runs on one engine fails differently on
 another. So the refusals are the crate's (`Refusal`), made in one place
 (`checks`, one function per method that can refuse a call), and an engine's
 error holds one and displays as it (`MpsEngineError`). Which refusal a call
-with several faults gets is unspecified (`checks`), so no caller relies on
-it. The exception is `apply`: it refuses an operator on more than two sites
-as such, whatever its other faults (`checks::apply`).
+with several faults gets is unspecified, so no caller relies on it, except
+where [`checks`](../src/engine/checks.rs) states an order: `apply` refuses
+an operator on more than two sites as such, whatever its other faults, and
+`apply`, `sample` and `conditional_probability_of_one` refuse a site out of
+range before one named twice (the conditional, a fault of `given` before
+one of the queried site).
 
 A refusal leaves the state unchanged, since the caller may go on. A failure
 leaves it unspecified (`MpsEngine` states both), because no use case
@@ -161,7 +164,15 @@ builds. The module doc of `src/engine/reference.rs` states its rules: why
 its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
 show the drift the unitarity tolerance allows as P(One) $> 1$), and, since
 it squares amplitudes with no rescaling, the range of probabilities it
-answers to rounding.
+answers to rounding. Its bonds count singular values found by the one-sided
+Jacobi method (`src/engine/reference/singular_values.rs`), which in practice
+gives each to within a small multiple of rounding, far below the bonds'
+tolerance.
+
+Without it, the bonds would come from a cheaper decomposition such as
+elimination, whose pivots are not singular values, so they would count too
+many: the state `ill_conditioned_rank_two` of
+`src/engine/reference/tests.rs` is one where they would.
 
 ## What is deliberately not here
 

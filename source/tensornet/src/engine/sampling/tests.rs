@@ -2,8 +2,11 @@
 // Licensed under the MIT License.
 
 //! The shared sampler, through its public function, on conditional
-//! probabilities a test chooses.
+//! probabilities a test chooses; and the growth of its prefix tree, whose
+//! failure no allocation in a test can cause, through the step that takes
+//! the reservation's outcome.
 
+use super::{Position, PrefixTree};
 use crate::sampling::{SplitMix64, TooManyValues, sample_by_conditionals};
 use std::collections::BTreeSet;
 
@@ -187,4 +190,39 @@ fn an_error_of_the_probability_call_stops_the_draw() {
     });
     assert_eq!(result, Err(Error::Device));
     assert_eq!(calls, 2);
+}
+
+/// A prefix tree given no room for a new prefix's node fails with
+/// `TooManyValues` before it asks the prefix's probability, which the tree
+/// could not keep, and keeps no node for the prefix: so the draw fails
+/// rather than aborts, and the next shot to reach the prefix asks its
+/// probability anew and reads that answer.
+#[test]
+fn a_prefix_without_room_is_not_asked_nor_kept() {
+    let too_many = TooManyValues { shots: 2, sites: 2 };
+    let mut tree = PrefixTree::default();
+    let (start, _) = tree
+        .p1_at(Position::Start, too_many, || Ok::<_, Error>(0.5))
+        .expect("the empty prefix's node fits");
+    let after_one = Position::After {
+        node: start,
+        one: true,
+    };
+    let no_room = Vec::<u8>::new()
+        .try_reserve(usize::MAX)
+        .expect_err("no allocation holds usize::MAX bytes");
+    let refused = tree.add(
+        after_one,
+        Err(no_room),
+        too_many,
+        || -> Result<f64, Error> { panic!("the probability of a prefix without room was asked") },
+    );
+    assert_eq!(refused, Err(Error::TooMany(too_many)));
+    let (_, p1) = tree
+        .p1_at(after_one, too_many, || Ok::<_, Error>(0.75))
+        .expect("the prefix's node fits now");
+    assert!(
+        p1.total_cmp(&0.75).is_eq(),
+        "the prefix kept the probability it had no room for: {p1}"
+    );
 }

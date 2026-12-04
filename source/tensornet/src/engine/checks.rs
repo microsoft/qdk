@@ -11,8 +11,10 @@
 //! Each function takes the method's arguments in the method's order, with
 //! the state's site count in place of the state, and returns the refusal
 //! of a fault it finds. Which refusal a call with several faults gets is
-//! unspecified, except for `apply`, whose function states the order it
-//! checks in. An engine passes the refusal on with `?`:
+//! unspecified, except for `apply`, `sample` and
+//! `conditional_probability_of_one`, whose functions state the order they
+//! check in: for a list of sites, a site out of range first, then one
+//! named twice. An engine passes the refusal on with `?`:
 //!
 //! ```
 //! use num_complex::Complex64;
@@ -26,6 +28,7 @@
 //! );
 //! ```
 
+use crate::repeated_site::first_repeated_site;
 use crate::{MpsShape, PauliSum, Refusal};
 use num_complex::Complex64;
 
@@ -137,6 +140,8 @@ pub fn probability_of_one(site_count: usize, site: usize) -> Result<(), Refusal>
 /// The refusals of [`MpsEngine::conditional_probability_of_one`][method]
 /// that its arguments alone decide, on a state of `site_count` sites: a
 /// site of `given` out of range or named twice, or `site` out of range.
+/// It checks in that order and refuses the first fault it finds: a site of
+/// `given` out of range first, then one named twice, then `site`.
 /// Once these pass, the method refuses a condition of probability zero
 /// ([`Refusal::ZeroProbabilityOutcome`]) itself, since that reads the
 /// state.
@@ -171,10 +176,11 @@ pub fn project(site_count: usize, site: usize) -> Result<(), Refusal> {
 }
 
 /// The refusal of [`MpsEngine::sample`](crate::MpsEngine::sample) on a
-/// state of `site_count` sites: a site out of range or named twice. An
-/// empty list of sites is no fault in itself. The number of shots is not
-/// checked, so a site out of range or repeated is refused even with zero
-/// shots.
+/// state of `site_count` sites: a site out of range or named twice, in
+/// that order: a list with both faults is refused for the site out of
+/// range. An empty list of sites is no fault in itself. The number of shots
+/// is not checked, so a site out of range or repeated is refused even with
+/// zero shots.
 ///
 /// # Errors
 ///
@@ -210,24 +216,22 @@ fn in_range(site_count: usize, site: usize) -> Result<(), Refusal> {
     }
 }
 
-/// A site of `items` out of range or named twice. It takes the items as
+/// A site of `items` out of range or named twice: an out-of-range site
+/// first, then the first site named a second time. It takes the items as
 /// they come (sites, or conditions), so the check of a conditional
-/// probability allocates nothing; that check runs once per distinct prefix
-/// of a per-shot draw. Its time is quadratic in the number of items, which
-/// is small.
+/// probability copies none, and a gate's check allocates nothing.
 fn distinct_sites<T>(
     site_count: usize,
     items: &[T],
     site_of: impl Fn(&T) -> usize,
 ) -> Result<(), Refusal> {
-    for (at, item) in items.iter().enumerate() {
-        let site = site_of(item);
-        in_range(site_count, site)?;
-        if items[..at].iter().any(|earlier| site_of(earlier) == site) {
-            return Err(Refusal::RepeatedSite { site });
-        }
+    items
+        .iter()
+        .try_for_each(|item| in_range(site_count, site_of(item)))?;
+    match first_repeated_site(items.iter().map(&site_of)) {
+        Some(site) => Err(Refusal::RepeatedSite { site }),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 #[cfg(test)]

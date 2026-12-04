@@ -54,6 +54,7 @@
 mod engine;
 mod mps_shape;
 mod pauli_sum;
+mod repeated_site;
 
 pub use engine::checks;
 #[cfg(any(test, feature = "conformance"))]

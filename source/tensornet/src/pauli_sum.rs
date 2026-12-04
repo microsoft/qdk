@@ -6,6 +6,7 @@
 //! factors ([`Pauli`]), and [`PauliSumError`], why a term or a sum was not
 //! built.
 
+use crate::repeated_site::first_repeated_site;
 use num_complex::Complex64;
 
 /// A validated Pauli sum `O = c_I·I + Σₖ cₖ·Pₖ`, on sites. The coefficients
@@ -86,10 +87,8 @@ impl PauliTerm {
         if factors.is_empty() {
             return Err(PauliSumError::NoFactors);
         }
-        for (at, &(site, _)) in factors.iter().enumerate() {
-            if factors[..at].iter().any(|&(earlier, _)| earlier == site) {
-                return Err(PauliSumError::RepeatedSite { site });
-            }
+        if let Some(site) = first_repeated_site(factors.iter().map(|&(site, _)| site)) {
+            return Err(PauliSumError::RepeatedSite { site });
         }
         Ok(Self {
             coefficient,

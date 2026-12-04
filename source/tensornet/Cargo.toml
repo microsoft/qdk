@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 num-complex = { workspace = true }
+rustc-hash = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

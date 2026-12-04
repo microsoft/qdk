@@ -9,8 +9,8 @@
 //!
 //! Every other engine is checked against the reference, so a fault here
 //! would pass a wrong engine or fail a right one. Hence its Schmidt ranks
-//! are also checked against an independent implementation, a singular value
-//! decomposition, on random circuits.
+//! are also checked against an independent singular value decomposition,
+//! nalgebra's, on random circuits.
 
 use crate::reference::{ExactReference, ReferenceError, ReferenceState};
 use crate::sampling::SplitMix64;
@@ -18,7 +18,7 @@ use crate::test_utils::{c, cx, hadamard};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, PauliTerm, Refusal};
 use nalgebra::DMatrix;
 use num_complex::Complex64;
-use std::f64::consts::FRAC_PI_4;
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_4};
 
 const ENGINE: ExactReference = ExactReference;
 
@@ -204,6 +204,53 @@ fn a_conditional_probability_is_that_of_the_state_projected_on_the_condition() {
         ENGINE.conditional_probability_of_one(&state, 1, &[(0, false)]),
         Ok(0.0)
     );
+}
+
+/// The basis states a condition visits are exactly those that agree with
+/// it, in increasing order: against a filter of all 2⁴ indices, for no
+/// condition, a condition on every site, and ones on contiguous and
+/// non-contiguous sites.
+#[test]
+fn a_condition_visits_exactly_the_basis_states_that_agree_with_it() {
+    let state = prepared(4);
+    for (mask, want) in [
+        (0b0000, 0b0000),
+        (0b1111, 0b1010),
+        (0b0011, 0b0001),
+        (0b1001, 0b1000),
+        (0b0100, 0b0100),
+    ] {
+        let visited: Vec<usize> = state.matching_indices(mask, want).collect();
+        let agreeing: Vec<usize> = (0..16).filter(|i| i & mask == want).collect();
+        assert_eq!(visited, agreeing, "mask {mask:04b}, want {want:04b}");
+    }
+}
+
+/// A read keeps ⟨ψ|ψ⟩ for the reads after it, so gates that then change
+/// ⟨ψ|ψ⟩ must drop what it kept. Site 0 rotated by 0.35 has P(One) =
+/// s² = sin²(0.35); sixteen gates diag(1, 1 + 4e-10), each within the
+/// unitarity tolerance, then scale its |1⟩ weight by g² = (1 + 4e-10)³²,
+/// so P(One) becomes s²g² / (c² + s²g²). Dividing by the ⟨ψ|ψ⟩ = 1 kept
+/// before the gates would give s²g², about 1.8e-10 off.
+#[test]
+fn a_read_after_gates_that_change_the_norm_divides_by_the_new_norm() {
+    let (s, k) = 0.35f64.sin_cos();
+    let mut state = prepared(1);
+    apply(
+        &mut state,
+        &[0],
+        &[c(k, 0.0), c(-s, 0.0), c(s, 0.0), c(k, 0.0)],
+    );
+    let before = ENGINE.probability_of_one(&state, 0).expect("site 0 exists");
+    assert!((before - s * s).abs() < 1e-12, "{before}");
+    let grows = [c(1.0, 0.0), c(0.0, 0.0), c(0.0, 0.0), c(1.0 + 4e-10, 0.0)];
+    for _ in 0..16 {
+        apply(&mut state, &[0], &grows);
+    }
+    let after = ENGINE.probability_of_one(&state, 0).expect("site 0 exists");
+    let ones = s * s * (1.0 + 4e-10f64).powi(32);
+    let expected = ones / (k * k + ones);
+    assert!((after - expected).abs() < 1e-12, "{after}, not {expected}");
 }
 
 /// On a Bell pair ⟨XX⟩ = ⟨ZZ⟩ = 1, ⟨YY⟩ = −1 and ⟨Z₀⟩ = 0; the identity's
@@ -679,14 +726,16 @@ fn the_reference_reports_a_chain_that_outgrows_its_capacity() {
     assert!(!shape.fits_within(&capacity));
 }
 
-/// The product state of site 0 in 0.6|0⟩ + 0.8|1⟩ and site 1 in
+/// A two-site state whose smaller singular value is about `second`: the
+/// product state of site 0 in 0.6|0⟩ + 0.8|1⟩ and site 1 in
 /// 0.8|0⟩ + 0.6|1⟩, with `delta` added to the amplitude of |11⟩. As a
 /// matrix (site 0's value the row, site 1's the column) it is
-/// [[0.48, 0.36], [0.64, 0.48 + delta]]: Gaussian elimination pivots on
-/// 0.64 and, with 0.48/0.64 = 0.75, leaves a second pivot of
-/// 0.36 − 0.75 (0.48 + delta) = −0.75 `delta`, so a row that wants a
-/// pivot p passes `delta` = p / 0.75.
-fn product_state_off_by(delta: f64) -> ReferenceState {
+/// [[0.48, 0.36], [0.64, 0.48 + delta]]. The product of its singular
+/// values is its determinant, 0.48 `delta`, and the larger is
+/// 1 + O(`delta`), so the smaller is 0.48 `delta` to a relative 1e-9 for
+/// the `delta` used here: `delta` = `second` / 0.48.
+fn state_with_second_singular_value(second: f64) -> ReferenceState {
+    let delta = second / 0.48;
     let (a, b) = ([0.6, 0.8], [0.8, 0.6]);
     let amplitudes: Vec<Complex64> = (0..4)
         .map(|i: usize| c(a[i & 1] * b[i >> 1] + if i == 3 { delta } else { 0.0 }, 0.0))
@@ -694,20 +743,43 @@ fn product_state_off_by(delta: f64) -> ReferenceState {
     ReferenceState::from_amplitudes(&amplitudes)
 }
 
-/// The rank at a cut counts the pivots elimination leaves at or above the
-/// threshold of 1e-10. The rows:
+/// The four-site state (a cᵀ + b dᵀ)/√2 at its middle cut, with
+/// a = (.36, .48, .48, .64), b = (−.8, 0, .6, 0), c = (.6, .8, 0, 0) and
+/// d = (−.8t, .6t, √(1 − t²), 0), t = 1e-8: a and b are orthonormal, and
+/// so are c and d, so its two singular values are both 1/√2 and its rank
+/// is 2. Sites 0 and 1 index a's and b's entries, sites 2 and 3 c's and
+/// d's. Elimination with partial pivoting, which the reference first used,
+/// leaves pivots of about 0.27, 9.4e-9, 2.9e-9 and 0 on it, so it counted
+/// a rank of 3: a pivot is not a singular value.
+fn ill_conditioned_rank_two() -> ReferenceState {
+    let t = 1e-8_f64;
+    let (a, b) = ([0.36, 0.48, 0.48, 0.64], [-0.8, 0.0, 0.6, 0.0]);
+    let (c_, d) = (
+        [0.6, 0.8, 0.0, 0.0],
+        [-0.8 * t, 0.6 * t, (1.0 - t * t).sqrt(), 0.0],
+    );
+    let amplitudes: Vec<Complex64> = (0..16)
+        .map(|i: usize| {
+            let (row, col) = (i & 3, i >> 2);
+            c((a[row] * c_[col] + b[row] * d[col]) * FRAC_1_SQRT_2, 0.0)
+        })
+        .collect();
+    ReferenceState::from_amplitudes(&amplitudes)
+}
+
+/// The rank at a cut counts the singular values above the threshold of
+/// 1e-10. The rows:
 ///
 /// - a controlled rotation by 1e-6 entangles its sites slightly; its
 ///   smaller Schmidt value, sin(0.5e-6)/2 ≈ 2.5e-7, is far above rounding,
 ///   so it counts;
-/// - on the product state off by `delta`, a pivot of rounding's size
-///   (about 1e-12, as gates that entangle then disentangle leave) and one
-///   of 0.9e-10, just below the threshold, count as zero; one of 1.1e-10,
-///   just above, counts;
-/// - amplitudes 1 on |00⟩ and 1e-10 on |11⟩ leave a pivot of exactly
-///   1e-10, which counts: only a pivot below the threshold is zero.
+/// - a singular value of rounding's size (about 1e-12, as gates that
+///   entangle then disentangle leave) and one of 0.9e-10, just below the
+///   threshold, count as zero; one of 1.1e-10, just above, counts;
+/// - an ill-conditioned state of rank 2, whose elimination pivots are
+///   not its singular values, has rank 2.
 #[test]
-fn the_rank_counts_the_pivots_at_or_above_its_threshold() {
+fn the_rank_counts_the_singular_values_above_its_threshold() {
     let (cos, sin) = ((0.5e-6_f64).cos(), (0.5e-6_f64).sin());
     let (o, l) = (c(0.0, 0.0), c(1.0, 0.0));
     let controlled_ry = [
@@ -732,26 +804,34 @@ fn the_rank_counts_the_pivots_at_or_above_its_threshold() {
     apply(&mut slightly_entangled, &[0], &hadamard());
     apply(&mut slightly_entangled, &[0, 1], &controlled_ry);
     let rows = [
-        ("a slight entanglement", slightly_entangled, 2),
-        ("a pivot of about 1e-12", product_state_off_by(1e-12), 1),
+        ("a slight entanglement", slightly_entangled, 0, 2),
         (
-            "a pivot of 0.9e-10",
-            product_state_off_by(0.9e-10 / 0.75),
+            "a singular value of about 1e-12",
+            state_with_second_singular_value(1e-12),
+            0,
             1,
         ),
         (
-            "a pivot of 1.1e-10",
-            product_state_off_by(1.1e-10 / 0.75),
+            "a singular value of 0.9e-10",
+            state_with_second_singular_value(0.9e-10),
+            0,
+            1,
+        ),
+        (
+            "a singular value of 1.1e-10",
+            state_with_second_singular_value(1.1e-10),
+            0,
             2,
         ),
         (
-            "a pivot of exactly 1e-10",
-            ReferenceState::from_amplitudes(&[l, o, o, c(1e-10, 0.0)]),
+            "an ill-conditioned rank of two",
+            ill_conditioned_rank_two(),
+            1,
             2,
         ),
     ];
-    for (scene, state, rank) in rows {
-        assert_eq!(state.schmidt_rank(0), rank, "{scene}");
+    for (scenario, state, cut, rank) in rows {
+        assert_eq!(state.schmidt_rank(cut), rank, "{scenario}");
     }
 }
 
@@ -907,8 +987,9 @@ fn rank_by_svd(state: &ReferenceState, cut: usize) -> usize {
     values.iter().filter(|&&value| value > 1e-10).count()
 }
 
-/// The reference computes its bonds as Schmidt ranks by elimination. At
-/// every cut they equal the ranks a singular value decomposition gives, on
+/// The reference computes its bonds as Schmidt ranks by its own one-sided
+/// Jacobi method. At every cut they equal the ranks an independent
+/// singular value decomposition (nalgebra's) gives, on
 /// random circuits of five sites with zero to four controlled gates,
 /// twenty circuits of each count from fixed seeds. The ranks seen are one,
 /// two and four. A rank of three needs a tuned state, which random gates

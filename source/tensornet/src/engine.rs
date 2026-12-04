@@ -267,7 +267,7 @@ pub trait MpsEngine {
     /// An engine that draws from its conditional probabilities also passes
     /// on their refusal, [`Refusal::ZeroProbabilityOutcome`], for example
     /// on a state whose norm is zero or NaN. Fails as every method may, for
-    /// example when the values do not fit in memory.
+    /// example when the sample does not fit in memory.
     fn sample(
         &self,
         state: &Self::State,
@@ -324,13 +324,13 @@ pub trait MpsEngine {
     /// distance from unitarity that [`apply`](Self::apply) tolerates, which
     /// adds up over gates, it never increases (a truncation lowers it,
     /// gates and projections keep it), and on an engine that never
-    /// truncates (the reference) it stays 1. It stays above zero, because
-    /// callers divide by it: an engine keeps at least the largest Schmidt
-    /// value of each cut it truncates, whatever its cutoff. A bond's size
-    /// does not say whether its cut truncated; the weight says what the
-    /// truncations cost in total. `docs/design.md` ("What the retained
-    /// weight bounds") says what it bounds: the fidelity, and a readout's
-    /// distance from the exact one.
+    /// truncates (the reference) it stays 1. A truncation that would take
+    /// it below [`f64::MIN_POSITIVE`], the smallest normal `f64`, fails
+    /// with an engine error instead. A bond's size does not say whether
+    /// its cut truncated; the weight says what the truncations cost in
+    /// total. `docs/design.md` ("What the retained weight bounds") says
+    /// what it bounds: the fidelity, and a readout's distance from the
+    /// exact one.
     ///
     /// Like the other reads, it first applies the operators pending since
     /// the last read, so on an engine that truncates when it computes,

@@ -19,9 +19,9 @@
 //! It holds all 2ⁿ amplitudes of a state, for up to
 //! [`ExactReference::MAX_SITES`] sites, so it gives the exact answer of
 //! every operation. It reports the exact chain: the bond at each cut is the
-//! state's numerical Schmidt rank there, or 1 when that rank is 0. An
-//! elimination finds the rank, counting a pivot below a small absolute
-//! tolerance as zero.
+//! state's numerical Schmidt rank there (the count of its singular values
+//! above a small absolute tolerance, found by the one-sided Jacobi
+//! method), or 1 when that rank is 0.
 //!
 //! It accepts a capacity whatever its bonds. Since it never truncates,
 //! [`shape`](MpsEngine::shape) reports a state whose exact chain outgrows
@@ -47,6 +47,10 @@
 use crate::sampling::{self, TooManyValues};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, Refusal, checks};
 use num_complex::Complex64;
+use singular_values::singular_values;
+use std::sync::OnceLock;
+
+mod singular_values;
 
 /// The exact reference engine. It holds no state of its own, so one value
 /// serves any number of states.
@@ -66,11 +70,23 @@ impl ExactReference {
 
 /// A state of [`ExactReference`]: all 2ⁿ amplitudes, basis state `i` with
 /// site `k` as bit `k`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ReferenceState {
     re: Vec<f64>,
     im: Vec<f64>,
     sites: usize,
+    /// ⟨ψ|ψ⟩, once a read has computed it, until the amplitudes change:
+    /// reads one after another, such as the conditional probabilities of
+    /// a sample, then scan the state for it once rather than each time.
+    norm: OnceLock<f64>,
+}
+
+/// Two states are equal when their amplitudes are: the kept norm is
+/// derived from them, kept or not.
+impl PartialEq for ReferenceState {
+    fn eq(&self, other: &Self) -> bool {
+        self.sites == other.sites && self.re == other.re && self.im == other.im
+    }
 }
 
 impl ReferenceState {
@@ -104,6 +120,7 @@ impl ReferenceState {
             re: amplitudes.iter().map(|a| a.re).collect(),
             im: amplitudes.iter().map(|a| a.im).collect(),
             sites,
+            norm: OnceLock::new(),
         }
     }
 
@@ -117,9 +134,37 @@ impl ReferenceState {
     }
 
     /// ⟨ψ|ψ⟩, the sum of [`probability`](Self::probability) over the basis
-    /// states.
+    /// states: computed at the first read, and kept until the amplitudes
+    /// change.
     fn norm(&self) -> f64 {
-        (0..self.re.len()).map(|i| self.probability(i)).sum()
+        *self
+            .norm
+            .get_or_init(|| (0..self.re.len()).map(|i| self.probability(i)).sum())
+    }
+
+    /// The real and imaginary parts of the amplitudes, to change. The kept
+    /// norm is dropped, since the change may move it.
+    fn amplitudes_mut(&mut self) -> (&mut [f64], &mut [f64]) {
+        self.norm.take();
+        (&mut self.re, &mut self.im)
+    }
+
+    /// The basis states that agree with `want` on the bits of `mask`, in
+    /// increasing order: `want` with each subset of the other bits of the
+    /// state's indices. So a condition on k sites visits 2ⁿ⁻ᵏ basis states,
+    /// not all 2ⁿ. `want` has bits of `mask` only: a bit outside it would
+    /// be set in every index visited, so the walk would visit states that
+    /// do not agree. Each next subset is `(subset − free) & free`: the
+    /// subtraction borrows through the bits outside `free`, so it counts
+    /// up in the free bits alone, and the walk ends when it wraps to 0.
+    fn matching_indices(&self, mask: usize, want: usize) -> impl Iterator<Item = usize> {
+        debug_assert_eq!(want & !mask, 0, "`want` has a bit outside `mask`");
+        let free = (self.re.len() - 1) & !mask;
+        std::iter::successors(Some(0), move |&subset: &usize| {
+            let next = subset.wrapping_sub(free) & free;
+            (next != 0).then_some(next)
+        })
+        .map(move |subset| want | subset)
     }
 
     /// ⟨ψ|P|ψ⟩ for the Pauli string with X on the sites of `x` and Z on
@@ -149,78 +194,41 @@ impl ReferenceState {
 
     /// The rank of the state as a matrix with sites 0..=cut as rows and
     /// the rest as columns, or 1 when it is 0: the bond an exact chain
-    /// needs at that cut. Gaussian elimination with partial pivoting; a
-    /// pivot below `ZERO` in magnitude counts as zero: the numerical rank
-    /// at that absolute tolerance.
+    /// needs at that cut. It counts the matrix's [`singular_values`] above
+    /// `ZERO`: the numerical rank at that absolute tolerance, which suits a
+    /// state whose norm is 1 up to the drift `apply` allows.
     fn schmidt_rank(&self, cut: usize) -> usize {
         const ZERO: f64 = 1e-10;
+        let rank = singular_values(self.cut_vectors(cut))
+            .into_iter()
+            .filter(|&value| value > ZERO)
+            .count();
+        rank.max(1)
+    }
+
+    /// The state as a matrix with sites 0..=cut as rows and the rest as
+    /// columns, given as the vectors of its smaller side: its rows when it
+    /// has no more rows than columns, else its columns. The matrix has no
+    /// more singular values than such vectors, so [`singular_values`]
+    /// triangularizes the fewest.
+    fn cut_vectors(&self, cut: usize) -> Vec<Vec<Complex64>> {
         let low = cut + 1;
         let (rows, cols) = (1usize << low, 1usize << (self.sites - low));
-        let amplitude = |index: usize| {
-            let a = self.amplitude(index);
-            (a.re, a.im)
-        };
-        // Eliminate along the smaller side: rank ≤ min(rows, cols).
-        let mut matrix: Vec<Vec<(f64, f64)>> = if rows <= cols {
+        let entry = |row: usize, col: usize| self.amplitude(row | (col << low));
+        if rows <= cols {
             (0..rows)
-                .map(|row| (0..cols).map(|col| amplitude(row | (col << low))).collect())
+                .map(|row| (0..cols).map(|col| entry(row, col)).collect())
                 .collect()
         } else {
             (0..cols)
-                .map(|col| (0..rows).map(|row| amplitude(row | (col << low))).collect())
+                .map(|col| (0..rows).map(|row| entry(row, col)).collect())
                 .collect()
-        };
-        let (short, long) = (rows.min(cols), rows.max(cols));
-        let norm = |value: (f64, f64)| value.0.hypot(value.1);
-        let mut rank = 0;
-        for col in 0..long {
-            if rank == short {
-                break;
-            }
-            let at = |matrix: &[Vec<(f64, f64)>], row: usize| {
-                matrix
-                    .get(row)
-                    .and_then(|entries| entries.get(col))
-                    .copied()
-                    .unwrap_or((0.0, 0.0))
-            };
-            let Some(pivot) = (rank..short)
-                .max_by(|&x, &y| norm(at(&matrix, x)).total_cmp(&norm(at(&matrix, y))))
-            else {
-                break;
-            };
-            let pivot_value = at(&matrix, pivot);
-            if norm(pivot_value) < ZERO {
-                continue;
-            }
-            matrix.swap(rank, pivot);
-            let (pr, pi) = pivot_value;
-            let denominator = pr * pr + pi * pi;
-            let (top, below) = matrix.split_at_mut(rank + 1);
-            let Some(pivot_row) = top.last() else { break };
-            for row in below.iter_mut() {
-                let (xr, xi) = row.get(col).copied().unwrap_or((0.0, 0.0));
-                // factor = x / pivot
-                let factor = (
-                    (xr * pr + xi * pi) / denominator,
-                    (xi * pr - xr * pi) / denominator,
-                );
-                if norm(factor) == 0.0 {
-                    continue;
-                }
-                for (entry, &above) in row.iter_mut().zip(pivot_row).skip(col) {
-                    entry.0 -= factor.0 * above.0 - factor.1 * above.1;
-                    entry.1 -= factor.0 * above.1 + factor.1 * above.0;
-                }
-            }
-            rank += 1;
         }
-        rank.max(1)
     }
 }
 
 /// Why the reference did not do an operation: refused, a state larger than
-/// it holds, or a sample with more values than memory holds.
+/// it holds, or a sample that does not fit in memory.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ReferenceError {
     /// The call's arguments break the contract.
@@ -236,7 +244,7 @@ pub enum ReferenceError {
         /// [`ExactReference::MAX_SITES`].
         max: usize,
     },
-    /// A sample with more values than memory holds.
+    /// A sample that does not fit in memory.
     #[error(transparent)]
     TooManyValues(#[from] TooManyValues),
 }
@@ -272,6 +280,7 @@ impl MpsEngine for ExactReference {
             re,
             im: vec![0.0; n],
             sites,
+            norm: OnceLock::new(),
         })
     }
 
@@ -297,17 +306,19 @@ impl MpsEngine for ExactReference {
             .collect();
         let mask = bits.iter().fold(0, |m, &bit| m | bit);
         let mut column = vec![Complex64::new(0.0, 0.0); dim];
-        for base in (0..state.re.len()).filter(|i| i & mask == 0) {
+        let (re, im) = state.amplitudes_mut();
+        for base in (0..re.len()).filter(|i| i & mask == 0) {
             for (a, &o) in column.iter_mut().zip(&offsets) {
-                *a = state.amplitude(base | o);
+                *a = Complex64::new(
+                    re.get(base | o).copied().unwrap_or(0.0),
+                    im.get(base | o).copied().unwrap_or(0.0),
+                );
             }
             for (row, &o) in matrix.chunks_exact(dim).zip(&offsets) {
                 let mut terms = row.iter().zip(&column).map(|(m, a)| m * a);
                 let first = terms.next().unwrap_or_default();
                 let value = terms.fold(first, |sum, t| sum + t);
-                if let (Some(re), Some(im)) =
-                    (state.re.get_mut(base | o), state.im.get_mut(base | o))
-                {
+                if let (Some(re), Some(im)) = (re.get_mut(base | o), im.get_mut(base | o)) {
                     (*re, *im) = (value.re, value.im);
                 }
             }
@@ -330,10 +341,14 @@ impl MpsEngine for ExactReference {
     }
 
     /// Sums the probabilities of the basis states that agree with `given`,
-    /// as a marginal with projected modes contracts them: no copy. Like the
-    /// trait's default, it refuses a `given` whose probability (that sum
-    /// over ⟨ψ|ψ⟩) is zero or NaN, and an answer of NaN. So on a state
-    /// whose norm is zero or NaN it refuses every `given`.
+    /// as a marginal with projected modes contracts them: no copy. It
+    /// visits only those basis states, 2ⁿ⁻ᵏ for k sites in `given`, and
+    /// divides by ⟨ψ|ψ⟩, computed at the first read and kept until the
+    /// amplitudes change, so the conditionals of a sample do not rescan
+    /// the whole state. Like the trait's default, it refuses a `given`
+    /// whose probability (that sum over ⟨ψ|ψ⟩) is zero or NaN, and an
+    /// answer of NaN. So on a state whose norm is zero or NaN it refuses
+    /// every `given`.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -351,7 +366,7 @@ impl MpsEngine for ExactReference {
             }
         }
         let (mut selected, mut ones) = (0.0, 0.0);
-        for i in (0..state.re.len()).filter(|&i| i & mask == want) {
+        for i in state.matching_indices(mask, want) {
             let p = state.probability(i);
             selected += p;
             if i & bit != 0 {
@@ -389,7 +404,8 @@ impl MpsEngine for ExactReference {
             return Err(Refusal::ZeroProbabilityOutcome.into());
         }
         let root = p.sqrt();
-        for (i, (re, im)) in state.re.iter_mut().zip(state.im.iter_mut()).enumerate() {
+        let (re, im) = state.amplitudes_mut();
+        for (i, (re, im)) in re.iter_mut().zip(im.iter_mut()).enumerate() {
             if kept(&i) {
                 *re /= root;
                 *im /= root;
@@ -406,7 +422,8 @@ impl MpsEngine for ExactReference {
 
     /// Draws by [`sampling::sample_by_conditionals`] from this engine's
     /// conditional probabilities; fails with
-    /// [`ReferenceError::TooManyValues`] when the values cannot be held.
+    /// [`ReferenceError::TooManyValues`] when the sample does not fit in
+    /// memory.
     fn sample(
         &self,
         state: &ReferenceState,

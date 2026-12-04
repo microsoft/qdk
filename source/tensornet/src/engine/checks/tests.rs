@@ -353,3 +353,32 @@ fn every_method_taking_a_list_of_sites_refuses_one_named_twice() {
         assert_eq!(checked, Err(Refusal::RepeatedSite { site }), "{call}");
     }
 }
+
+/// A list of sites with a site out of range and a site named twice is
+/// refused for the one out of range, even when the repeat comes first, so
+/// a caller gets the same refusal however its list is ordered. Of a
+/// conditional probability's faults, those of the conditions come before
+/// the site asked about.
+#[test]
+fn a_list_of_sites_is_refused_for_a_site_out_of_range_before_one_named_twice() {
+    let rows = [
+        (
+            "sample",
+            checks::sample(2, &[0, 0, 9]),
+            Refusal::SiteOutOfRange { site: 9, sites: 2 },
+        ),
+        (
+            "conditional_probability_of_one, in the conditions",
+            checks::conditional_probability_of_one(2, 0, &[(0, true), (0, true), (9, false)]),
+            Refusal::SiteOutOfRange { site: 9, sites: 2 },
+        ),
+        (
+            "conditional_probability_of_one, the conditions before the site",
+            checks::conditional_probability_of_one(2, 9, &[(0, true), (0, true)]),
+            Refusal::RepeatedSite { site: 0 },
+        ),
+    ];
+    for (call, checked, expected) in rows {
+        assert_eq!(checked, Err(expected), "{call}");
+    }
+}

@@ -16,12 +16,15 @@
 mod splitmix64;
 
 pub use splitmix64::SplitMix64;
+use std::collections::TryReserveError;
 use std::num::NonZeroUsize;
 
-/// A sample whose values do not fit in memory: `shots × sites` overflows a
-/// `usize`, or the allocation of that many values fails. It is a failure,
-/// not a refusal, since the arguments break no rule. An engine's error
-/// converts it into its own (`From`).
+/// A sample that does not fit in memory: `shots × sites` overflows a
+/// `usize`, or an allocation fails, of the values or of what the draw
+/// keeps to make them (a shot's earlier values, P(One) of each distinct
+/// prefix of values, at most one per value). It is a failure, not a
+/// refusal, since the arguments break no rule. An engine's error converts
+/// it into its own (`From`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{shots} shots of {sites} sites are more values than memory holds")]
 pub struct TooManyValues {
@@ -55,11 +58,14 @@ pub struct TooManyValues {
 ///
 /// # Errors
 ///
-/// [`TooManyValues`], converted into `E`, when the values do not fit in
-/// memory, before any probability is asked. An error of
-/// `conditional_probability_of_one` is returned as it is, and the draw
-/// stops there. No values (no sites, or no shots) is no error: the call
-/// returns at once, asking nothing.
+/// [`TooManyValues`], converted into `E`, when the sample does not fit in
+/// memory: before any probability is asked when the values or a shot's
+/// earlier values do not fit, or during the draw, before P(One) of a new
+/// prefix is asked, when the prefix's node does not fit. An error of
+/// `conditional_probability_of_one` is returned as it is. Either way the
+/// draw stops there, and the values drawn so far are dropped. No values
+/// (no sites, or no shots) is no error: the call returns at once, asking
+/// nothing.
 ///
 /// ```
 /// use tensornet::sampling::{TooManyValues, sample_by_conditionals};
@@ -91,15 +97,17 @@ pub fn sample_by_conditionals<E: From<TooManyValues>>(
     }
     let mut values = Vec::new();
     values.try_reserve_exact(count).map_err(|_| too_many)?;
+    let mut given = Vec::new();
+    given.try_reserve_exact(sites.len()).map_err(|_| too_many)?;
     let mut uniforms = SplitMix64::new(seed);
     let mut prefixes = PrefixTree::default();
-    let mut given = Vec::with_capacity(sites.len());
     for _ in 0..shots {
         given.clear();
         let mut position = Position::Start;
         for &site in sites {
-            let (node, p1) =
-                prefixes.p1_at(position, || conditional_probability_of_one(site, &given))?;
+            let (node, p1) = prefixes.p1_at(position, too_many, || {
+                conditional_probability_of_one(site, &given)
+            })?;
             let one = uniforms.next_uniform() < p1;
             values.push(one);
             given.push((site, one));
@@ -139,9 +147,11 @@ enum Position {
 impl PrefixTree {
     /// The node of the prefix at `position`, and P(One) of the next value
     /// given it: kept, or asked of `ask` the first time a shot reaches it.
-    fn p1_at<E>(
+    /// Fails with `too_many` when the tree cannot grow to keep it.
+    fn p1_at<E: From<TooManyValues>>(
         &mut self,
         position: Position,
+        too_many: TooManyValues,
         ask: impl FnOnce() -> Result<f64, E>,
     ) -> Result<(usize, f64), E> {
         let known = match position {
@@ -153,6 +163,24 @@ impl PrefixTree {
         if let Some(node) = known {
             return Ok((node, self.nodes[node].p1));
         }
+        let room = self.nodes.try_reserve(1);
+        self.add(position, room, too_many, ask)
+    }
+
+    /// Adds the node of the prefix at `position`, with P(One) asked of
+    /// `ask`, and returns its index and P(One). `room` is the outcome of
+    /// reserving the node's slot. When it failed, the growth fails with
+    /// `too_many` before `ask` is called, so no probability is computed
+    /// that the tree could not keep, and the tree stays as it was: a sample
+    /// that outgrows memory fails rather than aborts.
+    fn add<E: From<TooManyValues>>(
+        &mut self,
+        position: Position,
+        room: Result<(), TryReserveError>,
+        too_many: TooManyValues,
+        ask: impl FnOnce() -> Result<f64, E>,
+    ) -> Result<(usize, f64), E> {
+        room.map_err(|_| too_many)?;
         let p1 = ask()?;
         self.nodes.push(PrefixNode {
             p1,
