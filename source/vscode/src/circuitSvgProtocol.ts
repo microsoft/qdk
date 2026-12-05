@@ -17,17 +17,19 @@ const STANDALONE_SVG_ROOT =
 const SVG_TAG =
   /<\/?([A-Za-z_][\w:.-]*)((?:\s+[A-Za-z_][\w:.-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'))*)\s*\/?>/g;
 const SVG_ATTRIBUTE = /([A-Za-z_][\w:.-]*)\s*=\s*("[^"]*"|'[^']*')/g;
-// Style sheets must be plain text, so that no element can split them.
-const STYLE_WITH_CHILD = /<style\b[^>]*>[^<]*<(?!\/style>)/;
+// A style sheet that an element splits, or that is never closed. STYLE_SHEET would miss its CSS.
+const SPLIT_OR_UNCLOSED_STYLE = /<style\b[^>]*>(?![^<]*<\/style>)/;
 const STYLE_SHEET = /<style\b[^>]*>([^<]*)<\/style>/g;
 // Attributes that run script, load resources, or change what a reference resolves against.
 const ACTIVE_ATTRIBUTE = /^(?:on[a-z]+|(?:[\w.-]+:)?href|src|xml:base)$/i;
 // Exported labels reuse glyph outlines defined in the same document.
 const GLYPH_REFERENCE = /^#qdk-glyph-(?:main|math)-[0-9a-f]+$/;
-// CSS that loads resources, and the escapes, comments, and character references that could hide
-// it. The exporter writes none of these outside its embedded fonts.
-const UNSAFE_CSS =
-  /@import|\b(?:url|src|image-set|expression)\s*\(|\\|\/\*|&#/i;
+// CSS that loads resources, and the escapes and comments that could hide it. The exporter writes
+// none of these outside its embedded fonts.
+const UNSAFE_CSS = /@import|\b(?:url|src|image-set|expression)\s*\(|\\|\/\*/i;
+// Character references can hide that CSS too. Only XML's five named ones are allowed, as a web
+// page decodes many more, such as &commat; for @.
+const UNSAFE_REFERENCE = /&(?!(?:amp|lt|gt|quot|apos);)/;
 const EMBEDDED_FONT = /url\(\s*data:font\/woff2;base64,[A-Za-z0-9+/=]+\s*\)/g;
 const ALLOWED_SVG_ELEMENTS = new Set([
   "circle",
@@ -80,12 +82,13 @@ function isSafeStandaloneSvg(contents: string): boolean {
   if (
     !STANDALONE_SVG_ROOT.test(markup) ||
     markup.replace(SVG_TAG, "").includes("<") ||
-    STYLE_WITH_CHILD.test(markup)
+    SPLIT_OR_UNCLOSED_STYLE.test(markup)
   ) {
     return false;
   }
   for (const [, name, attributes] of markup.matchAll(SVG_TAG)) {
-    if (!ALLOWED_SVG_ELEMENTS.has(name.toLowerCase())) {
+    // Match names exactly: XML is case-sensitive, and the style sheet checks only find <style>.
+    if (!ALLOWED_SVG_ELEMENTS.has(name)) {
       return false;
     }
     for (const [, attribute, quoted] of attributes.matchAll(SVG_ATTRIBUTE)) {
@@ -96,18 +99,22 @@ function isSafeStandaloneSvg(contents: string): boolean {
         GLYPH_REFERENCE.test(value);
       if (
         (ACTIVE_ATTRIBUTE.test(attribute) && !isGlyphReference) ||
-        UNSAFE_CSS.test(value)
+        isUnsafeCss(value)
       ) {
         return false;
       }
     }
   }
   for (const [, css] of markup.matchAll(STYLE_SHEET)) {
-    if (UNSAFE_CSS.test(css.replace(EMBEDDED_FONT, ""))) {
+    if (isUnsafeCss(css.replace(EMBEDDED_FONT, ""))) {
       return false;
     }
   }
   return true;
+}
+
+function isUnsafeCss(css: string): boolean {
+  return UNSAFE_CSS.test(css) || UNSAFE_REFERENCE.test(css);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

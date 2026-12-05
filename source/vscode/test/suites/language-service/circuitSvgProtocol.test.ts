@@ -9,6 +9,7 @@ type SvgParts = {
   label?: string;
   css?: string;
   markup?: string;
+  end?: string;
 };
 
 const UNSAFE = "The generated file is not a safe standalone SVG.";
@@ -21,6 +22,7 @@ function saveMessage({
   label = "",
   css = "",
   markup = "",
+  end = "</svg>\n",
 }: SvgParts = {}) {
   return {
     type: "qdk.circuit/save-svg",
@@ -31,7 +33,7 @@ function saveMessage({
       `<title>Quantum circuit</title><style>${css}</style>` +
       '<defs><path id="qdk-glyph-main-48" d="M0 0L1 1Z"/></defs>' +
       `<g class="gate"${label}><use xlink:href="#qdk-glyph-main-48" transform="matrix(0.01 0 0 0.01 1 2)"/></g>` +
-      `${markup}</svg>\n`,
+      `${markup}${end}`,
   };
 }
 
@@ -44,6 +46,14 @@ suite("Circuit SVG save validation", () => {
           css: `${EMBEDDED_FONT}.qdk-circuit-export text{fill:currentColor;dominant-baseline:middle}`,
           markup: '<text class="qs-maintext" x="10" y="20">é</text>',
         }),
+      ),
+    );
+  });
+
+  test("accepts the &gt; that XMLSerializer writes in style sheets", () => {
+    assert.isUndefined(
+      getCircuitSvgSaveMessageError(
+        saveMessage({ css: ".qdk-circuit-export .oplus&gt;circle{fill:#fff}" }),
       ),
     );
   });
@@ -66,6 +76,14 @@ suite("Circuit SVG save validation", () => {
       "a style sheet split by an element",
       { markup: "<style>.a{}<g/></style>" },
     ],
+    [
+      "an unclosed style sheet at the end of the file",
+      { markup: `<style>@import "${remote}";`, end: "" },
+    ],
+    [
+      "an uppercase style sheet",
+      { markup: `<STYLE>@import "${remote}";</STYLE>` },
+    ],
     ["a style sheet import", { css: `@import "${remote}";` }],
     ["a remote url in a style sheet", { css: `text{fill:url(${remote}#p)}` }],
     [
@@ -75,6 +93,14 @@ suite("Circuit SVG save validation", () => {
     ["a CSS escape", { css: `text{fill:u\\72l(${remote}#p)}` }],
     ["a CSS comment", { css: `text{fill:url/**/(${remote}#p)}` }],
     ["a character reference", { css: `text{fill:url&#40;${remote}#p)}` }],
+    [
+      "an HTML named reference in a style sheet",
+      { css: `&commat;import "${remote}";` },
+    ],
+    [
+      "HTML named references in a style attribute",
+      { label: ` style="fill:url&lpar;${remote}#p&rpar;"` },
+    ],
     [
       "a remote url in a style attribute",
       { label: ` style="fill:url(${remote}#p)"` },
