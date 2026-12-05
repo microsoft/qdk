@@ -42,6 +42,7 @@ mod tests;
 mod test_utils;
 
 use crate::fir_builder::functored_specs;
+use qsc_data_structures::index_map::IndexMap;
 use qsc_fir::fir::{
     BinOp, Block, BlockId, CallableDecl, CallableImpl, ExecGraphConfig, ExecGraphDebugNode,
     ExecGraphNode, Expr, ExprId, ExprKind, Field, Functor, ItemId, ItemKind, LocalItemId,
@@ -52,6 +53,7 @@ use qsc_fir::ty::{FunctorSet, Prim, Ty};
 use qsc_fir::visit::{self, Visitor};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::fmt::Arguments;
+use std::num::NonZeroUsize;
 
 use crate::reachability::collect_reachable_with_seeds;
 use crate::walk_utils::{CallableNode, for_each_node_from_expr_root, for_each_node_in_callable};
@@ -2384,11 +2386,14 @@ fn check_expr_id_ownership(
     reachable: &FxHashSet<StoreItemId>,
     entry_id: ExprId,
 ) {
-    // `ExprId`s are package-relative, so ownership is tracked with a separate
-    // `seen` map per package. The same `ExprId` value may legitimately appear
-    // in two different packages without being a genuine collision.
-    let mut seen_by_package: FxHashMap<PackageId, FxHashMap<ExprId, (LocalItemId, &'static str)>> =
-        FxHashMap::default();
+    // ExprIds are package-relative. Store just a one-based owner index per
+    // expression, keeping diagnostic names once per specialization.
+    #[derive(Default)]
+    struct PackageOwners {
+        by_expr: IndexMap<ExprId, NonZeroUsize>,
+        specs: Vec<(LocalItemId, &'static str)>,
+    }
+    let mut seen_by_package: FxHashMap<PackageId, PackageOwners> = FxHashMap::default();
 
     for item_id in reachable {
         let package = store.get(item_id.package);
@@ -2416,17 +2421,24 @@ fn check_expr_id_ownership(
 
         let seen = seen_by_package.entry(item_id.package).or_default();
         for (spec, label) in specs {
-            crate::walk_utils::for_each_expr_in_block(package, spec.block, &mut |eid, _| {
-                if let Some((prev_item, prev_label)) = seen.insert(eid, (item_id.item, label)) {
-                    assert!(
-                        (prev_item, prev_label) == (item_id.item, label),
-                        "PostDefunc ExprId uniqueness violation: {eid} appears in \
-                         both {prev_item}/{prev_label} and {}/{label} in package {}",
-                        item_id.item,
-                        item_id.package,
-                    );
-                }
-            });
+            seen.specs.push((item_id.item, label));
+            let owner = NonZeroUsize::new(seen.specs.len()).expect("just pushed a specialization");
+            crate::walk_utils::for_each_expr_in_block(
+                package,
+                spec.block,
+                &mut |eid, _| match seen.by_expr.get(eid) {
+                    None => seen.by_expr.insert(eid, owner),
+                    Some(&prev) if prev != owner => {
+                        let (prev_item, prev_label) = seen.specs[prev.get() - 1];
+                        panic!(
+                            "PostDefunc ExprId uniqueness violation: {eid} appears in \
+                             both {prev_item}/{prev_label} and {}/{label} in package {}",
+                            item_id.item, item_id.package,
+                        );
+                    }
+                    Some(_) => {}
+                },
+            );
         }
     }
 
@@ -2436,7 +2448,8 @@ fn check_expr_id_ownership(
     let package = store.get(package_id);
     if let Some(seen) = seen_by_package.get(&package_id) {
         crate::walk_utils::for_each_expr(package, entry_id, &mut |eid, _| {
-            if let Some((owner_item, owner_label)) = seen.get(&eid) {
+            if let Some(owner) = seen.by_expr.get(eid) {
+                let (owner_item, owner_label) = seen.specs[owner.get() - 1];
                 panic!(
                     "PostDefunc entry/spec disjointness violation: {eid} appears in \
                      both the entry expression and {owner_item}/{owner_label}",

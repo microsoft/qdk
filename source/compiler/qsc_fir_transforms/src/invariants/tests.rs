@@ -572,6 +572,33 @@ fn expr_id_ownership_allows_repeated_expression_in_one_spec() {
 }
 
 #[test]
+fn expr_id_ownership_rejects_sharing_between_specializations_of_one_item() {
+    let (mut store, pkg_id) = compile_and_run_pipeline_to(SIMPLE_LOCAL_VAR, PipelineStage::Defunc);
+    let reachable = crate::reachability::collect_reachable_from_entry(&store, pkg_id);
+    let pkg = store.get_mut(pkg_id);
+    let main_body = find_callable_body_block(pkg, "Main");
+    let (item_id, specs) = pkg
+        .items
+        .iter_mut()
+        .find_map(|(id, item)| {
+            if let ItemKind::Callable(decl) = &mut item.kind
+                && let CallableImpl::Spec(specs) = &mut decl.implementation
+                && specs.body.block == main_body
+            {
+                Some((id, specs))
+            } else {
+                None
+            }
+        })
+        .expect("Main specialization");
+    specs.adj = Some(specs.body.clone());
+    let entry = pkg.entry.expect("entry expression");
+    assert_panics_with(&format!("both {item_id}/body and {item_id}/adj"), || {
+        check_expr_id_ownership(&store, pkg_id, &reachable, entry);
+    });
+}
+
+#[test]
 fn expr_id_ownership_rejects_entry_using_a_body_expression() {
     let (store, pkg_id) = compile_and_run_pipeline_to(SIMPLE_LOCAL_VAR, PipelineStage::Defunc);
     let reachable = crate::reachability::collect_reachable_from_entry(&store, pkg_id);
