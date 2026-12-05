@@ -340,13 +340,12 @@ fn integer_assign_with_hybrid_value_within_an_if_with_dynamic_condition() {
                 Jump(1)
             Block 3:Block:
                 Variable(1, Integer) = Store Integer(2)
-                Variable(8, Integer) = Store Variable(0, Integer)
-                Call id(4), args( Variable(8, Integer), Tag(0, 3), )
+                Variable(7, Integer) = Store Variable(0, Integer)
+                Call id(4), args( Variable(7, Integer), Tag(0, 3), )
                 Return Integer(0)
             Block 4:Block:
-                Variable(6, Integer) = Store Variable(0, Integer)
-                Variable(7, Integer) = BitwiseOr Variable(6, Integer), Integer(2)
-                Variable(0, Integer) = Store Variable(7, Integer)
+                Variable(6, Integer) = BitwiseOr Variable(0, Integer), Integer(2)
+                Variable(0, Integer) = Store Variable(6, Integer)
                 Jump(3)"#]],
     );
 }
@@ -382,8 +381,8 @@ fn large_loop_with_inner_if_completes_eval_and_transform() {
         &expect![[r#"
             Block:
                 Variable(1, Integer) = Store Integer(100)
-                Variable(598, Integer) = Store Variable(0, Integer)
-                Call id(4), args( Variable(598, Integer), Tag(0, 3), )
+                Variable(499, Integer) = Store Variable(0, Integer)
+                Call id(4), args( Variable(499, Integer), Tag(0, 3), )
                 Return Integer(0)"#]],
     );
 }
@@ -964,8 +963,8 @@ fn measurement_in_loop_of_variable_qubit_supported() {
                 Variable(4, Boolean) = Icmp Slt, Variable(3, Integer), Integer(2)
                 Branch Variable(4, Boolean), 3, 2
             Block 2:Block:
-                Variable(11, Boolean) = Store Variable(1, Boolean)
-                Call id(4), args( Variable(11, Boolean), Tag(0, 3), )
+                Variable(10, Boolean) = Store Variable(1, Boolean)
+                Call id(4), args( Variable(10, Boolean), Tag(0, 3), )
                 Return Integer(0)
             Block 3:Block:
                 Variable(5, Qubit) = Index Array(0), Variable(2, Integer)
@@ -975,9 +974,8 @@ fn measurement_in_loop_of_variable_qubit_supported() {
                 Variable(8, Boolean) = Store Variable(7, Boolean)
                 Branch Variable(8, Boolean), 5, 4
             Block 4:Block:
-                Variable(9, Integer) = Store Variable(2, Integer)
-                Variable(10, Integer) = Add Variable(9, Integer), Integer(1)
-                Variable(2, Integer) = Store Variable(10, Integer)
+                Variable(9, Integer) = Add Variable(2, Integer), Integer(1)
+                Variable(2, Integer) = Store Variable(9, Integer)
                 Jump(1)
             Block 5:Block:
                 Variable(1, Boolean) = Store Bool(true)
@@ -1027,8 +1025,8 @@ fn custom_two_qubit_measurement_in_loop_of_variable_qubits_supported() {
                 Variable(6, Boolean) = Store Bool(true)
                 Branch Variable(5, Boolean), 3, 4
             Block 2:Block:
-                Variable(18, Boolean) = Store Variable(1, Boolean)
-                Call id(4), args( Variable(18, Boolean), Tag(0, 3), )
+                Variable(17, Boolean) = Store Variable(1, Boolean)
+                Call id(4), args( Variable(17, Boolean), Tag(0, 3), )
                 Return Integer(0)
             Block 3:Block:
                 Branch Variable(6, Boolean), 5, 2
@@ -1048,9 +1046,8 @@ fn custom_two_qubit_measurement_in_loop_of_variable_qubits_supported() {
                 Variable(15, Boolean) = Store Variable(14, Boolean)
                 Branch Variable(15, Boolean), 7, 6
             Block 6:Block:
-                Variable(16, Integer) = Store Variable(2, Integer)
-                Variable(17, Integer) = Add Variable(16, Integer), Integer(2)
-                Variable(2, Integer) = Store Variable(17, Integer)
+                Variable(16, Integer) = Add Variable(2, Integer), Integer(2)
+                Variable(2, Integer) = Store Variable(16, Integer)
                 Jump(1)
             Block 7:Block:
                 Variable(1, Boolean) = Store Bool(true)

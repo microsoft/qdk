@@ -15,10 +15,10 @@
 define i64 @ENTRYPOINT__main() #0 {
 block_0:
   %var_4 = alloca i64
-  %var_12 = alloca i64
-  %var_20 = alloca i64
-  %var_29 = alloca i64
-  %var_33 = alloca i1
+  %var_11 = alloca i64
+  %var_18 = alloca i64
+  %var_26 = alloca i64
+  %var_30 = alloca i1
   call void @__quantum__rt__initialize(ptr null)
   store i64 0, ptr %var_4
   br label %block_1
@@ -27,67 +27,64 @@ block_1:
   %var_6 = icmp slt i64 %var_5, 2
   br i1 %var_6, label %block_2, label %block_3
 block_2:
-  %var_62 = load i64, ptr %var_4
-  %var_63_offset_chk = icmp slt i64 %var_62, 0
-  %var_63_offset = select i1 %var_63_offset_chk, i64 1, i64 0
-  %var_63 = getelementptr [2 x ptr], ptr @array0, i64 %var_63_offset, i64 %var_62
-  %var_7 = load ptr, ptr %var_63
-  call void @X(ptr %var_7)
-  %var_10 = load i64, ptr %var_4
-  %var_11 = add i64 %var_10, 1
-  store i64 %var_11, ptr %var_4
-  br label %block_1
-block_3:
-  store i64 0, ptr %var_12
-  br label %block_4
-block_4:
-  %var_13 = load i64, ptr %var_12
-  %var_14 = icmp slt i64 %var_13, 2
-  br i1 %var_14, label %block_5, label %block_6
-block_5:
-  %var_59 = load i64, ptr %var_12
+  %var_59 = load i64, ptr %var_4
   %var_60_offset_chk = icmp slt i64 %var_59, 0
   %var_60_offset = select i1 %var_60_offset_chk, i64 1, i64 0
-  %var_60 = getelementptr [2 x ptr], ptr @array1, i64 %var_60_offset, i64 %var_59
-  %var_15 = load ptr, ptr %var_60
-  call void @Y(ptr %var_15)
-  %var_18 = load i64, ptr %var_12
-  %var_19 = add i64 %var_18, 1
-  store i64 %var_19, ptr %var_12
+  %var_60 = getelementptr [2 x ptr], ptr @array0, i64 %var_60_offset, i64 %var_59
+  %var_7 = load ptr, ptr %var_60
+  call void @X(ptr %var_7)
+  %var_10 = add i64 %var_59, 1
+  store i64 %var_10, ptr %var_4
+  br label %block_1
+block_3:
+  store i64 0, ptr %var_11
   br label %block_4
-block_6:
-  store i64 0, ptr %var_20
-  br label %block_7
-block_7:
-  %var_21 = load i64, ptr %var_20
-  %var_22 = icmp slt i64 %var_21, 2
-  br i1 %var_22, label %block_8, label %block_9
-block_8:
-  %var_56 = load i64, ptr %var_20
+block_4:
+  %var_12 = load i64, ptr %var_11
+  %var_13 = icmp slt i64 %var_12, 2
+  br i1 %var_13, label %block_5, label %block_6
+block_5:
+  %var_56 = load i64, ptr %var_11
   %var_57_offset_chk = icmp slt i64 %var_56, 0
   %var_57_offset = select i1 %var_57_offset_chk, i64 1, i64 0
-  %var_57 = getelementptr [2 x ptr], ptr @array2, i64 %var_57_offset, i64 %var_56
-  %var_23 = load ptr, ptr %var_57
-  call void @H(ptr %var_23)
-  call void @Z(ptr %var_23)
-  call void @H(ptr %var_23)
-  %var_27 = load i64, ptr %var_20
-  %var_28 = add i64 %var_27, 1
-  store i64 %var_28, ptr %var_20
+  %var_57 = getelementptr [2 x ptr], ptr @array1, i64 %var_57_offset, i64 %var_56
+  %var_14 = load ptr, ptr %var_57
+  call void @Y(ptr %var_14)
+  %var_17 = add i64 %var_56, 1
+  store i64 %var_17, ptr %var_11
+  br label %block_4
+block_6:
+  store i64 0, ptr %var_18
+  br label %block_7
+block_7:
+  %var_19 = load i64, ptr %var_18
+  %var_20 = icmp slt i64 %var_19, 2
+  br i1 %var_20, label %block_8, label %block_9
+block_8:
+  %var_53 = load i64, ptr %var_18
+  %var_54_offset_chk = icmp slt i64 %var_53, 0
+  %var_54_offset = select i1 %var_54_offset_chk, i64 1, i64 0
+  %var_54 = getelementptr [2 x ptr], ptr @array2, i64 %var_54_offset, i64 %var_53
+  %var_21 = load ptr, ptr %var_54
+  call void @H(ptr %var_21)
+  call void @Z(ptr %var_21)
+  call void @H(ptr %var_21)
+  %var_25 = add i64 %var_53, 1
+  store i64 %var_25, ptr %var_18
   br label %block_7
 block_9:
-  store i64 1, ptr %var_29
+  store i64 1, ptr %var_26
   br label %block_10
 block_10:
-  %var_30 = load i64, ptr %var_29
-  %var_31 = icmp sle i64 %var_30, 8
-  store i1 true, ptr %var_33
-  br i1 %var_31, label %block_11, label %block_12
+  %var_27 = load i64, ptr %var_26
+  %var_28 = icmp sle i64 %var_27, 8
+  store i1 true, ptr %var_30
+  br i1 %var_28, label %block_11, label %block_12
 block_11:
-  %var_54 = load i1, ptr %var_33
-  br i1 %var_54, label %block_13, label %block_14
+  %var_50 = load i1, ptr %var_30
+  br i1 %var_50, label %block_13, label %block_14
 block_12:
-  store i1 false, ptr %var_33
+  store i1 false, ptr %var_30
   br label %block_11
 block_13:
   call void @Rx(double 1.5707963267948966, ptr inttoptr (i64 0 to ptr))
@@ -96,9 +93,9 @@ block_13:
   call void @Ry(double 1.5707963267948966, ptr inttoptr (i64 3 to ptr))
   call void @Rz(double 1.5707963267948966, ptr inttoptr (i64 4 to ptr))
   call void @Rz(double 1.5707963267948966, ptr inttoptr (i64 5 to ptr))
-  %var_46 = load i64, ptr %var_29
-  %var_47 = add i64 %var_46, 1
-  store i64 %var_47, ptr %var_29
+  %var_51 = load i64, ptr %var_26
+  %var_43 = add i64 %var_51, 1
+  store i64 %var_43, ptr %var_26
   br label %block_10
 block_14:
   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -130,49 +127,49 @@ block_15:
 
 declare void @__quantum__qis__x__body(ptr)
 
-define internal void @Y(ptr %var_17) {
+define internal void @Y(ptr %var_16) {
 block_16:
-  call void @__quantum__qis__y__body(ptr %var_17)
+  call void @__quantum__qis__y__body(ptr %var_16)
   ret void
 }
 
 declare void @__quantum__qis__y__body(ptr)
 
-define internal void @H(ptr %var_25) {
+define internal void @H(ptr %var_23) {
 block_17:
-  call void @__quantum__qis__h__body(ptr %var_25)
+  call void @__quantum__qis__h__body(ptr %var_23)
   ret void
 }
 
 declare void @__quantum__qis__h__body(ptr)
 
-define internal void @Z(ptr %var_26) {
+define internal void @Z(ptr %var_24) {
 block_18:
-  call void @__quantum__qis__z__body(ptr %var_26)
+  call void @__quantum__qis__z__body(ptr %var_24)
   ret void
 }
 
 declare void @__quantum__qis__z__body(ptr)
 
-define internal void @Rx(double %var_34, ptr %var_35) {
+define internal void @Rx(double %var_31, ptr %var_32) {
 block_19:
-  call void @__quantum__qis__rx__body(double %var_34, ptr %var_35)
+  call void @__quantum__qis__rx__body(double %var_31, ptr %var_32)
   ret void
 }
 
 declare void @__quantum__qis__rx__body(double, ptr)
 
-define internal void @Ry(double %var_38, ptr %var_39) {
+define internal void @Ry(double %var_35, ptr %var_36) {
 block_20:
-  call void @__quantum__qis__ry__body(double %var_38, ptr %var_39)
+  call void @__quantum__qis__ry__body(double %var_35, ptr %var_36)
   ret void
 }
 
 declare void @__quantum__qis__ry__body(double, ptr)
 
-define internal void @Rz(double %var_42, ptr %var_43) {
+define internal void @Rz(double %var_39, ptr %var_40) {
 block_21:
-  call void @__quantum__qis__rz__body(double %var_42, ptr %var_43)
+  call void @__quantum__qis__rz__body(double %var_39, ptr %var_40)
   ret void
 }
 

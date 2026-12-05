@@ -203,7 +203,7 @@ fn call_arg_tuple_lengths_after_defunc(source: &str, callee_name: &str) -> Vec<u
         let fir::ExprKind::Var(fir::Res::Item(item_id), _) = &callee.kind else {
             continue;
         };
-        if resolve_item_name(&fir_store, item_id) != callee_name {
+        if resolve_item_name(&fir_store, *item_id) != callee_name {
             continue;
         }
         let args = package.get_expr(*args_id);
@@ -244,7 +244,7 @@ fn call_target_name(
 ) -> Option<String> {
     let expr = package.get_expr(expr_id);
     match &expr.kind {
-        fir::ExprKind::Var(fir::Res::Item(item_id), _) => Some(resolve_item_name(store, item_id)),
+        fir::ExprKind::Var(fir::Res::Item(item_id), _) => Some(resolve_item_name(store, *item_id)),
         fir::ExprKind::UnOp(fir::UnOp::Functor(fir::Functor::Adj), inner) => {
             call_target_name(store, package, *inner).map(|name| format!("Adjoint {name}"))
         }
@@ -256,7 +256,7 @@ fn call_target_name(
 }
 
 /// Resolves an `ItemId` to its callable name, falling back to the raw display.
-fn resolve_item_name(store: &fir::PackageStore, id: &ItemId) -> String {
+fn resolve_item_name(store: &fir::PackageStore, id: ItemId) -> String {
     let store_id = fir::StoreItemId {
         package: id.package,
         item: id.item,
@@ -283,7 +283,7 @@ fn functor_app_short(f: FunctorApp) -> &'static str {
 fn format_concrete_callable(cc: &ConcreteCallable, store: &fir::PackageStore) -> String {
     match cc {
         ConcreteCallable::Global { item_id, functor } => {
-            let name = resolve_item_name(store, item_id);
+            let name = resolve_item_name(store, *item_id);
             let spec = functor_app_short(*functor);
             format!("{name}:{spec}")
         }
@@ -364,10 +364,10 @@ fn check_analysis_with_capabilities(
     }
     lines.push(format!("call_sites: {}", result.call_sites.len()));
     for cs in &result.call_sites {
-        let hof_name = resolve_item_name(&fir_store, &cs.hof_item_id);
+        let hof_name = resolve_item_name(&fir_store, cs.hof_item_id);
         let arg_desc = match &cs.callable_arg {
             ConcreteCallable::Global { item_id, functor } => {
-                let name = resolve_item_name(&fir_store, item_id);
+                let name = resolve_item_name(&fir_store, *item_id);
                 let spec = functor_app_short(*functor);
                 format!("Global({name}, {spec})")
             }
@@ -421,7 +421,7 @@ fn check_analysis_with_capabilities(
                 package: fir_pkg_id,
                 item: **item_id,
             };
-            let name = resolve_item_name(&fir_store, &callable_item_id);
+            let name = resolve_item_name(&fir_store, callable_item_id);
             lines.push(format!("  callable {name}:"));
             for (var_id, lattice) in *entries {
                 let desc = match lattice {
@@ -929,7 +929,7 @@ fn unreachable_closure_structure_preserved() {
             if let fir::ExprKind::Call(callee_id, _) = &expr.kind {
                 let callee = package.get_expr(*callee_id);
                 if let fir::ExprKind::Var(fir::Res::Item(item_id), _) = &callee.kind
-                    && resolve_item_name(&fir_store, item_id) == "Apply"
+                    && resolve_item_name(&fir_store, *item_id) == "Apply"
                 {
                     dead_calls_unspecialized_apply = true;
                 }

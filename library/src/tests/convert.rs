@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 #![allow(clippy::too_many_lines)]
+use std::rc::Rc;
+
 use super::test_expression;
 use qsc::interpret::Value;
 
@@ -205,7 +207,7 @@ fn check_big_int_as_int_min() {
 fn check_bool_array_as_big_int() {
     test_expression(
         "Std.Convert.BoolArrayAsBigInt([false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false])",
-        &Value::BigInt(18_446_744_073_709_551_616_u128.into()),
+        &Value::BigInt(Rc::new(18_446_744_073_709_551_616_u128.into())),
     );
 }
 
@@ -279,7 +281,7 @@ fn test_complex_as_complex_polar() {
             Std.Convert.ComplexAsComplexPolar(a)
         }"
         },
-        &Value::Tuple(vec![Value::Double(2.0), Value::Double(1.0)].into(), None),
+        &Value::tuple(vec![Value::Double(2.0), Value::Double(1.0)].into(), None),
     );
 }
 
@@ -293,6 +295,6 @@ fn test_complex_polar_as_complex() {
             Std.Convert.ComplexPolarAsComplex(a)
         }"
         },
-        &Value::Tuple(vec![Value::Double(2.0), Value::Double(1.0)].into(), None),
+        &Value::tuple(vec![Value::Double(2.0), Value::Double(1.0)].into(), None),
     );
 }

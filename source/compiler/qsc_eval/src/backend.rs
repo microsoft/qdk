@@ -822,7 +822,8 @@ impl SparseSim {
             .collect::<Vec<_>>();
 
         let func = |x| {
-            let result = function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x)))?;
+            let result =
+                function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x).into()))?;
             let Value::BigInt(output) = result else {
                 return Err("classical arithmetic function must return a BigInt".to_string());
             };

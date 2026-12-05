@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use std::rc::Rc;
+
 use super::test_expression;
 use num_bigint::BigInt;
 use qsc::interpret::Value;
@@ -238,9 +240,9 @@ fn check_enumerated() {
         "Std.Arrays.Enumerated([false, true, false])",
         &Value::Array(
             vec![
-                Value::Tuple(vec![Value::Int(0), Value::Bool(false)].into(), None),
-                Value::Tuple(vec![Value::Int(1), Value::Bool(true)].into(), None),
-                Value::Tuple(vec![Value::Int(2), Value::Bool(false)].into(), None),
+                Value::tuple(vec![Value::Int(0), Value::Bool(false)].into(), None),
+                Value::tuple(vec![Value::Int(1), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(2), Value::Bool(false)].into(), None),
             ]
             .into(),
         ),
@@ -333,7 +335,7 @@ fn check_head() {
 fn check_head_and_rest() {
     test_expression(
         "Std.Arrays.HeadAndRest([5,6,7,8])",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
                 Value::Int(5),
                 Value::Array(vec![Value::Int(6), Value::Int(7), Value::Int(8)].into()),
@@ -531,7 +533,7 @@ fn check_most() {
 fn check_most_and_tail() {
     test_expression(
         "Std.Arrays.MostAndTail([5, 6, 7, 8])",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
                 Value::Array(vec![Value::Int(5), Value::Int(6), Value::Int(7)].into()),
                 Value::Int(8),
@@ -632,10 +634,10 @@ fn check_sequence_l() {
         "Std.Arrays.SequenceL(0L, 3L)",
         &Value::Array(
             vec![
-                Value::BigInt(BigInt::from(0)),
-                Value::BigInt(BigInt::from(1)),
-                Value::BigInt(BigInt::from(2)),
-                Value::BigInt(BigInt::from(3)),
+                Value::BigInt(Rc::new(BigInt::from(0))),
+                Value::BigInt(Rc::new(BigInt::from(1))),
+                Value::BigInt(Rc::new(BigInt::from(2))),
+                Value::BigInt(Rc::new(BigInt::from(3))),
             ]
             .into(),
         ),
@@ -644,10 +646,10 @@ fn check_sequence_l() {
         "Std.Arrays.SequenceL(-5L, -2L)",
         &Value::Array(
             vec![
-                Value::BigInt(BigInt::from(-5)),
-                Value::BigInt(BigInt::from(-4)),
-                Value::BigInt(BigInt::from(-3)),
-                Value::BigInt(BigInt::from(-2)),
+                Value::BigInt(Rc::new(BigInt::from(-5))),
+                Value::BigInt(Rc::new(BigInt::from(-4))),
+                Value::BigInt(Rc::new(BigInt::from(-3))),
+                Value::BigInt(Rc::new(BigInt::from(-2))),
             ]
             .into(),
         ),
@@ -803,14 +805,14 @@ fn check_unzipped() {
             let empty: (Int, Int)[] = [];
             Std.Arrays.Unzipped(empty)
         }",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Array(vec![].into()), Value::Array(vec![].into())].into(),
             None,
         ),
     );
     test_expression(
         "Std.Arrays.Unzipped([(5, true), (4, false), (3, true), (2, true), (1, false)])",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
                 Value::Array(
                     vec![
@@ -839,7 +841,7 @@ fn check_unzipped() {
     );
     test_expression(
         "Std.Arrays.Unzipped([(true, 5), (false, 4), (true, 3), (true, 2), (false, 1)])",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
                 Value::Array(
                     vec![
@@ -951,11 +953,11 @@ fn check_zipped() {
         "Std.Arrays.Zipped([1, 2, 3, 4, 5], [false, true, true, false, true])",
         &Value::Array(
             vec![
-                Value::Tuple(vec![Value::Int(1), Value::Bool(false)].into(), None),
-                Value::Tuple(vec![Value::Int(2), Value::Bool(true)].into(), None),
-                Value::Tuple(vec![Value::Int(3), Value::Bool(true)].into(), None),
-                Value::Tuple(vec![Value::Int(4), Value::Bool(false)].into(), None),
-                Value::Tuple(vec![Value::Int(5), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(1), Value::Bool(false)].into(), None),
+                Value::tuple(vec![Value::Int(2), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(3), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(4), Value::Bool(false)].into(), None),
+                Value::tuple(vec![Value::Int(5), Value::Bool(true)].into(), None),
             ]
             .into(),
         ),
@@ -964,11 +966,11 @@ fn check_zipped() {
         "Std.Arrays.Zipped([false, true, true, false, true], [1, 2, 3, 4, 5])",
         &Value::Array(
             vec![
-                Value::Tuple(vec![Value::Bool(false), Value::Int(1)].into(), None),
-                Value::Tuple(vec![Value::Bool(true), Value::Int(2)].into(), None),
-                Value::Tuple(vec![Value::Bool(true), Value::Int(3)].into(), None),
-                Value::Tuple(vec![Value::Bool(false), Value::Int(4)].into(), None),
-                Value::Tuple(vec![Value::Bool(true), Value::Int(5)].into(), None),
+                Value::tuple(vec![Value::Bool(false), Value::Int(1)].into(), None),
+                Value::tuple(vec![Value::Bool(true), Value::Int(2)].into(), None),
+                Value::tuple(vec![Value::Bool(true), Value::Int(3)].into(), None),
+                Value::tuple(vec![Value::Bool(false), Value::Int(4)].into(), None),
+                Value::tuple(vec![Value::Bool(true), Value::Int(5)].into(), None),
             ]
             .into(),
         ),
@@ -977,9 +979,9 @@ fn check_zipped() {
         "Std.Arrays.Zipped([1, 2, 3], [false, true, true, false, true])",
         &Value::Array(
             vec![
-                Value::Tuple(vec![Value::Int(1), Value::Bool(false)].into(), None),
-                Value::Tuple(vec![Value::Int(2), Value::Bool(true)].into(), None),
-                Value::Tuple(vec![Value::Int(3), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(1), Value::Bool(false)].into(), None),
+                Value::tuple(vec![Value::Int(2), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(3), Value::Bool(true)].into(), None),
             ]
             .into(),
         ),
@@ -988,9 +990,9 @@ fn check_zipped() {
         "Std.Arrays.Zipped([1, 2, 3, 4, 5], [false, true, true])",
         &Value::Array(
             vec![
-                Value::Tuple(vec![Value::Int(1), Value::Bool(false)].into(), None),
-                Value::Tuple(vec![Value::Int(2), Value::Bool(true)].into(), None),
-                Value::Tuple(vec![Value::Int(3), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(1), Value::Bool(false)].into(), None),
+                Value::tuple(vec![Value::Int(2), Value::Bool(true)].into(), None),
+                Value::tuple(vec![Value::Int(3), Value::Bool(true)].into(), None),
             ]
             .into(),
         ),

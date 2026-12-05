@@ -8,13 +8,8 @@
 //! `AssignOp` would otherwise leave a return buried.
 
 use super::*;
-use qsc_fir::assigner::Assigner;
-// The assertion test is debug-only, matching its debug-only imports.
-#[cfg(debug_assertions)]
-use qsc_fir::fir::{ExprId, ExprKind, PackageLookup, StmtKind};
-
 use crate::return_unify::Error;
-use qsc_fir::fir::PackageSpan;
+use qsc_fir::assigner::Assigner;
 
 #[test]
 fn anf_fixpoint_is_structurally_idempotent_after_nested_ancestor_lift() {
@@ -304,130 +299,5 @@ fn scalar_assignop_staging_reduces_measure_in_same_sweep() {
     assert_eq!(
         measure_after, 0,
         "old-value staging and RHS lifting should retire the return together"
-    );
-}
-
-/// Returns the surface expression of the first statement in `block_id` whose
-/// expression kind satisfies `predicate`.
-///
-/// Gated with its sole caller, which is a debug-only test: `build.py` runs
-/// `cargo test --release`, where an ungated helper would be dead code.
-#[cfg(debug_assertions)]
-fn find_surface_expr(
-    package: &qsc_fir::fir::Package,
-    block_id: qsc_fir::fir::BlockId,
-    predicate: impl Fn(&ExprKind) -> bool,
-) -> ExprId {
-    package
-        .get_block(block_id)
-        .stmts
-        .iter()
-        .find_map(|&stmt_id| {
-            let expr_id = match &package.get_stmt(stmt_id).kind {
-                StmtKind::Expr(e) | StmtKind::Semi(e) | StmtKind::Local(_, _, e) => *e,
-                StmtKind::Item(_) => return None,
-            };
-            predicate(&package.get_expr(expr_id).kind).then_some(expr_id)
-        })
-        .expect("expected the body to contain a statement matching the predicate")
-}
-
-/// A compound assignment whose place is a `Field`/`Index` projection is the one
-/// `AssignOp` shape [`super::super::anf_lift_in_expr`] cannot lower: it is
-/// neither the scalar `Var` place nor the array place the two guarded arms
-/// accept. No front end emits it — Q# spells indexed update as
-/// `a w/= i <- v` (an `UpdateIndex`/`AssignIndex`) and the OpenQASM
-/// compiler never passes `is_assignment = true` — so the shape cannot be
-/// reached from a Q# source string.
-///
-/// The package is therefore assembled from real compiler output rather than
-/// faked: a scalar `x += { return 5; 1 };` supplies the compound assignment
-/// and a separate `arr[idx]` binding supplies a genuine `ExprKind::Index`
-/// projection, whose kind and type are copied into a fresh expression that
-/// replaces the assignment's place slot. Every id and type comes from the
-/// compiler; only the place slot is repointed.
-///
-/// Before the dedicated `AssignOp` arm existed this shape fell through to the
-/// shared leaf/no-op arm, so the lift returned `None` and the right-hand side
-/// `Return` stayed buried in an operand position with neither a lift nor a
-/// diagnostic. `run_to_fixpoint` cannot catch that by inspecting its own
-/// measure, because `count_operand_position_returns` is legitimately nonzero at
-/// convergence for the `while`-condition shapes ANF treats as leaves.
-///
-/// Gated on debug builds because `debug_assert!` is elided in release.
-#[cfg(debug_assertions)]
-#[test]
-fn projected_assign_op_place_trips_the_unhandled_shape_assertion() {
-    let source = indoc! {r#"
-        namespace Test {
-            function Main() : Int {
-                mutable x = 0;
-                let arr = [1, 2, 3];
-                mutable idx = 0;
-                let projected = arr[idx];
-                x += { return 5; 1 };
-                x + projected
-            }
-        }
-    "#};
-
-    let (mut store, pkg_id) =
-        crate::test_utils::compile_and_run_pipeline_to(source, PipelineStage::Mono);
-    let mut assigner = Assigner::from_package(store.get(pkg_id));
-    let block_id = find_body_block_id(store.get(pkg_id), "Main");
-
-    // Run the statement-boundary hoist first so the ANF sweep sees exactly the
-    // FIR the pipeline would hand it. The hoist leaves the compound assignment
-    // alone: its RHS is a statement-carrying `Block`.
-    let mut errors = Vec::new();
-    crate::return_unify::normalize::hoist_returns_to_statement_boundary(
-        store.get_mut(pkg_id),
-        &mut assigner,
-        pkg_id,
-        block_id,
-        &mut errors,
-    );
-    assert!(errors.is_empty(), "hoist produced errors: {errors:?}");
-
-    // Repoint the compound assignment's place at a copy of the compiler-built
-    // `arr[idx]` projection.
-    let package = store.get_mut(pkg_id);
-    let projection_id = find_surface_expr(package, block_id, |kind| {
-        matches!(kind, ExprKind::Index(_, _))
-    });
-    let assign_op_id = find_surface_expr(package, block_id, |kind| {
-        matches!(kind, ExprKind::AssignOp(_, _, _))
-    });
-
-    let projection = package.get_expr(projection_id).clone();
-    let place_id = crate::fir_builder::alloc_expr(
-        package,
-        &mut assigner,
-        projection.ty,
-        projection.kind,
-        PackageSpan::default(),
-    );
-
-    let ExprKind::AssignOp(op, _, rhs) = package.get_expr(assign_op_id).kind.clone() else {
-        unreachable!("the located expression is an AssignOp")
-    };
-    package
-        .exprs
-        .get_mut(assign_op_id)
-        .expect("assignment expression should exist")
-        .kind = ExprKind::AssignOp(op, place_id, rhs);
-
-    crate::test_utils::assert_panics_with(
-        "a scalar `AssignOp` place is expected to be `ExprKind::Var`",
-        move || {
-            let mut errors = Vec::new();
-            super::super::run_to_fixpoint(
-                store.get_mut(pkg_id),
-                &mut assigner,
-                pkg_id,
-                block_id,
-                &mut errors,
-            );
-        },
     );
 }

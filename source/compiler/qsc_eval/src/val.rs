@@ -15,12 +15,12 @@ use crate::{AsIndex, Error, PackageSpan, Range as EvalRange};
 pub const DEFAULT_RANGE_STEP: i64 = 1;
 
 /// An interpreter value. Cloning preserves callable identities and type evidence;
-/// reference-counted arrays, tuples, global instances, and closure capture buffers remain shared.
+/// reference-counted arrays, big integers, tuples, global instances, and closure capture buffers remain shared.
 /// Cloning does not validate signatures or create codegen specializations.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Array(Rc<Vec<Value>>),
-    BigInt(BigInt),
+    BigInt(Rc<BigInt>),
     Bool(bool),
     Closure(Box<Closure>),
     Double(f64),
@@ -33,9 +33,16 @@ pub enum Value {
     Qubit(QubitRef),
     Range(Box<Range>),
     Result(Result),
-    String(Rc<str>),
-    Tuple(Rc<[Value]>, Option<Rc<StoreItemId>>),
-    Var(Var),
+    String(Rc<String>),
+    Tuple(Box<Tuple>),
+    Var(Box<Var>),
+}
+
+/// A tuple's shared elements and optional nominal type identity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tuple {
+    pub values: Rc<[Value]>,
+    pub udt: Option<Rc<StoreItemId>>,
 }
 
 /// A global callable instance. Keeping its metadata outside `Value` avoids
@@ -68,7 +75,7 @@ pub struct Range {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Result {
     Val(bool),
-    Id(usize),
+    Id(u32),
     Loss,
 }
 
@@ -89,7 +96,7 @@ impl Result {
     /// # Panics
     /// This will panic if the `Result` is not a `Result::Id`.
     #[must_use]
-    pub fn unwrap_id(self) -> usize {
+    pub fn unwrap_id(self) -> u32 {
         match self {
             Self::Val(_) => panic!("cannot unwrap Result::Val as id"),
             Self::Loss => panic!("cannot unwrap Result::Loss as id"),
@@ -115,7 +122,7 @@ impl From<Option<bool>> for Result {
 
 impl From<usize> for Result {
     fn from(val: usize) -> Self {
-        Self::Id(val)
+        Self::Id(val.try_into().expect("Result ID should fit into u32"))
     }
 }
 
@@ -241,10 +248,10 @@ impl Display for Value {
                 }
             },
             Value::String(v) => write!(f, "{v}"),
-            Value::Tuple(tup, _) => {
+            Value::Tuple(tup) => {
                 write!(f, "(")?;
-                join(f, tup.iter(), ", ")?;
-                if tup.len() == 1 {
+                join(f, tup.values.iter(), ", ")?;
+                if tup.values.len() == 1 {
                     write!(f, ",")?;
                 }
                 write!(f, ")")
@@ -285,7 +292,13 @@ impl Value {
 
     #[must_use]
     pub fn unit() -> Self {
-        UNIT.with(|unit| Self::Tuple(unit.clone(), None))
+        UNIT.with(|unit| Self::tuple(unit.clone(), None))
+    }
+
+    /// Creates a tuple with shared elements and optional nominal type identity.
+    #[must_use]
+    pub fn tuple(values: Rc<[Self]>, udt: Option<Rc<StoreItemId>>) -> Self {
+        Self::Tuple(Box::new(Tuple { values, udt }))
     }
 
     /// Convert the [Value] into an array of [Value]
@@ -311,7 +324,7 @@ impl Value {
         let Value::Array(arr) = self else {
             panic!("value should be Array, got {}", self.type_name());
         };
-        let arr = Rc::get_mut(arr).expect("array should be uniquely referenced");
+        let arr = Rc::make_mut(arr);
         let i = index_allowing_negative(arr.len(), index, span)?;
         match arr.get_mut(i) {
             Some(v) => {
@@ -342,7 +355,7 @@ impl Value {
         let Value::BigInt(v) = self else {
             panic!("value should be BigInt, got {}", self.type_name());
         };
-        v
+        Rc::unwrap_or_clone(v)
     }
 
     /// Convert the [Value] into a bool
@@ -474,7 +487,7 @@ impl Value {
     /// # Panics
     /// This will panic if the [Value] is not a [`Value::String`].
     #[must_use]
-    pub fn unwrap_string(self) -> Rc<str> {
+    pub fn unwrap_string(self) -> Rc<String> {
         let Value::String(v) = self else {
             panic!("value should be String, got {}", self.type_name());
         };
@@ -486,10 +499,10 @@ impl Value {
     /// This will panic if the [Value] is not a [`Value::Tuple`].
     #[must_use]
     pub fn unwrap_tuple(self) -> Rc<[Self]> {
-        let Value::Tuple(v, _) = self else {
+        let Value::Tuple(v) = self else {
             panic!("value should be Tuple, got {}", self.type_name());
         };
-        v
+        v.values
     }
 
     /// Convert the [Value] into a var
@@ -500,7 +513,7 @@ impl Value {
         let Value::Var(v) = self else {
             panic!("value should be Var, got {}", self.type_name());
         };
-        v
+        *v
     }
 
     #[must_use]
@@ -518,8 +531,8 @@ impl Value {
             Value::Range(..) => "Range",
             Value::Result(_) => "Result",
             Value::String(_) => "String",
-            Value::Tuple(_, None) => "Tuple",
-            Value::Tuple(_, Some(_)) => "UDT",
+            Value::Tuple(tuple) if tuple.udt.is_none() => "Tuple",
+            Value::Tuple(_) => "UDT",
             Value::Var(_) => "Var",
         }
     }
@@ -532,7 +545,7 @@ impl Value {
             Value::Array(arr) => arr.iter().flat_map(Value::qubits).collect(),
             Value::Closure(closure) => closure.fixed_args.iter().flat_map(Value::qubits).collect(),
             Value::Qubit(q) => vec![q.clone()],
-            Value::Tuple(tup, _) => tup.iter().flat_map(Value::qubits).collect(),
+            Value::Tuple(tup) => tup.values.iter().flat_map(Value::qubits).collect(),
 
             Value::BigInt(_)
             | Value::Bool(_)
@@ -619,35 +632,34 @@ pub fn slice_array(
 }
 
 pub fn update_index_single(
-    values: &[Value],
+    values: &mut [Value],
     index: i64,
     update: Value,
     span: PackageSpan,
-) -> std::result::Result<Value, Error> {
+) -> std::result::Result<(), Error> {
     if index < 0 {
         return Err(Error::InvalidNegativeInt(index, span));
     }
     let i = index_allowing_negative(values.len(), index, span)?;
-    let mut values = values.to_vec();
+    // let mut values = values.to_vec();
     match values.get_mut(i) {
         Some(value) => {
             *value = update;
         }
         None => return Err(Error::IndexOutOfRange(index, span)),
     }
-    Ok(Value::Array(values.into()))
+    Ok(())
 }
 
 pub fn update_index_range(
-    values: &[Value],
+    values: &mut [Value],
     start: Option<i64>,
     step: i64,
     end: Option<i64>,
     update: Value,
     span: PackageSpan,
-) -> std::result::Result<Value, Error> {
+) -> std::result::Result<(), Error> {
     let range = make_range(values, start, step, end, span)?;
-    let mut values = values.to_vec();
     let update = update.unwrap_array();
     for (idx, update) in range.into_iter().zip(update.iter()) {
         let i = index_allowing_negative(values.len(), idx, span)?;
@@ -658,7 +670,7 @@ pub fn update_index_range(
             None => return Err(Error::IndexOutOfRange(idx, span)),
         }
     }
-    Ok(Value::Array(values.into()))
+    Ok(())
 }
 
 #[must_use]
@@ -679,4 +691,29 @@ pub fn update_functor_app(functor: Functor, app: FunctorApp) -> FunctorApp {
 pub fn unwrap_tuple<const N: usize>(value: Value) -> [Value; N] {
     let values = value.unwrap_tuple();
     array::from_fn(|i| values[i].clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Result, Value};
+
+    #[test]
+    fn value_size() {
+        assert!(size_of::<Value>() <= 16);
+    }
+
+    #[test]
+    fn result_id_index_boundaries() {
+        assert!(size_of::<Result>() <= 8);
+        for id in [0, u32::MAX] {
+            assert_eq!(Result::from(id as usize).unwrap_id(), id);
+        }
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    #[should_panic(expected = "Result ID should fit into u32")]
+    fn result_id_rejects_overflow() {
+        let _ = Result::from(u32::MAX as usize + 1);
+    }
 }

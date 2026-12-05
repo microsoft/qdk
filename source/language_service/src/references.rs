@@ -72,7 +72,7 @@ impl<'a> Handler<'a> for NameHandler<'a> {
         if let Some(resolve::Res::Item(item_id, _)) =
             self.reference_finder.compilation.get_res(name.id)
         {
-            self.references = self.reference_finder.for_item(item_id, None);
+            self.references = self.reference_finder.for_item(*item_id, None);
         }
     }
 
@@ -80,7 +80,7 @@ impl<'a> Handler<'a> for NameHandler<'a> {
         &mut self,
         _: &'a ast::Path,
         _: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         _: &'a hir::CallableDecl,
     ) {
         self.references = self.reference_finder.for_item(item_id, None);
@@ -118,7 +118,7 @@ impl<'a> Handler<'a> for NameHandler<'a> {
         if let Some(resolve::Res::Item(item_id, _)) =
             self.reference_finder.compilation.get_res(type_name.id)
         {
-            self.references = self.reference_finder.for_item(item_id, None);
+            self.references = self.reference_finder.for_item(*item_id, None);
         }
     }
 
@@ -131,7 +131,7 @@ impl<'a> Handler<'a> for NameHandler<'a> {
         if let Some(resolve::Res::Item(item_id, _)) =
             self.reference_finder.compilation.get_res(type_name.id)
         {
-            self.references = self.reference_finder.for_item(item_id, None);
+            self.references = self.reference_finder.for_item(*item_id, None);
         }
     }
 
@@ -139,7 +139,7 @@ impl<'a> Handler<'a> for NameHandler<'a> {
         &mut self,
         _: &'a ast::Path,
         _: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         _: &'a hir::Ident,
         _: &'a hir::ty::Udt,
     ) {
@@ -155,14 +155,14 @@ impl<'a> Handler<'a> for NameHandler<'a> {
         if let Some(ty_item_id) = context.current_udt_id {
             self.references = self
                 .reference_finder
-                .for_field(ty_item_id, field_name.name.clone());
+                .for_field(*ty_item_id, field_name.name.clone());
         }
     }
 
     fn at_field_ref(
         &mut self,
         field_ref: &ast::Ident,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         _: &'a hir::ty::UdtField,
     ) {
         self.references = self
@@ -207,12 +207,12 @@ impl<'a> ReferenceFinder<'a> {
         }
     }
 
-    pub fn for_item(&self, item_id: &hir::ItemId, name_filter: Option<&Rc<str>>) -> Vec<Location> {
+    pub fn for_item(&self, item_id: hir::ItemId, name_filter: Option<&Rc<str>>) -> Vec<Location> {
         let mut locations = vec![];
 
         let (def, _, resolved_item_id) = self
             .compilation
-            .resolve_item_relative_to_user_package(item_id);
+            .resolve_item_relative_to_user_package(&item_id);
         if self.include_declaration {
             let (decl_name, decl_span) = match &def.kind {
                 hir::ItemKind::Callable(decl) => (Some(&decl.name.name), decl.name.span),
@@ -245,12 +245,12 @@ impl<'a> ReferenceFinder<'a> {
         locations
     }
 
-    pub fn for_field(&self, ty_item_id: &hir::ItemId, field_name: Rc<str>) -> Vec<Location> {
+    pub fn for_field(&self, ty_item_id: hir::ItemId, field_name: Rc<str>) -> Vec<Location> {
         let mut locations = vec![];
 
         let (ty_def, _, resolved_ty_item_id) = self
             .compilation
-            .resolve_item_relative_to_user_package(ty_item_id);
+            .resolve_item_relative_to_user_package(&ty_item_id);
         if self.include_declaration {
             if let hir::ItemKind::Ty(_, udt) = &ty_def.kind {
                 let ty_field = udt
@@ -346,7 +346,7 @@ impl Visitor<'_> for FindItemRefs<'_> {
     fn visit_path(&mut self, path: &ast::Path) {
         let res = self.compilation.get_res(path.id);
         if let Some(res) = res
-            && let Some(ref item_id) = res.item_id()
+            && let Some(item_id) = res.item_id()
             && self.eq(item_id)
             && (self.name_filter.is_none() || Some(&path.name.name) == self.name_filter)
         {
@@ -361,7 +361,7 @@ impl Visitor<'_> for FindItemRefs<'_> {
             let res = self.compilation.get_res(path.id);
             if let Some(res) = res
                 && let Some(item_id) = res.item_id()
-                && self.eq(&item_id)
+                && self.eq(item_id)
                 && (self.name_filter.is_none() || Some(&alias.name) == self.name_filter)
             {
                 self.locations.push(alias.span);
@@ -372,7 +372,7 @@ impl Visitor<'_> for FindItemRefs<'_> {
 }
 
 impl FindItemRefs<'_> {
-    fn eq(&mut self, item_id: &hir::ItemId) -> bool {
+    fn eq(&mut self, item_id: hir::ItemId) -> bool {
         item_id.item == self.item_id.item && item_id.package == self.item_id.package
     }
 }
@@ -397,7 +397,7 @@ impl Visitor<'_> for FindFieldRefs<'_> {
             for part in rest {
                 if part.name == self.field_name
                     && let Some(Ty::Udt(_, Res::Item(id))) = self.compilation.get_ty(prev_id)
-                    && self.eq(id)
+                    && self.eq(*id)
                 {
                     self.locations.push(part.span);
                 }
@@ -412,7 +412,7 @@ impl Visitor<'_> for FindFieldRefs<'_> {
                 self.visit_expr(qualifier);
                 if field_name.name == self.field_name
                     && let Some(Ty::Udt(_, Res::Item(id))) = self.compilation.get_ty(qualifier.id)
-                    && self.eq(id)
+                    && self.eq(*id)
                 {
                     self.locations.push(field_name.span);
                 }
@@ -425,7 +425,7 @@ impl Visitor<'_> for FindFieldRefs<'_> {
                 for field in fields {
                     if field.field.name == self.field_name
                         && let Some(Ty::Udt(_, Res::Item(id))) = self.compilation.get_ty(expr.id)
-                        && self.eq(id)
+                        && self.eq(*id)
                     {
                         self.locations.push(field.field.span);
                     }
@@ -438,7 +438,7 @@ impl Visitor<'_> for FindFieldRefs<'_> {
 }
 
 impl FindFieldRefs<'_> {
-    fn eq(&mut self, item_id: &hir::ItemId) -> bool {
+    fn eq(&mut self, item_id: hir::ItemId) -> bool {
         item_id.item == self.ty_item_id.item && item_id.package == self.ty_item_id.package
     }
 }

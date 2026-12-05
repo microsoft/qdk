@@ -25,12 +25,12 @@ block_0:
   %var_34 = alloca i1
   %var_40 = alloca i1
   %var_43 = alloca i64
+  %var_51 = alloca i64
   %var_52 = alloca i64
-  %var_53 = alloca i64
-  %var_57 = alloca ptr
-  %var_80 = alloca i1
-  %var_92 = alloca i1
-  %var_107 = alloca i64
+  %var_56 = alloca ptr
+  %var_78 = alloca i1
+  %var_90 = alloca i1
+  %var_105 = alloca i64
   call void @__quantum__rt__initialize(ptr null)
   call void @X(ptr inttoptr (i64 0 to ptr))
   call void @X(ptr inttoptr (i64 1 to ptr))
@@ -62,11 +62,11 @@ block_4:
   store i1 %var_30, ptr %var_28
   br label %block_6
 block_5:
-  %var_153 = load i1, ptr %var_10
-  br i1 %var_153, label %block_7, label %block_8
+  %var_151 = load i1, ptr %var_10
+  br i1 %var_151, label %block_7, label %block_8
 block_6:
-  %var_118 = load i1, ptr %var_28
-  br i1 %var_118, label %block_9, label %block_10
+  %var_115 = load i1, ptr %var_28
+  br i1 %var_115, label %block_9, label %block_10
 block_7:
   store i64 0, ptr %var_4
   br label %block_11
@@ -96,14 +96,14 @@ block_14:
   store i1 %var_35, ptr %var_34
   br label %block_17
 block_15:
-  %var_155 = load i1, ptr %var_16
-  br i1 %var_155, label %block_18, label %block_19
+  %var_153 = load i1, ptr %var_16
+  br i1 %var_153, label %block_18, label %block_19
 block_16:
   store i64 0, ptr %var_43
   br label %block_20
 block_17:
-  %var_120 = load i1, ptr %var_34
-  br i1 %var_120, label %block_21, label %block_22
+  %var_117 = load i1, ptr %var_34
+  br i1 %var_117, label %block_21, label %block_22
 block_18:
   store i64 1, ptr %var_4
   br label %block_23
@@ -130,20 +130,19 @@ block_24:
   store i1 %var_24, ptr %var_22
   br label %block_29
 block_25:
-  %var_143 = load i64, ptr %var_43
-  %var_144_offset_chk = icmp slt i64 %var_143, 0
-  %var_144_offset = select i1 %var_144_offset_chk, i64 1, i64 0
-  %var_144 = getelementptr [3 x ptr], ptr @array0, i64 %var_144_offset, i64 %var_143
-  %var_46 = load ptr, ptr %var_144
+  %var_141 = load i64, ptr %var_43
+  %var_142_offset_chk = icmp slt i64 %var_141, 0
+  %var_142_offset = select i1 %var_142_offset_chk, i64 1, i64 0
+  %var_142 = getelementptr [3 x ptr], ptr @array0, i64 %var_142_offset, i64 %var_141
+  %var_46 = load ptr, ptr %var_142
   call void @Reset(ptr %var_46)
-  %var_49 = load i64, ptr %var_43
-  %var_50 = add i64 %var_49, 1
-  store i64 %var_50, ptr %var_43
+  %var_49 = add i64 %var_141, 1
+  store i64 %var_49, ptr %var_43
   br label %block_20
 block_26:
   call void @X(ptr inttoptr (i64 7 to ptr))
-  store i64 7, ptr %var_52
-  store i64 0, ptr %var_53
+  store i64 7, ptr %var_51
+  store i64 0, ptr %var_52
   br label %block_30
 block_27:
   br label %block_13
@@ -153,15 +152,15 @@ block_28:
   store i1 %var_42, ptr %var_40
   br label %block_31
 block_29:
-  %var_157 = load i1, ptr %var_22
-  br i1 %var_157, label %block_32, label %block_33
+  %var_155 = load i1, ptr %var_22
+  br i1 %var_155, label %block_32, label %block_33
 block_30:
-  %var_54 = load i64, ptr %var_53
-  %var_55 = icmp slt i64 %var_54, 4
-  br i1 %var_55, label %block_34, label %block_35
+  %var_53 = load i64, ptr %var_52
+  %var_54 = icmp slt i64 %var_53, 4
+  br i1 %var_54, label %block_34, label %block_35
 block_31:
-  %var_122 = load i1, ptr %var_40
-  br i1 %var_122, label %block_36, label %block_37
+  %var_119 = load i1, ptr %var_40
+  br i1 %var_119, label %block_36, label %block_37
 block_32:
   store i64 2, ptr %var_4
   br label %block_38
@@ -169,24 +168,24 @@ block_33:
   store i64 3, ptr %var_4
   br label %block_38
 block_34:
-  %var_137 = load i64, ptr %var_53
-  %var_138_offset_chk = icmp slt i64 %var_137, 0
-  %var_138_offset = select i1 %var_138_offset_chk, i64 1, i64 0
-  %var_138 = getelementptr [4 x ptr], ptr @array1, i64 %var_138_offset, i64 %var_137
-  %var_56 = load ptr, ptr %var_138
-  store ptr %var_56, ptr %var_57
-  %var_58 = load i64, ptr %var_52
-  %var_59 = and i64 %var_58, 1
-  %var_61 = icmp eq i64 %var_59, 1
-  br i1 %var_61, label %block_39, label %block_43
+  %var_134 = load i64, ptr %var_52
+  %var_135_offset_chk = icmp slt i64 %var_134, 0
+  %var_135_offset = select i1 %var_135_offset_chk, i64 1, i64 0
+  %var_135 = getelementptr [4 x ptr], ptr @array1, i64 %var_135_offset, i64 %var_134
+  %var_55 = load ptr, ptr %var_135
+  store ptr %var_55, ptr %var_56
+  %var_57 = load i64, ptr %var_51
+  %var_58 = and i64 %var_57, 1
+  %var_60 = icmp eq i64 %var_58, 1
+  br i1 %var_60, label %block_39, label %block_43
 block_35:
   call void @__quantum__qis__m__body(ptr inttoptr (i64 3 to ptr), ptr inttoptr (i64 3 to ptr))
   call void @__quantum__qis__m__body(ptr inttoptr (i64 4 to ptr), ptr inttoptr (i64 4 to ptr))
   call void @__quantum__qis__m__body(ptr inttoptr (i64 5 to ptr), ptr inttoptr (i64 5 to ptr))
   call void @__quantum__qis__m__body(ptr inttoptr (i64 6 to ptr), ptr inttoptr (i64 6 to ptr))
-  %var_67 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 3 to ptr))
-  %var_68 = icmp eq i1 %var_67, false
-  br i1 %var_68, label %block_40, label %block_41
+  %var_65 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 3 to ptr))
+  %var_66 = icmp eq i1 %var_65, false
+  br i1 %var_66, label %block_40, label %block_41
 block_36:
   store i64 6, ptr %var_4
   br label %block_42
@@ -196,39 +195,39 @@ block_37:
 block_38:
   br label %block_23
 block_39:
-  %var_142 = load ptr, ptr %var_57
-  call void @X(ptr %var_142)
+  %var_140 = load ptr, ptr %var_56
+  call void @X(ptr %var_140)
   br label %block_43
 block_40:
-  %var_69 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
-  %var_70 = icmp eq i1 %var_69, false
-  br i1 %var_70, label %block_44, label %block_45
+  %var_67 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
+  %var_68 = icmp eq i1 %var_67, false
+  br i1 %var_68, label %block_44, label %block_45
 block_41:
-  %var_77 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 3 to ptr))
-  %var_78 = icmp eq i1 %var_77, false
-  store i1 false, ptr %var_80
-  br i1 %var_78, label %block_46, label %block_51
+  %var_75 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 3 to ptr))
+  %var_76 = icmp eq i1 %var_75, false
+  store i1 false, ptr %var_78
+  br i1 %var_76, label %block_46, label %block_51
 block_42:
   br label %block_27
 block_43:
-  %var_62 = load i64, ptr %var_52
-  %var_63 = ashr i64 %var_62, 1
+  %var_61 = load i64, ptr %var_51
+  %var_62 = ashr i64 %var_61, 1
+  store i64 %var_62, ptr %var_51
+  %var_138 = load i64, ptr %var_52
+  %var_63 = add i64 %var_138, 1
   store i64 %var_63, ptr %var_52
-  %var_64 = load i64, ptr %var_53
-  %var_65 = add i64 %var_64, 1
-  store i64 %var_65, ptr %var_53
   br label %block_30
 block_44:
+  %var_69 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
+  %var_70 = icmp eq i1 %var_69, false
+  br i1 %var_70, label %block_47, label %block_48
+block_45:
   %var_71 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
   %var_72 = icmp eq i1 %var_71, false
-  br i1 %var_72, label %block_47, label %block_48
-block_45:
-  %var_73 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
-  %var_74 = icmp eq i1 %var_73, false
-  br i1 %var_74, label %block_49, label %block_50
+  br i1 %var_72, label %block_49, label %block_50
 block_46:
-  %var_81 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
-  store i1 %var_81, ptr %var_80
+  %var_79 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
+  store i1 %var_79, ptr %var_78
   br label %block_51
 block_47:
   br label %block_52
@@ -245,37 +244,37 @@ block_50:
   call void @Z(ptr inttoptr (i64 7 to ptr))
   br label %block_53
 block_51:
-  %var_128 = load i1, ptr %var_80
-  br i1 %var_128, label %block_54, label %block_55
+  %var_125 = load i1, ptr %var_78
+  br i1 %var_125, label %block_54, label %block_55
 block_52:
   br label %block_56
 block_53:
   br label %block_56
 block_54:
-  %var_83 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
-  %var_84 = icmp eq i1 %var_83, false
-  br i1 %var_84, label %block_57, label %block_58
+  %var_81 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
+  %var_82 = icmp eq i1 %var_81, false
+  br i1 %var_82, label %block_57, label %block_58
 block_55:
-  %var_89 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 3 to ptr))
-  store i1 false, ptr %var_92
-  br i1 %var_89, label %block_59, label %block_65
+  %var_87 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 3 to ptr))
+  store i1 false, ptr %var_90
+  br i1 %var_87, label %block_59, label %block_65
 block_56:
   br label %block_60
 block_57:
+  %var_83 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
+  %var_84 = icmp eq i1 %var_83, false
+  br i1 %var_84, label %block_61, label %block_62
+block_58:
   %var_85 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
   %var_86 = icmp eq i1 %var_85, false
-  br i1 %var_86, label %block_61, label %block_62
-block_58:
-  %var_87 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
-  %var_88 = icmp eq i1 %var_87, false
-  br i1 %var_88, label %block_63, label %block_64
+  br i1 %var_86, label %block_63, label %block_64
 block_59:
-  %var_93 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
-  %var_94 = icmp eq i1 %var_93, false
-  store i1 %var_94, ptr %var_92
+  %var_91 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
+  %var_92 = icmp eq i1 %var_91, false
+  store i1 %var_92, ptr %var_90
   br label %block_65
 block_60:
-  store i64 0, ptr %var_107
+  store i64 0, ptr %var_105
   br label %block_66
 block_61:
   br label %block_67
@@ -292,72 +291,71 @@ block_64:
   call void @Z(ptr inttoptr (i64 7 to ptr))
   br label %block_68
 block_65:
-  %var_130 = load i1, ptr %var_92
-  br i1 %var_130, label %block_69, label %block_70
+  %var_127 = load i1, ptr %var_90
+  br i1 %var_127, label %block_69, label %block_70
 block_66:
-  %var_108 = load i64, ptr %var_107
-  %var_109 = icmp slt i64 %var_108, 4
-  br i1 %var_109, label %block_71, label %block_72
+  %var_106 = load i64, ptr %var_105
+  %var_107 = icmp slt i64 %var_106, 4
+  br i1 %var_107, label %block_71, label %block_72
 block_67:
   br label %block_73
 block_68:
   br label %block_73
 block_69:
-  %var_95 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
-  %var_96 = icmp eq i1 %var_95, false
-  br i1 %var_96, label %block_74, label %block_75
+  %var_93 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
+  %var_94 = icmp eq i1 %var_93, false
+  br i1 %var_94, label %block_74, label %block_75
 block_70:
-  %var_101 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
-  %var_102 = icmp eq i1 %var_101, false
-  br i1 %var_102, label %block_76, label %block_77
+  %var_99 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 4 to ptr))
+  %var_100 = icmp eq i1 %var_99, false
+  br i1 %var_100, label %block_76, label %block_77
 block_71:
-  %var_132 = load i64, ptr %var_107
-  %var_133_offset_chk = icmp slt i64 %var_132, 0
-  %var_133_offset = select i1 %var_133_offset_chk, i64 1, i64 0
-  %var_133 = getelementptr [4 x ptr], ptr @array1, i64 %var_133_offset, i64 %var_132
-  %var_110 = load ptr, ptr %var_133
-  call void @Reset(ptr %var_110)
-  %var_112 = load i64, ptr %var_107
-  %var_113 = add i64 %var_112, 1
-  store i64 %var_113, ptr %var_107
+  %var_129 = load i64, ptr %var_105
+  %var_130_offset_chk = icmp slt i64 %var_129, 0
+  %var_130_offset = select i1 %var_130_offset_chk, i64 1, i64 0
+  %var_130 = getelementptr [4 x ptr], ptr @array1, i64 %var_130_offset, i64 %var_129
+  %var_108 = load ptr, ptr %var_130
+  call void @Reset(ptr %var_108)
+  %var_110 = add i64 %var_129, 1
+  store i64 %var_110, ptr %var_105
   br label %block_66
 block_72:
-  %var_114 = load i64, ptr %var_4
+  %var_111 = load i64, ptr %var_4
   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 7 to ptr), ptr inttoptr (i64 7 to ptr))
-  %var_115 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 7 to ptr))
+  %var_112 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 7 to ptr))
   call void @__quantum__rt__tuple_record_output(i64 2, ptr @0)
   call void @__quantum__rt__tuple_record_output(i64 2, ptr @1)
   call void @__quantum__rt__array_record_output(i64 3, ptr @2)
   call void @__quantum__rt__result_record_output(ptr inttoptr (i64 0 to ptr), ptr @3)
   call void @__quantum__rt__result_record_output(ptr inttoptr (i64 1 to ptr), ptr @4)
   call void @__quantum__rt__result_record_output(ptr inttoptr (i64 2 to ptr), ptr @5)
-  call void @__quantum__rt__int_record_output(i64 %var_114, ptr @6)
+  call void @__quantum__rt__int_record_output(i64 %var_111, ptr @6)
   call void @__quantum__rt__tuple_record_output(i64 2, ptr @7)
   call void @__quantum__rt__array_record_output(i64 4, ptr @8)
   call void @__quantum__rt__result_record_output(ptr inttoptr (i64 3 to ptr), ptr @9)
   call void @__quantum__rt__result_record_output(ptr inttoptr (i64 4 to ptr), ptr @10)
   call void @__quantum__rt__result_record_output(ptr inttoptr (i64 5 to ptr), ptr @11)
   call void @__quantum__rt__result_record_output(ptr inttoptr (i64 6 to ptr), ptr @12)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_115, ptr @13)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_112, ptr @13)
   ret i64 0
 block_73:
   br label %block_78
 block_74:
+  %var_95 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
+  %var_96 = icmp eq i1 %var_95, false
+  br i1 %var_96, label %block_79, label %block_80
+block_75:
   %var_97 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
   %var_98 = icmp eq i1 %var_97, false
-  br i1 %var_98, label %block_79, label %block_80
-block_75:
-  %var_99 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
-  %var_100 = icmp eq i1 %var_99, false
-  br i1 %var_100, label %block_81, label %block_82
+  br i1 %var_98, label %block_81, label %block_82
 block_76:
+  %var_101 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
+  %var_102 = icmp eq i1 %var_101, false
+  br i1 %var_102, label %block_83, label %block_84
+block_77:
   %var_103 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
   %var_104 = icmp eq i1 %var_103, false
-  br i1 %var_104, label %block_83, label %block_84
-block_77:
-  %var_105 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 5 to ptr))
-  %var_106 = icmp eq i1 %var_105, false
-  br i1 %var_106, label %block_85, label %block_86
+  br i1 %var_104, label %block_85, label %block_86
 block_78:
   br label %block_60
 block_79:
@@ -426,17 +424,17 @@ block_95:
 
 declare void @__quantum__qis__reset__body(ptr) #1
 
-define internal void @Y(ptr %var_75) {
+define internal void @Y(ptr %var_73) {
 block_96:
-  call void @__quantum__qis__y__body(ptr %var_75)
+  call void @__quantum__qis__y__body(ptr %var_73)
   ret void
 }
 
 declare void @__quantum__qis__y__body(ptr)
 
-define internal void @Z(ptr %var_76) {
+define internal void @Z(ptr %var_74) {
 block_97:
-  call void @__quantum__qis__z__body(ptr %var_76)
+  call void @__quantum__qis__z__body(ptr %var_74)
   ret void
 }
 

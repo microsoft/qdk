@@ -182,7 +182,7 @@ struct DeprecatedFunctionConstructor {
 impl HirLintPass for DeprecatedFunctionConstructor {
     fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, compilation: Compilation) {
         if let ExprKind::Var(Res::Item(item_id), _) = &expr.kind {
-            let item = compilation.resolve_item_id(item_id);
+            let item = compilation.resolve_item_id(*item_id);
             if let ItemKind::Ty(_, udt) = &item.kind
                 && udt.is_struct()
             {
@@ -212,7 +212,7 @@ impl HirLintPass for DeprecatedWithOperator {
             ExprKind::UpdateField(container, field, value)
             | ExprKind::AssignField(container, field, value) => {
                 if let Ty::Udt(ty_name, Res::Item(item_id)) = &container.ty {
-                    let item = compilation.resolve_item_id(item_id);
+                    let item = compilation.resolve_item_id(*item_id);
                     if let ItemKind::Ty(_, udt) = &item.kind
                         && udt.is_struct()
                     {

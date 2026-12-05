@@ -100,7 +100,7 @@ impl Hash for NodeId {
 
 /// A unique identifier for a package within a package store.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct PackageId(usize);
+pub struct PackageId(u32);
 
 /// A span qualified by the HIR package that owns it.
 pub type PackageSpan = qsc_data_structures::span::PackageSpan<PackageId>;
@@ -124,19 +124,23 @@ impl Display for PackageId {
 
 impl From<PackageId> for usize {
     fn from(value: PackageId) -> Self {
-        value.0
+        value.0 as usize
     }
 }
 
 impl From<usize> for PackageId {
     fn from(value: usize) -> Self {
-        PackageId(value)
+        Self(
+            value
+                .try_into()
+                .expect("PackageId value should fit into u32"),
+        )
     }
 }
 
 /// A unique identifier for an item within a package.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct LocalItemId(usize);
+pub struct LocalItemId(u32);
 
 impl LocalItemId {
     /// The successor of this ID.
@@ -154,13 +158,17 @@ impl Display for LocalItemId {
 
 impl From<usize> for LocalItemId {
     fn from(value: usize) -> Self {
-        Self(value)
+        Self(
+            value
+                .try_into()
+                .expect("LocalItemId value should fit into u32"),
+        )
     }
 }
 
 impl From<LocalItemId> for usize {
     fn from(value: LocalItemId) -> Self {
-        value.0
+        value.0 as usize
     }
 }
 
@@ -1774,4 +1782,31 @@ pub struct ExportDecl {
     pub span: Span,
     /// The items being exported from this namespace.
     pub items: Vec<Idents>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LocalItemId, PackageId};
+
+    #[test]
+    fn identifier_index_boundaries() {
+        for index in [0, u32::MAX as usize] {
+            assert_eq!(usize::from(PackageId::from(index)), index);
+            assert_eq!(usize::from(LocalItemId::from(index)), index);
+        }
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    #[should_panic(expected = "PackageId value should fit into u32")]
+    fn package_id_rejects_overflow() {
+        let _ = PackageId::from(u32::MAX as usize + 1);
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    #[should_panic(expected = "LocalItemId value should fit into u32")]
+    fn local_item_id_rejects_overflow() {
+        let _ = LocalItemId::from(u32::MAX as usize + 1);
+    }
 }

@@ -96,7 +96,7 @@ impl<'a> Rename<'a> {
         }
     }
 
-    fn get_spans_for_item_rename(&mut self, item_id: &hir::ItemId, ast_name: &ast::Ident) {
+    fn get_spans_for_item_rename(&mut self, item_id: hir::ItemId, ast_name: &ast::Ident) {
         let package_id = item_id.package;
         // Only rename items that are part of the user package
         if package_id == self.compilation.user_package_id {
@@ -110,7 +110,7 @@ impl<'a> Rename<'a> {
         }
     }
 
-    fn get_spans_for_field_rename(&mut self, item_id: &hir::ItemId, ast_name: &ast::Ident) {
+    fn get_spans_for_field_rename(&mut self, item_id: hir::ItemId, ast_name: &ast::Ident) {
         let package_id = item_id.package;
         // Only rename items that are part of the user package
         if package_id == self.compilation.user_package_id {
@@ -176,7 +176,7 @@ impl<'a> Handler<'a> for Rename<'a> {
         _: &'a ast::CallableDecl,
     ) {
         if let Some(resolve::Res::Item(item_id, _)) = self.compilation.get_res(name.id) {
-            self.get_spans_for_item_rename(item_id, name);
+            self.get_spans_for_item_rename(*item_id, name);
         }
     }
 
@@ -184,7 +184,7 @@ impl<'a> Handler<'a> for Rename<'a> {
         &mut self,
         path: &'a ast::Path,
         alias: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         _: &'a hir::CallableDecl,
     ) {
         self.get_spans_for_item_rename(item_id, alias.unwrap_or(&path.name));
@@ -197,7 +197,7 @@ impl<'a> Handler<'a> for Rename<'a> {
         _: &'a ast::TyDef,
     ) {
         if let Some(resolve::Res::Item(item_id, _)) = self.compilation.get_res(type_name.id) {
-            self.get_spans_for_item_rename(item_id, type_name);
+            self.get_spans_for_item_rename(*item_id, type_name);
         }
     }
 
@@ -208,7 +208,7 @@ impl<'a> Handler<'a> for Rename<'a> {
         _: &'a ast::StructDecl,
     ) {
         if let Some(resolve::Res::Item(item_id, _)) = self.compilation.get_res(type_name.id) {
-            self.get_spans_for_item_rename(item_id, type_name);
+            self.get_spans_for_item_rename(*item_id, type_name);
         }
     }
 
@@ -239,7 +239,7 @@ impl<'a> Handler<'a> for Rename<'a> {
         &mut self,
         path: &'a ast::Path,
         alias: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         _: &'a hir::Ident,
         _: &'a hir::ty::Udt,
     ) {
@@ -253,14 +253,14 @@ impl<'a> Handler<'a> for Rename<'a> {
         _: &'a ast::Ty,
     ) {
         if let Some(item_id) = context.current_udt_id {
-            self.get_spans_for_field_rename(item_id, field_name);
+            self.get_spans_for_field_rename(*item_id, field_name);
         }
     }
 
     fn at_field_ref(
         &mut self,
         field_ref: &ast::Ident,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         _: &'a hir::ty::UdtField,
     ) {
         self.get_spans_for_field_rename(item_id, field_ref);
