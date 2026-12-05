@@ -51,6 +51,7 @@ use qsc_fir::fir::{
 use qsc_fir::ty::{FunctorSet, Prim, Ty};
 use qsc_fir::visit::{self, Visitor};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::fmt::Arguments;
 
 use crate::reachability::collect_reachable_with_seeds;
 use crate::walk_utils::{CallableNode, for_each_node_from_expr_root, for_each_node_in_callable};
@@ -389,10 +390,10 @@ fn check_package_udt_erase_invariants_in_reachable_items(
     let check_node = |pkg: &Package, node: CallableNode| match node {
         CallableNode::Expr(id) => check_expr_udt_erase_invariants(store, pkg, id),
         CallableNode::Pat(id) => {
-            check_type_udt_erase_invariants(&pkg.get_pat(id).ty, &format!("Pat {id}"));
+            check_type_udt_erase_invariants(&pkg.get_pat(id).ty, format_args!("Pat {id}"));
         }
         CallableNode::Block(id) => {
-            check_type_udt_erase_invariants(&pkg.get_block(id).ty, &format!("Block {id}"));
+            check_type_udt_erase_invariants(&pkg.get_block(id).ty, format_args!("Block {id}"));
         }
         CallableNode::Stmt(_) => {}
     };
@@ -401,17 +402,15 @@ fn check_package_udt_erase_invariants_in_reachable_items(
         let pkg = store.get(item_id.package);
         let item = pkg.get_item(item_id.item);
         if let ItemKind::Callable(decl) = &item.kind {
-            check_type_udt_erase_invariants(&decl.output, &format!("Callable {item_id} output"));
+            check_type_udt_erase_invariants(
+                &decl.output,
+                format_args!("Callable {item_id} output"),
+            );
             for_each_node_in_callable(pkg, decl, &mut |node| check_node(pkg, node));
         }
     }
 
-    // The target package's entry expression lives outside any callable body, so
-    // the reachable-callable walk above does not reach it. The funnel's
-    // `check_expr_types(entry_id)` call already validates the entry expression
-    // nodes under `StageCheck::UdtErase`; the residual full-arena gap is entry-nested
-    // Block `.ty` and Local Pat `.ty`, which this entry-root walk covers
-    // (re-covering entry exprs here is redundant but harmless).
+    // The entry expression and its nested blocks and patterns are outside any callable body.
     let target_pkg = store.get(target_package_id);
     if let Some(entry_id) = target_pkg.entry {
         for_each_node_from_expr_root(target_pkg, entry_id, &mut |node| {
@@ -497,7 +496,7 @@ fn check_id_references_in_reachable_items(
 /// Panics with a descriptive message if any UDT-erasure invariant is violated.
 fn check_expr_udt_erase_invariants(store: &PackageStore, package: &Package, expr_id: ExprId) {
     let expr = package.get_expr(expr_id);
-    check_type_udt_erase_invariants(&expr.ty, &format!("Expr {expr_id}"));
+    check_type_udt_erase_invariants(&expr.ty, format_args!("Expr {expr_id}"));
 
     let (reference, action) = match expr.kind {
         ExprKind::Call(callee, _) => (package.get_expr(callee), "calls"),
@@ -548,7 +547,7 @@ fn check_expr_udt_erase_invariants(store: &PackageStore, package: &Package, expr
 /// # Panics
 ///
 /// Panics if `Ty::Udt` is found anywhere within the type tree.
-fn check_type_udt_erase_invariants(ty: &Ty, context: &str) {
+fn check_type_udt_erase_invariants(ty: &Ty, context: Arguments<'_>) {
     match ty {
         Ty::Array(inner) => check_type_udt_erase_invariants(inner, context),
         Ty::Tuple(items) => {
@@ -998,7 +997,7 @@ fn check_reachable_invariants(
         if let ItemKind::Callable(decl) = &item.kind {
             // Validate the guarantees established at the requested checkpoint,
             // not those of pipeline stages that have yet to run.
-            check_type_invariants(&decl.output, level, "callable output type");
+            check_type_invariants(&decl.output, level, format_args!("callable output type"));
 
             // Check the input parameter pattern types too: the
             // `check_spec_decl_types` statement walk only covers `let`
@@ -1693,8 +1692,8 @@ fn check_expr_types(
 /// type and then layers stage-specific structural checks on the expression
 /// kind itself.
 ///
-/// Target-package and reachable foreign expressions share
-/// [`check_expr_udt_erase_invariants`] so both scopes enforce the same contract.
+/// The earlier UDT-erasure walk already checks expression shapes in these
+/// same reachable callables and in the entry expression.
 ///
 /// `residue_tolerant` permits residual closures to reach downstream analysis.
 /// It applies only to the current callable item or entry expression, as selected
@@ -1707,7 +1706,7 @@ fn check_expr_type(
     residue_tolerant: bool,
 ) {
     let expr = package.get_expr(expr_id);
-    check_type_invariants(&expr.ty, level, &format!("Expr {expr_id}"));
+    check_type_invariants(&expr.ty, level, format_args!("Expr {expr_id}"));
 
     if let Some(kind_name) = assignment_kind_name(&expr.kind) {
         assert!(
@@ -1737,10 +1736,6 @@ fn check_expr_type(
             args.is_empty(),
             "PostMono invariant violation: Expr {expr_id} still has non-empty generic args"
         );
-    }
-
-    if enforces_stage(level, StageCheck::UdtErase) {
-        check_expr_udt_erase_invariants(store, package, expr_id);
     }
 
     // After tuple comparison lowering, no BinOp(Eq/Neq) on non-empty tuple operands.
@@ -1963,7 +1958,7 @@ fn apply_controlled_input_layers(mut input_ty: Ty, controlled_depth: usize) -> T
 /// `check_type_invariants`.
 fn check_pat_types(package: &Package, pat_id: PatId, level: InvariantLevel) {
     let pat = package.get_pat(pat_id);
-    check_type_invariants(&pat.ty, level, &format!("Pat {pat_id}"));
+    check_type_invariants(&pat.ty, level, format_args!("Pat {pat_id}"));
 }
 
 /// Recursively validates the stage-sensitive invariants for a type.
@@ -1979,7 +1974,7 @@ fn check_pat_types(package: &Package, pat_id: PatId, level: InvariantLevel) {
 /// Panics when a type still contains a form that should have been eliminated by
 /// the current invariant level, such as `Ty::Param`, `FunctorSet::Param`, or
 /// `Ty::Udt`.
-fn check_type_invariants(ty: &Ty, level: InvariantLevel, context: &str) {
+fn check_type_invariants(ty: &Ty, level: InvariantLevel, context: Arguments<'_>) {
     match ty {
         Ty::Param(_) => {
             assert!(
@@ -2421,18 +2416,17 @@ fn check_expr_id_ownership(
 
         let seen = seen_by_package.entry(item_id.package).or_default();
         for (spec, label) in specs {
-            let mut expr_ids = FxHashSet::default();
-            collect_expr_ids_in_block(package, spec.block, &mut expr_ids);
-            for eid in &expr_ids {
-                if let Some((prev_item, prev_label)) = seen.get(eid) {
-                    panic!(
+            crate::walk_utils::for_each_expr_in_block(package, spec.block, &mut |eid, _| {
+                if let Some((prev_item, prev_label)) = seen.insert(eid, (item_id.item, label)) {
+                    assert!(
+                        (prev_item, prev_label) == (item_id.item, label),
                         "PostDefunc ExprId uniqueness violation: {eid} appears in \
                          both {prev_item}/{prev_label} and {}/{label} in package {}",
-                        item_id.item, item_id.package,
+                        item_id.item,
+                        item_id.package,
                     );
                 }
-                seen.insert(*eid, (item_id.item, label));
-            }
+            });
         }
     }
 
@@ -2440,38 +2434,14 @@ fn check_expr_id_ownership(
     // the target package (the entry expression lives in the target package,
     // so only that package's `seen` map is relevant).
     let package = store.get(package_id);
-    let mut entry_expr_ids = FxHashSet::default();
-    collect_expr_ids_in_expr(package, entry_id, &mut entry_expr_ids);
     if let Some(seen) = seen_by_package.get(&package_id) {
-        for eid in &entry_expr_ids {
-            if let Some((owner_item, owner_label)) = seen.get(eid) {
+        crate::walk_utils::for_each_expr(package, entry_id, &mut |eid, _| {
+            if let Some((owner_item, owner_label)) = seen.get(&eid) {
                 panic!(
                     "PostDefunc entry/spec disjointness violation: {eid} appears in \
                      both the entry expression and {owner_item}/{owner_label}",
                 );
             }
-        }
+        });
     }
-}
-
-/// Recursively collects all `ExprId`s reachable from a block.
-fn collect_expr_ids_in_block(package: &Package, block_id: BlockId, ids: &mut FxHashSet<ExprId>) {
-    let block = package.get_block(block_id);
-    for &stmt_id in &block.stmts {
-        let stmt = package.get_stmt(stmt_id);
-        match &stmt.kind {
-            StmtKind::Expr(e) | StmtKind::Semi(e) | StmtKind::Local(_, _, e) => {
-                collect_expr_ids_in_expr(package, *e, ids);
-            }
-            StmtKind::Item(_) => {}
-        }
-    }
-}
-
-/// Recursively collects all `ExprId`s reachable from an expression.
-fn collect_expr_ids_in_expr(package: &Package, expr_id: ExprId, ids: &mut FxHashSet<ExprId>) {
-    ids.insert(expr_id);
-    crate::walk_utils::for_each_expr(package, expr_id, &mut |child_id, _| {
-        ids.insert(child_id);
-    });
 }
