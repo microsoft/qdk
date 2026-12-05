@@ -19,7 +19,7 @@ import Std.InternalHelpers.*;
 /// ## control2
 /// Second control qubit for the AND gate.
 /// ## target
-/// Target qubit for the AND gate.
+/// Target qubit for the AND gate. All three qubits must be distinct.
 ///
 /// # Remarks
 /// Use the Adjoint only for uncomputation purposes.
@@ -46,7 +46,7 @@ operation AND(control1 : Qubit, control2 : Qubit, target : Qubit) : Unit is Adj 
 /// ## control2
 /// Second control qubit for the AND gate.
 /// ## target
-/// Target qubit for the AND gate.
+/// Target qubit for the AND gate. All three qubits must be distinct.
 ///
 /// # Remarks
 /// Use the Adjoint only for uncomputation purposes.
@@ -64,7 +64,7 @@ operation AND(control1 : Qubit, control2 : Qubit, target : Qubit) : Unit is Adj 
 /// ## control2
 /// Second control qubit for the CCNOT gate.
 /// ## target
-/// Target qubit for the CCNOT gate.
+/// Target qubit for the CCNOT gate. All three qubits must be distinct.
 ///
 /// # Remarks
 /// Equivalent to:

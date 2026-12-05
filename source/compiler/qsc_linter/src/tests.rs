@@ -350,6 +350,110 @@ fn repeated_qubit_only_flags_proven_duplicates_on_standard_gates() {
 }
 
 #[test]
+fn repeated_qubit_in_multi_control_gates() {
+    let source = indoc! {"
+        import Std.Intrinsic.CCNOT as Toffoli;
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            Toffoli(qs[0x0], qs[0b0], qs[0]);
+            Adjoint CCNOT(qs[0], qs[1], qs[1]);
+            AND(qs[0], qs[0], qs[2]);
+            CCNOT(qs[0], qs[1], qs[2]);
+        }
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[0]", "the control and target are the same qubit"),
+            ("qs[1]", "the control and target are the same qubit"),
+            ("qs[0]", "this qubit is already a control"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_in_controlled_and_adjoint_calls() {
+    let source = indoc! {"
+        operation Run(qs : Qubit[], op : Qubit => Unit is Ctl) : Unit {
+            Controlled op([qs[0], qs[0]], qs[1]);
+            Controlled SWAP([qs[0]], (qs[1], qs[0]));
+            Adjoint Controlled Rz([qs[1]], (0.25, qs[1]));
+            Controlled Controlled X([qs[0x0]], ([qs[0]], qs[1]));
+            Controlled Adjoint CCNOT([qs[2]], (qs[0], qs[2], qs[1]));
+        }
+        operation Main() : Unit {}
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[0]", "this qubit is already a control"),
+            ("qs[0]", "the control and target are the same qubit"),
+            ("qs[1]", "the control and target are the same qubit"),
+            ("qs[0]", "this qubit is already a control"),
+            ("qs[2]", "this qubit is already a control"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_in_control_registers() {
+    let source = indoc! {"
+        operation Run(qs : Qubit[], i : Int, r : Range, op : Qubit[] => Unit is Ctl) : Unit {
+            Controlled H(qs, qs[i]);
+            Controlled op([qs[i]], qs);
+            Controlled op([qs[i]], [qs[i]]);
+            Controlled H([qs[0]] + [qs[0b0]], qs[1]);
+            Controlled H([qs[1], size = 2], qs[0]);
+            Controlled H([qs[1], size = 0], qs[1]);
+            Controlled op(qs, qs);
+            Controlled op(qs[r], qs);
+        }
+        operation Main() : Unit {}
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[i]", "the control and target are the same qubit"),
+            (
+                "qs",
+                "this array contains a qubit that is already a control"
+            ),
+            ("qs[i]", "the control and target are the same qubit"),
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[1]", "this qubit is already a control"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_leaves_valid_or_unknown_controls_alone() {
+    check(
+        "operation Twice(a : Qubit, b : Qubit) : Unit is Ctl { X(a); X(b); }
+         operation CCNOT(a : Qubit, b : Qubit, c : Qubit) : Unit { X(a); X(b); X(c); }
+         operation Run(ctls : Qubit[], qs : Qubit[], j : Int, k : Int) : Unit {
+             Controlled Twice([qs[0]], (qs[1], qs[1]));
+             Controlled H(ctls, qs[j]);
+             Controlled H([qs[j]], qs[k]);
+             CCNOT(qs[0], qs[0], qs[0]);
+             mutable i = 0;
+             Std.Intrinsic.CCNOT(qs[i], { i += 1; qs[2] }, qs[i]);
+         }",
+        &expect![[r#"
+            []
+        "#]],
+    );
+}
+
+fn repeated_qubit_messages(source: &str) -> Vec<(&str, &'static str)> {
+    compile_and_collect_lints(source, None)
+        .into_iter()
+        .filter(|lint| lint.kind == LintKind::Hir(crate::HirLint::RepeatedQubit))
+        .map(|lint| (&source[lint.span], lint.message))
+        .collect()
+}
+
+#[test]
 fn double_equality() {
     check(
         &wrap_in_callable("1.0 == 1.01;", CallableKind::Function),

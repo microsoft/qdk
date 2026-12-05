@@ -1810,7 +1810,11 @@ async fn repeated_qubit_lint_updates_while_editing() {
     let errors = RefCell::new(Vec::new());
     let test_cases = RefCell::new(Vec::new());
     let mut updater = new_updater(&errors, &test_cases);
-    let source = "@EntryPoint() operation Main() : Unit { use q = Qubit[2]; CX(q[0], q[0]); }";
+    let source = "@EntryPoint() operation Main() : Unit {
+        use q = Qubit[3];
+        CX(q[0], q[0]);
+        Controlled H([q[0x0], q[0]], q[2]);
+    }";
 
     updater
         .update_document("single/foo.qs", 1, source, "qsharp")
@@ -1821,6 +1825,8 @@ async fn repeated_qubit_lint_updates_while_editing() {
             [
               uri: "single/foo.qs" version: Some(1) errors: [
                 the control and target are the same qubit
+                  [single/foo.qs] [q[0]]
+                this qubit is already a control
                   [single/foo.qs] [q[0]]
               ],
             ]"#]],
