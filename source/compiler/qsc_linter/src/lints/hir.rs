@@ -5,8 +5,8 @@ use qsc_data_structures::span::Span;
 use qsc_frontend::resolve::{self, NameKind};
 use qsc_hir::{
     hir::{
-        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, ItemId, ItemKind, Lit,
-        Res, SpecBody, SpecDecl, Stmt, StmtKind, UnOp,
+        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, Functor, ItemId, ItemKind,
+        Lit, Res, SpecBody, SpecDecl, Stmt, StmtKind, UnOp,
     },
     ty::{Prim, Ty},
     visit::{self, Visitor},
@@ -81,7 +81,7 @@ struct RepeatedQubit {
 impl HirLintPass for RepeatedQubit {
     fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, compilation: Compilation) {
         if let ExprKind::Call(callee, args) = &expr.kind
-            && let ExprKind::Var(Res::Item(id), _) = callee.kind
+            && let ExprKind::Var(Res::Item(id), _) = without_adjoint(callee).kind
             && id.package != compilation.compile_unit.package_id()
             && let ExprKind::Tuple(args) = &args.kind
             && let [control, target] = args.as_slice()
@@ -92,6 +92,15 @@ impl HirLintPass for RepeatedQubit {
             buffer.push(lint!(self, target.span));
         }
     }
+}
+
+// These gates are their own adjoint, so `Adjoint CX(q, q)` runs the same gate with the same
+// qubits. Controlled calls take different arguments and are not handled here.
+fn without_adjoint(mut callee: &Expr) -> &Expr {
+    while let ExprKind::UnOp(UnOp::Functor(Functor::Adj), inner) = &callee.kind {
+        callee = inner;
+    }
+    callee
 }
 
 fn is_single_control_pauli_gate(id: ItemId, compilation: Compilation) -> bool {
