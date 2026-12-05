@@ -13,6 +13,7 @@ use crate::{
 };
 use expect_test::{Expect, expect};
 use indoc::indoc;
+use miette::Diagnostic;
 use num_bigint::BigInt;
 use qsc_data_structures::language_features::LanguageFeatures;
 use qsc_data_structures::source::SourceMap;
@@ -48,12 +49,36 @@ impl Backend for CustomSim {
         self.sim.h(q)
     }
 
+    fn mx(&mut self, q: usize) -> Result<val::Result, String> {
+        self.sim.mx(q)
+    }
+
+    fn my(&mut self, q: usize) -> Result<val::Result, String> {
+        self.sim.my(q)
+    }
+
     fn m(&mut self, q: usize) -> Result<val::Result, String> {
         self.sim.m(q)
     }
 
     fn mresetz(&mut self, q: usize) -> Result<val::Result, String> {
         self.sim.mresetz(q)
+    }
+
+    fn mxx(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.mxx(q0, q1)
+    }
+
+    fn myy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.myy(q0, q1)
+    }
+
+    fn mzz(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.mzz(q0, q1)
+    }
+
+    fn mzy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.mzy(q0, q1)
     }
 
     fn reset(&mut self, q: usize) -> Result<(), String> {
@@ -809,11 +834,54 @@ fn draw_random_bool() {
 }
 
 #[test]
+fn draw_random_invalid_arguments() {
+    for expr in [
+        "Std.Random.DrawRandomBool(1.5)",
+        "Std.Random.DrawRandomBool(-0.1)",
+        "Std.Random.DrawRandomBool(0.0 / 0.0)",
+        "Std.Random.DrawRandomDouble(0.0, 1.0 / 0.0)",
+        "Std.Random.DrawRandomDouble(0.0 / 0.0, 1.0)",
+        "Std.Random.DrawRandomDouble(-1.7976931348623157e308, 1.7976931348623157e308)",
+    ] {
+        let mut stdout = vec![];
+        let mut out = GenericReceiver::new(&mut stdout);
+        assert!(
+            matches!(
+                check_intrinsic("", expr, &mut out),
+                Err(Error::IntrinsicFail(..))
+            ),
+            "{expr} should report an invalid distribution"
+        );
+    }
+}
+
+#[test]
 fn truncate() {
     check_intrinsic_value("", "Microsoft.Quantum.Math.Truncate(3.1)", &Value::Int(3));
     check_intrinsic_value("", "Microsoft.Quantum.Math.Truncate(3.9)", &Value::Int(3));
     check_intrinsic_value("", "Microsoft.Quantum.Math.Truncate(-3.1)", &Value::Int(-3));
     check_intrinsic_value("", "Microsoft.Quantum.Math.Truncate(-3.9)", &Value::Int(-3));
+}
+
+#[test]
+fn apply_unitary_nonfinite_entries() {
+    for value in ["0.0 / 0.0", "1.0 / 0.0", "-1.0 / 0.0", "1e308"] {
+        for field in ["Real", "Imag"] {
+            let other = if field == "Real" { "Imag" } else { "Real" };
+            let expr = format!(
+                "{{ use q = Qubit();
+                    let bad = new Std.Math.Complex {{ {field} = {value}, {other} = 0.0 }};
+                    let z = new Std.Math.Complex {{ Real = 0.0, Imag = 0.0 }};
+                    ApplyUnitary([[bad, z], [z, bad]], [q]);
+                }}"
+            );
+            check_intrinsic_result(
+                "",
+                &expr,
+                &expect!["intrinsic callable `Apply` failed: matrix is not unitary"],
+            );
+        }
+    }
 }
 
 #[test]
@@ -1562,6 +1630,69 @@ fn m() {
 }
 
 #[test]
+fn mx() {
+    check_intrinsic_output(
+        "",
+        indoc! {r#"{
+            use q = Qubit();
+            H(q);
+            let res1 = QIR.Intrinsic.__quantum__qis__mx__body(q);
+            if One == res1 {
+                fail "Qubit should measure Zero"
+            }
+            Microsoft.Quantum.Diagnostics.DumpMachine();
+            Z(q);
+            let res2 = QIR.Intrinsic.__quantum__qis__mx__body(q);
+            if Zero == res2 {
+                fail "Qubit should measure One"
+            }
+            Microsoft.Quantum.Diagnostics.DumpMachine();
+            Reset(q);
+        }"#},
+        &expect![[r#"
+            STATE:
+            |0⟩: 0.7071+0.0000𝑖
+            |1⟩: 0.7071+0.0000𝑖
+            STATE:
+            |0⟩: 0.7071+0.0000𝑖
+            |1⟩: −0.7071+0.0000𝑖
+        "#]],
+    );
+}
+
+#[test]
+fn my() {
+    check_intrinsic_output(
+        "",
+        indoc! {r#"{
+            use q = Qubit();
+            H(q);
+            S(q);
+            let res1 = QIR.Intrinsic.__quantum__qis__my__body(q);
+            if One == res1 {
+                fail "Qubit should measure Zero"
+            }
+            Microsoft.Quantum.Diagnostics.DumpMachine();
+            Z(q);
+            let res2 = QIR.Intrinsic.__quantum__qis__my__body(q);
+            if Zero == res2 {
+                fail "Qubit should measure One"
+            }
+            Microsoft.Quantum.Diagnostics.DumpMachine();
+            Reset(q);
+        }"#},
+        &expect![[r#"
+            STATE:
+            |0⟩: 0.7071+0.0000𝑖
+            |1⟩: 0.0000+0.7071𝑖
+            STATE:
+            |0⟩: 0.7071+0.0000𝑖
+            |1⟩: 0.0000−0.7071𝑖
+        "#]],
+    );
+}
+
+#[test]
 fn m_qubit_already_released_fails() {
     check_intrinsic_result(
         "",
@@ -1610,8 +1741,55 @@ fn mresetz_qubit_already_released_fails() {
 }
 
 #[test]
+fn mxx_myy_mzz_mzy() {
+    check_intrinsic_output(
+        "",
+        indoc! {r#"{
+            use qs = Qubit[2];
+            X(qs[1]);
+            let res0 = QIR.Intrinsic.__quantum__qis__mzz__body(qs[0], qs[1]);
+            if Zero == res0 {
+                fail "Qubits parity in ZZ basis should measure One"
+            }
+            X(qs[1]);
+            let res1 = QIR.Intrinsic.__quantum__qis__mzz__body(qs[0], qs[1]);
+            if One == res1 {
+                fail "Qubits parity in ZZ basis should measure Zero"
+            }
+            H(qs[0]);
+            H(qs[1]);
+            let res2 = QIR.Intrinsic.__quantum__qis__mxx__body(qs[0], qs[1]);
+            if One == res2 {
+                fail "Qubits parity in XX basis should measure Zero"
+            }
+            S(qs[0]);
+            S(qs[1]);
+            let res3 = QIR.Intrinsic.__quantum__qis__myy__body(qs[0], qs[1]);
+            if One == res3 {
+                fail "Qubits parity in YY basis should measure Zero"
+            }
+            Adjoint S(qs[0]);
+            H(qs[0]);
+            let res4 = QIR.Intrinsic.__quantum__qis__mzy__body(qs[0], qs[1]);
+            if One == res4 {
+                fail "Qubits parity in ZY basis should measure Zero"
+            }
+            Microsoft.Quantum.Diagnostics.DumpMachine();
+            ResetAll(qs);
+        }"#},
+        &expect![[r#"
+            STATE:
+            |00⟩: 0.7071+0.0000𝑖
+            |01⟩: 0.0000+0.7071𝑖
+        "#]],
+    );
+}
+
+#[test]
 fn unknown_intrinsic() {
-    check_intrinsic_result(
+    let mut stdout = vec![];
+    let mut out = GenericReceiver::new(&mut stdout);
+    let error = check_intrinsic(
         indoc! {"
             namespace Test {
                 function Foo() : Int {
@@ -1620,8 +1798,17 @@ fn unknown_intrinsic() {
             }
         "},
         "Test.Foo()",
-        &expect!["unknown intrinsic `Foo`"],
-    );
+        &mut out,
+    )
+    .expect_err("unknown intrinsic should fail");
+    expect!["unknown intrinsic `Foo`"].assert_eq(&error.to_string());
+    expect!["provide a simulation implementation using the `@SimulatorIntrinsic()` attribute"]
+        .assert_eq(
+            &error
+                .help()
+                .expect("diagnostic should have help")
+                .to_string(),
+        );
 }
 
 #[test]

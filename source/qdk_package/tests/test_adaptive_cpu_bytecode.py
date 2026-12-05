@@ -29,7 +29,32 @@ from typing import Literal
 # Deterministic programs need a single shot but we run multiple shots
 # to verify that multiple shots yield the same result.
 SHOTS = 100
-SIM_TYPES = ["cpu", "clifford"]
+SIM_TYPES = ["cpu", "stabilizer", "clifford"]
+
+
+@pytest.mark.parametrize("profile", [qdk.TargetProfile.Base, qdk.TargetProfile.Adaptive_RI])
+@pytest.mark.parametrize(
+    "return_type,expression,expected",
+    [
+        ("(Result[], Result)", "([], one)", ([], Result.One)),
+        ("(Unit, Result)", "((), one)", ((), Result.One)),
+        ("(Result, Result[], Result)", "(one, [], one)", (Result.One, [], Result.One)),
+        ("(Result[][], Result)", "([[], [one], []], one)", ([[], [Result.One], []], Result.One)),
+        ("Unit", "()", ()),
+    ],
+)
+def test_output_nesting_with_empty_containers(profile, return_type, expression, expected):
+    ctx = qdk.Context(target_profile=profile)
+    ctx.eval(f"""
+        operation Main() : {return_type} {{
+            use q = Qubit();
+            X(q);
+            let one = MResetZ(q);
+            {expression}
+        }}
+    """)
+    qir = ctx.compile("Main()")
+    assert run_qir(qir, shots=1, type="cpu") == [expected]
 
 
 def map_result_list_to_str(results):
@@ -52,7 +77,7 @@ def _run(
     qir: str,
     shots: int = SHOTS,
     seed: int = 42,
-    sim_type: Literal["clifford", "cpu"] = "cpu",
+    sim_type: Literal["stabilizer", "cpu", "clifford"] = "cpu",
 ):
     """Run *qir* on the given simulator and return shot results as a list of strings."""
     results = run_qir(qir, shots, seed=seed, type=sim_type)
@@ -67,7 +92,7 @@ def check_result(
     num_qubits: int = 1,
     num_results: int = 1,
     record=None,
-    sim_type: Literal["clifford", "cpu"] = "cpu",
+    sim_type: Literal["stabilizer", "cpu", "clifford"] = "cpu",
 ):
     """Assert every shot produces *expected*."""
     qir = format_qir(
@@ -85,7 +110,9 @@ def check_result(
 
 
 def check_arith_result(
-    qir_fragment: str, expected: str, sim_type: Literal["clifford", "cpu"] = "cpu"
+    qir_fragment: str,
+    expected: str,
+    sim_type: Literal["stabilizer", "cpu", "clifford"] = "cpu",
 ):
     body = build_arith_body(qir_fragment)
     check_result(body, expected, sim_type=sim_type)
@@ -398,6 +425,63 @@ def test_mz_then_reset(sim_type):
     check_result(MZ_THEN_RESET_QIR, "110", num_results=3, sim_type=sim_type)
 
 
+MEASUREMENT_DECLS = """\
+declare void @__quantum__qis__mx__body(%Qubit*, %Qubit*, %Result*) #1
+declare void @__quantum__qis__my__body(%Qubit*, %Qubit*, %Result*) #1
+"""
+
+MX_MY_RESET_QIR = """
+entry:
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mx__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  ; After mx, qubit should still be |+⟩
+  call void @__quantum__qis__s__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__my__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+  call void @__quantum__qis__reset__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  ; After reset, qubit should be |0⟩
+  call void @__quantum__qis__mz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 2 to %Result*))
+"""
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_mx_my_then_reset(sim_type):
+    "H → MX → S → MY → reset should give 000."
+    check_result(MX_MY_RESET_QIR, "000", extra_decls=MEASUREMENT_DECLS, num_results=3, sim_type=sim_type)
+
+
+JOINT_MEASUREMENT_DECLS = """\
+declare void @__quantum__qis__mxx__body(%Qubit*, %Qubit*, %Result*) #1
+declare void @__quantum__qis__myy__body(%Qubit*, %Qubit*, %Result*) #1
+declare void @__quantum__qis__mzz__body(%Qubit*, %Qubit*, %Result*) #1
+declare void @__quantum__qis__mzy__body(%Qubit*, %Qubit*, %Result*) #1
+"""
+
+JOINT_MEASUREMENTS_ON_BELL_PAIR_QIR = """
+entry:
+  ; Prepare |Φ+⟩ = (|00⟩ + |11⟩) / √2
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__cnot__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*))
+  call void @__quantum__qis__mzz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__myy__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+  call void @__quantum__qis__mxx__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 2 to %Result*))
+  ; Turn |Φ+⟩ into an eigenstate for ZY
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__s__body(%Qubit* inttoptr (i64 1 to %Qubit*))
+  call void @__quantum__qis__mzy__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 3 to %Result*))
+"""
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_joint_measurements_on_bell_pair(sim_type):
+    """Bell pairs are joint eigenstates of ZZ and XX, so every parity is deterministic."""
+    check_result(
+        JOINT_MEASUREMENTS_ON_BELL_PAIR_QIR,
+        "0100",
+        extra_decls=JOINT_MEASUREMENT_DECLS,
+        num_qubits=2,
+        num_results=4,
+        sim_type=sim_type,
+    )
+
+
 # =========================================================================
 # OP_RESET — qubit reset
 # =========================================================================
@@ -472,6 +556,54 @@ end:
 @pytest.mark.parametrize("sim_type", SIM_TYPES)
 def test_read_result_with_dynamic_result_id(sim_type):
     check_result(DYNAMIC_READ_RESULT_QIR, "11", num_results=2, sim_type=sim_type)
+
+
+WRITE_RESULT_DECL = "declare void @__quantum__rt__write_result(i1, %Result*)"
+
+
+WRITE_RESULT_QIR = """
+entry:
+  call void @__quantum__rt__write_result(i1 true, %Result* inttoptr (i64 0 to %Result*))
+"""
+
+
+WRITE_RESULT_FROM_REGISTER_QIR = """
+entry:
+  %value = icmp eq i64 1, 1
+  call void @__quantum__rt__write_result(i1 %value, %Result* inttoptr (i64 0 to %Result*))
+"""
+
+
+OVERWRITE_RESULT_QIR = """
+entry:
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__rt__write_result(i1 false, %Result* inttoptr (i64 0 to %Result*))
+"""
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_write_result(sim_type):
+    check_result(
+        WRITE_RESULT_QIR, "1", extra_decls=WRITE_RESULT_DECL, sim_type=sim_type
+    )
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_write_result_from_register(sim_type):
+    check_result(
+        WRITE_RESULT_FROM_REGISTER_QIR,
+        "1",
+        extra_decls=WRITE_RESULT_DECL,
+        sim_type=sim_type,
+    )
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_write_result_overwrites_existing_result(sim_type):
+    check_result(
+        OVERWRITE_RESULT_QIR, "0", extra_decls=WRITE_RESULT_DECL, sim_type=sim_type
+    )
 
 
 # =========================================================================
@@ -2287,7 +2419,7 @@ def _run_openqasm(
     qasm_src: str,
     shots: int = SHOTS,
     seed: int = 42,
-    sim_type: Literal["clifford", "cpu"] = "cpu",
+    sim_type: Literal["stabilizer", "cpu"] = "cpu",
 ):
     """Compile OpenQASM source via the adaptive pass and run on the given simulator."""
     qir = qdk.openqasm.compile(

@@ -3,10 +3,13 @@
 
 use super::{
     assert_block_instructions, assert_blocks, assert_callable, assert_error,
-    get_partial_evaluation_error, get_rir_program,
+    get_partial_evaluation_error, get_partial_evaluation_error_with_capabilities, get_rir_program,
+    get_rir_program_with_adaptive_profile,
 };
+use crate::Error;
 use expect_test::{Expect, expect};
 use indoc::{formatdoc, indoc};
+use qsc_data_structures::target::Profile;
 use qsc_rir::rir::{BlockId, CallableId};
 
 fn check_call_to_single_qubit_instrinsic_adds_callable_and_generates_instruction(
@@ -631,6 +634,82 @@ fn call_to_intrinsic_m_adds_callable_and_generates_instruction() {
 }
 
 #[test]
+fn call_to_intrinsic_mx_adds_callable_and_generates_instruction() {
+    let program = get_rir_program(indoc! {
+        r#"
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use q = Qubit();
+                QIR.Intrinsic.__quantum__qis__mx__body(q);
+            }
+        }
+        "#,
+    });
+    let op_callable_id = CallableId(1);
+    assert_callable(
+        &program,
+        op_callable_id,
+        &expect![[r#"
+            Callable:
+                name: __quantum__rt__initialize
+                call_type: Regular
+                input_type:
+                    [0]: Pointer
+                output_type: <VOID>
+                body: <NONE>"#]],
+    );
+    assert_block_instructions(
+        &program,
+        BlockId(0),
+        &expect![[r#"
+            Block:
+                Call id(1), args( Pointer, )
+                Call id(2), args( Qubit(0), Result(0), )
+                Call id(3), args( Integer(0), Tag(0, 3), )
+                Return Integer(0)"#]],
+    );
+}
+
+#[test]
+fn call_to_intrinsic_my_adds_callable_and_generates_instruction() {
+    let program = get_rir_program(indoc! {
+        r#"
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use q = Qubit();
+                QIR.Intrinsic.__quantum__qis__my__body(q);
+            }
+        }
+        "#,
+    });
+    let op_callable_id = CallableId(1);
+    assert_callable(
+        &program,
+        op_callable_id,
+        &expect![[r#"
+            Callable:
+                name: __quantum__rt__initialize
+                call_type: Regular
+                input_type:
+                    [0]: Pointer
+                output_type: <VOID>
+                body: <NONE>"#]],
+    );
+    assert_block_instructions(
+        &program,
+        BlockId(0),
+        &expect![[r#"
+            Block:
+                Call id(1), args( Pointer, )
+                Call id(2), args( Qubit(0), Result(0), )
+                Call id(3), args( Integer(0), Tag(0, 3), )
+                Return Integer(0)"#]],
+    );
+}
+
+#[test]
 fn call_to_intrinsic_mresetz_adds_callable_and_generates_instruction() {
     let program = get_rir_program(indoc! {
         r#"
@@ -665,6 +744,92 @@ fn call_to_intrinsic_mresetz_adds_callable_and_generates_instruction() {
                 Call id(2), args( Qubit(0), Result(0), )
                 Call id(3), args( Integer(0), Tag(0, 3), )
                 Return Integer(0)"#]],
+    );
+}
+
+#[test]
+fn call_to_intrinsic_mzz_adds_callable_and_generates_instruction() {
+    let program = get_rir_program(indoc! {
+        r#"
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use (q0, q1) = (Qubit(), Qubit());
+                QIR.Intrinsic.__quantum__qis__mzz__body(q0, q1);
+            }
+        }
+        "#,
+    });
+    let op_callable_id = CallableId(2);
+    assert_callable(
+        &program,
+        op_callable_id,
+        &expect![[r#"
+            Callable:
+                name: __quantum__qis__mzz__body
+                call_type: Measurement
+                input_type:
+                    [0]: Qubit
+                    [1]: Qubit
+                    [2]: Result
+                output_type: <VOID>
+                body: <NONE>"#]],
+    );
+    assert_block_instructions(
+        &program,
+        BlockId(0),
+        &expect![[r#"
+            Block:
+                Call id(1), args( Pointer, )
+                Call id(2), args( Qubit(0), Qubit(1), Result(0), )
+                Call id(3), args( Integer(0), Tag(0, 3), )
+                Return Integer(0)"#]],
+    );
+}
+
+#[test]
+fn call_to_joint_measurement_with_same_static_qubit_fails() {
+    let source = indoc! {r#"
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Result {
+                use q = Qubit();
+                Std.Measurement.MYY(q, q)
+            }
+        }
+    "#};
+    for profile in [Profile::Base, Profile::AdaptiveRIF] {
+        let error = get_partial_evaluation_error_with_capabilities(source, profile.into());
+        let Error::EvaluationFailed(message, _) = error else {
+            panic!("{profile:?}: expected a qubit uniqueness error, got {error:?}");
+        };
+        assert_eq!(
+            message, "qubits in invocation are not unique",
+            "{profile:?}"
+        );
+    }
+}
+
+#[test]
+fn call_to_joint_measurement_with_distinct_dynamic_qubit_succeeds() {
+    // A dynamically selected qubit can't be compared with the other argument at compile time, so the
+    // measurement is emitted and the backends/simulators check uniqueness at runtime.
+    let program = get_rir_program_with_adaptive_profile(indoc! {r#"
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Result {
+                use qs = Qubit[3];
+                let i = MResetZ(qs[0]) == One ? 1 | 2;
+                Std.Measurement.MZY(qs[i], qs[0])
+            }
+        }
+    "#});
+    assert!(
+        program
+            .callables
+            .iter()
+            .any(|(_, callable)| callable.name == "__quantum__qis__mzy__body"),
+        "expected the program to call mzy"
     );
 }
 
@@ -798,6 +963,7 @@ fn call_to_intrinsic_begin_estimate_caching_with_dynamic_values_yields_true() {
                 Branch Variable(1, Boolean), 2, 3
             Block 1:Block:
                 Variable(3, Integer) = Store Variable(2, Integer)
+                Variable(4, Integer) = Store Variable(3, Integer)
                 Call id(4), args( Qubit(0), )
                 Call id(5), args( Integer(0), Tag(0, 3), )
                 Return Integer(0)

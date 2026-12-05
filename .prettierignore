@@ -1,6 +1,8 @@
 package-lock.json
+component-detection-pip-report.json
 __pycache__/
 .cargo/
+.cargo-manylinux/
 .devcontainer/
 /.github/CODEOWNERS
 .pytest_cache/
@@ -10,6 +12,7 @@ __pycache__/
 .venv*/
 /katas/**/*.md
 /library/
+/exchange/
 /source/allocator/
 /source/compiler/
 /source/jupyterlab/lib/
@@ -30,4 +33,5 @@ __pycache__/
 /source/wasm/
 /samples/
 /target/
+/tools/copilot-sandbox/seccomp.json
 .config/1espt/PipelineAutobaseliningConfig.yml
