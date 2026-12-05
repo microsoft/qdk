@@ -3,7 +3,6 @@ members = [
     "katas",
     "library",
     "source/allocator",
-    "source/allocator/mimalloc-sys",
     "source/compiler/qsc",
     "source/compiler/qsc_ast",
     "source/compiler/qsc_circuit",
@@ -66,6 +65,7 @@ libfuzzer-sys = "0.4"
 log = "0.4"
 miette = { version = "7.6" }
 thiserror = "2.0"
+mimalloc = { git = "https://github.com/microsoft/mimalloc", tag = "v3.7.2", default-features = false }
 nalgebra = { version = "0.35" }
 ndarray = "0.17"
 num-bigint = "0.4"
@@ -116,3 +116,7 @@ debug = true
 strip = false
 lto = "thin"
 codegen-units = 1
+
+[profile.dev.package.mimalloc-sys]
+# Optimize mimalloc in debug builds
+opt-level = 3
