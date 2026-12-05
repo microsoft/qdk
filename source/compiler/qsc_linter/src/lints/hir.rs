@@ -47,6 +47,34 @@ declare_hir_lints! {
 }
 
 #[derive(Default)]
+struct DoubleEquality {
+    level: LintLevel,
+}
+
+impl HirLintPass for DoubleEquality {
+    fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, _compilation: Compilation) {
+        // Ignore the case where the identifier is being compared for equality with itself,
+        // Since this is used to check if the double is `NaN`. This will be compiled to
+        // fcmp oeq value value
+        // in LLVM because we only implemented the ord side of fcmp.
+        // See https://llvm.org/docs/LangRef.html#id313 for more details.
+        if let ExprKind::BinOp(BinOp::Eq, ref lhs, ref rhs) = expr.kind
+            && let (ExprKind::Var(lhs_id, _), ExprKind::Var(rhs_id, _)) = (&lhs.kind, &rhs.kind)
+            && lhs_id == rhs_id
+        {
+            return;
+        }
+
+        if let ExprKind::BinOp(BinOp::Eq | BinOp::Neq, ref lhs, ref rhs) = expr.kind
+            && matches!(lhs.ty, Ty::Prim(Prim::Double))
+            && matches!(rhs.ty, Ty::Prim(Prim::Double))
+        {
+            buffer.push(lint!(self, expr.span));
+        }
+    }
+}
+
+#[derive(Default)]
 struct RepeatedQubit {
     level: LintLevel,
     named_gates: Option<FxHashSet<ItemId>>,
@@ -265,34 +293,6 @@ fn writes_local(expr: &Expr) -> bool {
     let mut visitor = WritesLocal::default();
     visitor.visit_expr(expr);
     visitor.0
-}
-
-#[derive(Default)]
-struct DoubleEquality {
-    level: LintLevel,
-}
-
-impl HirLintPass for DoubleEquality {
-    fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, _compilation: Compilation) {
-        // Ignore the case where the identifier is being compared for equality with itself,
-        // Since this is used to check if the double is `NaN`. This will be compiled to
-        // fcmp oeq value value
-        // in LLVM because we only implemented the ord side of fcmp.
-        // See https://llvm.org/docs/LangRef.html#id313 for more details.
-        if let ExprKind::BinOp(BinOp::Eq, ref lhs, ref rhs) = expr.kind
-            && let (ExprKind::Var(lhs_id, _), ExprKind::Var(rhs_id, _)) = (&lhs.kind, &rhs.kind)
-            && lhs_id == rhs_id
-        {
-            return;
-        }
-
-        if let ExprKind::BinOp(BinOp::Eq | BinOp::Neq, ref lhs, ref rhs) = expr.kind
-            && matches!(lhs.ty, Ty::Prim(Prim::Double))
-            && matches!(rhs.ty, Ty::Prim(Prim::Double))
-        {
-            buffer.push(lint!(self, expr.span));
-        }
-    }
 }
 
 /// Helper to check if an operation has desired operation characteristics

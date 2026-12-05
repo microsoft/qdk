@@ -333,6 +333,64 @@ fn repeated_qubit_in_cy_and_cz() {
 }
 
 #[test]
+fn repeated_qubit_under_adjoint() {
+    check(
+        "import Std.Intrinsic.CNOT as Flip;
+         operation Run(q : Qubit, r : Qubit) : Unit {
+             Adjoint CX(q, q);
+             Adjoint Adjoint CZ(q, q);
+             Adjoint Flip(q, q);
+             Adjoint CY(q, r);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_in_generated_adjoint_is_reported_once() {
+    check_with_deduplication(
+        "operation Run(q : Qubit, r : Qubit) : Unit is Adj {
+             within { CX(q, q); } apply { X(r); }
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
 fn repeated_qubit_only_flags_proven_duplicates_on_standard_gates() {
     check(
         "operation CX(a : Qubit, b : Qubit) : Unit { X(a); X(b); }

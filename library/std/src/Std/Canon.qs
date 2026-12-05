@@ -126,7 +126,7 @@ operation ApplyToEachCA<'T>(singleElementOperation : ('T => Unit is Adj + Ctl), 
 /// ## control
 /// Control qubit for the CX gate.
 /// ## target
-/// Target qubit for the CX gate. It must be distinct from the control qubit.
+/// Target qubit for the CX gate. Must differ from the control qubit.
 ///
 /// # Remarks
 /// This operation can be simulated by the unitary matrix
@@ -167,7 +167,7 @@ operation CX(control : Qubit, target : Qubit) : Unit is Adj + Ctl {
 /// ## control
 /// Control qubit for the CY gate.
 /// ## target
-/// Must differ from the control.
+/// Target qubit for the CY gate. Must differ from the control qubit.
 ///
 /// # Remarks
 /// This operation can be simulated by the unitary matrix
@@ -204,7 +204,7 @@ operation CY(control : Qubit, target : Qubit) : Unit is Adj + Ctl {
 /// ## control
 /// Control qubit for the CZ gate.
 /// ## target
-/// Must differ from the control.
+/// Target qubit for the CZ gate. Must differ from the control qubit.
 ///
 /// # Remarks
 /// This operation can be simulated by the unitary matrix

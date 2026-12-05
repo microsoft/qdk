@@ -17,9 +17,9 @@ import Std.InternalHelpers.*;
 /// ## control1
 /// First control qubit for the AND gate.
 /// ## control2
-/// Second control qubit for the AND gate.
+/// Second control qubit for the AND gate. Must differ from the first control qubit.
 /// ## target
-/// Target qubit for the AND gate. All three qubits must be distinct.
+/// Target qubit for the AND gate. Must differ from both control qubits.
 ///
 /// # Remarks
 /// Use the Adjoint only for uncomputation purposes.
@@ -44,9 +44,9 @@ operation AND(control1 : Qubit, control2 : Qubit, target : Qubit) : Unit is Adj 
 /// ## control1
 /// First control qubit for the AND gate.
 /// ## control2
-/// Second control qubit for the AND gate.
+/// Second control qubit for the AND gate. Must differ from the first control qubit.
 /// ## target
-/// Target qubit for the AND gate. All three qubits must be distinct.
+/// Target qubit for the AND gate. Must differ from both control qubits.
 ///
 /// # Remarks
 /// Use the Adjoint only for uncomputation purposes.
@@ -62,9 +62,9 @@ operation AND(control1 : Qubit, control2 : Qubit, target : Qubit) : Unit is Adj 
 /// ## control1
 /// First control qubit for the CCNOT gate.
 /// ## control2
-/// Second control qubit for the CCNOT gate.
+/// Second control qubit for the CCNOT gate. Must differ from the first control qubit.
 /// ## target
-/// Target qubit for the CCNOT gate. All three qubits must be distinct.
+/// Target qubit for the CCNOT gate. Must differ from both control qubits.
 ///
 /// # Remarks
 /// Equivalent to:
@@ -88,7 +88,7 @@ operation CCNOT(control1 : Qubit, control2 : Qubit, target : Qubit) : Unit is Ad
 /// ## control
 /// Control qubit for the CNOT gate.
 /// ## target
-/// Target qubit for the CNOT gate. It must be distinct from the control qubit.
+/// Target qubit for the CNOT gate. Must differ from the control qubit.
 ///
 /// # Remarks
 /// $$
@@ -294,11 +294,6 @@ operation M(qubit : Qubit) : Result {
 /// where
 /// $$ \ket{+} = \frac{\ket{0} + \ket{1}}{\sqrt{2}} $$
 /// $$ \ket{-} = \frac{\ket{0} - \ket{1}}{\sqrt{2}} $$
-///
-/// Equivalent to:
-/// ```qsharp
-/// Measure([PauliX], [qubit]);
-/// ```
 operation MX(qubit : Qubit) : Result {
     __quantum__qis__mx__body(qubit)
 }
@@ -328,11 +323,6 @@ operation MX(qubit : Qubit) : Result {
 /// where
 /// $$ \ket{i} = \frac{\ket{0} + i\ket{1}}{\sqrt{2}} $$
 /// $$ \ket{-i} = \frac{\ket{0} - i\ket{1}}{\sqrt{2}} $$
-///
-/// Equivalent to:
-/// ```qsharp
-/// Measure([PauliY], [qubit]);
-/// ```
 operation MY(qubit : Qubit) : Result {
     __quantum__qis__my__body(qubit)
 }
