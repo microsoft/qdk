@@ -265,6 +265,149 @@ fn division_by_zero() {
 }
 
 #[test]
+fn repeated_qubit() {
+    check(
+        "import Std.Intrinsic.CNOT as Flip;
+         operation Run(q : Qubit, qs : Qubit[], i : Int) : Unit {
+             CX(q, q);
+             CX(qs[0x0], qs[0]);
+             Flip(qs[i], qs[i]);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[0]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[i]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_in_cy_and_cz() {
+    check(
+        "import Std.Canon.CZ as PhaseFlip;
+         operation Run(qs : Qubit[]) : Unit {
+             CY(qs[0], qs[0]);
+             PhaseFlip(qs[1], qs[1]);
+             CY(qs[0], qs[1]);
+             PhaseFlip(qs[1], qs[0]);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "qs[0]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[1]",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_under_adjoint() {
+    check(
+        "import Std.Intrinsic.CNOT as Flip;
+         operation Run(q : Qubit, r : Qubit) : Unit {
+             Adjoint CX(q, q);
+             Adjoint Adjoint CZ(q, q);
+             Adjoint Flip(q, q);
+             Adjoint CY(q, r);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_in_generated_adjoint_is_reported_once() {
+    check_with_deduplication(
+        "operation Run(q : Qubit, r : Qubit) : Unit is Adj {
+             within { CX(q, q); } apply { X(r); }
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "the control and target are the same qubit",
+                    help: "use different qubits for the control and target",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_only_flags_proven_duplicates_on_standard_gates() {
+    check(
+        "operation CX(a : Qubit, b : Qubit) : Unit { X(a); X(b); }
+         operation Run(qs : Qubit[], rs : Qubit[], i : Int, j : Int, next : Unit => Int) : Unit {
+             CX(qs[i], qs[i]);
+             CNOT(qs[0], qs[1]);
+             CNOT(qs[i], qs[j]);
+             CNOT(qs[i], rs[i]);
+             CNOT(qs[next()], qs[next()]);
+         }",
+        &expect![[r#"
+            []
+        "#]],
+    );
+}
+
+#[test]
 fn double_equality() {
     check(
         &wrap_in_callable("1.0 == 1.01;", CallableKind::Function),
