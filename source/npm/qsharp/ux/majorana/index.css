@@ -17,8 +17,23 @@
   width: 1000px;
 }
 
-.qs-majorana-root:focus {
+/* Draw the root's keyboard focus ring around the card, not the full-width root. */
+.qs-majorana-root:focus-visible {
   outline: none;
+}
+
+.qs-majorana-root:focus-visible > .qs-majorana {
+  outline: 2px solid var(--qdk-majorana-focus);
+  outline-offset: 2px;
+}
+
+.qs-majorana-visually-hidden {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }
 
 .qs-majorana-toolstrip,
@@ -60,17 +75,22 @@
 }
 
 .qs-majorana-controls
-  button:hover:not(:disabled, .qs-majorana-view-button-selected) {
+  button:hover:not(
+    :disabled,
+    [aria-disabled="true"],
+    .qs-majorana-view-button-selected
+  ) {
   background: var(--qdk-majorana-control-hover);
 }
 
-.qs-majorana-controls button:not(:disabled),
+.qs-majorana-controls button:not(:disabled, [aria-disabled="true"]),
 .qs-majorana-controls select,
 .qs-majorana-controls input {
   cursor: pointer;
 }
 
-.qs-majorana-controls button:disabled {
+.qs-majorana-controls button:disabled,
+.qs-majorana-controls button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.4;
 }
@@ -168,7 +188,6 @@
   border-radius: 8px;
   box-shadow: 0 4px 16px var(--qdk-majorana-popover-shadow);
   color: var(--qdk-majorana-text);
-  display: none;
   left: 0;
   padding: 16px;
   position: absolute;
@@ -177,11 +196,8 @@
   z-index: 2;
 }
 
-.qs-majorana-controls:has(.qs-majorana-keyboard-help:hover)
-  > .qs-majorana-keyboard-help-panel,
-.qs-majorana-controls:has(.qs-majorana-keyboard-help:focus-within)
-  > .qs-majorana-keyboard-help-panel {
-  display: block;
+.qs-majorana-keyboard-help-panel[hidden] {
+  display: none;
 }
 
 .qs-majorana-keyboard-help-grid {

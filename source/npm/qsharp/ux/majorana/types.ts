@@ -80,6 +80,7 @@ export type MajoranaView = (typeof MAJORANA_VIEWS)[number];
 export type MajoranaTransitionPhase = "stable" | "out" | "in";
 export type Pauli = "X" | "Y" | "Z";
 
+/** Device dimensions in tetrons, ordered `[tetronRows, tetronColumns]`. */
 export type MajoranaDeviceSize = readonly [
   tetronRows: number,
   tetronColumns: number,
@@ -121,20 +122,6 @@ export type MajoranaController = {
   setStep(step: number): void;
   dispose(): void;
 };
-
-export type MajoranaValidationErrorCode =
-  | "invalid-input-shape"
-  | "invalid-device-size"
-  | "invalid-trace"
-  | "invalid-step"
-  | "unknown-operation"
-  | "invalid-target-count"
-  | "invalid-target"
-  | "duplicate-target"
-  | "invalid-adjacency"
-  | "invalid-target-order"
-  | "unavailable-island"
-  | "invalid-options";
 
 export type ValidatedMajoranaDevice = {
   tetronRows: number;
