@@ -614,6 +614,10 @@ extends:
                 workingDirectory: "$(System.DefaultWorkingDirectory)"
 
           - job: "Publish_Python_Packages"
+            # EsrpRelease@14 only declares a Node20_1 handler, while agent 5.283+
+            # bundles only Node 24. Remove once EsrpRelease ships a Node24 handler.
+            variables:
+              AGENT_RESTRICT_EOL_NODE_VERSIONS: "true"
             pool:
               name: "Azure-Pipelines-DevTools-EO"
               image: "ubuntu-latest"
@@ -668,6 +672,10 @@ extends:
                   mainpublisher: ESRPRELPACMAN
 
           - job: "Publish_NPM_Package"
+            # EsrpRelease@14 only declares a Node20_1 handler, while agent 5.283+
+            # bundles only Node 24. Remove once EsrpRelease ships a Node24 handler.
+            variables:
+              AGENT_RESTRICT_EOL_NODE_VERSIONS: "true"
             pool:
               name: "Azure-Pipelines-DevTools-EO"
               image: "ubuntu-latest"
