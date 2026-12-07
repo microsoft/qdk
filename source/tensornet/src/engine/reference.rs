@@ -17,11 +17,11 @@
 //! feature `conformance`.
 //!
 //! It holds all 2ⁿ amplitudes of a state, for up to
-//! [`ExactReference::MAX_SITES`] sites, so it gives the exact answer of
-//! every operation. It reports the exact chain: the bond at each cut is the
-//! state's numerical Schmidt rank there (the count of its singular values
-//! above a small absolute tolerance, found by the one-sided Jacobi
-//! method), or 1 when that rank is 0.
+//! [`ExactReference::MAX_SITES`] sites, so its answers are exact up to
+//! floating-point rounding. It reports the exact chain: the bond at each
+//! cut is the state's numerical Schmidt rank there (the count of its
+//! singular values above a small absolute tolerance, found by the
+//! one-sided Jacobi method), or 1 when that rank is 0.
 //!
 //! It accepts a capacity whatever its bonds. Since it never truncates,
 //! [`shape`](MpsEngine::shape) reports a state whose exact chain outgrows
@@ -37,7 +37,8 @@
 //! - its reads divide by ⟨ψ|ψ⟩, so they are of the normalized state.
 //!   `apply` accepts a matrix within [`UNITARITY_TOLERANCE`] of unitary,
 //!   which may change the norm by as much, and such changes add up gate by
-//!   gate. The identity's coefficient of an observable is added as it is;
+//!   gate. The identity's coefficient of an observable is added
+//!   undivided;
 //! - it squares amplitudes as they are. So, to rounding, its conditional
 //!   probabilities and projections hold for conditions and outcomes whose
 //!   probability is well above [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸).
@@ -49,12 +50,12 @@
 
 use crate::sampling::{self, TooManyValues};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, Refusal, checks};
-use coefficient_scale::CoefficientScale;
 use num_complex::Complex64;
+use overflow_safe_sum::OverflowSafeSum;
 use singular_values::singular_values;
 use std::sync::OnceLock;
 
-mod coefficient_scale;
+mod overflow_safe_sum;
 mod singular_values;
 
 /// The dimension of a two-site gate, the largest
@@ -511,14 +512,18 @@ impl MpsEngine for ExactReference {
     }
 
     /// Divides each Pauli term's ⟨ψ|P|ψ⟩ by ⟨ψ|ψ⟩, and adds the identity's
-    /// coefficient as it is, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1.
+    /// coefficient undivided, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. The real and
+    /// imaginary parts are summed apart, each over the identity's
+    /// coefficient and the terms' values (a coefficient times its
+    /// ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩).
     ///
     /// Up to rounding, the answer is infinite only when the expectation's
-    /// exact value is past [`f64::MAX`]: terms whose coefficients are
-    /// finite but large, and cancel, give their finite sum. It adds the
-    /// terms scaled by a power of two, which brings every coefficient
-    /// within 1, so that no partial sum overflows, and scales the sum back
-    /// at the end.
+    /// exact value is past [`f64::MAX`]: large values that cancel give
+    /// their finite sum, and the small values beside them are kept, to the
+    /// rounding of a floating-point sum. While no value of a part is large,
+    /// above 2⁹⁵⁹ on a 64-bit target, that part is bit for bit the plain
+    /// left-to-right sum. Otherwise the large values are summed apart,
+    /// scaled by an exact power of two, as Blue's algorithm does.
     fn expectation(
         &self,
         state: &ReferenceState,
@@ -526,23 +531,25 @@ impl MpsEngine for ExactReference {
     ) -> Result<Complex64, ReferenceError> {
         checks::expectation(state.sites, observable)?;
         let norm = state.norm();
-        let scale = CoefficientScale::covering(observable);
-        let scaled_sum = observable.terms().iter().fold(
-            scale.down(observable.identity_coefficient()),
-            |sum, term| {
-                let (mut x, mut z) = (0usize, 0usize);
-                for &(site, pauli) in term.factors() {
-                    let bit = 1 << site;
-                    match pauli {
-                        Pauli::X => x |= bit,
-                        Pauli::Y => (x, z) = (x | bit, z | bit),
-                        Pauli::Z => z |= bit,
-                    }
+        let identity = observable.identity_coefficient();
+        let (mut re, mut im) = (OverflowSafeSum::new(), OverflowSafeSum::new());
+        re.add(identity.re);
+        im.add(identity.im);
+        for term in observable.terms() {
+            let (mut x, mut z) = (0usize, 0usize);
+            for &(site, pauli) in term.factors() {
+                let bit = 1 << site;
+                match pauli {
+                    Pauli::X => x |= bit,
+                    Pauli::Y => (x, z) = (x | bit, z | bit),
+                    Pauli::Z => z |= bit,
                 }
-                sum + scale.down(term.coefficient()) * (state.pauli_expectation(x, z) / norm)
-            },
-        );
-        Ok(scale.up(scaled_sum))
+            }
+            let value = state.pauli_expectation(x, z) / norm;
+            re.add_product(term.coefficient().re, value);
+            im.add_product(term.coefficient().im, value);
+        }
+        Ok(Complex64::new(re.total(), im.total()))
     }
 
     /// Counts each cut's Schmidt rank on the state's matrix at that cut.

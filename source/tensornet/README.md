@@ -212,7 +212,7 @@ allocator, so it is a test binary of its own.
 | `src/engine/mps_engine_error.rs`            | `MpsEngineError`, how an engine's error exposes a refusal                                                                                 |
 | `src/engine/reference.rs`                   | `ExactReference`, the exact engine, with `ReferenceState` and `ReferenceError` (feature `conformance`)                                    |
 | `src/engine/reference/singular_values.rs`   | `singular_values`, by the one-sided Jacobi method: the values the reference's Schmidt ranks count                                         |
-| `src/engine/reference/coefficient_scale.rs` | `CoefficientScale`, the power of two that keeps the reference's expectation sum from overflowing                                          |
+| `src/engine/reference/overflow_safe_sum.rs` | `OverflowSafeSum`, the reference's expectation sum, which overflows only when its exact value does                                        |
 | `src/engine/refusal.rs`                     | `Refusal`, why a call was refused                                                                                                         |
 | `src/engine/sampling.rs`                    | `sample_by_conditionals` and `TooManyValues`: the sampling every engine shares                                                            |
 | `src/engine/sampling/splitmix64.rs`         | `SplitMix64`, the seeded generator the shared sampler draws its uniforms from, for tests that need random circuits too                    |

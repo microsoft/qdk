@@ -311,55 +311,169 @@ fn each_y_factor_of_a_term_contributes_its_phase() {
     assert!((value - c(-1.0, 0.0)).norm() < 1e-12, "{value}");
 }
 
+/// Terms of an observable on one site: Z₀ and X₀, each with the given
+/// coefficient.
+fn z0(coefficient: f64) -> (Complex64, &'static [(usize, Pauli)]) {
+    (c(coefficient, 0.0), &[(0, Pauli::Z)])
+}
+
+fn x0(coefficient: f64) -> (Complex64, &'static [(usize, Pauli)]) {
+    (c(coefficient, 0.0), &[(0, Pauli::X)])
+}
+
+/// A site with amplitudes 1 and ±5·10⁻²¹ (the sign is the layout's): its
+/// norm and ⟨Z₀⟩ round to 1, and ⟨X₀⟩ is ±10⁻²⁰, small but not 0.
+fn tilted() -> ReferenceState {
+    let mut state = prepared(1);
+    let (cos, sin) = (1.0, 5e-21);
+    apply(
+        &mut state,
+        &[0],
+        &[c(cos, 0.0), c(-sin, 0.0), c(sin, 0.0), c(cos, 0.0)],
+    );
+    state
+}
+
 /// On |0⟩, ⟨Z₀⟩ = 1, so an observable of Z₀ terms is the sum of its
 /// coefficients. Coefficients near [`f64::MAX`] that cancel give their
 /// finite sum, though added in order a partial sum, MAX + MAX, is past
-/// MAX. The rows:
+/// MAX, and a small identity beside them is kept. The rows:
 ///
 /// - MAX, MAX, −MAX, −MAX: 0;
-/// - MAX, MAX, −MAX: MAX exactly, the sum scaled back;
+/// - the same and an identity of 10⁻³⁰⁰: 10⁻³⁰⁰;
+/// - MAX, MAX, −MAX: MAX exactly, the large sum scaled back;
 /// - an identity of i·MAX and terms i·MAX, −i·MAX: i·MAX, the identity
-///   and the imaginary parts scaled too;
-/// - MAX, MAX: past MAX, so infinite, the one overflow left.
+///   and the imaginary parts summed apart too;
+/// - an identity of 1 and terms ±1.5·2⁹⁵⁹, large on a 64-bit target: 1,
+///   where a plain sum, 1 + 1.5·2⁹⁵⁹ − 1.5·2⁹⁵⁹, loses the 1;
+/// - MAX, MAX, and an identity of MAX and MAX: past MAX, so infinite, the
+///   one overflow left.
 #[test]
-fn an_expectation_overflows_only_when_its_value_does() {
+fn an_expectation_with_large_terms_keeps_its_small_ones_and_overflows_only_when_its_value_does() {
     const MAX: f64 = f64::MAX;
     let state = prepared(1);
-    let z = |coefficient: Complex64| (coefficient, &[(0, Pauli::Z)][..]);
-    let rows = [
+    let none = c(0.0, 0.0);
+    let z0_im = |coefficient: f64| (c(0.0, coefficient), &[(0, Pauli::Z)][..]);
+    let mut rows = vec![
         (
             "cancelling to zero",
-            c(0.0, 0.0),
-            vec![
-                z(c(MAX, 0.0)),
-                z(c(MAX, 0.0)),
-                z(c(-MAX, 0.0)),
-                z(c(-MAX, 0.0)),
-            ],
-            c(0.0, 0.0),
+            none,
+            vec![z0(MAX), z0(MAX), z0(-MAX), z0(-MAX)],
+            none,
+        ),
+        (
+            "cancelling beside a small identity",
+            c(1e-300, 0.0),
+            vec![z0(MAX), z0(MAX), z0(-MAX), z0(-MAX)],
+            c(1e-300, 0.0),
         ),
         (
             "cancelling to MAX",
-            c(0.0, 0.0),
-            vec![z(c(MAX, 0.0)), z(c(MAX, 0.0)), z(c(-MAX, 0.0))],
+            none,
+            vec![z0(MAX), z0(MAX), z0(-MAX)],
             c(MAX, 0.0),
         ),
         (
             "imaginary, with the identity",
             c(0.0, MAX),
-            vec![z(c(0.0, MAX)), z(c(0.0, -MAX))],
+            vec![z0_im(MAX), z0_im(-MAX)],
             c(0.0, MAX),
         ),
         (
             "past MAX",
-            c(0.0, 0.0),
-            vec![z(c(MAX, 0.0)), z(c(MAX, 0.0))],
+            none,
+            vec![z0(MAX), z0(MAX)],
+            c(f64::INFINITY, 0.0),
+        ),
+        (
+            "past MAX, with the identity",
+            c(MAX, 0.0),
+            vec![z0(MAX)],
             c(f64::INFINITY, 0.0),
         ),
     ];
+    if cfg!(target_pointer_width = "64") {
+        let just_large = 1.5 * 2f64.powi(959);
+        rows.push((
+            "just large, beside a small identity",
+            c(1.0, 0.0),
+            vec![z0(just_large), z0(-just_large)],
+            c(1.0, 0.0),
+        ));
+    }
     for (scenario, identity, terms, expected) in rows {
         let value = expectation(&state, &observable(identity, &terms));
         assert_eq!(value, expected, "{scenario}");
+    }
+}
+
+/// While no term of an observable is large (above 2⁹⁵⁹ on a 64-bit
+/// target), the expectation is the plain left-to-right sum of the
+/// identity's coefficient and the terms, bit for bit, its rounding
+/// included. The rows:
+///
+/// - on |0⟩, an identity of 10⁻³⁰⁰ and 2¹⁰⁰·X₀, whose ⟨X₀⟩ is 0:
+///   10⁻³⁰⁰, which a sum scaled to its largest coefficient loses;
+/// - on |0⟩, 0.1 + 0.2·Z₀ + 0.3·Z₀: (0.1 + 0.2) + 0.3, which is not
+///   0.1 + (0.2 + 0.3);
+/// - on |0⟩, 1 ± 1.5·2⁹⁵⁸·Z₀, below large: 0, the 1 lost as the plain
+///   sum loses it;
+/// - on the tilted site, 1 ± 2¹⁰⁰⁰·X₀: each term about 2⁹³³, not large
+///   though its coefficient is: 0, the plain sum again;
+/// - an identity of −0 and no term: −0, its sign kept.
+///
+/// "Bit for bit", so the rows compare bits: −0 equals 0 as an `f64`.
+#[test]
+fn an_expectation_without_a_large_term_is_its_plain_sum() {
+    let (zero, tilted) = (prepared(1), tilted());
+    let one = c(1.0, 0.0);
+    let mut rows = vec![
+        (
+            "a small identity beside a zero term",
+            &zero,
+            c(1e-300, 0.0),
+            vec![x0(2f64.powi(100))],
+            c(1e-300, 0.0),
+        ),
+        (
+            "added left to right",
+            &zero,
+            c(0.1, 0.0),
+            vec![z0(0.2), z0(0.3)],
+            c(0.1 + 0.2 + 0.3, 0.0),
+        ),
+        (
+            "a negative zero alone",
+            &zero,
+            c(-0.0, -0.0),
+            vec![],
+            c(-0.0, -0.0),
+        ),
+    ];
+    if cfg!(target_pointer_width = "64") {
+        let below_large = 1.5 * 2f64.powi(958);
+        let large_coefficient = 2f64.powi(1000);
+        rows.extend([
+            (
+                "just below large",
+                &zero,
+                one,
+                vec![z0(below_large), z0(-below_large)],
+                c(0.0, 0.0),
+            ),
+            (
+                "a large coefficient of a small term",
+                &tilted,
+                one,
+                vec![x0(large_coefficient), x0(-large_coefficient)],
+                c(0.0, 0.0),
+            ),
+        ]);
+    }
+    for (scenario, state, identity, terms, expected) in rows {
+        let value = expectation(state, &observable(identity, &terms));
+        let bits = |z: Complex64| (z.re.to_bits(), z.im.to_bits());
+        assert_eq!(bits(value), bits(expected), "{scenario}: {value}");
     }
 }
 
@@ -612,7 +726,7 @@ fn state_whose_norm_drifted() -> ReferenceState {
 /// 1 + 1.3e-8: P(One) of the site the gates grew is still 1, and that of
 /// its partner still sin²(0.35); ⟨2 + Z₀ + Z₁⟩ is 2 + cos(0.7) − 1, with
 /// ⟨Z₀⟩ = 1 − 2 sin²(0.35) = cos(0.7) and ⟨Z₁⟩ = −1, its Pauli terms of
-/// the normalized state and the identity's coefficient added as it is.
+/// the normalized state and the identity's coefficient added undivided.
 #[test]
 fn the_reads_are_of_the_normalized_state_when_gates_drift_the_norm() {
     let state = state_whose_norm_drifted();
