@@ -639,6 +639,9 @@ class DomBuilder(QirModuleVisitor):
             block: list() for block in blocks
         }
         for block in blocks:
+            assert (
+                block.name is not None and block.name.split("_")[-1].isdigit()
+            ), "Block name must end with a numeric identifier"
             if block.terminator:
                 if block.terminator.opcode == Opcode.RET:
                     if ret_block is not None:
@@ -688,8 +691,8 @@ def intersect(
     curr1 = b1
     curr2 = b2
     while curr1 != curr2:
-        while curr1 != curr2 and curr1 != entry:
+        while int(curr1.name.split("_")[-1]) > int(curr2.name.split("_")[-1]):
             curr1 = dom_map.get(curr1, entry)
-        while curr1 != curr2 and curr2 != entry:
+        while int(curr2.name.split("_")[-1]) > int(curr1.name.split("_")[-1]):
             curr2 = dom_map.get(curr2, entry)
     return curr1
