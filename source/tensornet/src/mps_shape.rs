@@ -258,7 +258,9 @@ pub enum MpsShapeError {
     /// Two neighbours disagreeing about the bond they share. The right-hand
     /// axis of one site and the left-hand axis of the next are one bond named
     /// twice, so they cannot differ.
-    #[error("the bond between sites {cut} and {} is {left} on one side and {right} on the other", cut + 1)]
+    #[error(
+        "the bond after site {cut} is {left} as that site names it and {right} as the next names it"
+    )]
     BondMismatch {
         /// The cut: the bond joins sites `cut` and `cut + 1`.
         cut: usize,

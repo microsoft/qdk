@@ -151,6 +151,22 @@ fn neighbours_agree_about_their_bond() {
     );
 }
 
+/// A bond mismatch's message names its cut and both extents whatever the
+/// cut: the variant is public, so a caller may build it at the last
+/// `usize`, where counting the next site would overflow.
+#[test]
+fn a_bond_mismatch_names_its_cut_at_any_index() {
+    let message = MpsShapeError::BondMismatch {
+        cut: usize::MAX,
+        left: 3,
+        right: 5,
+    }
+    .to_string();
+    for named in [usize::MAX, 3, 5] {
+        assert!(message.contains(&named.to_string()), "{message}");
+    }
+}
+
 /// A site whose element count does not fit a `usize` is never allocated.
 #[test]
 fn a_site_too_large_to_count_is_refused() {

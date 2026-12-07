@@ -119,7 +119,7 @@ fn unitarity_deviation(matrix: &[Complex64], dim: usize) -> f64 {
             let identity = if i == j { 1.0 } else { 0.0 };
             // `norm_sqr().sqrt()`, not `norm()`: `hypot` avoids an overflow
             // only an entry far from unitary reaches (refused either way, as
-            // infinity), and costs twice as much.
+            // infinity or NaN), and costs twice as much.
             deviation += (product - identity).norm_sqr().sqrt();
         }
     }

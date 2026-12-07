@@ -631,53 +631,161 @@ fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     }
 }
 
-/// Site 0 One with probability sin²(10⁻¹⁵⁰) (about 10⁻³⁰⁰, a normal `f64`,
-/// whose amplitudes' squares are normal too), site 1 One with probability
-/// sin²(0.35); the two are independent.
-fn state_with_an_outcome_of_small_normal_probability() -> ReferenceState {
-    let mut state = prepared(2);
-    for (site, angle) in [(0, 1e-150f64), (1, 0.35)] {
-        let (s, k) = angle.sin_cos();
+/// The state of `sites` sites with each site of `rotations` turned by
+/// the real rotation [[cos, −sin], [sin, cos]], cos = √(1 − sin²): that
+/// site One with probability sin², independently of the others.
+fn rotated(sites: usize, rotations: &[(usize, f64)]) -> ReferenceState {
+    let mut state = prepared(sites);
+    for &(site, sin) in rotations {
+        let cos = (1.0 - sin * sin).sqrt();
         apply(
             &mut state,
             &[site],
-            &[c(k, 0.0), c(-s, 0.0), c(s, 0.0), c(k, 0.0)],
+            &[c(cos, 0.0), c(-sin, 0.0), c(sin, 0.0), c(cos, 0.0)],
         );
     }
     state
 }
 
-/// A condition of probability about 10⁻³⁰⁰, small but a normal `f64`, gives
-/// the other site's conditional probability to rounding.
-#[test]
-fn a_condition_of_small_normal_probability_is_answered_to_rounding() {
-    let state = state_with_an_outcome_of_small_normal_probability();
-    let p1 = ENGINE
-        .conditional_probability_of_one(&state, 1, &[(0, true)])
-        .expect("a condition of probability above zero is answered");
-    let expected = 0.35f64.sin().powi(2);
-    assert!((p1 - expected).abs() < 1e-12, "{p1}, not {expected}");
+/// The smallest positive `f64`, 2⁻¹⁰⁷⁴, a subnormal: the absolute
+/// accuracy of a probability that small.
+const SMALLEST_POSITIVE: f64 = f64::from_bits(1);
+
+/// 1.2247…·2⁻⁵³⁷, an amplitude whose square, about 1.5·2⁻¹⁰⁷⁴, is below
+/// [`f64::MIN_POSITIVE`], where it keeps no bit past the first: it rounds
+/// to 2⁻¹⁰⁷⁴, a third too small.
+fn amplitude_of_subnormal_square() -> f64 {
+    1.224_744_871_391_589 * 2f64.powi(-537)
 }
 
-/// A projection on an outcome of probability about 10⁻³⁰⁰, small but a
-/// normal `f64`, returns that probability to rounding and keeps the
-/// state's weight.
+/// A condition of small probability gives the other site's conditional
+/// probability to rounding, however small (site 0 One is the condition;
+/// site 1 is One with the probability answered):
+/// - sin²(10⁻¹⁵⁰), about 10⁻³⁰⁰, a normal `f64`;
+/// - about 1.5·2⁻¹⁰⁷⁴, below [`f64::MIN_POSITIVE`]: site 0 One has the
+///   amplitude s of [`amplitude_of_subnormal_square`] and site 1 One
+///   probability 0.36, so the amplitudes of the condition, 0.8·s and
+///   0.6·s, square to about 0.96·2⁻¹⁰⁷⁴ and 0.54·2⁻¹⁰⁷⁴, and each rounds
+///   to 2⁻¹⁰⁷⁴: their plain ratio would be 1/2, not 0.36;
+/// - 0.8·2⁻¹⁰⁷⁴, whose two amplitudes square to 0.4·2⁻¹⁰⁷⁴ each and round
+///   to 0: their plain sum would be 0, a condition refused, where the
+///   answer is 1/2.
 #[test]
-fn a_projection_on_an_outcome_of_small_normal_probability_returns_it_and_keeps_the_weight() {
-    let mut state = state_with_an_outcome_of_small_normal_probability();
-    let p = ENGINE
-        .project(&mut state, 0, true)
-        .expect("an outcome of probability above zero is projected on");
-    let expected = 1e-150f64.sin().powi(2);
-    assert!(
-        ((p - expected) / expected).abs() < 1e-12,
-        "the probability returned: {p}, not {expected}"
+fn a_condition_of_small_probability_is_answered_to_rounding() {
+    let small_normal = rotated(2, &[(0, 1e-150), (1, 0.35f64.sin())]);
+    let below_min_positive = rotated(2, &[(0, amplitude_of_subnormal_square()), (1, 0.6)]);
+    let squares_round_to_zero = rotated(
+        2,
+        &[(0, 0.8f64.sqrt() * 2f64.powi(-537)), (1, 0.5f64.sqrt())],
     );
-    let weight = ENGINE.retained_weight(&state).expect("a read");
-    assert!(
-        (weight - 1.0).abs() < 1e-12,
-        "the weight kept: {weight}, not 1"
-    );
+    // (scene, state, the answer)
+    let rows = [
+        ("about 1e-300", small_normal, 0.35f64.sin().powi(2)),
+        ("below MIN_POSITIVE", below_min_positive, 0.36),
+        ("squares that round to 0", squares_round_to_zero, 0.5),
+    ];
+    for (scene, state, expected) in rows {
+        let p1 = ENGINE
+            .conditional_probability_of_one(&state, 1, &[(0, true)])
+            .expect("a condition of probability above zero is answered");
+        assert!(
+            (p1 - expected).abs() < 1e-12,
+            "{scene}: {p1}, not {expected}"
+        );
+    }
+}
+
+/// A row of the next test: its scene, the state, the probability of site
+/// 0 One, the amplitudes that projecting on it leaves, by basis state,
+/// and the weight read then, if it is to be checked.
+type SmallOutcomeRow = (
+    &'static str,
+    ReferenceState,
+    f64,
+    Vec<(usize, Complex64)>,
+    Option<f64>,
+);
+
+/// A projection on an outcome of small probability returns that
+/// probability to its absolute accuracy, leaves the kept amplitudes with
+/// their relative weights and keeps the state's weight, however small the
+/// probability or the weight (site 0 One is the outcome):
+/// - sin²(10⁻¹⁵⁰), about 10⁻³⁰⁰, a normal `f64`, beside site 1 One with
+///   probability sin²(0.35): the kept amplitudes become cos(0.35) and
+///   sin(0.35);
+/// - one site with the amplitude s of [`amplitude_of_subnormal_square`]
+///   for One: p is s², and the kept amplitude becomes 1. Squared plainly,
+///   p read 2⁻¹⁰⁷⁴ and the amplitude became 1.2247…, leaving ⟨ψ|ψ⟩ at
+///   1.5;
+/// - two sites, site 0 One with amplitude s = 1.4141·2⁻⁵³⁷ and site 1 One
+///   with probability 1/4: the kept amplitudes, √0.75·s and 0.5·s, square
+///   to about 1.5·2⁻¹⁰⁷⁴ and 0.5·2⁻¹⁰⁷⁴, which round to 2⁻¹⁰⁷⁴ and 0; they
+///   become √0.75 and 0.5 (squared plainly, ⟨ψ|ψ⟩ became 2);
+/// - a state of weight 25·2⁻¹⁰⁸⁰, amplitudes 3i·2⁻⁵⁴⁰ and 4i·2⁻⁵⁴⁰
+///   (imaginary, so the scale is taken from both parts), below any a call
+///   reaches but one a truncation could leave: One has probability 16/25 =
+///   0.64, and its amplitude becomes 4i·2⁻⁵⁴⁰/0.8 = 5i·2⁻⁵⁴⁰, so the weight
+///   stays 25·2⁻¹⁰⁸⁰. Its squares round to 0, so the weight read, a plain
+///   sum, is not checked.
+#[test]
+fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weight() {
+    let (sin, cos) = 0.35f64.sin_cos();
+    let one_site = amplitude_of_subnormal_square();
+    let two_sites = 1.4141 * 2f64.powi(-537);
+    let tiny = 2f64.powi(-540);
+    let rows: [SmallOutcomeRow; 4] = [
+        (
+            "about 1e-300",
+            rotated(2, &[(0, 1e-150), (1, sin)]),
+            1e-300,
+            vec![(0b01, c(cos, 0.0)), (0b11, c(sin, 0.0))],
+            Some(1.0),
+        ),
+        (
+            "below MIN_POSITIVE, one site",
+            rotated(1, &[(0, one_site)]),
+            one_site * one_site,
+            vec![(0b1, c(1.0, 0.0))],
+            Some(1.0),
+        ),
+        (
+            "below MIN_POSITIVE, two sites",
+            rotated(2, &[(0, two_sites), (1, 0.5)]),
+            two_sites * two_sites,
+            vec![(0b01, c(0.75f64.sqrt(), 0.0)), (0b11, c(0.5, 0.0))],
+            Some(1.0),
+        ),
+        (
+            "a weight below MIN_POSITIVE",
+            ReferenceState::from_amplitudes(&[c(0.0, 3.0 * tiny), c(0.0, 4.0 * tiny)]),
+            0.64,
+            vec![(0b1, c(0.0, 5.0 * tiny))],
+            None,
+        ),
+    ];
+    for (scene, mut state, expected, kept, weight) in rows {
+        let p = ENGINE
+            .project(&mut state, 0, true)
+            .expect("an outcome of probability above zero is projected on");
+        assert!(
+            (p - expected).abs() <= 1e-12 * expected + 2.0 * SMALLEST_POSITIVE,
+            "{scene}: the probability returned is {p}, not {expected}"
+        );
+        for (i, amplitude) in kept {
+            let after = state.amplitude(i);
+            assert!(
+                (after - amplitude).norm() <= 1e-12 * amplitude.norm(),
+                "{scene}: basis state {i} is {after}, not {amplitude}"
+            );
+        }
+        if let Some(weight) = weight {
+            let kept = ENGINE.retained_weight(&state).expect("a read");
+            assert!(
+                (kept - weight).abs() < 1e-12,
+                "{scene}: the weight kept is {kept}, not {weight}"
+            );
+        }
+    }
 }
 
 /// A projection keeps the state's weight, whatever it is: 1 on a state

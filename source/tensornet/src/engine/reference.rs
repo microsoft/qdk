@@ -39,12 +39,15 @@
 //!   which may change the norm by as much, and such changes add up gate by
 //!   gate. The identity's coefficient of an observable is added
 //!   undivided;
-//! - it squares amplitudes as they are. So, to rounding, its conditional
-//!   probabilities and projections hold for conditions and outcomes whose
-//!   probability is well above [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸).
-//!   Near and below it, squared amplitudes lose precision or underflow: a
-//!   conditional probability may be off or read 0, and a projection may
-//!   lose weight.
+//! - its conditional probabilities and projections hold, to rounding, for
+//!   conditions and outcomes of any probability that does not round to 0,
+//!   below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) too, where squared
+//!   amplitudes lose precision: when a sum of squares is near or below
+//!   it, it divides the amplitudes by their largest part before squaring
+//!   them (`scaled_squared_norm.rs`). So a projection keeps ⟨ψ|ψ⟩, and the kept
+//!   amplitudes their relative weights. A probability it returns has the
+//!   absolute accuracy of an `f64`: below `MIN_POSITIVE` it keeps fewer
+//!   bits, and one that rounds to 0 is refused as zero.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -52,10 +55,12 @@ use crate::sampling::{self, TooManyValues};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, Refusal, checks};
 use num_complex::Complex64;
 use overflow_safe_sum::OverflowSafeSum;
+use scaled_squared_norm::ScaledSquaredNorm;
 use singular_values::singular_values;
 use std::sync::OnceLock;
 
 mod overflow_safe_sum;
+mod scaled_squared_norm;
 mod singular_values;
 
 /// The dimension of a two-site gate, the largest
@@ -168,7 +173,7 @@ impl ReferenceState {
     /// do not agree. Each next subset is `(subset − free) & free`: the
     /// subtraction borrows through the bits outside `free`, so it counts
     /// up in the free bits alone, and the walk ends when it wraps to 0.
-    fn matching_indices(&self, mask: usize, want: usize) -> impl Iterator<Item = usize> {
+    fn matching_indices(&self, mask: usize, want: usize) -> impl Iterator<Item = usize> + Clone {
         debug_assert_eq!(want & !mask, 0, "`want` has a bit outside `mask`");
         let free = (self.re.len() - 1) & !mask;
         std::iter::successors(Some(0), move |&subset: &usize| {
@@ -408,8 +413,10 @@ impl MpsEngine for ExactReference {
     /// visits only those basis states, 2ⁿ⁻ᵏ for k sites in `given`, and
     /// divides by ⟨ψ|ψ⟩, computed at the first read and kept until the
     /// amplitudes change, so the conditionals of a sample do not rescan
-    /// the whole state. Like the trait's default, it refuses a `given`
-    /// whose probability (that sum over ⟨ψ|ψ⟩) is zero or NaN, and an
+    /// the whole state. The sums are scaled when small, so the answer
+    /// holds to rounding however small the probability of `given`. Like
+    /// the trait's default, it refuses a `given` whose probability (that
+    /// sum over ⟨ψ|ψ⟩) is zero or NaN, rounding to 0 included, and an
     /// answer of NaN. So on a state whose norm is zero or NaN it refuses
     /// every `given`.
     fn conditional_probability_of_one(
@@ -436,9 +443,17 @@ impl MpsEngine for ExactReference {
                 ones += p;
             }
         }
+        let amplitude = |i| state.amplitude(i);
+        let selected_amplitudes = state.matching_indices(mask, want).map(amplitude);
+        let selected = ScaledSquaredNorm::new(selected, selected_amplitudes);
+        let total = ScaledSquaredNorm::new(state.norm(), (0..state.re.len()).map(amplitude));
         // An empty `given` conditions on nothing: its probability is 1.
-        let given_is_possible = given.is_empty() || selected / state.norm() > 0.0;
-        let probability = ones / selected;
+        let given_is_possible = given.is_empty() || selected.ratio(total) > 0.0;
+        let ones_amplitudes = state
+            .matching_indices(mask, want)
+            .filter(|i| i & bit != 0)
+            .map(amplitude);
+        let probability = selected.fraction(ones, ones_amplitudes);
         if given_is_possible && !probability.is_nan() {
             Ok(probability)
         } else {
@@ -447,7 +462,9 @@ impl MpsEngine for ExactReference {
     }
 
     /// Computes `p` as the kept amplitudes' weight over the whole state's,
-    /// so it keeps ⟨ψ|ψ⟩ whatever that is.
+    /// so it keeps ⟨ψ|ψ⟩ whatever that is. Both weights are scaled when
+    /// small, so it keeps it however small `p` is; a `p` that rounds to 0
+    /// is refused as zero.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -457,16 +474,19 @@ impl MpsEngine for ExactReference {
         checks::project(state.sites, site)?;
         let bit = 1 << site;
         let kept = |i: &usize| (i & bit != 0) == one;
-        let total = state.norm();
-        let kept_weight: f64 = (0..state.re.len())
+        let amplitude = |i| state.amplitude(i);
+        let kept_plain: f64 = (0..state.re.len())
             .filter(kept)
             .map(|i| state.probability(i))
             .sum();
-        let p = kept_weight / total;
+        let kept_weight =
+            ScaledSquaredNorm::new(kept_plain, (0..state.re.len()).filter(kept).map(amplitude));
+        let total = ScaledSquaredNorm::new(state.norm(), (0..state.re.len()).map(amplitude));
+        let p = kept_weight.ratio(total);
         if p.is_nan() || p <= 0.0 {
             return Err(Refusal::ZeroProbabilityOutcome.into());
         }
-        let root = p.sqrt();
+        let root = kept_weight.root_of_ratio(total);
         let (re, im) = state.amplitudes_mut();
         for (i, (re, im)) in re.iter_mut().zip(im.iter_mut()).enumerate() {
             if kept(&i) {
@@ -575,9 +595,9 @@ impl MpsEngine for ExactReference {
     }
 
     /// ⟨ψ|ψ⟩: the reference holds the weight as the norm, since it never
-    /// truncates and its projection keeps the norm. On every state its
-    /// calls reach, that is 1 up to the drift the unitarity tolerance of
-    /// `apply` allows.
+    /// truncates and its projection keeps the norm, for an outcome of any
+    /// probability. On every state its calls reach, that is 1 up to the
+    /// drift the unitarity tolerance of `apply` allows.
     fn retained_weight(&self, state: &ReferenceState) -> Result<f64, ReferenceError> {
         Ok(state.norm())
     }
