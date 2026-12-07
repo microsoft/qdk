@@ -198,14 +198,90 @@ fn a_qubit_chain_has_two_levels_at_every_site() {
     assert!((0..4).all(|site| chain.physical_dimension(site) == Some(2)));
 }
 
-/// No qubit, or a χ of 0, is refused as `MpsShape::new` refuses it.
+/// No qubit, or a χ of 0, is refused as `MpsShape::new` refuses it, at
+/// any length: a χ of 0 on `usize::MAX` sites is refused at site 0, not
+/// by a list of sites the memory cannot hold. A chain whose extents pass,
+/// χ = 1 on `usize::MAX` sites, is refused for that list: out of memory,
+/// naming its sites.
 #[test]
 fn a_qubit_chain_refuses_what_new_refuses() {
-    assert_eq!(MpsShape::qubit_chain(0, 4), Err(MpsShapeError::Empty));
-    assert_eq!(
-        MpsShape::qubit_chain(2, 0),
-        Err(MpsShapeError::ZeroExtent { site: 0 })
-    );
+    let rows = [
+        (0, 4, MpsShapeError::Empty),
+        (2, 0, MpsShapeError::ZeroExtent { site: 0 }),
+        (usize::MAX, 0, MpsShapeError::ZeroExtent { site: 0 }),
+        (
+            usize::MAX,
+            1,
+            MpsShapeError::OutOfMemory { sites: usize::MAX },
+        ),
+    ];
+    for (sites, max_bond_dimension, refusal) in rows {
+        assert_eq!(
+            MpsShape::qubit_chain(sites, max_bond_dimension),
+            Err(refusal),
+            "{sites} sites, χ {max_bond_dimension}"
+        );
+    }
+}
+
+/// A qubit chain of `usize::MAX` sites is refused at the site where
+/// `MpsShape::new` refuses the list of a chain of 200 sites with the same
+/// χ, before any list is built: both chains' sites agree up to site 99,
+/// and a site's element count overflows, if at all, by site 64. Each χ
+/// below makes a site overflow (from 3 037 000 500, √2·2³¹ rounded up, on,
+/// 2χ² passes 2⁶⁴) or none; the overflowing ones make it at site 31
+/// (χ ≥ 2³²) or 32 (below 2³²), and chains of no overflow are refused
+/// for their list.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_qubit_chain_of_any_length_is_refused_at_the_site_new_refuses() {
+    let caps = [
+        1,
+        3,
+        1 << 31,
+        (1 << 31) + 1,
+        3_037_000_500,
+        1 << 32,
+        usize::MAX / 2,
+        usize::MAX,
+    ];
+    for max_bond_dimension in caps {
+        let expected = match MpsShape::new(qubit_chain_extents(200, max_bond_dimension)) {
+            Ok(_) => MpsShapeError::OutOfMemory { sites: usize::MAX },
+            Err(refusal) => refusal,
+        };
+        assert_eq!(
+            MpsShape::qubit_chain(usize::MAX, max_bond_dimension),
+            Err(expected),
+            "χ {max_bond_dimension}"
+        );
+    }
+}
+
+/// The extents of a chain of `sites` qubits whose bond at cut k is
+/// min(χ, 2^min(k + 1, sites − k − 1)), as `MpsShape::qubit_chain`
+/// promises, built site by site.
+#[cfg(target_pointer_width = "64")]
+fn qubit_chain_extents(sites: usize, max_bond_dimension: usize) -> Vec<Vec<usize>> {
+    let bond = |cut: usize| {
+        let exponent = u32::try_from((cut + 1).min(sites - cut - 1)).expect("a short chain");
+        2_usize
+            .checked_pow(exponent)
+            .map_or(max_bond_dimension, |exact| exact.min(max_bond_dimension))
+    };
+    (0..sites)
+        .map(|site| {
+            let mut extents = Vec::new();
+            if site > 0 {
+                extents.push(bond(site - 1));
+            }
+            extents.push(2);
+            if site + 1 < sites {
+                extents.push(bond(site));
+            }
+            extents
+        })
+        .collect()
 }
 
 /// The largest unbounded chain a 64-bit machine counts: its middle site

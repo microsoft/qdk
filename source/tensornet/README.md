@@ -195,9 +195,12 @@ with known ones, and that its chain has the Schmidt ranks an independent
 singular value decomposition gives on random circuits.
 
 [`tests/failed_allocation.rs`](tests/failed_allocation.rs) denies each
-allocation of the shared sampler in turn, and checks that the sample then
-fails with `TooManyValues` rather than aborting. It replaces the global
-allocator, so it is a test binary of its own.
+allocation of a call in turn, and checks that the call then fails with the
+error its contract names rather than aborting: the shared sampler's
+`TooManyValues`, the reference's sample of many sites (whose repeated-site
+check falls back to comparing pairs), and the reference's `prepare` and
+`fork` (`OutOfMemory`). It replaces the global allocator, so it is a test
+binary of its own.
 
 ## Files
 
@@ -217,5 +220,5 @@ allocator, so it is a test binary of its own.
 | `src/repeated_site.rs`                    | `first_repeated_site`, the one check that a list names distinct sites, shared by the argument checks and `PauliTerm`                      |
 | `src/<module>/tests.rs`                   | the tests of `src/<module>.rs`, for each module with run-time behaviour                                                                   |
 | `src/test_utils.rs`                       | the gates that the tests of several modules share                                                                                         |
-| `tests/failed_allocation.rs`              | the test that a sample whose allocation fails gives `TooManyValues`, in a binary of its own for its allocator                             |
+| `tests/failed_allocation.rs`              | the tests that a call whose allocation fails gives its contract's error, in a binary of its own for its allocator                         |
 | `docs/design.md`                          | why a chain is described by its extents, refusals versus failures, what libraries offer, the reference's arithmetic, and what is left out |

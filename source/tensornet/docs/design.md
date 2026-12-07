@@ -33,7 +33,9 @@ are the state's amplitudes, one index per site. That rank is at most the
 dimension of the smaller side,
 $\min\big(\prod_{j \le k} d_j,\ \prod_{j > k} d_j\big)$.
 `MpsShape::qubit_chain` caps each bond by that bound, so a capacity asks for
-no more than any state needs, and a capacity at the bound never truncates.
+no more than any state needs, and a capacity at the bound holds every state:
+it never forces a truncation, though an engine's cutoff may still drop
+Schmidt values.
 `MpsShape::new` accepts a larger bond all the same, because a shape is a
 description: any line of positive extents whose neighbours agree is a chain.
 

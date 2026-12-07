@@ -77,13 +77,7 @@ impl MpsShape {
                     actual: extents.len(),
                 });
             }
-            if extents.contains(&0) {
-                return Err(MpsShapeError::ZeroExtent { site });
-            }
-            extents
-                .iter()
-                .try_fold(1_usize, |elements, extent| elements.checked_mul(*extent))
-                .ok_or(MpsShapeError::ElementCountOverflow { site })?;
+            check_site_extents(site, extents)?;
         }
         for cut in 0..last {
             // The right-hand extent of one site and the left-hand extent of
@@ -105,15 +99,23 @@ impl MpsShape {
     /// `2^min(k + 1, sites − k − 1)`. For instance, 5 qubits give the bonds
     /// `[2, 2, 2, 2]` with χ = 2, and `[2, 4, 4, 2]` with χ unbounded. Given
     /// to [`MpsEngine::prepare`](crate::MpsEngine::prepare), it is the
-    /// capacity of a method whose max bond dimension is χ;
-    /// `qubit_chain(n, usize::MAX)` never truncates.
+    /// capacity of a method whose max bond dimension is χ.
+    /// `qubit_chain(n, usize::MAX)` holds every state of n qubits, so it
+    /// never forces a truncation; an engine's cutoff may still drop Schmidt
+    /// values.
+    ///
+    /// It checks the sites' extents as [`MpsShape::new`] does before it
+    /// builds the list of sites, so that a chain refused for its extents is
+    /// refused at any length, `usize::MAX` sites included.
     ///
     /// # Errors
     ///
     /// As [`MpsShape::new`]: no sites; a `max_bond_dimension` of zero on two
     /// sites or more; or a bond so large that a site's element count
     /// overflows (a chain of more than 63 sites with an unbounded
-    /// `max_bond_dimension`, on a 64-bit machine).
+    /// `max_bond_dimension`, on a 64-bit machine). Then
+    /// [`MpsShapeError::OutOfMemory`] when the memory cannot hold the list
+    /// of sites.
     pub fn qubit_chain(sites: usize, max_bond_dimension: usize) -> Result<Self, MpsShapeError> {
         let bond = |cut: usize| {
             let exponent = (cut + 1).min(sites - cut - 1);
@@ -123,15 +125,20 @@ impl MpsShape {
                 .unwrap_or(usize::MAX);
             exact.min(max_bond_dimension)
         };
-        Self::new(
-            (0..sites)
-                .map(|site| {
-                    let left = site.checked_sub(1).map(bond);
-                    let right = (site + 1 < sites).then(|| bond(site));
-                    left.into_iter().chain([2]).chain(right).collect()
-                })
-                .collect(),
-        )
+        let extents = |site: usize| -> Vec<usize> {
+            let left = site.checked_sub(1).map(bond);
+            let right = (site + 1 < sites).then(|| bond(site));
+            left.into_iter().chain([2]).chain(right).collect()
+        };
+        for site in 0..sites.min(LAST_SITE_TO_CHECK + 1) {
+            check_site_extents(site, &extents(site))?;
+        }
+        let mut chain = Vec::new();
+        chain
+            .try_reserve_exact(sites)
+            .map_err(|_| MpsShapeError::OutOfMemory { sites })?;
+        chain.extend((0..sites).map(extents));
+        Self::new(chain)
     }
 
     /// How many sites the chain has.
@@ -208,9 +215,9 @@ impl MpsShape {
 
 /// Why a list of site extents is not the shape of a matrix product state.
 ///
-/// Every variant describes the chain alone: a shape that contradicts the
-/// chain structure, or a site with more elements than a machine word
-/// counts.
+/// Every variant but [`OutOfMemory`](Self::OutOfMemory) describes the
+/// chain alone: a shape that contradicts the chain structure, or a site
+/// with more elements than a machine word counts.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MpsShapeError {
     /// A chain with no sites. A matrix product state factorizes something,
@@ -258,6 +265,40 @@ pub enum MpsShapeError {
         /// The site.
         site: usize,
     },
+
+    /// A chain of more sites than the machine's memory could hold the
+    /// list of, while [`MpsShape::qubit_chain`] built it: a failure of the
+    /// machine, not of the chain, whose extents passed every check.
+    #[error("the memory could not hold the list of {sites} sites")]
+    OutOfMemory {
+        /// The sites asked for.
+        sites: usize,
+    },
+}
+
+/// The last site [`MpsShape::qubit_chain`] checks before it builds the
+/// list of sites. Past it, no site is the first one refused. A zero bond
+/// (χ = 0) is refused at site 0. A site's element count, 2 times its two
+/// bonds, is the same at its mirror site, so the first site to overflow
+/// lies in the chain's left half. In a left half that reaches past site
+/// `usize::BITS`, every bond from cut `usize::BITS − 1` to the middle is
+/// χ, since 2 to that power is past a machine word: every site from
+/// `usize::BITS` to the middle counts 2χ², as site `usize::BITS` does.
+const LAST_SITE_TO_CHECK: usize = usize::BITS as usize;
+
+/// The checks [`MpsShape::new`] makes on each site alone, past its rank:
+/// no extent of zero, and an element count a machine word holds.
+/// [`MpsShape::qubit_chain`] makes them too, before it builds the list of
+/// sites.
+fn check_site_extents(site: usize, extents: &[usize]) -> Result<(), MpsShapeError> {
+    if extents.contains(&0) {
+        return Err(MpsShapeError::ZeroExtent { site });
+    }
+    extents
+        .iter()
+        .try_fold(1_usize, |elements, extent| elements.checked_mul(*extent))
+        .ok_or(MpsShapeError::ElementCountOverflow { site })?;
+    Ok(())
 }
 
 #[cfg(test)]

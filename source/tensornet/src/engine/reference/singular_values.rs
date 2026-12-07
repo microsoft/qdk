@@ -210,8 +210,8 @@ impl TailNorms {
 ///
 /// With x the conjugate of row j's entries from column j on, the
 /// reflection is I − 2vvᴴ/(vᴴv) with v = x + e^{iθ}‖x‖e₀, θ the phase of
-/// x's first entry: the sign that adds to that entry, so that no
-/// cancellation loses v's direction.
+/// x's first entry ([`phase_factor`]): the sign that adds to that entry, so
+/// that no cancellation loses v's direction.
 fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize) {
     let Some(pivot) = rows.get(j).and_then(|row| row.get(j..)) else {
         return;
@@ -219,13 +219,7 @@ fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize) {
     let mut v: Vec<Complex64> = pivot.iter().map(Complex64::conj).collect();
     let size = squared_norm(&v).sqrt();
     if let Some(first) = v.first_mut() {
-        let magnitude = first.norm();
-        let phase = if magnitude > 0.0 {
-            *first / magnitude
-        } else {
-            Complex64::new(1.0, 0.0)
-        };
-        *first += phase * size;
+        *first += phase_factor(*first) * size;
     }
     let scale = 2.0 / squared_norm(&v);
     for tail in rows.iter_mut().skip(j).filter_map(|row| row.get_mut(j..)) {
@@ -297,7 +291,7 @@ impl PairRotation {
             Self {
                 cos,
                 sin: cos * tan,
-                phase: overlap.conj() / size,
+                phase: phase_factor(overlap.conj()),
             }
         })
     }
@@ -327,6 +321,26 @@ fn inner_product(x: &[Complex64], y: &[Complex64]) -> Complex64 {
 /// ‖x‖², the sum of |xᵢ|².
 fn squared_norm(x: &[Complex64]) -> f64 {
     x.iter().map(Complex64::norm_sqr).sum()
+}
+
+/// e^{iθ}, θ the argument of `z`: the unit complex number pointing as `z`
+/// does, and 1 for zero, whose argument is taken as 0. The reflections and
+/// the rotations turn by it, so it must have modulus 1 for them to be
+/// unitary and keep the singular values.
+///
+/// It divides by the larger part's magnitude before the modulus: `z / |z|`
+/// is not a unit where |z| rounds far from its value. Where z's parts are
+/// subnormal, |z| rounds to few bits (|(1 + i)·2⁻¹⁰⁷⁴| to 2⁻¹⁰⁷⁴, so
+/// z / |z| is 1 + i); where they are near [`f64::MAX`], |z| overflows to
+/// infinity. Scaled, the larger part is ±1 and the modulus is between 1
+/// and √2, exact to rounding.
+fn phase_factor(z: Complex64) -> Complex64 {
+    let scale = z.re.abs().max(z.im.abs());
+    if scale == 0.0 {
+        return Complex64::new(1.0, 0.0);
+    }
+    let scaled = z / scale;
+    scaled / scaled.norm()
 }
 
 /// Whether `row` has an entry other than zero; a NaN counts as one, so a

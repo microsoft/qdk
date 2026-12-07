@@ -14,7 +14,11 @@
 //! a sample's draw checks a shot's earlier outcomes once per new prefix,
 //! and those lists grow with the chain. Short lists, every gate's among
 //! them, are checked without allocating: an engine checks every gate it
-//! applies, so the check avoids an allocation per gate.
+//! applies, so the check avoids an allocation per gate. A longer list
+//! whose set the memory cannot hold is checked as a short one, in
+//! quadratic time, so that the check never aborts the process: where the
+//! memory runs out, the checked call fails as its contract says (a
+//! sample with its engine's error for too many values), or succeeds.
 
 use rustc_hash::FxHashSet;
 
@@ -25,22 +29,34 @@ use rustc_hash::FxHashSet;
 const LONGEST_LIST_COMPARED_PAIRWISE: usize = 16;
 
 /// The first of `sites` equal to an earlier one, in the order given, or
-/// `None` when they are distinct. The pairwise path reads `sites` again
-/// for each site, hence `Clone`: the callers pass an iterator over their
-/// own lists, since a copy would be the allocation short lists avoid.
+/// `None` when they are distinct. Above
+/// [`LONGEST_LIST_COMPARED_PAIRWISE`] sites it collects them in a set,
+/// reserved first; where the memory cannot hold the set, it compares each
+/// pair, which allocates nothing and finds the same site. The pairwise
+/// path reads `sites` again for each site, hence `Clone`: the callers
+/// pass an iterator over their own lists, since a copy would be the
+/// allocation short lists avoid.
 pub(crate) fn first_repeated_site(
     mut sites: impl ExactSizeIterator<Item = usize> + Clone,
 ) -> Option<usize> {
     if sites.len() <= LONGEST_LIST_COMPARED_PAIRWISE {
-        sites
-            .clone()
-            .enumerate()
-            .find(|&(index, site)| sites.clone().take(index).any(|earlier| earlier == site))
-            .map(|(_, site)| site)
-    } else {
-        let mut seen = FxHashSet::with_capacity_and_hasher(sites.len(), Default::default());
-        sites.find(|&site| !seen.insert(site))
+        return first_repeated_site_pairwise(&sites);
     }
+    let mut seen = FxHashSet::default();
+    if seen.try_reserve(sites.len()).is_err() {
+        return first_repeated_site_pairwise(&sites);
+    }
+    sites.find(|&site| !seen.insert(site))
+}
+
+/// [`first_repeated_site`] by comparing each site with every earlier one:
+/// quadratic time, no allocation.
+fn first_repeated_site_pairwise(sites: &(impl Iterator<Item = usize> + Clone)) -> Option<usize> {
+    sites
+        .clone()
+        .enumerate()
+        .find(|&(index, site)| sites.clone().take(index).any(|earlier| earlier == site))
+        .map(|(_, site)| site)
 }
 
 #[cfg(test)]

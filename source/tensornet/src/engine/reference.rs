@@ -228,7 +228,8 @@ impl ReferenceState {
 }
 
 /// Why the reference did not do an operation: refused, a state larger than
-/// it holds, or a sample that does not fit in memory.
+/// it holds, a state or a copy larger than the memory can hold, or a
+/// sample that does not fit in memory.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ReferenceError {
     /// The call's arguments break the contract.
@@ -244,6 +245,16 @@ pub enum ReferenceError {
         /// [`ExactReference::MAX_SITES`].
         max: usize,
     },
+    /// A state ([`prepare`](MpsEngine::prepare)) or a copy
+    /// ([`fork`](MpsEngine::fork)) whose amplitudes the machine's memory
+    /// could not hold: a failure of the machine, not a refusal, since the
+    /// same call succeeds where more memory is free.
+    #[error("the memory could not hold {bytes} bytes of the state's amplitudes")]
+    OutOfMemory {
+        /// The size of the reservation that failed: one of the state's two
+        /// vectors, of the amplitudes' real or imaginary parts.
+        bytes: usize,
+    },
     /// A sample that does not fit in memory.
     #[error(transparent)]
     TooManyValues(#[from] TooManyValues),
@@ -253,7 +264,7 @@ impl MpsEngineError for ReferenceError {
     fn refusal(&self) -> Option<&Refusal> {
         match self {
             Self::Refused(refusal) => Some(refusal),
-            Self::ChainTooLong { .. } | Self::TooManyValues(_) => None,
+            Self::ChainTooLong { .. } | Self::OutOfMemory { .. } | Self::TooManyValues(_) => None,
         }
     }
 }
@@ -262,6 +273,11 @@ impl MpsEngine for ExactReference {
     type State = ReferenceState;
     type Error = ReferenceError;
 
+    /// Beyond the contract's refusals, fails with
+    /// [`ReferenceError::ChainTooLong`] past
+    /// [`ExactReference::MAX_SITES`] sites, and with
+    /// [`ReferenceError::OutOfMemory`] when the memory cannot hold the
+    /// 2ⁿ amplitudes.
     fn prepare(&self, capacity: &MpsShape) -> Result<ReferenceState, ReferenceError> {
         checks::prepare(capacity)?;
         let sites = capacity.site_count();
@@ -272,13 +288,16 @@ impl MpsEngine for ExactReference {
             });
         }
         let n = 1usize << sites;
-        let mut re = vec![0.0; n];
+        let mut re = reserved_parts(n)?;
+        re.resize(n, 0.0);
         if let Some(first) = re.first_mut() {
             *first = 1.0;
         }
+        let mut im = reserved_parts(n)?;
+        im.resize(n, 0.0);
         Ok(ReferenceState {
             re,
-            im: vec![0.0; n],
+            im,
             sites,
             norm: OnceLock::new(),
         })
@@ -416,8 +435,19 @@ impl MpsEngine for ExactReference {
         Ok(p)
     }
 
+    /// Fails with [`ReferenceError::OutOfMemory`] when the memory cannot
+    /// hold the copy's amplitudes.
     fn fork(&self, state: &ReferenceState) -> Result<ReferenceState, ReferenceError> {
-        Ok(state.clone())
+        let mut re = reserved_parts(state.re.len())?;
+        re.extend_from_slice(&state.re);
+        let mut im = reserved_parts(state.im.len())?;
+        im.extend_from_slice(&state.im);
+        Ok(ReferenceState {
+            re,
+            im,
+            sites: state.sites,
+            norm: state.norm.clone(),
+        })
     }
 
     /// Draws by [`sampling::sample_by_conditionals`] from this engine's
@@ -486,6 +516,21 @@ impl MpsEngine for ExactReference {
     fn retained_weight(&self, state: &ReferenceState) -> Result<f64, ReferenceError> {
         Ok(state.norm())
     }
+}
+
+/// An empty vector with room for exactly `len` parts of amplitudes, or
+/// [`ReferenceError::OutOfMemory`] when the memory cannot hold them. It
+/// exists so that [`prepare`](MpsEngine::prepare) and
+/// [`fork`](MpsEngine::fork) fail as their contract says, where a `vec!`
+/// or a `clone` would abort the process.
+fn reserved_parts(len: usize) -> Result<Vec<f64>, ReferenceError> {
+    let mut parts = Vec::new();
+    parts
+        .try_reserve_exact(len)
+        .map_err(|_| ReferenceError::OutOfMemory {
+            bytes: len * size_of::<f64>(),
+        })?;
+    Ok(parts)
 }
 
 #[cfg(test)]
