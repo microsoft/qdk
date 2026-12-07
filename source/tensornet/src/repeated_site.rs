@@ -17,9 +17,8 @@
 //! allocating: an engine checks every gate it applies, so the check avoids
 //! an allocation per gate. A longer list whose set the allocator cannot
 //! give is checked as a short one, in quadratic time, so that the check
-//! never aborts the process: when its allocation fails, the checked call
-//! fails as its contract says (a sample with its engine's error for too
-//! many values), or succeeds.
+//! never aborts the process: when the set cannot be allocated, a pairwise
+//! scan finds the same site, and the check fails in no way.
 
 use rustc_hash::FxHashSet;
 

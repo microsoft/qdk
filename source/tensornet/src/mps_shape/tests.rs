@@ -200,20 +200,13 @@ fn a_qubit_chain_has_two_levels_at_every_site() {
 
 /// No qubit, or a χ of 0, is refused as `MpsShape::new` refuses it, at
 /// any length: a χ of 0 on `usize::MAX` sites is refused at site 0, not
-/// by a list of sites the allocator cannot give. A chain whose extents pass,
-/// χ = 1 on `usize::MAX` sites, is refused for that list: out of memory,
-/// naming its sites.
+/// by a list of sites the allocator cannot give.
 #[test]
 fn a_qubit_chain_refuses_what_new_refuses() {
     let rows = [
         (0, 4, MpsShapeError::Empty),
         (2, 0, MpsShapeError::ZeroExtent { site: 0 }),
         (usize::MAX, 0, MpsShapeError::ZeroExtent { site: 0 }),
-        (
-            usize::MAX,
-            1,
-            MpsShapeError::OutOfMemory { sites: usize::MAX },
-        ),
     ];
     for (sites, max_bond_dimension, refusal) in rows {
         assert_eq!(
@@ -229,30 +222,36 @@ fn a_qubit_chain_refuses_what_new_refuses() {
 /// χ, before any list is built: both chains' sites agree up to site 99,
 /// and a site's element count overflows, if at all, by site 64. Each χ
 /// below makes a site overflow (from 3 037 000 500, √2·2³¹ rounded up, on,
-/// 2χ² passes 2⁶⁴) or none; the overflowing ones make it at site 31
-/// (χ ≥ 2³²) or 32 (below 2³²), and chains of no overflow are refused
-/// for their list.
+/// 2χ² passes 2⁶⁴), at site 31 (χ ≥ 2³²) or 32 (below 2³²).
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn a_qubit_chain_of_any_length_is_refused_at_the_site_new_refuses() {
-    let caps = [
-        1,
-        3,
-        1 << 31,
-        (1 << 31) + 1,
-        3_037_000_500,
-        1 << 32,
-        usize::MAX / 2,
-        usize::MAX,
-    ];
-    for max_bond_dimension in caps {
-        let expected = match MpsShape::new(qubit_chain_extents(200, max_bond_dimension)) {
-            Ok(_) => MpsShapeError::OutOfMemory { sites: usize::MAX },
-            Err(refusal) => refusal,
-        };
+    for max_bond_dimension in [3_037_000_500, 1 << 32, usize::MAX / 2, usize::MAX] {
+        let expected = MpsShape::new(qubit_chain_extents(200, max_bond_dimension))
+            .expect_err("a site's element count overflows");
         assert_eq!(
             MpsShape::qubit_chain(usize::MAX, max_bond_dimension),
             Err(expected),
+            "χ {max_bond_dimension}"
+        );
+    }
+}
+
+/// A qubit chain whose extents `MpsShape::new` accepts, but whose list of
+/// `usize::MAX` sites the allocator cannot give, fails as out of memory,
+/// naming its sites. Each χ below is under 3 037 000 500, so no site's
+/// element count, at most 2χ², passes 2⁶⁴: `MpsShape::new` accepts the
+/// chain of 200 sites, whose sites agree with the long chain's up to
+/// site 99.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_qubit_chain_too_long_to_list_is_out_of_memory() {
+    for max_bond_dimension in [1, 3, 1 << 31, (1 << 31) + 1] {
+        MpsShape::new(qubit_chain_extents(200, max_bond_dimension))
+            .expect("no site's element count overflows");
+        assert_eq!(
+            MpsShape::qubit_chain(usize::MAX, max_bond_dimension),
+            Err(MpsShapeError::OutOfMemory { sites: usize::MAX }),
             "χ {max_bond_dimension}"
         );
     }

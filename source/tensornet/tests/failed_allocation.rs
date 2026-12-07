@@ -104,7 +104,7 @@ fn fair_sample() -> Result<Vec<bool>, TooManyValues> {
 /// cut has rank 2, so that `shape` sweeps, and |0…0⟩ of 18 sites; each
 /// call runs on its own copy, made before any allocation is counted.
 #[test]
-fn a_reference_call_denied_any_allocation_answers_as_unfailed_or_fails_for_memory() {
+fn a_reference_call_allocates_and_fails_for_memory_only_as_its_doc_lists() {
     let engine = ExactReference::new();
     let inputs = CallInputs::new();
     let calls = reference_calls(&engine, &inputs);
