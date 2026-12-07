@@ -377,7 +377,7 @@ extends:
                     ${{ each envVar in target.envVars }}:
                       ${{ envVar.key }}: ${{ envVar.value }}
                 ${{ if eq(target.os, 'windows') }}:
-                  timeoutInMinutes: 120
+                  timeoutInMinutes: 180
                 ${{ else }}:
                   timeoutInMinutes: 90
                 templateContext:
