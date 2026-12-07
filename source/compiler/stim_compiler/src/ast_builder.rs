@@ -9,7 +9,7 @@ use qsc::ast::builder::{
     build_call_args_expr, build_call_expr, build_conjugate_expr, build_continue_stmt,
     build_expr_array_expr, build_if_expr_then_block, build_implicit_return_stmt, build_index_expr,
     build_lit_bool_expr, build_lit_int_expr, build_lit_result_expr, build_local_decl,
-    build_operation_with_stmts, build_path_ident_expr, build_path_ident_ty,
+    build_operation_with_stmts, build_path_ident_expr, build_path_ident_ty, build_range_expr,
     build_stmt_semi_from_expr, build_unary_op_expr, wrap_ty_in_array,
 };
 use qsc_data_structures::span::Span;
@@ -20,6 +20,53 @@ use crate::compiler::{QSharpOp, QUBIT_REGISTER, QubitId, ResultId};
 pub(crate) fn build_main(stmts: Vec<ast::Stmt>, circuit_span: Span) -> ast::Item {
     let result_array_ty = wrap_ty_in_array(build_path_ident_ty("Result"));
     build_operation_with_stmts("Main", vec![], result_array_ty, stmts, circuit_span, true)
+}
+
+/// `for _ in 1..count { stmts };`. The range is inclusive; the STIM body has no iteration index.
+pub(crate) fn build_counted_repeat(count: u32, stmts: Vec<ast::Stmt>, span: Span) -> ast::Stmt {
+    let iter = build_range_expr(
+        Some(build_lit_int_expr(1, span)),
+        None,
+        Some(build_lit_int_expr(i64::from(count), span)),
+        span,
+    );
+    build_stmt_semi_from_expr(ast::Expr {
+        span,
+        kind: Box::new(ast::ExprKind::For(
+            Box::new(ast::Pat {
+                span,
+                kind: Box::new(ast::PatKind::Discard(None)),
+                ..Default::default()
+            }),
+            Box::new(iter),
+            Box::new(build_block(stmts, span)),
+        )),
+        ..Default::default()
+    })
+}
+
+/// `() => { stmts }`: an operation expression of type `Unit => Unit`, not a call.
+/// Its caller supplies gate statements using scalar names such as `q_0` so the lambda
+/// captures a `Qubit`, not the `Qubit[]` register that `qs[0]` would capture.
+pub(crate) fn build_gate_lambda(stmts: Vec<ast::Stmt>, span: Span) -> ast::Expr {
+    let body = ast::Expr {
+        span,
+        kind: Box::new(ast::ExprKind::Block(Box::new(build_block(stmts, span)))),
+        ..Default::default()
+    };
+    ast::Expr {
+        span,
+        kind: Box::new(ast::ExprKind::Lambda(
+            ast::CallableKind::Operation,
+            Box::new(ast::Pat {
+                span,
+                kind: Box::new(ast::PatKind::Tuple(Box::new([]))),
+                ..Default::default()
+            }),
+            Box::new(body),
+        )),
+        ..Default::default()
+    }
 }
 
 /// `@{attr}() operation {name}(arg0 : {param_tys[0]}, …) : {output} { body intrinsic; }`

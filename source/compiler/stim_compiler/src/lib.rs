@@ -22,6 +22,13 @@ pub mod semantic;
 
 /// Compiles a Stim circuit to a Q# AST whose `Main` returns the measurement records. The noise
 /// channels it uses are added to `noise` as intrinsics.
+///
+/// A repeat that neither appends results nor restarts a SELECT can become a Q# `for` loop;
+/// a `rec[-k]` read in that loop refers to the same preceding measurement on every iteration.
+/// Other repeats keep each round's measurements and restart checks in place, but can share
+/// gate sequences via a `Unit => Unit` operation capturing individual qubits. The target
+/// profile determines whether loops and calls survive in QIR. `Main` always returns the full
+/// measurement record in order, not just results referenced by detectors or feedback.
 pub fn compile_to_qsharp_ast(
     src: &str,
     noise: &mut NoiseConfig<f64, f64>,

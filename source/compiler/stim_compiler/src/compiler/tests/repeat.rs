@@ -4,6 +4,218 @@
 use crate::compiler::tests::check;
 use expect_test::expect;
 use indoc::indoc;
+use qdk_simulators::noise_config::NoiseConfig;
+use qsc::{SourceMap, compile::package_store_with_stdlib, hir::PackageId, target::Profile};
+
+fn printed_qsharp(stim: &str) -> String {
+    let mut noise = NoiseConfig::NOISELESS;
+    crate::compile_to_qsharp(stim, &mut noise).expect("STIM should compile to Q#")
+}
+
+fn printed_source(stim: &str) -> SourceMap {
+    SourceMap::new([("Stim.qs".into(), printed_qsharp(stim).into())], None)
+}
+
+fn qir_from_printed_source(stim: &str, profile: Profile) -> String {
+    let caps = profile.into();
+    let (std_id, store) = package_store_with_stdlib(caps);
+    qsc::codegen::qir::get_qir(
+        printed_source(stim),
+        Default::default(),
+        caps,
+        store,
+        &[(PackageId::CORE, None), (std_id, None)],
+    )
+    .expect("printed Q# should compile for the requested profile")
+    .qir
+}
+
+#[test]
+fn adaptive_gate_only_repeat_has_one_gate_site() {
+    let qir = qir_from_printed_source("REPEAT 100 {\nH 0\n}\nM 0", Profile::Adaptive);
+    assert_eq!(qir.matches("call void @H(").count(), 1);
+    assert!(qir.contains("br i1"));
+}
+
+#[test]
+fn base_measured_repeat_matches_explicit_sequence() {
+    let gates = "X 3\nH 2\nCX 2 3\nM 1\n";
+    let repeated = format!("REPEAT 4 {{\n{gates}}}\n");
+    assert_eq!(
+        qir_from_printed_source(&repeated, Profile::Base),
+        qir_from_printed_source(&gates.repeat(4), Profile::Base)
+    );
+}
+
+#[test]
+fn adaptive_measured_repeat_shares_noise_and_keeps_all_results() {
+    let qir = qir_from_printed_source(
+        "M 4\nREPEAT 10 {\nCX rec[-1] 8\nX_ERROR(0.1) 3 2 0\nM 1\n}\nCX rec[-2] 8",
+        Profile::Adaptive,
+    );
+    assert_eq!(qir.matches("call void @noise_intrinsic_0(").count(), 3);
+    assert_eq!(
+        qir.matches("call void @__quantum__rt__result_record_output(")
+            .count(),
+        11
+    );
+}
+
+#[test]
+fn captured_qubits_preserve_measurement_order_in_simulation() {
+    let src = printed_source("REPEAT 3 {\nX 5\nX 6\nX 5\nM 6\n}\nM 5\nR 6");
+    let caps = Profile::Unrestricted.into();
+    let (std_id, store) = package_store_with_stdlib(caps);
+    let mut interpreter = qsc::interpret::Interpreter::new(
+        src,
+        qsc::PackageType::Exe,
+        caps,
+        Default::default(),
+        store,
+        &[(PackageId::CORE, None), (std_id, None)],
+        Default::default(),
+    )
+    .expect("printed Q# should compile");
+    let results = interpreter
+        .eval_entry(&mut qsc::interpret::output::StoringReceiver::default())
+        .expect("repeated circuit should run");
+    assert_eq!(results.to_string(), "[One, Zero, One, Zero]");
+}
+
+#[test]
+fn require_inside_repeat_still_restarts_the_enclosing_select() {
+    let body = "REQUIRE rec[-1]\nX 1\n";
+    let repeated = format!("SELECT {{\nM 0\nREPEAT 2 {{\n{body}}}\n}}\nM 1");
+    let explicit = format!("SELECT {{\nM 0\n{body}{body}}}\nM 1");
+    assert_eq!(
+        qir_from_printed_source(&repeated, Profile::Adaptive),
+        qir_from_printed_source(&explicit, Profile::Adaptive)
+    );
+}
+
+#[test]
+fn outlined_controlled_gate_captures_both_operands_but_not_the_measured_qubit() {
+    check(
+        indoc! {"
+            REPEAT 2 {
+                CH 9 2
+                H 9
+                S 2
+                M 11
+            }
+        "},
+        &expect![[r#"
+            namespace Stim {
+                @EntryPoint()
+                operation Main() : Result[] {
+                    use qs = Qubit[3];
+                    let q_0 = qs[0];
+                    let q_1 = qs[1];
+                    let gates_0 = () => {
+                        Controlled H([q_0], q_1);
+                        H(q_0);
+                        S(q_1);
+                    };
+                    gates_0();
+                    let r_0 = M(qs[2]);
+                    gates_0();
+                    let r_1 = M(qs[2]);
+                    [r_0, r_1]
+                }
+            }"#]],
+    );
+}
+
+#[test]
+fn annotations_do_not_turn_two_inline_gates_into_a_lambda() {
+    let round = "H 0\nTICK\nX 1\nM 0\n";
+    assert_eq!(
+        printed_qsharp(&format!("REPEAT 3 {{\n{round}}}")),
+        printed_qsharp(&round.repeat(3))
+    );
+}
+
+#[test]
+fn identity_run_emits_neither_a_lambda_nor_unused_qubits() {
+    assert_eq!(
+        printed_qsharp("REPEAT 2 {\nI 3 2 1\nM 0\n}"),
+        printed_qsharp("M 0\nM 0")
+    );
+}
+
+#[test]
+fn counted_feedback_loop_reads_the_same_preceding_measurement() {
+    check(
+        "M 9\nREPEAT 3 {\nCX rec[-1] 3\n}",
+        &expect![[r#"
+            namespace Stim {
+                @EntryPoint()
+                operation Main() : Result[] {
+                    use qs = Qubit[2];
+                    let r_0 = M(qs[0]);
+                    for _ in 1..3 {
+                        if r_0 == One {
+                            X(qs[1]);
+                        };
+                    };
+                    [r_0]
+                }
+            }"#]],
+    );
+}
+
+#[test]
+fn cross_round_feedback_rebinds_to_the_previous_round_in_adaptive_ri() {
+    let round = "M 5\nCX rec[-2] 7\n";
+    assert_eq!(
+        qir_from_printed_source(&format!("M 4\nREPEAT 3 {{\n{round}}}"), Profile::AdaptiveRI),
+        qir_from_printed_source(&format!("M 4\n{}", round.repeat(3)), Profile::AdaptiveRI)
+    );
+}
+
+#[test]
+fn outlined_correlated_noise_chain_finishes_before_the_measurement() {
+    let round = "H 5\nE(0.25) X3\nELSE_CORRELATED_ERROR(0.5) Z3\nM 9\n";
+    let repeated = format!("REPEAT 3 {{\n{round}}}");
+    let explicit = round.repeat(3);
+    let noise_for = |stim| {
+        let mut noise = NoiseConfig::NOISELESS;
+        crate::compile_to_qsharp_ast(stim, &mut noise).expect("valid noise chain");
+        noise.to_string()
+    };
+    assert_eq!(noise_for(&repeated), noise_for(&explicit));
+    assert_eq!(
+        qir_from_printed_source(&repeated, Profile::AdaptiveRIF),
+        qir_from_printed_source(&explicit, Profile::AdaptiveRIF)
+    );
+}
+
+#[test]
+fn zero_trip_semantic_repeat_skips_measurements_and_noise_registration() {
+    use crate::semantic::{Block, Circuit, Item};
+
+    // Textual REPEAT 0 is invalid; the public semantic-to-AST entry point also accepts
+    // circuits constructed by callers.
+    let (parsed, errors) = crate::parser::parse("X_ERROR(0.25) 7\nM 7");
+    assert!(errors.is_empty());
+    let (body, errors) = crate::semantic::lower(parsed);
+    assert!(errors.is_empty());
+    let circuit = Circuit {
+        span: body.span,
+        items: vec![Item::Block(Block::RepeatBlock {
+            span: body.span,
+            count: 0,
+            body: body.items,
+        })],
+    };
+    let mut noise = NoiseConfig::NOISELESS;
+    let ast = crate::compiler::compile(&circuit, &mut noise).expect("zero-trip semantic repeat");
+    assert!(noise.is_noiseless());
+    assert_eq!(
+        qsc::codegen::qsharp::write_package_string(&ast),
+        printed_qsharp("")
+    );
+}
 
 #[test]
 fn repeat_single_iteration() {
@@ -40,9 +252,9 @@ fn repeat_three_iterations() {
                 @EntryPoint()
                 operation Main() : Result[] {
                     use qs = Qubit[1];
-                    H(qs[0]);
-                    H(qs[0]);
-                    H(qs[0]);
+                    for _ in 1..3 {
+                        H(qs[0]);
+                    };
                     []
                 }
             }"#]],
@@ -83,12 +295,11 @@ fn repeat_multiple_gates() {
                 @EntryPoint()
                 operation Main() : Result[] {
                     use qs = Qubit[1];
-                    H(qs[0]);
-                    S(qs[0]);
-                    X(qs[0]);
-                    H(qs[0]);
-                    S(qs[0]);
-                    X(qs[0]);
+                    for _ in 1..2 {
+                        H(qs[0]);
+                        S(qs[0]);
+                        X(qs[0]);
+                    };
                     []
                 }
             }"#]],
@@ -198,12 +409,11 @@ fn nested_repeat() {
                 @EntryPoint()
                 operation Main() : Result[] {
                     use qs = Qubit[1];
-                    X(qs[0]);
-                    X(qs[0]);
-                    X(qs[0]);
-                    X(qs[0]);
-                    X(qs[0]);
-                    X(qs[0]);
+                    for _ in 1..2 {
+                        for _ in 1..3 {
+                            X(qs[0]);
+                        };
+                    };
                     []
                 }
             }"#]],
