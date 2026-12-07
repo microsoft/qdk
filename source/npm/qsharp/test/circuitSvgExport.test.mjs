@@ -470,6 +470,98 @@ test("Circuit reports labels that remain text after export", async () => {
   });
 });
 
+test("Circuit clears export messages when its circuit changes", async () => {
+  await withDom(async (document) => {
+    // A viewer draws each new circuit from scratch, while an editor updates its circuit in place.
+    for (const editor of [undefined, { editCallback: () => {} }]) {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      let saveError;
+      const show = (gate) =>
+        render(
+          h(Circuit, {
+            circuit: singleQubitCircuit(gate),
+            editor,
+            onExportSvg: () => {
+              if (saveError !== undefined) {
+                throw saveError;
+              }
+            },
+          }),
+          host,
+        );
+      const exportAndWaitFor = async (selector) => {
+        await waitFor(() => host.querySelector("button")?.disabled === false);
+        host.querySelector("button")?.click();
+        await waitFor(() => host.querySelector(selector) !== null);
+      };
+
+      show("Opération");
+      await exportAndWaitFor(".qs-circuit-export-notice");
+      show("H");
+      await waitFor(
+        () => host.querySelector(".qs-circuit-export-notice") === null,
+      );
+
+      saveError = new Error("The save failed.");
+      await exportAndWaitFor(".qs-circuit-export-error");
+      show("X");
+      await waitFor(
+        () => host.querySelector(".qs-circuit-export-error") === null,
+      );
+      render(null, host);
+    }
+  });
+});
+
+test("Circuit clears export messages when an edit in the editor changes the circuit", async () => {
+  await withDom(async (document, window) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const circuit = singleQubitCircuit("Opération");
+    circuit.componentGrid.push(...groupedCircuit().componentGrid);
+    render(
+      h(Circuit, {
+        circuit,
+        editor: { editCallback: () => {} },
+        onExportSvg: () => {},
+      }),
+      host,
+    );
+    await waitFor(() => host.querySelector("button")?.disabled === false);
+    host.querySelector("button")?.click();
+    await waitFor(
+      () => host.querySelector(".qs-circuit-export-notice") !== null,
+    );
+
+    // Expanding a group redraws the editor but leaves the circuit as it was.
+    host
+      .querySelector(".gate-expand")
+      ?.dispatchEvent(new window.Event("click"));
+    assert.ok(host.querySelector(".gate-collapse"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(host.querySelector(".qs-circuit-export-notice"));
+
+    host
+      .querySelector('svg.qviz [data-location="0,0"] .gate-unitary')
+      ?.dispatchEvent(
+        new window.MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    const toggleAdjoint = Array.from(
+      document.querySelectorAll(".context-menu-option"),
+    ).find((option) => option.textContent === "Toggle Adjoint");
+    assert.ok(toggleAdjoint);
+    toggleAdjoint.click();
+    await waitFor(
+      () => host.querySelector(".qs-circuit-export-notice") === null,
+    );
+    render(null, host);
+  });
+});
+
 test("Circuit bounds host export filenames for long titles", async () => {
   await withDom(async (document) => {
     const host = document.createElement("div");

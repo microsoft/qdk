@@ -90,10 +90,15 @@ function ZoomableCircuit(
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const [exportNotice, setExportNotice] = useState("");
+  // The circuit as the editor last reported it, so that redraws that don't change it, such as
+  // expanding a group, keep the export messages.
+  const editorCircuit = useRef("");
 
   const isEditable = props.editor != null;
 
   useEffect(() => {
+    // Messages from exporting the previous circuit don't apply to this one.
+    clearExportMessages();
     if (isEditable && qvizObj.current != null) {
       // Editable editor is bound to one circuit for its lifetime, so reuse
       // the Sqore to preserve view state (expand/collapse) and avoid flicker.
@@ -115,7 +120,7 @@ function ZoomableCircuit(
       // Draw the circuits - may take a while for large circuits
       qvizObj.current = qviz.draw(props.circuitGroup, container, {
         renderLocations: props.renderLocations,
-        editor: props.editor,
+        editor: props.editor && clearMessagesOnEdit(props.editor),
         onZoomChange: isEditable
           ? undefined
           : (zoom) => {
@@ -167,6 +172,28 @@ function ZoomableCircuit(
     if (qvizObj.current && circuitDiv.current) {
       qvizObj.current.userSetZoomLevel(zoomLevel);
     }
+  }
+
+  function clearExportMessages() {
+    setExportError("");
+    setExportNotice("");
+  }
+
+  // The editor reports its own edits through editCallback instead of a new circuitGroup.
+  function clearMessagesOnEdit(
+    editor: qviz.EditorHandlers,
+  ): qviz.EditorHandlers {
+    return {
+      ...editor,
+      editCallback: (circuitGroup) => {
+        const circuit = JSON.stringify(circuitGroup);
+        if (circuit !== editorCircuit.current) {
+          editorCircuit.current = circuit;
+          clearExportMessages();
+        }
+        editor.editCallback(circuitGroup);
+      },
+    };
   }
 
   async function exportSvg() {
