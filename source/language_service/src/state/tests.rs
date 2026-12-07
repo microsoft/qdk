@@ -1820,7 +1820,7 @@ async fn repeated_qubit_lint_updates_while_editing() {
         &expect![[r#"
             [
               uri: "single/foo.qs" version: Some(1) errors: [
-                the control and target are the same qubit
+                this qubit is used more than once in this call
                   [single/foo.qs] [q[0]]
               ],
             ]"#]],

@@ -278,22 +278,22 @@ fn repeated_qubit() {
                 SrcLint {
                     source: "q",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
                 SrcLint {
                     source: "qs[0]",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
                 SrcLint {
                     source: "qs[i]",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
             ]
@@ -316,15 +316,15 @@ fn repeated_qubit_in_cy_and_cz() {
                 SrcLint {
                     source: "qs[0]",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
                 SrcLint {
                     source: "qs[1]",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
             ]
@@ -347,22 +347,22 @@ fn repeated_qubit_under_adjoint() {
                 SrcLint {
                     source: "q",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
                 SrcLint {
                     source: "q",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
                 SrcLint {
                     source: "q",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
             ]
@@ -381,8 +381,8 @@ fn repeated_qubit_in_generated_adjoint_is_reported_once() {
                 SrcLint {
                     source: "q",
                     level: Error,
-                    message: "the control and target are the same qubit",
-                    help: "use different qubits for the control and target",
+                    message: "this qubit is used more than once in this call",
+                    help: "use a different qubit here",
                     code_action: None,
                 },
             ]
