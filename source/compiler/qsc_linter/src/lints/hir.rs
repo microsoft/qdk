@@ -37,7 +37,7 @@ use super::lint;
 //  in qsc_linter/lib.rs.
 declare_hir_lints! {
     (DoubleEquality, LintLevel::Warn, "strict comparison of doubles", "consider comparing them with some margin of error"),
-    (RepeatedQubit, LintLevel::Error, "this qubit is used more than once in this call", "use a different qubit here"),
+    (RepeatedQubit, LintLevel::Error, "this qubit is used more than once in this call", "this operation expects different qubits"),
     (NeedlessOperation, LintLevel::Allow, "operation does not contain any quantum operations", "this callable can be declared as a function instead"),
     (DeprecatedFunctionConstructor, LintLevel::Allow, "deprecated function constructors", "function constructors for struct types are deprecated, use `new` instead"),
     (DeprecatedWithOperator, LintLevel::Allow, "deprecated `w/` and `w/=` operators for structs", "`w/` and `w/=` operators for structs are deprecated, use `new` instead"),
