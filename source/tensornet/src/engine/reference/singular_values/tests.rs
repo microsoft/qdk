@@ -96,6 +96,7 @@ fn transposed(rows: &[Vec<Complex64>]) -> Vec<Vec<Complex64>> {
 /// The values above rounding's level, largest first, and any NaN value.
 fn values_above_rounding(rows: Vec<Vec<Complex64>>) -> Vec<f64> {
     let mut values: Vec<f64> = singular_values(rows)
+        .expect("a test's matrix fits in memory")
         .into_iter()
         .filter(|&value| value > 1e-14 || value.is_nan())
         .collect();

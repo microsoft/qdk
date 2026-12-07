@@ -4,6 +4,8 @@
 //! [`MpsShape`]: the shape of a matrix product state, the extents of its
 //! sites, and [`MpsShapeError`], why a list of extents is not one.
 
+use std::collections::TryReserveError;
+
 /// The shape of a matrix product state: a chain of site tensors, described
 /// by the extents of its sites alone.
 ///
@@ -114,8 +116,10 @@ impl MpsShape {
     /// sites or more; or a bond so large that a site's element count
     /// overflows (a chain of more than 63 sites with an unbounded
     /// `max_bond_dimension`, on a 64-bit machine). Then
-    /// [`MpsShapeError::OutOfMemory`] when the memory cannot hold the list
-    /// of sites.
+    /// [`MpsShapeError::OutOfMemory`] when the memory cannot hold the
+    /// shape: the list of sites, or a site's extents. Every vector it
+    /// makes is reserved fallibly, and [`MpsShape::new`], which takes the
+    /// list, allocates nothing.
     pub fn qubit_chain(sites: usize, max_bond_dimension: usize) -> Result<Self, MpsShapeError> {
         let bond = |cut: usize| {
             let exponent = (cut + 1).min(sites - cut - 1);
@@ -125,19 +129,25 @@ impl MpsShape {
                 .unwrap_or(usize::MAX);
             exact.min(max_bond_dimension)
         };
-        let extents = |site: usize| -> Vec<usize> {
+        let out_of_memory = |_: TryReserveError| MpsShapeError::OutOfMemory { sites };
+        let extents = |site: usize| -> Result<Vec<usize>, MpsShapeError> {
             let left = site.checked_sub(1).map(bond);
             let right = (site + 1 < sites).then(|| bond(site));
-            left.into_iter().chain([2]).chain(right).collect()
+            let mut extents = Vec::new();
+            extents
+                .try_reserve_exact(1 + usize::from(left.is_some()) + usize::from(right.is_some()))
+                .map_err(out_of_memory)?;
+            extents.extend(left.into_iter().chain([2]).chain(right));
+            Ok(extents)
         };
         for site in 0..sites.min(LAST_SITE_TO_CHECK + 1) {
-            check_site_extents(site, &extents(site))?;
+            check_site_extents(site, &extents(site)?)?;
         }
         let mut chain = Vec::new();
-        chain
-            .try_reserve_exact(sites)
-            .map_err(|_| MpsShapeError::OutOfMemory { sites })?;
-        chain.extend((0..sites).map(extents));
+        chain.try_reserve_exact(sites).map_err(out_of_memory)?;
+        for site in 0..sites {
+            chain.push(extents(site)?);
+        }
         Self::new(chain)
     }
 
@@ -266,10 +276,11 @@ pub enum MpsShapeError {
         site: usize,
     },
 
-    /// A chain of more sites than the machine's memory could hold the
-    /// list of, while [`MpsShape::qubit_chain`] built it: a failure of the
-    /// machine, not of the chain, whose extents passed every check.
-    #[error("the memory could not hold the list of {sites} sites")]
+    /// A chain whose shape the machine's memory could not hold, the list
+    /// of its sites or a site's extents, while [`MpsShape::qubit_chain`]
+    /// built it: a failure of the machine, not of the chain, whose extents
+    /// passed every check it reached.
+    #[error("the memory could not hold the shape of {sites} sites")]
     OutOfMemory {
         /// The sites asked for.
         sites: usize,

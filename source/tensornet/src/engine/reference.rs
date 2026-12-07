@@ -27,6 +27,9 @@
 //! [`shape`](MpsEngine::shape) reports a state whose exact chain outgrows
 //! its capacity; the caller checks.
 //!
+//! Its calls never abort the process when memory runs out: each fails
+//! instead, as [`ReferenceError::OutOfMemory`] states.
+//!
 //! Its arithmetic is its own, with no library beneath it. Its rules:
 //!
 //! - basis state `i` has site `k` as bit `k` of `i`, the order its dense
@@ -46,11 +49,18 @@
 
 use crate::sampling::{self, TooManyValues};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, Refusal, checks};
+use coefficient_scale::CoefficientScale;
 use num_complex::Complex64;
 use singular_values::singular_values;
 use std::sync::OnceLock;
 
+mod coefficient_scale;
 mod singular_values;
+
+/// The dimension of a two-site gate, the largest
+/// [`checks::apply`] accepts: `apply` holds a gate's local amplitudes in
+/// arrays of this length.
+const LARGEST_GATE_DIMENSION: usize = 4;
 
 /// The exact reference engine. It holds no state of its own, so one value
 /// serves any number of states.
@@ -196,40 +206,47 @@ impl ReferenceState {
     /// the rest as columns, or 1 when it is 0: the bond an exact chain
     /// needs at that cut. It counts the matrix's [`singular_values`] above
     /// `ZERO`: the numerical rank at that absolute tolerance, which suits a
-    /// state whose norm is 1 up to the drift `apply` allows.
-    fn schmidt_rank(&self, cut: usize) -> usize {
+    /// state whose norm is 1 up to the drift `apply` allows. Fails with
+    /// [`ReferenceError::OutOfMemory`] when the memory cannot hold the
+    /// matrix or the steps of its singular values.
+    fn schmidt_rank(&self, cut: usize) -> Result<usize, ReferenceError> {
         const ZERO: f64 = 1e-10;
-        let rank = singular_values(self.cut_vectors(cut))
+        let rank = singular_values(self.cut_vectors(cut)?)?
             .into_iter()
             .filter(|&value| value > ZERO)
             .count();
-        rank.max(1)
+        Ok(rank.max(1))
     }
 
     /// The state as a matrix with sites 0..=cut as rows and the rest as
     /// columns, given as the vectors of its smaller side: its rows when it
     /// has no more rows than columns, else its columns. The matrix has no
     /// more singular values than such vectors, so [`singular_values`]
-    /// triangularizes the fewest.
-    fn cut_vectors(&self, cut: usize) -> Vec<Vec<Complex64>> {
+    /// triangularizes the fewest. Its 2ⁿ entries are as many as the
+    /// state's amplitudes, so it fails with [`ReferenceError::OutOfMemory`]
+    /// when the memory cannot hold them.
+    fn cut_vectors(&self, cut: usize) -> Result<Vec<Vec<Complex64>>, ReferenceError> {
         let low = cut + 1;
         let (rows, cols) = (1usize << low, 1usize << (self.sites - low));
         let entry = |row: usize, col: usize| self.amplitude(row | (col << low));
-        if rows <= cols {
-            (0..rows)
-                .map(|row| (0..cols).map(|col| entry(row, col)).collect())
-                .collect()
-        } else {
-            (0..cols)
-                .map(|col| (0..rows).map(|row| entry(row, col)).collect())
-                .collect()
+        let (count, length) = (rows.min(cols), rows.max(cols));
+        let mut vectors = reserved(count)?;
+        for index in 0..count {
+            let mut vector = reserved(length)?;
+            if rows <= cols {
+                vector.extend((0..cols).map(|col| entry(index, col)));
+            } else {
+                vector.extend((0..rows).map(|row| entry(row, index)));
+            }
+            vectors.push(vector);
         }
+        Ok(vectors)
     }
 }
 
 /// Why the reference did not do an operation: refused, a state larger than
-/// it holds, a state or a copy larger than the memory can hold, or a
-/// sample that does not fit in memory.
+/// it holds, memory the machine could not give, or a sample that does not
+/// fit in memory.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ReferenceError {
     /// The call's arguments break the contract.
@@ -245,14 +262,32 @@ pub enum ReferenceError {
         /// [`ExactReference::MAX_SITES`].
         max: usize,
     },
-    /// A state ([`prepare`](MpsEngine::prepare)) or a copy
-    /// ([`fork`](MpsEngine::fork)) whose amplitudes the machine's memory
-    /// could not hold: a failure of the machine, not a refusal, since the
-    /// same call succeeds where more memory is free.
-    #[error("the memory could not hold {bytes} bytes of the state's amplitudes")]
+    /// An allocation the machine's memory could not give: a failure of
+    /// the machine, not a refusal, since the same call succeeds where more
+    /// memory is free.
+    ///
+    /// The reference's memory promise: every call of its [`MpsEngine`]
+    /// implementation reserves each vector it makes fallibly. When an
+    /// allocation fails, the call fails with this error, or with
+    /// [`TooManyValues`](Self::TooManyValues) for the values of a
+    /// [`sample`](MpsEngine::sample), or gives its unfailed answer by a
+    /// path that allocates nothing. It never aborts the process. The calls
+    /// that allocate are:
+    /// - [`prepare`](MpsEngine::prepare) and [`fork`](MpsEngine::fork):
+    ///   the amplitudes;
+    /// - [`shape`](MpsEngine::shape): the state's matrix at each cut, the
+    ///   steps of its singular values, and the chain;
+    /// - `sample`: its values;
+    /// - `sample` and `conditional_probability_of_one`, given a long list
+    ///   of sites: the set that checks it for repeated sites, which, when
+    ///   denied, gives way to comparing pairs.
+    ///
+    /// The others allocate nothing. The promise covers the engine's calls
+    /// alone: [`ReferenceState`]'s `Clone`, like any `Vec`'s, aborts when
+    /// memory runs out, and `fork` is its fallible copy.
+    #[error("the memory could not hold a reservation of {bytes} bytes")]
     OutOfMemory {
-        /// The size of the reservation that failed: one of the state's two
-        /// vectors, of the amplitudes' real or imaginary parts.
+        /// The size of the reservation that failed.
         bytes: usize,
     },
     /// A sample that does not fit in memory.
@@ -288,12 +323,12 @@ impl MpsEngine for ExactReference {
             });
         }
         let n = 1usize << sites;
-        let mut re = reserved_parts(n)?;
+        let mut re = reserved(n)?;
         re.resize(n, 0.0);
         if let Some(first) = re.first_mut() {
             *first = 1.0;
         }
-        let mut im = reserved_parts(n)?;
+        let mut im = reserved(n)?;
         im.resize(n, 0.0);
         Ok(ReferenceState {
             re,
@@ -303,6 +338,9 @@ impl MpsEngine for ExactReference {
         })
     }
 
+    /// Applies the gate to each group of basis states that differ only on
+    /// its sites, with the group's amplitudes held on the stack, so it
+    /// allocates nothing.
     fn apply(
         &self,
         state: &mut ReferenceState,
@@ -311,30 +349,31 @@ impl MpsEngine for ExactReference {
     ) -> Result<(), ReferenceError> {
         checks::apply(state.sites, sites, matrix)?;
         let k = sites.len();
-        let bits: Vec<usize> = sites.iter().map(|&site| 1 << site).collect();
         let dim = 1usize << k;
         // The offset of local index `c` (sites[0] its most significant bit)
         // from a basis state with every site of `sites` clear.
-        let offsets: Vec<usize> = (0..dim)
-            .map(|c| {
-                bits.iter()
-                    .enumerate()
-                    .filter(|&(j, _)| c >> (k - 1 - j) & 1 == 1)
-                    .fold(0, |o, (_, &bit)| o | bit)
-            })
-            .collect();
-        let mask = bits.iter().fold(0, |m, &bit| m | bit);
-        let mut column = vec![Complex64::new(0.0, 0.0); dim];
+        let mut offsets = [0usize; LARGEST_GATE_DIMENSION];
+        for (c, offset) in offsets.iter_mut().enumerate().take(dim) {
+            *offset = sites
+                .iter()
+                .enumerate()
+                .filter(|&(j, _)| c >> (k - 1 - j) & 1 == 1)
+                .fold(0, |o, (_, &site)| o | 1 << site);
+        }
+        let offsets = &offsets[..dim];
+        let mask = sites.iter().fold(0, |m, &site| m | 1 << site);
+        let mut column = [Complex64::new(0.0, 0.0); LARGEST_GATE_DIMENSION];
+        let column = &mut column[..dim];
         let (re, im) = state.amplitudes_mut();
         for base in (0..re.len()).filter(|i| i & mask == 0) {
-            for (a, &o) in column.iter_mut().zip(&offsets) {
+            for (a, &o) in column.iter_mut().zip(offsets) {
                 *a = Complex64::new(
                     re.get(base | o).copied().unwrap_or(0.0),
                     im.get(base | o).copied().unwrap_or(0.0),
                 );
             }
-            for (row, &o) in matrix.chunks_exact(dim).zip(&offsets) {
-                let mut terms = row.iter().zip(&column).map(|(m, a)| m * a);
+            for (row, &o) in matrix.chunks_exact(dim).zip(offsets) {
+                let mut terms = row.iter().zip(column.iter()).map(|(m, a)| m * a);
                 let first = terms.next().unwrap_or_default();
                 let value = terms.fold(first, |sum, t| sum + t);
                 if let (Some(re), Some(im)) = (re.get_mut(base | o), im.get_mut(base | o)) {
@@ -438,9 +477,9 @@ impl MpsEngine for ExactReference {
     /// Fails with [`ReferenceError::OutOfMemory`] when the memory cannot
     /// hold the copy's amplitudes.
     fn fork(&self, state: &ReferenceState) -> Result<ReferenceState, ReferenceError> {
-        let mut re = reserved_parts(state.re.len())?;
+        let mut re = reserved(state.re.len())?;
         re.extend_from_slice(&state.re);
-        let mut im = reserved_parts(state.im.len())?;
+        let mut im = reserved(state.im.len())?;
         im.extend_from_slice(&state.im);
         Ok(ReferenceState {
             re,
@@ -469,6 +508,13 @@ impl MpsEngine for ExactReference {
 
     /// Divides each Pauli term's ⟨ψ|P|ψ⟩ by ⟨ψ|ψ⟩, and adds the identity's
     /// coefficient as it is, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1.
+    ///
+    /// Up to rounding, the answer is infinite only when the expectation's
+    /// exact value is past [`f64::MAX`]: terms whose coefficients are
+    /// finite but large, and cancel, give their finite sum. It adds the
+    /// terms scaled by a power of two, which brings every coefficient
+    /// within 1, so that no partial sum overflows, and scales the sum back
+    /// at the end.
     fn expectation(
         &self,
         state: &ReferenceState,
@@ -476,10 +522,10 @@ impl MpsEngine for ExactReference {
     ) -> Result<Complex64, ReferenceError> {
         checks::expectation(state.sites, observable)?;
         let norm = state.norm();
-        Ok(observable
-            .terms()
-            .iter()
-            .fold(observable.identity_coefficient(), |sum, term| {
+        let scale = CoefficientScale::covering(observable);
+        let scaled_sum = observable.terms().iter().fold(
+            scale.down(observable.identity_coefficient()),
+            |sum, term| {
                 let (mut x, mut z) = (0usize, 0usize);
                 for &(site, pauli) in term.factors() {
                     let bit = 1 << site;
@@ -489,22 +535,30 @@ impl MpsEngine for ExactReference {
                         Pauli::Z => z |= bit,
                     }
                 }
-                sum + term.coefficient() * (state.pauli_expectation(x, z) / norm)
-            }))
+                sum + scale.down(term.coefficient()) * (state.pauli_expectation(x, z) / norm)
+            },
+        );
+        Ok(scale.up(scaled_sum))
     }
 
+    /// Counts each cut's Schmidt rank on the state's matrix at that cut.
+    /// Fails with [`ReferenceError::OutOfMemory`] when the memory cannot
+    /// hold such a matrix, the steps of its singular values, or the chain.
     fn shape(&self, state: &ReferenceState) -> Result<MpsShape, ReferenceError> {
         let n = state.sites;
-        let bonds: Vec<usize> = (0..n.saturating_sub(1))
-            .map(|cut| state.schmidt_rank(cut))
-            .collect();
-        let sites = (0..n)
-            .map(|site| {
-                let left = site.checked_sub(1).and_then(|c| bonds.get(c).copied());
-                let right = bonds.get(site).copied();
-                left.into_iter().chain([2]).chain(right).collect()
-            })
-            .collect();
+        let mut bonds = reserved(n.saturating_sub(1))?;
+        for cut in 0..n.saturating_sub(1) {
+            bonds.push(state.schmidt_rank(cut)?);
+        }
+        let mut sites = reserved(n)?;
+        for site in 0..n {
+            let left = site.checked_sub(1).and_then(|c| bonds.get(c).copied());
+            let right = bonds.get(site).copied();
+            let rank = 1 + usize::from(left.is_some()) + usize::from(right.is_some());
+            let mut extents = reserved(rank)?;
+            extents.extend(left.into_iter().chain([2]).chain(right));
+            sites.push(extents);
+        }
         Ok(MpsShape::new(sites)
             .expect("a chain of one or more qubit sites with Schmidt-rank bonds is a chain"))
     }
@@ -518,19 +572,22 @@ impl MpsEngine for ExactReference {
     }
 }
 
-/// An empty vector with room for exactly `len` parts of amplitudes, or
-/// [`ReferenceError::OutOfMemory`] when the memory cannot hold them. It
-/// exists so that [`prepare`](MpsEngine::prepare) and
-/// [`fork`](MpsEngine::fork) fail as their contract says, where a `vec!`
-/// or a `clone` would abort the process.
-fn reserved_parts(len: usize) -> Result<Vec<f64>, ReferenceError> {
-    let mut parts = Vec::new();
-    parts
+/// An empty vector with room for exactly `len` items, or
+/// [`ReferenceError::OutOfMemory`], naming the bytes asked for, when the
+/// memory cannot hold them. It exists so that the reference's calls fail
+/// as their contract says where a `vec!`, a `clone` or a `collect` would
+/// abort the process: every vector whose length grows with the state is
+/// reserved through it, and so are the chain's lists in
+/// [`shape`](MpsEngine::shape), so that a test can deny any allocation of
+/// a call. A length too large to count in bytes names `usize::MAX`.
+fn reserved<T>(len: usize) -> Result<Vec<T>, ReferenceError> {
+    let mut items = Vec::new();
+    items
         .try_reserve_exact(len)
         .map_err(|_| ReferenceError::OutOfMemory {
-            bytes: len * size_of::<f64>(),
+            bytes: len.saturating_mul(size_of::<T>()),
         })?;
-    Ok(parts)
+    Ok(items)
 }
 
 #[cfg(test)]

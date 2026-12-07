@@ -38,6 +38,7 @@
 //!   [`TailNorms`] keeps the norms its pivots are chosen by;
 //! - [`orthogonalize_each_pair`] is one sweep of [`PairRotation`]s.
 
+use super::{ReferenceError, reserved};
 use num_complex::Complex64;
 
 /// The singular values of the matrix whose rows are `rows`, all of one
@@ -68,17 +69,23 @@ use num_complex::Complex64;
 ///
 /// A NaN in `rows` gives values that mean nothing, but the computation
 /// ends.
-pub(super) fn singular_values(rows: Vec<Vec<Complex64>>) -> Vec<f64> {
-    let mut columns = triangularized_columns(triangularized_columns(rows));
+///
+/// Every vector it makes is reserved fallibly: the matrices of its steps,
+/// the rows' and columns' norms, and a reflection's vector, made once for
+/// all the steps of a triangularization. It fails with
+/// [`ReferenceError::OutOfMemory`] when the memory cannot hold one, so
+/// that the reference's `shape` fails as its contract says.
+pub(super) fn singular_values(rows: Vec<Vec<Complex64>>) -> Result<Vec<f64>, ReferenceError> {
+    let mut columns = triangularized_columns(triangularized_columns(rows)?)?;
+    let mut squared_norms = reserved(columns.len())?;
     for _ in 0..MAX_SWEEPS {
-        if !orthogonalize_each_pair(&mut columns) {
+        if !orthogonalize_each_pair(&mut columns, &mut squared_norms) {
             break;
         }
     }
-    columns
-        .iter()
-        .map(|column| squared_norm(column).sqrt())
-        .collect()
+    let mut values = reserved(columns.len())?;
+    values.extend(columns.iter().map(|column| squared_norm(column).sqrt()));
+    Ok(values)
 }
 
 /// The most sweeps [`singular_values`] makes. On a triangularized matrix a
@@ -113,11 +120,18 @@ const MAX_SWEEPS: usize = 64;
 /// Rows of zeros are dropped first: they add no singular value, and each
 /// would cost a pass of every reflection. A cut of a state with few
 /// nonzero amplitudes, such as a product state, is mostly such rows.
-fn triangularized_columns(mut rows: Vec<Vec<Complex64>>) -> Vec<Vec<Complex64>> {
+///
+/// Fails with [`ReferenceError::OutOfMemory`] when the memory cannot hold
+/// the norms, the reflection's vector or L.
+fn triangularized_columns(
+    mut rows: Vec<Vec<Complex64>>,
+) -> Result<Vec<Vec<Complex64>>, ReferenceError> {
     rows.retain(|row| has_a_nonzero_entry(row));
-    let mut tails = TailNorms::of(&rows);
+    let mut tails = TailNorms::of(&rows)?;
     let negligible = f64::EPSILON * f64::EPSILON * tails.sum();
-    let steps = rows.len().min(rows.first().map_or(0, Vec::len));
+    let length = rows.first().map_or(0, Vec::len);
+    let steps = rows.len().min(length);
+    let mut reflection = reserved(length)?;
     let mut kept = 0;
     while kept < steps {
         let Some((pivot, largest)) = tails.largest(kept) else {
@@ -128,17 +142,20 @@ fn triangularized_columns(mut rows: Vec<Vec<Complex64>>) -> Vec<Vec<Complex64>> 
         }
         rows.swap(kept, pivot);
         tails.swap(kept, pivot);
-        reflect_tails(&mut rows, kept);
+        reflect_tails(&mut rows, kept, &mut reflection);
         kept += 1;
         tails.drop_column(&rows, kept);
     }
-    (0..kept)
-        .map(|column| {
+    let mut columns = reserved(kept)?;
+    for column in 0..kept {
+        let mut entries = reserved(rows.len())?;
+        entries.extend(
             rows.iter()
-                .map(|row| row.get(column).copied().unwrap_or_default())
-                .collect()
-        })
-        .collect()
+                .map(|row| row.get(column).copied().unwrap_or_default()),
+        );
+        columns.push(entries);
+    }
+    Ok(columns)
 }
 
 /// The squared norms of the rows' tails, their entries from a column on,
@@ -156,12 +173,14 @@ struct TailNorms {
 }
 
 impl TailNorms {
-    fn of(rows: &[Vec<Complex64>]) -> Self {
-        let current: Vec<f64> = rows.iter().map(|row| squared_norm(row)).collect();
-        Self {
-            computed: current.clone(),
-            current,
-        }
+    /// The rows' squared norms; fails with [`ReferenceError::OutOfMemory`]
+    /// when the memory cannot hold them.
+    fn of(rows: &[Vec<Complex64>]) -> Result<Self, ReferenceError> {
+        let mut current = reserved(rows.len())?;
+        current.extend(rows.iter().map(|row| squared_norm(row)));
+        let mut computed = reserved(rows.len())?;
+        computed.extend_from_slice(&current);
+        Ok(Self { current, computed })
     }
 
     fn sum(&self) -> f64 {
@@ -211,21 +230,25 @@ impl TailNorms {
 /// With x the conjugate of row j's entries from column j on, the
 /// reflection is I − 2vvᴴ/(vᴴv) with v = x + e^{iθ}‖x‖e₀, θ the phase of
 /// x's first entry ([`phase_factor`]): the sign that adds to that entry, so
-/// that no cancellation loses v's direction.
-fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize) {
+/// that no cancellation loses v's direction. v is written into
+/// `reflection`, whose capacity holds a row, so that the steps of a
+/// triangularization allocate it once.
+fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize, reflection: &mut Vec<Complex64>) {
     let Some(pivot) = rows.get(j).and_then(|row| row.get(j..)) else {
         return;
     };
-    let mut v: Vec<Complex64> = pivot.iter().map(Complex64::conj).collect();
-    let size = squared_norm(&v).sqrt();
+    reflection.clear();
+    reflection.extend(pivot.iter().map(Complex64::conj));
+    let v = reflection.as_mut_slice();
+    let size = squared_norm(v).sqrt();
     if let Some(first) = v.first_mut() {
         *first += phase_factor(*first) * size;
     }
-    let scale = 2.0 / squared_norm(&v);
+    let scale = 2.0 / squared_norm(v);
     for tail in rows.iter_mut().skip(j).filter_map(|row| row.get_mut(j..)) {
-        let along: Complex64 = tail.iter().zip(&v).map(|(a, b)| a * b).sum();
+        let along: Complex64 = tail.iter().zip(v.iter()).map(|(a, b)| a * b).sum();
         let factor = along * scale;
-        for (a, b) in tail.iter_mut().zip(&v) {
+        for (a, b) in tail.iter_mut().zip(v.iter()) {
             *a -= factor * b.conj();
         }
     }
@@ -234,10 +257,13 @@ fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize) {
 /// One sweep of [`singular_values`]: rotates each pair of `columns` that
 /// [`PairRotation::orthogonalizing`] finds not orthogonal. Returns whether
 /// it rotated any pair; when it did not, the columns are orthogonal to
-/// working precision.
-fn orthogonalize_each_pair(columns: &mut [Vec<Complex64>]) -> bool {
+/// working precision. It writes the columns' squared norms into
+/// `squared_norms`, whose capacity holds one per column, so that the
+/// sweeps allocate it once.
+fn orthogonalize_each_pair(columns: &mut [Vec<Complex64>], squared_norms: &mut Vec<f64>) -> bool {
     let length = columns.first().map_or(0, Vec::len);
-    let mut squared_norms: Vec<f64> = columns.iter().map(|column| squared_norm(column)).collect();
+    squared_norms.clear();
+    squared_norms.extend(columns.iter().map(|column| squared_norm(column)));
     let mut rotated = false;
     for j in 1..columns.len() {
         let (earlier, rest) = columns.split_at_mut(j);

@@ -311,6 +311,58 @@ fn each_y_factor_of_a_term_contributes_its_phase() {
     assert!((value - c(-1.0, 0.0)).norm() < 1e-12, "{value}");
 }
 
+/// On |0⟩, ⟨Z₀⟩ = 1, so an observable of Z₀ terms is the sum of its
+/// coefficients. Coefficients near [`f64::MAX`] that cancel give their
+/// finite sum, though added in order a partial sum, MAX + MAX, is past
+/// MAX. The rows:
+///
+/// - MAX, MAX, −MAX, −MAX: 0;
+/// - MAX, MAX, −MAX: MAX exactly, the sum scaled back;
+/// - an identity of i·MAX and terms i·MAX, −i·MAX: i·MAX, the identity
+///   and the imaginary parts scaled too;
+/// - MAX, MAX: past MAX, so infinite, the one overflow left.
+#[test]
+fn an_expectation_overflows_only_when_its_value_does() {
+    const MAX: f64 = f64::MAX;
+    let state = prepared(1);
+    let z = |coefficient: Complex64| (coefficient, &[(0, Pauli::Z)][..]);
+    let rows = [
+        (
+            "cancelling to zero",
+            c(0.0, 0.0),
+            vec![
+                z(c(MAX, 0.0)),
+                z(c(MAX, 0.0)),
+                z(c(-MAX, 0.0)),
+                z(c(-MAX, 0.0)),
+            ],
+            c(0.0, 0.0),
+        ),
+        (
+            "cancelling to MAX",
+            c(0.0, 0.0),
+            vec![z(c(MAX, 0.0)), z(c(MAX, 0.0)), z(c(-MAX, 0.0))],
+            c(MAX, 0.0),
+        ),
+        (
+            "imaginary, with the identity",
+            c(0.0, MAX),
+            vec![z(c(0.0, MAX)), z(c(0.0, -MAX))],
+            c(0.0, MAX),
+        ),
+        (
+            "past MAX",
+            c(0.0, 0.0),
+            vec![z(c(MAX, 0.0)), z(c(MAX, 0.0))],
+            c(f64::INFINITY, 0.0),
+        ),
+    ];
+    for (scenario, identity, terms, expected) in rows {
+        let value = expectation(&state, &observable(identity, &terms));
+        assert_eq!(value, expected, "{scenario}");
+    }
+}
+
 /// The value's amplitudes are kept, divided by the square root of its
 /// probability: the state is normalized again.
 #[test]
@@ -831,7 +883,7 @@ fn the_rank_counts_the_singular_values_above_its_threshold() {
         ),
     ];
     for (scenario, state, cut, rank) in rows {
-        assert_eq!(state.schmidt_rank(cut), rank, "{scenario}");
+        assert_eq!(state.schmidt_rank(cut), Ok(rank), "{scenario}");
     }
 }
 

@@ -197,28 +197,29 @@ singular value decomposition gives on random circuits.
 [`tests/failed_allocation.rs`](tests/failed_allocation.rs) denies each
 allocation of a call in turn, and checks that the call then fails with the
 error its contract names rather than aborting: the shared sampler's
-`TooManyValues`, the reference's sample of many sites (whose repeated-site
-check falls back to comparing pairs), and the reference's `prepare` and
-`fork` (`OutOfMemory`). It replaces the global allocator, so it is a test
-binary of its own.
+`TooManyValues`; every call of the reference, which gives its unfailed
+answer or fails for memory, as `ReferenceError::OutOfMemory` promises; and
+`MpsShape::qubit_chain`'s `OutOfMemory`. It replaces the global
+allocator, so it is a test binary of its own.
 
 ## Files
 
-| File                                      | Defines                                                                                                                                   |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib.rs`                              | the crate's public surface and its role                                                                                                   |
-| `src/engine.rs`                           | `MpsEngine`, what an engine does                                                                                                          |
-| `src/engine/checks.rs`                    | the argument checks of every method that can refuse a call, which make every refusal but `ZeroProbabilityOutcome`                         |
-| `src/engine/mps_engine_error.rs`          | `MpsEngineError`, how an engine's error exposes a refusal                                                                                 |
-| `src/engine/reference.rs`                 | `ExactReference`, the exact engine, with `ReferenceState` and `ReferenceError` (feature `conformance`)                                    |
-| `src/engine/reference/singular_values.rs` | `singular_values`, by the one-sided Jacobi method: the values the reference's Schmidt ranks count                                         |
-| `src/engine/refusal.rs`                   | `Refusal`, why a call was refused                                                                                                         |
-| `src/engine/sampling.rs`                  | `sample_by_conditionals` and `TooManyValues`: the sampling every engine shares                                                            |
-| `src/engine/sampling/splitmix64.rs`       | `SplitMix64`, the seeded generator the shared sampler draws its uniforms from, for tests that need random circuits too                    |
-| `src/mps_shape.rs`                        | `MpsShape`, the shape of a chain, and `MpsShapeError`                                                                                     |
-| `src/pauli_sum.rs`                        | `PauliSum`, `PauliTerm`, `Pauli` and `PauliSumError`: the observables of `expectation`                                                    |
-| `src/repeated_site.rs`                    | `first_repeated_site`, the one check that a list names distinct sites, shared by the argument checks and `PauliTerm`                      |
-| `src/<module>/tests.rs`                   | the tests of `src/<module>.rs`, for each module with run-time behaviour                                                                   |
-| `src/test_utils.rs`                       | the gates that the tests of several modules share                                                                                         |
-| `tests/failed_allocation.rs`              | the tests that a call whose allocation fails gives its contract's error, in a binary of its own for its allocator                         |
-| `docs/design.md`                          | why a chain is described by its extents, refusals versus failures, what libraries offer, the reference's arithmetic, and what is left out |
+| File                                        | Defines                                                                                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib.rs`                                | the crate's public surface and its role                                                                                                   |
+| `src/engine.rs`                             | `MpsEngine`, what an engine does                                                                                                          |
+| `src/engine/checks.rs`                      | the argument checks of every method that can refuse a call, which make every refusal but `ZeroProbabilityOutcome`                         |
+| `src/engine/mps_engine_error.rs`            | `MpsEngineError`, how an engine's error exposes a refusal                                                                                 |
+| `src/engine/reference.rs`                   | `ExactReference`, the exact engine, with `ReferenceState` and `ReferenceError` (feature `conformance`)                                    |
+| `src/engine/reference/singular_values.rs`   | `singular_values`, by the one-sided Jacobi method: the values the reference's Schmidt ranks count                                         |
+| `src/engine/reference/coefficient_scale.rs` | `CoefficientScale`, the power of two that keeps the reference's expectation sum from overflowing                                          |
+| `src/engine/refusal.rs`                     | `Refusal`, why a call was refused                                                                                                         |
+| `src/engine/sampling.rs`                    | `sample_by_conditionals` and `TooManyValues`: the sampling every engine shares                                                            |
+| `src/engine/sampling/splitmix64.rs`         | `SplitMix64`, the seeded generator the shared sampler draws its uniforms from, for tests that need random circuits too                    |
+| `src/mps_shape.rs`                          | `MpsShape`, the shape of a chain, and `MpsShapeError`                                                                                     |
+| `src/pauli_sum.rs`                          | `PauliSum`, `PauliTerm`, `Pauli` and `PauliSumError`: the observables of `expectation`                                                    |
+| `src/repeated_site.rs`                      | `first_repeated_site`, the one check that a list names distinct sites, shared by the argument checks and `PauliTerm`                      |
+| `src/<module>/tests.rs`                     | the tests of `src/<module>.rs`, for each module with run-time behaviour                                                                   |
+| `src/test_utils.rs`                         | the gates that the tests of several modules share                                                                                         |
+| `tests/failed_allocation.rs`                | the tests that a call whose allocation fails gives its contract's error, in a binary of its own for its allocator                         |
+| `docs/design.md`                            | why a chain is described by its extents, refusals versus failures, what libraries offer, the reference's arithmetic, and what is left out |

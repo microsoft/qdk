@@ -166,10 +166,12 @@ builds. The module doc of `src/engine/reference.rs` states its rules: why
 its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
 show the drift the unitarity tolerance allows as P(One) $> 1$), and, since
 it squares amplitudes with no rescaling, the range of probabilities it
-answers to rounding. Its bonds count singular values found by the one-sided
-Jacobi method (`src/engine/reference/singular_values.rs`), which in practice
-gives each to within a small multiple of rounding, far below the bonds'
-tolerance.
+answers to rounding. Its expectation, by contrast, adds its terms scaled by
+a power of two, so that large coefficients that cancel give their finite
+sum rather than an overflow. Its bonds count singular values found by the
+one-sided Jacobi method (`src/engine/reference/singular_values.rs`), which
+in practice gives each to within a small multiple of rounding, far below
+the bonds' tolerance.
 
 Without it, the bonds would come from a cheaper decomposition such as
 elimination, whose pivots are not singular values, so they would count too
