@@ -27,18 +27,18 @@ from pyqir import (
 
 
 class MajoranaDevice:
-    def __init__(self, rows: int, cols: int):
+    def __init__(self, rows: int = 4, cols: int = 4):
         self.layout = (rows, cols)
 
-    def show_trace(self, qir: str | QirInputData, use_virtual: bool = False):
+    def show_trace(self, qir: str | QirInputData, use_logical: bool = False):
         """
         Visualize the execution trace of a QIR program on the MajoranaDevice device using the Majorana widget.
         This includes approximate layout and scheduling of the program to show the parallelism of operations.
-        By default, this only supports native Majorana operations. The `use_virtual` parameter enables
-        support for decomposing Clifford + T operations into native Majorana operations using the virtual layout.
+        By default, this only supports native Majorana operations. The `use_logical` parameter enables
+        support for decomposing Clifford + T operations into native Majorana operations using a simple logical layout.
 
         :param qir: The QIR program to visualize, either as a string or as QirInputData.
-        :param use_virtual: Whether to use the virtual device Majorana layout, enabling support for
+        :param use_logical: Whether to use the logical device Majorana layout, enabling support for
             decomposing Clifford + T operations into native Majorana measurement sequences.
         """
         try:
@@ -55,14 +55,14 @@ class MajoranaDevice:
         tracer.run(module)
         trace = tracer.trace
         num_qubits = tracer.num_qubits
-        if use_virtual:
+        if use_logical:
             assert (
                 self.layout[0] % 2 == 0
-            ), "The number of rows must be even for virtual qubit scheduling."
+            ), "The number of rows must be even for logical qubit scheduling."
             assert (
                 self.layout[0] // 2 * self.layout[1] >= num_qubits
-            ), "The virtual layout does not have enough qubits for the QIR program."
-            trace = schedule_virtual(self.layout, trace)
+            ), "The logical layout does not have enough qubits for the QIR program."
+            trace = schedule_logical(self.layout, trace)
         else:
             assert (
                 self.layout[0] * self.layout[1] >= num_qubits
@@ -239,7 +239,7 @@ def tetron_top_row_ids(layout: Tuple[int, int]) -> List[int]:
     return [i for i in range(0, num_cols)]
 
 
-def virtual_vertical_neighbor_ids(layout: Tuple[int, int], id: int) -> List[int]:
+def logical_vertical_neighbor_ids(layout: Tuple[int, int], id: int) -> List[int]:
     num_rows, num_cols = layout
     return [
         neighbor
@@ -248,7 +248,7 @@ def virtual_vertical_neighbor_ids(layout: Tuple[int, int], id: int) -> List[int]
     ]
 
 
-def virtual_horizontal_neighbor_ids(layout: Tuple[int, int], id: int) -> List[int]:
+def logical_horizontal_neighbor_ids(layout: Tuple[int, int], id: int) -> List[int]:
     _, num_cols = layout
     neighbors = []
     if id % num_cols != 0:
@@ -258,22 +258,22 @@ def virtual_horizontal_neighbor_ids(layout: Tuple[int, int], id: int) -> List[in
     return neighbors
 
 
-def physical_and_ancilla_from_virtual(
-    layout: Tuple[int, int], virtual: int
+def physical_and_ancilla_from_logical(
+    layout: Tuple[int, int], logical: int
 ) -> Tuple[int, int]:
     _, num_cols = layout
-    virtual_row = virtual // num_cols
-    col = virtual - (virtual_row * num_cols)
-    physical_row = virtual_row * 2
+    logical_row = logical // num_cols
+    col = logical - (logical_row * num_cols)
+    physical_row = logical_row * 2
     t1 = physical_row * num_cols + col
     t2 = (physical_row + 1) * num_cols + col
-    if virtual % 2 == 0:
+    if logical % 2 == 0:
         return (t1, t2)
     else:
         return (t2, t1)
 
 
-def schedule_virtual(
+def schedule_logical(
     layout: Tuple[int, int], trace: List[Tuple[str, List[int]]]
 ) -> List[List[Tuple[str, List[int]]]]:
     tetron_trace = []
@@ -286,12 +286,12 @@ def decompose(
     layout: Tuple[int, int], event: Tuple[str, List[int]]
 ) -> List[Tuple[str, List[int], Tuple[str, List[int]]]]:
     name, targets = event
-    tetron_targets = [physical_and_ancilla_from_virtual(layout, t) for t in targets]
+    tetron_targets = [physical_and_ancilla_from_logical(layout, t) for t in targets]
     adjacency = None
     if len(targets) == 2:
-        if targets[0] in virtual_horizontal_neighbor_ids(layout, targets[1]):
+        if targets[0] in logical_horizontal_neighbor_ids(layout, targets[1]):
             adjacency = "horizontal"
-        elif targets[0] in virtual_vertical_neighbor_ids(layout, targets[1]):
+        elif targets[0] in logical_vertical_neighbor_ids(layout, targets[1]):
             adjacency = "vertical"
         if adjacency is None:
             raise ValueError(
@@ -299,11 +299,11 @@ def decompose(
             )
     match name:
         case "X" | "Y" | "Z" | "T" | "M" | "Mx" | "My" | "Mresetz" | "Reset":
-            virtual_name = name
+            logical_name = name
             match name:
                 case "M" | "Mresetz" | "Reset":
-                    virtual_name = "Mz"
-            return [(name, [t[0] for t in tetron_targets], (virtual_name, targets))]
+                    logical_name = "Mz"
+            return [(name, [t[0] for t in tetron_targets], (logical_name, targets))]
         case "H":
             tetron_target, tetron_ancilla = tetron_targets[0][0], tetron_targets[0][1]
             return apply_H(tetron_target, tetron_ancilla, targets)
@@ -426,39 +426,39 @@ def decompose(
             raise ValueError(f"Unsupported gate: {name}")
 
 
-def apply_H(target: int, ancilla: int, virtual_targets: List[int]):
+def apply_H(target: int, ancilla: int, logical_targets: List[int]):
     return [
-        ("Mx", [ancilla], ("H", virtual_targets)),
-        ("Mzy", [ancilla, target], ("H", virtual_targets)),
-        ("My", [ancilla], ("H", virtual_targets)),
+        ("Mx", [ancilla], ("H", logical_targets)),
+        ("Mzy", [ancilla, target], ("H", logical_targets)),
+        ("My", [ancilla], ("H", logical_targets)),
     ]
 
 
-def apply_S(target: int, ancilla: int, virtual_targets: List[int]):
+def apply_S(target: int, ancilla: int, logical_targets: List[int]):
     return [
-        ("Mx", [ancilla], ("S", virtual_targets)),
-        ("Mzz", [ancilla, target], ("S", virtual_targets)),
-        ("My", [ancilla], ("S", virtual_targets)),
+        ("Mx", [ancilla], ("S", logical_targets)),
+        ("Mzz", [ancilla, target], ("S", logical_targets)),
+        ("My", [ancilla], ("S", logical_targets)),
     ]
 
 
-def apply_SX(target: int, ancilla: int, virtual_targets: List[int]):
+def apply_SX(target: int, ancilla: int, logical_targets: List[int]):
     return [
-        ("Mx", [ancilla], ("SX", virtual_targets)),
-        ("Mzz", [ancilla, target], ("SX", virtual_targets)),
-        ("Mzy", [ancilla, target], ("SX", virtual_targets)),
-        ("Mx", [ancilla], ("SX", virtual_targets)),
+        ("Mx", [ancilla], ("SX", logical_targets)),
+        ("Mzz", [ancilla, target], ("SX", logical_targets)),
+        ("Mzy", [ancilla, target], ("SX", logical_targets)),
+        ("Mx", [ancilla], ("SX", logical_targets)),
     ]
 
 
 def apply_CX_horizontal(
-    control: int, target: int, ancilla: int, virtual_targets: List[int]
+    control: int, target: int, ancilla: int, logical_targets: List[int]
 ):
     return [
-        ("Mx", [ancilla], ("CX", virtual_targets)),
-        ("Mzz", [ancilla, control], ("CX", virtual_targets)),
-        ("Mxx", [ancilla, target], ("CX", virtual_targets)),
-        ("M", [ancilla], ("CX", virtual_targets)),
+        ("Mx", [ancilla], ("CX", logical_targets)),
+        ("Mzz", [ancilla, control], ("CX", logical_targets)),
+        ("Mxx", [ancilla, target], ("CX", logical_targets)),
+        ("M", [ancilla], ("CX", logical_targets)),
     ]
 
 
@@ -467,23 +467,23 @@ def apply_CX_vertical(
     target: int,
     ancilla: int,
     target_ancilla: int,
-    virtual_targets: List[int],
+    logical_targets: List[int],
 ):
     return (
-        apply_H(target, target_ancilla, virtual_targets[1:])
-        + apply_CZ_vertical(control, target, ancilla, virtual_targets)
-        + apply_H(target, target_ancilla, virtual_targets[1:])
+        apply_H(target, target_ancilla, logical_targets[1:])
+        + apply_CZ_vertical(control, target, ancilla, logical_targets)
+        + apply_H(target, target_ancilla, logical_targets[1:])
     )
 
 
 def apply_CZ_vertical(
-    control: int, target: int, ancilla: int, virtual_targets: List[int]
+    control: int, target: int, ancilla: int, logical_targets: List[int]
 ):
     return [
-        ("M", [ancilla], ("CZ", virtual_targets)),
-        ("Mzy", [control, ancilla], ("CZ", virtual_targets)),
-        ("Mzz", [ancilla, target], ("CZ", virtual_targets)),
-        ("My", [ancilla], ("CZ", virtual_targets)),
+        ("M", [ancilla], ("CZ", logical_targets)),
+        ("Mzy", [control, ancilla], ("CZ", logical_targets)),
+        ("Mzz", [ancilla, target], ("CZ", logical_targets)),
+        ("My", [ancilla], ("CZ", logical_targets)),
     ]
 
 
@@ -492,23 +492,23 @@ def apply_CZ_horizontal(
     target: int,
     ancilla: int,
     target_ancilla: int,
-    virtual_targets: List[int],
+    logical_targets: List[int],
 ):
     return (
-        apply_H(target, target_ancilla, virtual_targets[1:])
-        + apply_CX_horizontal(control, target, ancilla, virtual_targets)
-        + apply_H(target, target_ancilla, virtual_targets[1:])
+        apply_H(target, target_ancilla, logical_targets[1:])
+        + apply_CX_horizontal(control, target, ancilla, logical_targets)
+        + apply_H(target, target_ancilla, logical_targets[1:])
     )
 
 
 def apply_CY_vertical(
-    control: int, target: int, ancilla: int, virtual_targets: List[int]
+    control: int, target: int, ancilla: int, logical_targets: List[int]
 ):
     return [
-        ("M", [ancilla], ("CY", virtual_targets)),
-        ("Mzy", [control, ancilla], ("CY", virtual_targets)),
-        ("Mzy", [ancilla, target], ("CY", virtual_targets)),
-        ("My", [ancilla], ("CY", virtual_targets)),
+        ("M", [ancilla], ("CY", logical_targets)),
+        ("Mzy", [control, ancilla], ("CY", logical_targets)),
+        ("Mzy", [ancilla, target], ("CY", logical_targets)),
+        ("My", [ancilla], ("CY", logical_targets)),
     ]
 
 
@@ -517,30 +517,30 @@ def apply_CY_horizontal(
     target: int,
     ancilla: int,
     target_ancilla: int,
-    virtual_targets: List[int],
+    logical_targets: List[int],
 ):
     return (
-        apply_S(target, target_ancilla, virtual_targets[1:])
-        + apply_CX_horizontal(control, target, ancilla, virtual_targets)
-        + apply_S(target, target_ancilla, virtual_targets[1:])
+        apply_S(target, target_ancilla, logical_targets[1:])
+        + apply_CX_horizontal(control, target, ancilla, logical_targets)
+        + apply_S(target, target_ancilla, logical_targets[1:])
     )
 
 
-def apply_SWAP_vertical(t1: int, t2: int, ancilla: int, virtual_targets: List[int]):
+def apply_SWAP_vertical(t1: int, t2: int, ancilla: int, logical_targets: List[int]):
     return (
-        apply_CY_vertical(t1, t2, ancilla, virtual_targets)
-        + apply_CY_vertical(t2, t1, ancilla, virtual_targets)
-        + apply_CY_vertical(t1, t2, ancilla, virtual_targets)
+        apply_CY_vertical(t1, t2, ancilla, logical_targets)
+        + apply_CY_vertical(t2, t1, ancilla, logical_targets)
+        + apply_CY_vertical(t1, t2, ancilla, logical_targets)
     )
 
 
 def apply_SWAP_horizontal(
-    t1: int, t2: int, ancilla1: int, ancilla2: int, virtual_targets: List[int]
+    t1: int, t2: int, ancilla1: int, ancilla2: int, logical_targets: List[int]
 ):
     return (
-        apply_CX_horizontal(t1, t2, ancilla1, virtual_targets)
-        + apply_CX_horizontal(t2, t1, ancilla2, virtual_targets)
-        + apply_CX_horizontal(t1, t2, ancilla1, virtual_targets)
+        apply_CX_horizontal(t1, t2, ancilla1, logical_targets)
+        + apply_CX_horizontal(t2, t1, ancilla2, logical_targets)
+        + apply_CX_horizontal(t1, t2, ancilla1, logical_targets)
     )
 
 
