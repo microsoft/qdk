@@ -44,7 +44,8 @@ async function saveCircuitSvg(
   message: CircuitSvgSaveMessage,
   sourceUri: vscode.Uri | undefined,
 ): Promise<void> {
-  // Without a workspace folder, start in the circuit's source folder rather than the file system
+  // Start in the workspace folder, or next to the circuit's source file. With neither, let VS Code
+  // pick its default save folder, since a file name on its own opens the dialog at the file system
   // root.
   const source = sourceUri ?? vscode.window.activeTextEditor?.document.uri;
   const folder =
@@ -53,7 +54,7 @@ async function saveCircuitSvg(
   const target = await vscode.window.showSaveDialog({
     defaultUri: folder
       ? vscode.Uri.joinPath(folder, message.suggestedName)
-      : vscode.Uri.file(message.suggestedName),
+      : undefined,
     filters: { "SVG image": ["svg"] },
     title: "Export circuit as SVG",
   });
