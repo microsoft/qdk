@@ -1,23 +1,24 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! Calls whose memory runs out fail with the error their contract names,
+//! Calls whose allocation fails fail with the error their contract names,
 //! never by aborting: each allocation of the call is denied in turn. A
 //! sample of [`sample_by_conditionals`] fails with [`TooManyValues`];
 //! every call of the reference gives its unfailed answer or fails for
 //! memory ([`ReferenceError::OutOfMemory`], or `TooManyValues` for a
-//! sample's values), the reference's memory promise; and
+//! sample whose shared sampler's allocation failed), the reference's
+//! memory promise, and the calls it says allocate nothing make none; and
 //! [`MpsShape::qubit_chain`] fails with [`MpsShapeError::OutOfMemory`].
 //!
 //! It exists so that the fallible reservations are checked where they
 //! fail. No input makes a small allocation fail, so without it a
 //! reservation made infallible again (a `push` with no `try_reserve`
 //! before it, a `vec!`, a `clone`) would pass every other test, and a
-//! call that outgrows memory would abort the process instead of failing.
+//! call whose allocation fails would abort the process instead of failing.
 //!
 //! The case that needs it: a caller asking an engine for more shots, or a
-//! larger state, than memory holds gets an error it can handle (fewer
-//! shots, another engine), not an aborted program.
+//! larger state, than the allocator can give gets an error it can handle
+//! (fewer shots, another engine), not an aborted program.
 //!
 //! The rest of the file: [`DenyingAllocator`], the system's allocator
 //! that counts or denies the allocations of the thread that asks it to,
@@ -87,28 +88,32 @@ fn fair_sample() -> Result<Vec<bool>, TooManyValues> {
 /// Every call of the reference, whichever of its allocations fails, gives
 /// the unfailed call's answer and state, or fails for memory: with
 /// [`ReferenceError::OutOfMemory`] naming the bytes of the allocation
-/// denied, or, for a sample's values, with
-/// [`ReferenceError::TooManyValues`]. Either failure is no refusal. It
-/// never aborts the process.
+/// denied, or, for a sample whose shared sampler's allocation failed, with
+/// [`ReferenceError::TooManyValues`]. Either failure is no refusal, and
+/// no other call fails with `TooManyValues`. A failed allocation never
+/// aborts the process. The calls that the reference's doc says allocate
+/// nothing make no allocation.
 ///
 /// The rows, [`reference_calls`], are each public call of the engine,
-/// each way it allocates included: a two-site gate besides a one-site
+/// each way it allocates included, with the allocations the doc lists
+/// ([`Allocations`]): a two-site gate besides a one-site
 /// one; a condition and a sample of 17 sites, more than the repeated-site
 /// check compares pairwise, with zero shots (the check's set alone), two
 /// shots, and site 0 named twice (whose refusal the pairwise fallback
 /// finds too). The states are |0000⟩ + |1111⟩ (normalized), whose every
 /// cut has rank 2, so that `shape` sweeps, and |0…0⟩ of 18 sites; each
-/// call runs on its own copy, made before any allocation is counted. A
-/// call that makes no allocation has nothing denied; its row keeps it
-/// allocation-free, since an allocation added to it is then denied.
+/// call runs on its own copy, made before any allocation is counted.
 #[test]
 fn a_reference_call_denied_any_allocation_answers_as_unfailed_or_fails_for_memory() {
     let engine = ExactReference::new();
     let inputs = CallInputs::new();
     let calls = reference_calls(&engine, &inputs);
-    for &(call, input, ref run) in &calls {
+    for &(call, input, allocates, ref run) in &calls {
         let mut state = input.clone();
         let (answer, allocations) = counting_allocations(|| run(&mut state));
+        if allocates == Allocations::Nothing {
+            assert_eq!(allocations, 0, "{call} allocates nothing");
+        }
         let unfailed = (answer, state);
         for denied in 0..allocations {
             let mut state = input.clone();
@@ -121,7 +126,9 @@ fn a_reference_call_denied_any_allocation_answers_as_unfailed_or_fails_for_memor
                     assert_eq!(named, bytes, "{context}: the bytes named");
                     assert_eq!(error.refusal(), None, "{context}: {error}");
                 }
-                Err(error @ ReferenceError::TooManyValues(_)) => {
+                Err(error @ ReferenceError::TooManyValues(_))
+                    if allocates == Allocations::Samples =>
+                {
                     assert_eq!(error.refusal(), None, "{context}: {error}");
                 }
                 answer => assert!((answer, state) == unfailed, "{context}"),
@@ -218,36 +225,34 @@ impl CallInputs {
     }
 }
 
-/// Each public call of the reference, named, with the state it runs on.
-fn reference_calls<'a>(
-    engine: &'a ExactReference,
-    inputs: &'a CallInputs,
-) -> Vec<(&'static str, &'a ReferenceState, Call<'a>)> {
+/// Each public call of the reference, named, with the state it runs on
+/// and the allocations `ReferenceError::OutOfMemory`'s doc says it makes.
+fn reference_calls<'a>(engine: &'a ExactReference, inputs: &'a CallInputs) -> Vec<Row<'a>> {
     let CallInputs {
         cat,
-        wide,
         capacity,
         observable,
         x_gate,
         cx_gate,
-        all_zero,
-        distinct,
-        repeated,
+        ..
     } = inputs;
-    vec![
+    let mut calls: Vec<Row<'a>> = vec![
         (
             "prepare",
             cat,
+            Allocations::Reserves,
             Box::new(|_| engine.prepare(capacity).map(Answer::State)),
         ),
         (
             "apply, one site",
             cat,
+            Allocations::Nothing,
             Box::new(|state| engine.apply(state, &[0], x_gate).map(|()| Answer::Nothing)),
         ),
         (
             "apply, two sites",
             cat,
+            Allocations::Nothing,
             Box::new(|state| {
                 engine
                     .apply(state, &[2, 1], cx_gate)
@@ -257,11 +262,13 @@ fn reference_calls<'a>(
         (
             "probability_of_one",
             cat,
+            Allocations::Nothing,
             Box::new(|state| engine.probability_of_one(state, 1).map(Answer::Number)),
         ),
         (
             "conditional_probability_of_one",
             cat,
+            Allocations::Nothing,
             Box::new(|state| {
                 engine
                     .conditional_probability_of_one(state, 3, &[(0, true), (1, true)])
@@ -269,8 +276,55 @@ fn reference_calls<'a>(
             }),
         ),
         (
+            "project",
+            cat,
+            Allocations::Nothing,
+            Box::new(|state| engine.project(state, 2, true).map(Answer::Number)),
+        ),
+        (
+            "fork",
+            cat,
+            Allocations::Reserves,
+            Box::new(|state| engine.fork(state).map(Answer::State)),
+        ),
+        (
+            "expectation",
+            cat,
+            Allocations::Nothing,
+            Box::new(|state| engine.expectation(state, observable).map(Answer::Complex)),
+        ),
+        (
+            "shape",
+            cat,
+            Allocations::Reserves,
+            Box::new(|state| engine.shape(state).map(Answer::Shape)),
+        ),
+        (
+            "retained_weight",
+            cat,
+            Allocations::Nothing,
+            Box::new(|state| engine.retained_weight(state).map(Answer::Number)),
+        ),
+    ];
+    calls.extend(long_list_calls(engine, inputs));
+    calls
+}
+
+/// The calls given a list of sites longer than the repeated-site check
+/// compares pairwise, on the state of 18 sites.
+fn long_list_calls<'a>(engine: &'a ExactReference, inputs: &'a CallInputs) -> Vec<Row<'a>> {
+    let CallInputs {
+        wide,
+        all_zero,
+        distinct,
+        repeated,
+        ..
+    } = inputs;
+    vec![
+        (
             "conditional_probability_of_one, 17 conditions",
             wide,
+            Allocations::Reserves,
             Box::new(|state| {
                 engine
                     .conditional_probability_of_one(state, 17, all_zero)
@@ -278,46 +332,42 @@ fn reference_calls<'a>(
             }),
         ),
         (
-            "project",
-            cat,
-            Box::new(|state| engine.project(state, 2, true).map(Answer::Number)),
-        ),
-        (
-            "fork",
-            cat,
-            Box::new(|state| engine.fork(state).map(Answer::State)),
-        ),
-        (
-            "expectation",
-            cat,
-            Box::new(|state| engine.expectation(state, observable).map(Answer::Complex)),
-        ),
-        (
-            "shape",
-            cat,
-            Box::new(|state| engine.shape(state).map(Answer::Shape)),
-        ),
-        (
-            "retained_weight",
-            cat,
-            Box::new(|state| engine.retained_weight(state).map(Answer::Number)),
-        ),
-        (
             "sample, 17 sites, zero shots",
             wide,
+            Allocations::Samples,
             Box::new(|state| engine.sample(state, distinct, 0, 7).map(Answer::Values)),
         ),
         (
             "sample, 17 sites, two shots",
             wide,
+            Allocations::Samples,
             Box::new(|state| engine.sample(state, distinct, 2, 7).map(Answer::Values)),
         ),
         (
             "sample, site 0 twice",
             wide,
+            Allocations::Samples,
             Box::new(|state| engine.sample(state, repeated, 2, 7).map(Answer::Values)),
         ),
     ]
+}
+
+/// A row of the table: the call's name, its state, its allocations and
+/// the call.
+type Row<'a> = (&'static str, &'a ReferenceState, Allocations, Call<'a>);
+
+/// The allocations of a reference call, as `ReferenceError::OutOfMemory`'s
+/// doc lists them.
+#[derive(Clone, Copy, PartialEq)]
+enum Allocations {
+    /// None at all.
+    Nothing,
+    /// Reservations whose failure fails the call with `OutOfMemory`, or
+    /// that give way to a path that allocates nothing.
+    Reserves,
+    /// As `Reserves`, and the shared sampler's, whose failure fails the
+    /// call with `TooManyValues`.
+    Samples,
 }
 
 /// A call of the reference on its own copy of a state, its answer

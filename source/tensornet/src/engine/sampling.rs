@@ -172,7 +172,7 @@ impl PrefixTree {
     /// reserving the node's slot. When it failed, the growth fails with
     /// `too_many` before `ask` is called, so no probability is computed
     /// that the tree could not keep, and the tree stays as it was: a sample
-    /// that outgrows memory fails rather than aborts.
+    /// whose node the allocator cannot give fails rather than aborts.
     fn add<E: From<TooManyValues>>(
         &mut self,
         position: Position,

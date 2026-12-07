@@ -10,15 +10,16 @@
 //! with [`Refusal::RepeatedSite`](crate::Refusal::RepeatedSite), and the
 //! factors of a [`PauliTerm`](crate::PauliTerm), which it refuses with
 //! [`PauliSumError::RepeatedSite`](crate::PauliSumError::RepeatedSite).
-//! Both report the same site. It takes time linear in the list's length:
-//! a sample's draw checks a shot's earlier outcomes once per new prefix,
-//! and those lists grow with the chain. Short lists, every gate's among
-//! them, are checked without allocating: an engine checks every gate it
-//! applies, so the check avoids an allocation per gate. A longer list
-//! whose set the memory cannot hold is checked as a short one, in
-//! quadratic time, so that the check never aborts the process: where the
-//! memory runs out, the checked call fails as its contract says (a
-//! sample with its engine's error for too many values), or succeeds.
+//! Both report the same site. It takes time linear in the list's length
+//! while the memory holds a set of its sites: a sample's draw checks a
+//! shot's earlier outcomes once per new prefix, and those lists grow with
+//! the chain. Short lists, every gate's among them, are checked without
+//! allocating: an engine checks every gate it applies, so the check avoids
+//! an allocation per gate. A longer list whose set the allocator cannot
+//! give is checked as a short one, in quadratic time, so that the check
+//! never aborts the process: when its allocation fails, the checked call
+//! fails as its contract says (a sample with its engine's error for too
+//! many values), or succeeds.
 
 use rustc_hash::FxHashSet;
 
@@ -31,7 +32,7 @@ const LONGEST_LIST_COMPARED_PAIRWISE: usize = 16;
 /// The first of `sites` equal to an earlier one, in the order given, or
 /// `None` when they are distinct. Above
 /// [`LONGEST_LIST_COMPARED_PAIRWISE`] sites it collects them in a set,
-/// reserved first; where the memory cannot hold the set, it compares each
+/// reserved first; where the allocator cannot give the set, it compares each
 /// pair, which allocates nothing and finds the same site. The pairwise
 /// path reads `sites` again for each site, hence `Clone`: the callers
 /// pass an iterator over their own lists, since a copy would be the

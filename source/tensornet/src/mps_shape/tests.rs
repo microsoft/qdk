@@ -200,7 +200,7 @@ fn a_qubit_chain_has_two_levels_at_every_site() {
 
 /// No qubit, or a χ of 0, is refused as `MpsShape::new` refuses it, at
 /// any length: a χ of 0 on `usize::MAX` sites is refused at site 0, not
-/// by a list of sites the memory cannot hold. A chain whose extents pass,
+/// by a list of sites the allocator cannot give. A chain whose extents pass,
 /// χ = 1 on `usize::MAX` sites, is refused for that list: out of memory,
 /// naming its sites.
 #[test]

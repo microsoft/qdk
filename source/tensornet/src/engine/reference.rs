@@ -27,7 +27,7 @@
 //! [`shape`](MpsEngine::shape) reports a state whose exact chain outgrows
 //! its capacity; the caller checks.
 //!
-//! Its calls never abort the process when memory runs out: each fails
+//! Its calls never abort the process when an allocation fails: each fails
 //! instead, as [`ReferenceError::OutOfMemory`] states.
 //!
 //! Its arithmetic is its own, with no library beneath it. Its rules:
@@ -207,7 +207,7 @@ impl ReferenceState {
     /// needs at that cut. It counts the matrix's [`singular_values`] above
     /// `ZERO`: the numerical rank at that absolute tolerance, which suits a
     /// state whose norm is 1 up to the drift `apply` allows. Fails with
-    /// [`ReferenceError::OutOfMemory`] when the memory cannot hold the
+    /// [`ReferenceError::OutOfMemory`] when the allocator cannot give the
     /// matrix or the steps of its singular values.
     fn schmidt_rank(&self, cut: usize) -> Result<usize, ReferenceError> {
         const ZERO: f64 = 1e-10;
@@ -224,7 +224,7 @@ impl ReferenceState {
     /// more singular values than such vectors, so [`singular_values`]
     /// triangularizes the fewest. Its 2ⁿ entries are as many as the
     /// state's amplitudes, so it fails with [`ReferenceError::OutOfMemory`]
-    /// when the memory cannot hold them.
+    /// when the allocator cannot give them.
     fn cut_vectors(&self, cut: usize) -> Result<Vec<Vec<Complex64>>, ReferenceError> {
         let low = cut + 1;
         let (rows, cols) = (1usize << low, 1usize << (self.sites - low));
@@ -268,23 +268,27 @@ pub enum ReferenceError {
     ///
     /// The reference's memory promise: every call of its [`MpsEngine`]
     /// implementation reserves each vector it makes fallibly. When an
-    /// allocation fails, the call fails with this error, or with
-    /// [`TooManyValues`](Self::TooManyValues) for the values of a
-    /// [`sample`](MpsEngine::sample), or gives its unfailed answer by a
-    /// path that allocates nothing. It never aborts the process. The calls
-    /// that allocate are:
+    /// allocation fails, the call fails with this error, or gives its
+    /// unfailed answer by a path that allocates nothing; a
+    /// [`sample`](MpsEngine::sample) fails with
+    /// [`TooManyValues`](Self::TooManyValues) instead when the failed
+    /// allocation is the shared sampler's
+    /// ([`sample_by_conditionals`](crate::sampling::sample_by_conditionals)).
+    /// A failed allocation never aborts the process. The calls that
+    /// allocate are:
     /// - [`prepare`](MpsEngine::prepare) and [`fork`](MpsEngine::fork):
     ///   the amplitudes;
     /// - [`shape`](MpsEngine::shape): the state's matrix at each cut, the
     ///   steps of its singular values, and the chain;
-    /// - `sample`: its values;
+    /// - `sample`: the shared sampler's values, a shot's earlier outcomes,
+    ///   and its tree of the prefixes drawn;
     /// - `sample` and `conditional_probability_of_one`, given a long list
     ///   of sites: the set that checks it for repeated sites, which, when
     ///   denied, gives way to comparing pairs.
     ///
     /// The others allocate nothing. The promise covers the engine's calls
     /// alone: [`ReferenceState`]'s `Clone`, like any `Vec`'s, aborts when
-    /// memory runs out, and `fork` is its fallible copy.
+    /// its allocation fails, and `fork` is its fallible copy.
     #[error("the memory could not hold a reservation of {bytes} bytes")]
     OutOfMemory {
         /// The size of the reservation that failed.
@@ -311,7 +315,7 @@ impl MpsEngine for ExactReference {
     /// Beyond the contract's refusals, fails with
     /// [`ReferenceError::ChainTooLong`] past
     /// [`ExactReference::MAX_SITES`] sites, and with
-    /// [`ReferenceError::OutOfMemory`] when the memory cannot hold the
+    /// [`ReferenceError::OutOfMemory`] when the allocator cannot give the
     /// 2ⁿ amplitudes.
     fn prepare(&self, capacity: &MpsShape) -> Result<ReferenceState, ReferenceError> {
         checks::prepare(capacity)?;
@@ -474,8 +478,8 @@ impl MpsEngine for ExactReference {
         Ok(p)
     }
 
-    /// Fails with [`ReferenceError::OutOfMemory`] when the memory cannot
-    /// hold the copy's amplitudes.
+    /// Fails with [`ReferenceError::OutOfMemory`] when the allocator cannot
+    /// give the copy's amplitudes.
     fn fork(&self, state: &ReferenceState) -> Result<ReferenceState, ReferenceError> {
         let mut re = reserved(state.re.len())?;
         re.extend_from_slice(&state.re);
@@ -542,8 +546,8 @@ impl MpsEngine for ExactReference {
     }
 
     /// Counts each cut's Schmidt rank on the state's matrix at that cut.
-    /// Fails with [`ReferenceError::OutOfMemory`] when the memory cannot
-    /// hold such a matrix, the steps of its singular values, or the chain.
+    /// Fails with [`ReferenceError::OutOfMemory`] when the allocator cannot
+    /// give such a matrix, the steps of its singular values, or the chain.
     fn shape(&self, state: &ReferenceState) -> Result<MpsShape, ReferenceError> {
         let n = state.sites;
         let mut bonds = reserved(n.saturating_sub(1))?;
@@ -574,7 +578,7 @@ impl MpsEngine for ExactReference {
 
 /// An empty vector with room for exactly `len` items, or
 /// [`ReferenceError::OutOfMemory`], naming the bytes asked for, when the
-/// memory cannot hold them. It exists so that the reference's calls fail
+/// allocator cannot give them. It exists so that the reference's calls fail
 /// as their contract says where a `vec!`, a `clone` or a `collect` would
 /// abort the process: every vector whose length grows with the state is
 /// reserved through it, and so are the chain's lists in

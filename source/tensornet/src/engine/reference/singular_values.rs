@@ -73,7 +73,7 @@ use num_complex::Complex64;
 /// Every vector it makes is reserved fallibly: the matrices of its steps,
 /// the rows' and columns' norms, and a reflection's vector, made once for
 /// all the steps of a triangularization. It fails with
-/// [`ReferenceError::OutOfMemory`] when the memory cannot hold one, so
+/// [`ReferenceError::OutOfMemory`] when the allocator cannot give one, so
 /// that the reference's `shape` fails as its contract says.
 pub(super) fn singular_values(rows: Vec<Vec<Complex64>>) -> Result<Vec<f64>, ReferenceError> {
     let mut columns = triangularized_columns(triangularized_columns(rows)?)?;
@@ -121,7 +121,7 @@ const MAX_SWEEPS: usize = 64;
 /// would cost a pass of every reflection. A cut of a state with few
 /// nonzero amplitudes, such as a product state, is mostly such rows.
 ///
-/// Fails with [`ReferenceError::OutOfMemory`] when the memory cannot hold
+/// Fails with [`ReferenceError::OutOfMemory`] when the allocator cannot give
 /// the norms, the reflection's vector or L.
 fn triangularized_columns(
     mut rows: Vec<Vec<Complex64>>,
@@ -174,7 +174,7 @@ struct TailNorms {
 
 impl TailNorms {
     /// The rows' squared norms; fails with [`ReferenceError::OutOfMemory`]
-    /// when the memory cannot hold them.
+    /// when the allocator cannot give them.
     fn of(rows: &[Vec<Complex64>]) -> Result<Self, ReferenceError> {
         let mut current = reserved(rows.len())?;
         current.extend(rows.iter().map(|row| squared_norm(row)));

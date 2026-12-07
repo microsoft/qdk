@@ -116,7 +116,7 @@ impl MpsShape {
     /// sites or more; or a bond so large that a site's element count
     /// overflows (a chain of more than 63 sites with an unbounded
     /// `max_bond_dimension`, on a 64-bit machine). Then
-    /// [`MpsShapeError::OutOfMemory`] when the memory cannot hold the
+    /// [`MpsShapeError::OutOfMemory`] when the allocator cannot give the
     /// shape: the list of sites, or a site's extents. Every vector it
     /// makes is reserved fallibly, and [`MpsShape::new`], which takes the
     /// list, allocates nothing.
