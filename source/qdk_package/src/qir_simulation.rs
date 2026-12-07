@@ -75,6 +75,10 @@ pub enum QirInstructionId {
     /// New native measurements appended to the end to avoid shifting existing instruction IDs.
     MX,
     MY,
+    MXX,
+    MYY,
+    MZZ,
+    MZY,
 }
 
 #[derive(Debug)]
@@ -800,7 +804,10 @@ or one argument of type 'list[tuple[str, float]]', but found {py_args:?}"
     }
 
     pub fn is_noiseless(&self) -> PyResult<bool> {
-        Ok(self.pauli_noise.is_empty())
+        Ok(self
+            .pauli_noise
+            .values()
+            .all(|probability| *probability == 0.0))
     }
 }
 

@@ -9,6 +9,9 @@ on:
   merge_group:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Cancel in-progress run when a pull request is updated
 # Code taken from:
 # https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#example-using-a-fallback-value
@@ -270,6 +273,7 @@ jobs:
 
   status-check:
     name: Status Check
+    permissions: {}
     needs:
       [
         vendor-sync,

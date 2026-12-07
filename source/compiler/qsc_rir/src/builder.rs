@@ -57,10 +57,10 @@ pub fn s_decl() -> Callable {
 }
 
 #[must_use]
-pub fn sadj_decl() -> Callable {
+pub fn cx_decl() -> Callable {
     Callable {
-        name: "__quantum__qis__s__adj".to_string(),
-        input_type: vec![Ty::Prim(Prim::Qubit)],
+        name: "__quantum__qis__cx__body".to_string(),
+        input_type: vec![Ty::Prim(Prim::Qubit), Ty::Prim(Prim::Qubit)],
         input_vars: Vec::new(),
         output_type: None,
         body: None,
@@ -69,9 +69,9 @@ pub fn sadj_decl() -> Callable {
 }
 
 #[must_use]
-pub fn cx_decl() -> Callable {
+pub fn cy_decl() -> Callable {
     Callable {
-        name: "__quantum__qis__cx__body".to_string(),
+        name: "__quantum__qis__cy__body".to_string(),
         input_type: vec![Ty::Prim(Prim::Qubit), Ty::Prim(Prim::Qubit)],
         input_vars: Vec::new(),
         output_type: None,
