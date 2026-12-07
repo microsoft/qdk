@@ -376,7 +376,10 @@ extends:
                   ${{ if target.envVars }}:
                     ${{ each envVar in target.envVars }}:
                       ${{ envVar.key }}: ${{ envVar.value }}
-                timeoutInMinutes: 90
+                ${{ if eq(target.os, 'windows') }}:
+                  timeoutInMinutes: 120
+                ${{ else }}:
+                  timeoutInMinutes: 90
                 templateContext:
                   # For Linux targets, build in a container image to support the targeted `manylinux` wheels
                   ${{ if eq(target.os, 'linux') }}:
