@@ -19,7 +19,7 @@ import {
 import { getRandomGuid } from "../utils";
 import { sendMessageToPanel } from "../webviewPanel";
 import { getTokenForWorkspace } from "./auth";
-import { formatSafeError, summarizeWorkspaces } from "./logRedaction";
+import { formatSafeError, summarizeWorkspace } from "./logRedaction";
 import { QuantumUris, StorageUris } from "./networkRequests";
 import {
   getPreferredTargetProfile,
@@ -67,7 +67,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
   const savedWorkspaces = await context.secrets.get(workspacesSecret);
   if (savedWorkspaces) {
     const workspaces: WorkspaceConnection[] = JSON.parse(savedWorkspaces);
-    log.debug("Loading workspaces: ", summarizeWorkspaces(workspaces));
+    log.debug("Loading workspaces: ", workspaces.map(summarizeWorkspace));
     for (const workspace of workspaces) {
       workspaceTreeProvider.updateWorkspace(workspace);
       // Start refreshing each workspace until pending jobs are complete
@@ -253,7 +253,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
         jobs: [],
       });
     }
-    log.debug("Saving workspaces: ", summarizeWorkspaces(savedWorkspaces));
+    log.debug("Saving workspaces: ", savedWorkspaces.map(summarizeWorkspace));
     await context.secrets.store(
       workspacesSecret,
       JSON.stringify(savedWorkspaces),

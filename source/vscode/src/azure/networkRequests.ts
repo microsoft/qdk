@@ -4,13 +4,7 @@
 import { log } from "qsharp-lang";
 import { EventType, getUserAgent, sendTelemetryEvent } from "../telemetry";
 import * as vscode from "vscode";
-import {
-  formatSafeError,
-  redactHeaders,
-  redactUriQuery,
-  summarizeResponse,
-  summarizeResponseBody,
-} from "./logRedaction";
+import { formatSafeError, redactHeaders, redactUriQuery } from "./logRedaction";
 
 export async function azureRequest(
   uri: string,
@@ -46,7 +40,10 @@ export async function azureRequest(
     });
 
     if (!response.ok) {
-      log.error("Azure request failed", summarizeResponse(response));
+      log.error("Azure request failed", {
+        status: response.status,
+        url: redactUriQuery(response.url),
+      });
       if (associationId) {
         sendTelemetryEvent(
           EventType.AzureRequestFailed,
@@ -64,9 +61,7 @@ export async function azureRequest(
 
     if (expectResponse) {
       const result = await response.json();
-      if (log.getLogLevel() >= 5) {
-        log.trace("Response summary: ", summarizeResponseBody(result));
-      }
+      log.trace("Got response payload");
 
       return result;
     } else {
@@ -122,7 +117,10 @@ export async function storageRequest(
     log.debug(`Fetching ${redactUriQuery(uri)} with method ${method}`);
     const response = await fetch(uri, { method, headers, body });
     if (!response.ok) {
-      log.error("Storage request failed", summarizeResponse(response));
+      log.error("Storage request failed", {
+        status: response.status,
+        url: redactUriQuery(response.url),
+      });
       if (associationId) {
         sendTelemetryEvent(
           EventType.StorageRequestFailed,

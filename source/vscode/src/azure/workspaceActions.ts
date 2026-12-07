@@ -27,7 +27,6 @@ import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
 import {
   formatSafeError,
   redactUriQuery,
-  summarizeJobs,
   summarizeWorkspace,
 } from "./logRedaction";
 
@@ -558,12 +557,6 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
       associationId,
     );
     log.debug(`Query returned ${jobs.value.length} jobs`);
-
-    if (log.getLogLevel() >= 5) {
-      log.trace(
-        `Got jobs: ${JSON.stringify(summarizeJobs(jobs.value), null, 2)}`,
-      );
-    }
 
     if (jobs.value.length === 0) {
       sendTelemetryEvent(
