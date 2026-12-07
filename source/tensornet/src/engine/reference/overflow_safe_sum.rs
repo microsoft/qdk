@@ -15,8 +15,8 @@
 //! the reference's, so the reference must give the finite answer wherever
 //! one exists, and keep the small terms a plain sum keeps.
 //!
-//! The method is the safe scaling of Blue's algorithm, as LAPACK 3.10's
-//! `la_xnrm2` and `la_xlassq` use it (E. Anderson, "Algorithm 978: Safe
+//! The method is the safe scaling of Blue's algorithm, as Reference-LAPACK
+//! 3.10's DNRM2 and DLASSQ use it (E. Anderson, "Algorithm 978: Safe
 //! Scaling in the Level 1 BLAS", ACM TOMS 43(3), 2017): the terms are
 //! added in two sums by magnitude, the large ones scaled down by an exact
 //! power of two, and the two sums are joined once, at the end. A norm
@@ -57,10 +57,14 @@ const TERM_COUNT_BITS: i32 = usize::BITS.cast_signed();
 const LARGE_TERM: f64 = power_of_two(f64::MAX_EXP - 1 - TERM_COUNT_BITS);
 
 /// The exact power of two a large term is multiplied by: 2⁻⁶⁴ on a 64-bit
-/// target. A scaled term is below 2^(`f64::MAX_EXP` − [`TERM_COUNT_BITS`]),
-/// as a term is below 2^`f64::MAX_EXP`. A slice holds at most `isize::MAX`
-/// bytes, so fewer than 2^(`TERM_COUNT_BITS` − 1) terms of 2 bytes or more.
-/// So the large sum stays below 2¹⁰²³, with room for its rounding.
+/// target. A scaled term is at most about
+/// 2^(`f64::MAX_EXP` − [`TERM_COUNT_BITS`]), as a term is at most
+/// [`f64::MAX`], up to the rounding of a factor past 1 (see
+/// [`add_product`](OverflowSafeSum::add_product)): MAX · 2⁻⁶⁴ · (1 + 2⁻⁵²)
+/// rounds to 2⁹⁶⁰ exactly. A slice holds at most `isize::MAX` bytes, so
+/// fewer than 2^(`TERM_COUNT_BITS` − 1) terms of 2 bytes or more. So the
+/// large sum stays at most about 2¹⁰²³, half of [`f64::MAX`], with room for
+/// its rounding.
 const SCALE: f64 = power_of_two(-TERM_COUNT_BITS);
 
 impl OverflowSafeSum {

@@ -205,7 +205,7 @@ impl ReferenceState {
 
     /// The rank of the state as a matrix with sites 0..=cut as rows and
     /// the rest as columns, or 1 when it is 0: the bond an exact chain
-    /// needs at that cut. It counts the matrix's [`singular_values`] above
+    /// needs at that cut. It counts the matrix's [`singular_values()`] above
     /// `ZERO`: the numerical rank at that absolute tolerance, which suits a
     /// state whose norm is 1 up to the drift `apply` allows. Fails with
     /// [`ReferenceError::OutOfMemory`] when the allocator cannot give the
@@ -222,7 +222,7 @@ impl ReferenceState {
     /// The state as a matrix with sites 0..=cut as rows and the rest as
     /// columns, given as the vectors of its smaller side: its rows when it
     /// has no more rows than columns, else its columns. The matrix has no
-    /// more singular values than such vectors, so [`singular_values`]
+    /// more singular values than such vectors, so [`singular_values()`]
     /// triangularizes the fewest. Its 2ⁿ entries are as many as the
     /// state's amplitudes, so it fails with [`ReferenceError::OutOfMemory`]
     /// when the allocator cannot give them.

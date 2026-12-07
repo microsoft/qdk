@@ -346,8 +346,10 @@ fn tilted() -> ReferenceState {
 ///   and the imaginary parts summed apart too;
 /// - an identity of 1 and terms ±1.5·2⁹⁵⁹, large on a 64-bit target: 1,
 ///   where a plain sum, 1 + 1.5·2⁹⁵⁹ − 1.5·2⁹⁵⁹, loses the 1;
-/// - MAX, MAX, and an identity of MAX and MAX: past MAX, so infinite, the
-///   one overflow left.
+/// - an identity of 2⁹⁵⁰ and a term 2⁹⁷⁰, large on a 64-bit target:
+///   2⁹⁷⁰ + 2⁹⁵⁰ exactly, the small sum kept when the two sums are joined;
+/// - MAX, MAX: past MAX, so infinite;
+/// - an identity of MAX and a term MAX: past MAX, so infinite too.
 #[test]
 fn an_expectation_with_large_terms_keeps_its_small_ones_and_overflows_only_when_its_value_does() {
     const MAX: f64 = f64::MAX;
@@ -399,6 +401,13 @@ fn an_expectation_with_large_terms_keeps_its_small_ones_and_overflows_only_when_
             c(1.0, 0.0),
             vec![z0(just_large), z0(-just_large)],
             c(1.0, 0.0),
+        ));
+        let (small, large) = (2f64.powi(950), 2f64.powi(970));
+        rows.push((
+            "large beside small, joined",
+            c(small, 0.0),
+            vec![z0(large)],
+            c(large + small, 0.0),
         ));
     }
     for (scenario, identity, terms, expected) in rows {
