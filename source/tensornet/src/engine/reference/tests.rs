@@ -425,8 +425,8 @@ fn an_expectation_with_large_terms_keeps_its_small_ones_and_overflows_only_when_
 ///   10⁻³⁰⁰, which a sum scaled to its largest coefficient loses;
 /// - on |0⟩, 0.1 + 0.2·Z₀ + 0.3·Z₀: (0.1 + 0.2) + 0.3, which is not
 ///   0.1 + (0.2 + 0.3);
-/// - on |0⟩, 1 ± 1.5·2⁹⁵⁸·Z₀, below large: 0, the 1 lost as the plain
-///   sum loses it;
+/// - on |0⟩, 1 ± 2⁹⁵⁹·Z₀, at the bound of large but not above it: 0, the
+///   1 lost as the plain sum loses it;
 /// - on the tilted site, 1 ± 2¹⁰⁰⁰·X₀: each term about 2⁹³³, not large
 ///   though its coefficient is: 0, the plain sum again;
 /// - an identity of −0 and no term: −0, its sign kept.
@@ -460,14 +460,14 @@ fn an_expectation_without_a_large_term_is_its_plain_sum() {
         ),
     ];
     if cfg!(target_pointer_width = "64") {
-        let below_large = 1.5 * 2f64.powi(958);
+        let at_large = 2f64.powi(959);
         let large_coefficient = 2f64.powi(1000);
         rows.extend([
             (
-                "just below large",
+                "at the bound of large",
                 &zero,
                 one,
-                vec![z0(below_large), z0(-below_large)],
+                vec![z0(at_large), z0(-at_large)],
                 c(0.0, 0.0),
             ),
             (
