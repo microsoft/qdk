@@ -10,8 +10,8 @@
 
 /* Circuit widget */
 .qs-circuit {
-  /* Background color for the circuit diagram */
-  background: var(--main-background);
+  /* Background color for the circuit diagram, inherited from the host */
+  background: var(--qdk-circuit-background);
 
   /* Error div in circuit panel */
   .qs-circuit-error {
@@ -32,13 +32,13 @@
   line,
   circle,
   rect {
-    stroke: var(--main-color);
+    stroke: var(--qdk-circuit-control);
     stroke-width: 1;
   }
 
   /* Text for qubit labels */
   text {
-    fill: var(--main-color);
+    fill: var(--qdk-circuit-label);
     dominant-baseline: middle;
     text-anchor: middle;
     user-select: none;
@@ -53,7 +53,7 @@
   }
 
   .gate .qs-group-label {
-    fill: var(--main-color);
+    fill: var(--qdk-circuit-label);
     text-anchor: start;
   }
 
@@ -67,9 +67,28 @@
     font-style: italic;
   }
 
+  /* Qubit wires */
+  .qubit-wire {
+    stroke: var(--qdk-circuit-qubit-wire);
+  }
+
   /* Background for gates */
   .gate-unitary {
     fill: var(--qdk-circuit-unitary-fill);
+    stroke: var(--qdk-circuit-unitary-stroke);
+  }
+
+  /* Unitary gates that display arguments, e.g. Ry(1.2) */
+  g:has(> text.arg-button) > .gate-unitary {
+    fill: var(--qdk-circuit-unitary-args-fill);
+  }
+
+  /* Expanded group containers (dashed boxes drawn with fill-opacity="0") */
+  rect.gate-unitary[fill-opacity],
+  rect.classical-container {
+    fill: var(--qdk-circuit-group-fill);
+    fill-opacity: var(--qdk-circuit-group-fill-opacity);
+    stroke: var(--qdk-circuit-group-stroke);
   }
 
   /* Text for gates */
@@ -86,6 +105,10 @@
     fill: var(--qdk-circuit-unitary-hover);
   }
 
+  a.qs-circuit-source-link:hover g:has(> text.arg-button) > .gate-unitary {
+    fill: var(--qdk-circuit-unitary-args-hover);
+  }
+
   a.qs-circuit-source-link:hover .gate-measure {
     fill: var(--qdk-circuit-measure-hover);
   }
@@ -95,23 +118,30 @@
   }
 
   a.qs-circuit-source-link:hover .qs-qubit-label {
-    fill: var(--vscode-editorLink-activeForeground, #5d5d5d);
+    fill: var(--qdk-circuit-link-hover);
   }
 
   a.qs-circuit-source-link:hover .control-dot,
   a.qs-circuit-source-link:hover .control-line {
-    fill: var(--vscode-editorLink-activeForeground, #5d5d5d);
-    stroke: var(--vscode-editorLink-activeForeground, #5d5d5d);
+    fill: var(--qdk-circuit-link-hover);
+    stroke: var(--qdk-circuit-link-hover);
+  }
+
+  a.qs-circuit-source-link:hover .anti-control-dot {
+    fill: var(--qdk-circuit-background);
   }
 
   a.qs-circuit-source-link:hover .oplus > line,
   a.qs-circuit-source-link:hover .oplus > circle {
-    stroke: var(--vscode-editorLink-activeForeground, #5d5d5d);
+    stroke: var(--qdk-circuit-link-hover);
   }
 
-  /* Default style for arg-button */
+  /* Default style for arg-button (gate argument text) */
+  .gate text.arg-button {
+    fill: var(--qdk-circuit-unitary-args-text);
+  }
+
   .arg-button {
-    fill: var(--vscode-editor-foreground, #ffffff);
     text-decoration: none;
     cursor: default;
     pointer-events: none;
@@ -128,26 +158,28 @@
   /* Dot and line for controlled gates */
   .control-line,
   .control-dot {
-    fill: var(--main-color);
+    fill: var(--qdk-circuit-control);
+    stroke: var(--qdk-circuit-control);
   }
 
   .anti-control-dot {
-    fill: var(--main-background);
-    stroke: var(--main-color);
+    fill: var(--qdk-circuit-background);
+    stroke: var(--qdk-circuit-control);
     stroke-width: 2;
   }
 
   /* X gate */
   .oplus > line,
   .oplus > circle {
-    fill: var(--main-background);
-    stroke: var(--main-color);
+    fill: var(--qdk-circuit-background);
+    stroke: var(--qdk-circuit-control);
     stroke-width: 2;
   }
 
   /* Measurement gate */
   .gate-measure {
     fill: var(--qdk-circuit-measure-fill);
+    stroke: var(--qdk-circuit-measure-fill);
   }
 
   /* Measurement gate icon */
@@ -169,6 +201,7 @@
   /* Ket gate */
   .gate-ket {
     fill: var(--qdk-circuit-ket-fill);
+    stroke: var(--qdk-circuit-ket-fill);
   }
 
   /* Ket gate text */
@@ -185,20 +218,22 @@
 
   /* Classical wire */
   .register-classical {
+    stroke: var(--qdk-circuit-classical-wire);
     stroke-width: 0.5;
   }
-
-  /*
-  The following styles are unused so they are unthemed.
-  They relate to conditional circuits which are not currently supported.
-*/
 
   .hidden {
     display: none;
   }
 
+  /* Classical control circles and their dashed connectors */
+  .classical-line {
+    stroke: var(--qdk-circuit-classical-control-stroke);
+  }
+
   .classically-controlled-btn circle {
-    fill: var(--main-background);
+    fill: var(--qdk-circuit-classical-control-fill);
+    stroke: var(--qdk-circuit-classical-control-stroke);
     stroke-width: 1;
   }
 
@@ -207,7 +242,7 @@
     text-anchor: middle;
     stroke: none;
     font-family: "KaTeX_Main", "MJXZERO", "MJXTEX", sans-serif;
-    fill: var(--main-color);
+    fill: var(--qdk-circuit-classical-control-text);
   }
 
   .qviz .gate-collapse,
@@ -238,15 +273,15 @@
 
   .gate-collapse circle,
   .gate-expand circle {
-    fill: white;
+    fill: var(--qdk-circuit-background);
     stroke-width: 2px;
-    stroke: black;
+    stroke: var(--qdk-circuit-control);
   }
 
   .gate-collapse path,
   .gate-expand path {
     stroke-width: 4px;
-    stroke: black;
+    stroke: var(--qdk-circuit-control);
   }
 
   .dropzone-layer {
