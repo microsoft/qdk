@@ -485,6 +485,38 @@ fn repeated_qubit_in_control_registers() {
 }
 
 #[test]
+fn repeated_qubit_when_repeating_a_call_result() {
+    let source = indoc! {"
+        function Pick(qs : Qubit[], i : Int) : Qubit { qs[i] }
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            use target = Qubit();
+            Controlled H([Pick(qs, 0), size = 0], target);
+            Controlled H([Pick(qs, 1), size = 1], target);
+            Controlled H([Pick(qs, 2), size = 2], target);
+        }
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [("Pick(qs, 2)", "this qubit is already a control")]
+    );
+}
+
+#[test]
+fn repeated_qubit_does_not_reuse_an_index_after_a_write_in_controls() {
+    let source = indoc! {"
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            mutable i = 0;
+            Controlled Controlled H([qs[i]], ({ i += 1; [qs[2]] }, qs[i]));
+            i = 0;
+            Controlled H([qs[i]] + [{ i += 1; qs[2] }, size = 0], qs[i]);
+        }
+    "};
+    assert_eq!(repeated_qubit_messages(source), []);
+}
+
+#[test]
 fn repeated_qubit_leaves_valid_or_unknown_controls_alone() {
     check(
         "operation Twice(a : Qubit, b : Qubit) : Unit is Ctl { X(a); X(b); }
@@ -504,7 +536,12 @@ fn repeated_qubit_leaves_valid_or_unknown_controls_alone() {
 }
 
 fn repeated_qubit_messages(source: &str) -> Vec<(&str, &'static str)> {
-    compile_and_collect_lints(source, None)
+    let (lints, errors) = compile_and_collect_lints_with_errors(source, None);
+    assert!(
+        errors.is_empty(),
+        "unexpected compilation errors: {errors:#?}"
+    );
+    lints
         .into_iter()
         .filter(|lint| lint.kind == LintKind::Hir(crate::HirLint::RepeatedQubit))
         .map(|lint| (&source[lint.span], lint.message))
@@ -1530,10 +1567,17 @@ fn check_that_hir_lints_are_deduplicated_in_operations_with_multiple_specializat
 }
 
 fn compile_and_collect_lints(source: &str, config: Option<&[LintOrGroupConfig]>) -> Vec<Lint> {
+    compile_and_collect_lints_with_errors(source, config).0
+}
+
+fn compile_and_collect_lints_with_errors(
+    source: &str,
+    config: Option<&[LintOrGroupConfig]>,
+) -> (Vec<Lint>, Vec<qsc::compile::Error>) {
     let mut store = PackageStore::new(compile::core());
     let std = store.insert(compile::std(&store, TargetCapabilityFlags::all()));
     let sources = SourceMap::new([("source.qs".into(), source.into())], None);
-    let (unit, _) = qsc::compile::compile(
+    let (unit, errors) = qsc::compile::compile(
         &store,
         &[(std, None)],
         sources,
@@ -1554,7 +1598,10 @@ fn compile_and_collect_lints(source: &str, config: Option<&[LintOrGroupConfig]>)
         actual_config.extend_from_slice(c);
     }
 
-    run_lints_without_deduplication(&store, unit, Some(&actual_config))
+    (
+        run_lints_without_deduplication(&store, unit, Some(&actual_config)),
+        errors,
+    )
 }
 
 #[test]
