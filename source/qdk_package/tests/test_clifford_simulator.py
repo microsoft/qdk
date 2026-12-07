@@ -343,6 +343,13 @@ def test_run_qir_clifford_with_seed_produces_deterministic_results():
     assert results != different_seed_results
 
 
+def test_qsharp_clifford_is_not_resource_estimating():
+    qsharp.init(target_profile=TargetProfile.Unrestricted)
+    assert qsharp.run(
+        "Std.ResourceEstimation.IsResourceEstimating()", shots=1, type="stabilizer"
+    ) == [False]
+
+
 def test_qsharp_clifford_run_with_seed_produces_deterministic_results():
     qsharp.init(target_profile=TargetProfile.Base)
     qsharp.eval(QSHARP_SEEDED_MEASUREMENT)

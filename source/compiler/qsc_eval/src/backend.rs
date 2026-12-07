@@ -1663,6 +1663,7 @@ impl Backend for CliffordSim {
     ) -> Option<Result<Value, String>> {
         match name {
             "BeginEstimateCaching" => Some(Ok(Value::Bool(true))),
+            "IsResourceEstimating" => Some(Ok(Value::Bool(false))),
             "GlobalPhase"
             | "EndEstimateCaching"
             | "AccountForEstimatesInternal"
