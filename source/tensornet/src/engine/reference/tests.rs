@@ -545,8 +545,9 @@ type ConditionRow = (
 ///   are One has probability 2⁻¹²⁰⁰, which rounds to 0, though each of
 ///   its amplitudes, about 2⁻⁶⁰⁰/√2, is a normal `f64`; the answer is 1/2,
 ///   as the trait's default, projecting on one site at a time, answers;
-/// - site 0 One of amplitude 2⁻¹⁰⁷⁴ with site 1 Zero: the answer is 0,
-///   though the condition's sum is scaled by 2⁻¹⁰⁷⁴, whose inverse
+/// - site 0 One of amplitude 2⁻¹⁰⁷⁴ with site 1 Zero, and one site of
+///   amplitudes 2⁻¹⁰⁷⁴ and 0 with no condition: the answer is 0, though
+///   the condition's sum, or ⟨ψ|ψ⟩, is scaled by 2⁻¹⁰⁷⁴, whose inverse
 ///   overflows (0 times it would be NaN).
 #[test]
 fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_the_norm_is_not_finite() {
@@ -567,7 +568,7 @@ fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_the_norm_i
 }
 
 /// The rows of the test above, derived in its doc.
-fn condition_rows() -> [ConditionRow; 10] {
+fn condition_rows() -> [ConditionRow; 11] {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
     let infinite = c(f64::INFINITY, 0.0);
     let (s, k) = 1e-9f64.sin_cos();
@@ -641,6 +642,13 @@ fn condition_rows() -> [ConditionRow; 10] {
             from(&[one, smallest, zero, zero]),
             1,
             &[(0, true)],
+            Some(0.0),
+        ),
+        (
+            "an answer of 0 beside the smallest amplitude, no condition",
+            from(&[smallest, zero]),
+            0,
+            &[],
             Some(0.0),
         ),
     ]
