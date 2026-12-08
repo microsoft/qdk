@@ -180,10 +180,9 @@ fn is_permutation_of(forward: &[usize], cols: usize) -> bool {
 /// The pivot of each step is the remaining column of largest norm. So, to
 /// within about `√ε/2` of the pivot, times a factor that grows with the
 /// number of rows, `|R_kk|` is at least the norm of every later column of
-/// `R` from row `k` on. The SVD's trim reads the
-/// rank from `R`. The cases are [`pivoted_qr_cases`]. How the remaining
-/// norms are kept, and when they are measured again, is tested with
-/// `ColumnNorms`.
+/// `R` from row `k` on. The SVD's trim reads the rank from `R`. The cases
+/// are [`pivoted_qr_cases`]. How the remaining norms are kept, and when
+/// they are measured again, is tested with `ColumnNorms`.
 #[test]
 fn pivots_on_the_remaining_column_of_largest_norm() {
     for (name, a) in pivoted_qr_cases() {

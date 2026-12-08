@@ -7,8 +7,9 @@
 //! norms. [`phase_of`], a complex number divided by its modulus, stays in
 //! range the same way; the reflectors and the rotations use it.
 //!
-//! Each sums the squares from the first element to the last. Summed in
-//! one fixed order, a norm has the same bits on every run and target.
+//! Each of the three norms sums the squares from the first element to the
+//! last. Summed in one fixed order, a norm has the same bits on every run
+//! and target.
 
 use num_complex::Complex64;
 

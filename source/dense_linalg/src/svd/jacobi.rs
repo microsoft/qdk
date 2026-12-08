@@ -129,11 +129,12 @@ pub(crate) const MAX_SWEEPS: usize = 30;
 ///
 /// `None` when the last of `max_sweeps` sweeps still rotates a pair.
 ///
-/// `w` has full rank, and its squared column norms are normal and within
-/// a few hundred binary orders of magnitude of each other, as
-/// [`Svd::of`](crate::Svd::of)'s scaling and trim leave them. Unlike
-/// LAPACK's `zgesvj`, the rotations scale nothing themselves. Outside that
-/// range the result is unspecified.
+/// `w` has full rank, its squared column norms are normal and within a
+/// few hundred binary orders of magnitude of each other, and their sum is
+/// far below `f64::MAX` (a rotation may move a pair's two squared norms
+/// into one column), as [`Svd::of`](crate::Svd::of)'s scaling and trim
+/// leave them. Unlike LAPACK's `zgesvj`, the rotations scale nothing
+/// themselves. Outside that range the result is unspecified.
 pub(crate) fn svd_by_rotations(
     rows: usize,
     cols: usize,

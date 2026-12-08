@@ -13,11 +13,13 @@
 //! - factors whose product is not the matrix;
 //! - singular vectors that are not orthonormal.
 //!
-//! The bounds are those of LAPACK's SVD tests ([`TEST_RATIO`]), in the
-//! Frobenius norm (`docs/algorithms.md`'s Terms). They hold at any scale:
-//! the reconstruction is measured relative to the matrix's largest entry,
-//! and must be exact for the zero matrix. The checks cost three more
-//! products, each at most of the matrix's size.
+//! Each check bounds a ratio by 50, the threshold of LAPACK's SVD tests,
+//! in the Frobenius norm (`docs/algorithms.md`'s Terms); [`TEST_RATIO`]
+//! says how the ratios differ from LAPACK's. They hold at any scale: both
+//! sides of the reconstruction's test are divided by the matrix's largest
+//! entry before the norms are taken, and the zero matrix must come back
+//! exactly. The checks cost three more products, each at most of the
+//! matrix's size.
 //!
 //! [`Svd::of`]: crate::Svd::of
 
@@ -47,13 +49,17 @@ pub(crate) fn checked<K: Kernels>(a: MatrixRef<'_>, answer: Option<Svd>) -> Resu
 }
 
 /// The bound on the test ratios of an SVD, [`reconstructs`]'s and
-/// [`is_orthonormal`]'s. LAPACK's SVD tests accept
-/// `‖A − U·diag(S)·V†‖ / (‖A‖ · max(m, n) · ε)` and
-/// `‖U†U − I‖ / (max(m, n) · ε)` below 50 (in the 1-norm; here the
-/// Frobenius norm). A backward-stable SVD is the exact SVD of a matrix
-/// within rounding of `A`. Its errors grow with the matrix's size, and its
-/// reconstruction error grows with `A`'s norm. So the bounds scale with
-/// both.
+/// [`is_orthonormal`]'s. LAPACK's SVD tests (`zdrvbd`) accept ratios
+/// below 50, in the 1-norm: the reconstruction's
+/// `‖A − U·diag(S)·V†‖ / (‖A‖ · n · ε)`, `n` the number of columns
+/// (`zbdt01`), and each factor's `‖I − U†U‖ / (k · ε)`, `k` the length of
+/// its vectors, `m` for `U` and `n` for `V` (`zunt01`). Here every ratio
+/// divides by `max(m, n)`, in the Frobenius norm. So where LAPACK divides
+/// by the shorter side, the check allows up to `max(m, n) / min(m, n)`
+/// times LAPACK's error.
+/// A backward-stable SVD is the exact SVD of a matrix within rounding of
+/// `A`. Its errors grow with the matrix's size, and its reconstruction
+/// error grows with `A`'s norm. So the bounds scale with both.
 const TEST_RATIO: f64 = 50.0;
 
 /// Whether `svd`'s factors give back `a`: `‖A − U·diag(S)·V†‖_F` at most
