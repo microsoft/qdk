@@ -70,6 +70,48 @@ pub(crate) fn build_operation_lambda(stmts: Vec<ast::Stmt>, span: Span) -> ast::
     }
 }
 
+pub(crate) fn qubit_alias(id: QubitId) -> String {
+    format!("q_{id}")
+}
+
+/// `operation name(q_a : Qubit, q_b : Qubit, ...) : Unit { gates }` and
+/// `name(q_a, q_b, ...);`. Explicit scalar inputs let a caller share overlapping operands
+/// across two gate runs without capturing two independent closure environments.
+pub(crate) fn build_named_gate_run(
+    name: &str,
+    qubits: impl Iterator<Item = QubitId>,
+    gates: Vec<ast::Stmt>,
+    span: Span,
+) -> (ast::Stmt, ast::Stmt) {
+    let (params, args) = qubits
+        .map(|id| {
+            let alias = qubit_alias(id);
+            let arg = build_path_ident_expr(&alias, span, span);
+            (
+                build_arg_pat(alias, span, build_path_ident_ty("Qubit")),
+                arg,
+            )
+        })
+        .unzip();
+    let operation = build_operation_with_stmts(
+        name,
+        params,
+        build_path_ident_ty("Unit"),
+        gates,
+        span,
+        false,
+    );
+    let declaration = ast::Stmt {
+        kind: Box::new(ast::StmtKind::Item(Box::new(operation))),
+        span,
+        ..Default::default()
+    };
+    (
+        declaration,
+        build_intrinsic_call_stmt(name, args, span, span),
+    )
+}
+
 /// `@{attr}() operation {name}(arg0 : {param_tys[0]}, …) : {output} { body intrinsic; }`
 pub(crate) fn build_intrinsic_decl(
     name: &str,
@@ -191,9 +233,11 @@ fn chunk_name(start: ResultId) -> String {
     format!("records_{start}")
 }
 
-/// `let records_start = Std.Arrays.Flattened(Std.Arrays.ForEach(round, [(), size = count]));`
+/// `let records_start = Std.Arrays.Flattened(Std.Arrays.ForEach(round, [(), size = count]));`.
+/// When the first round has already run, prepend its results: `first + Flattened(...)`.
 pub(crate) fn build_round_results(
     start: ResultId,
+    first: Option<ast::Expr>,
     round: ast::Expr,
     count: u32,
     span: Span,
@@ -213,10 +257,15 @@ pub(crate) fn build_round_results(
         span,
         span,
     );
+    let rest = build_flattened(rounds, span);
+    let records = match first {
+        Some(first) => build_binary_expr(false, ast::BinOp::Add, first, rest, span),
+        None => rest,
+    };
     build_local_decl(
         chunk_name(start),
         ast::Mutability::Immutable,
-        build_flattened(rounds, span),
+        records,
         span,
         span,
     )

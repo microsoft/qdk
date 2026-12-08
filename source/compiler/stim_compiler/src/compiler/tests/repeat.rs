@@ -16,6 +16,12 @@ fn printed_source(stim: &str) -> SourceMap {
     SourceMap::new([("Stim.qs".into(), printed_qsharp(stim).into())], None)
 }
 
+fn noise_config(stim: &str) -> String {
+    let mut noise = NoiseConfig::NOISELESS;
+    crate::compile_to_qsharp_ast(stim, &mut noise).expect("valid noise chains");
+    noise.to_string()
+}
+
 fn qir_from_printed_source(stim: &str, profile: Profile) -> String {
     let caps = profile.into();
     let (std_id, store) = package_store_with_stdlib(caps);
@@ -78,6 +84,88 @@ fn simulate_printed_source(stim: &str) -> String {
         .eval_entry(&mut qsc::interpret::output::StoringReceiver::default())
         .expect("repeated circuit should run")
         .to_string()
+}
+
+// Neither end commutes with the other. The prefix uses {0, 1, 2}; the suffix uses {0, 1, 3}.
+const OVERLAPPING_ROUND: &str = "X 0\nCX 0 1\nX 2\nM 0 1\nX 1\nCX 1 0\nX 3\n";
+
+#[test]
+fn adaptive_boundaries_pass_the_union_of_qubits_once() {
+    let stim = format!("REPEAT 128 {{\n{OVERLAPPING_ROUND}}}");
+    let qir = qir_from_printed_source(&stim, Profile::Adaptive);
+    let entry = qir
+        .split_once("define i64 @ENTRYPOINT__main()")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let shared: Vec<_> = entry
+        .lines()
+        .filter(|l| l.contains("call void @.lambda"))
+        .collect();
+    assert_eq!(shared.len(), 127);
+    assert!(shared.iter().all(|l| *l == shared[0]));
+    assert_eq!(shared[0].matches("ptr inttoptr").count(), 4);
+    for id in 0..4 {
+        assert!(shared[0].contains(&format!("ptr inttoptr (i64 {id} to ptr)")));
+    }
+    assert_eq!(entry.matches("call void @gates_0(").count(), 1);
+    assert_eq!(entry.matches("call void @gates_1(").count(), 1);
+}
+
+#[test]
+fn noncommuting_boundaries_preserve_first_middle_last_and_post_repeat_lookback() {
+    let round = OVERLAPPING_ROUND.replace("M 0 1\n", "M 0\nX 1\nCX 0 1\nX 1\nM 1\n");
+    let stim = format!("REPEAT 97 {{\n{round}}}\nCX rec[-2] 4\nM 0 1 2 3 4\nR 0 1 2 3 4");
+    // The middle gate run acts between the two measurements. The recorded pairs cycle through
+    // 10, 11, 00, 01; after round 97's suffix the state of wires 0 and 1 is 01.
+    let expected = ["One", "Zero", "One", "One", "Zero", "Zero", "Zero", "One"]
+        .into_iter()
+        .cycle()
+        .take(2 * 97)
+        .chain(["Zero", "One", "One", "One", "One"])
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert_eq!(simulate_printed_source(&stim), format!("[{expected}]"));
+}
+
+#[test]
+fn short_rounds_keep_separate_gate_runs_despite_overlapping_qubits() {
+    let text = printed_qsharp(&format!("REPEAT 7 {{\n{OVERLAPPING_ROUND}}}"));
+    assert!(text.contains("Std.Arrays.ForEach("));
+    assert_eq!(text.matches("let gates_").count(), 2);
+    assert!(!text.contains("let between_"));
+}
+
+#[test]
+fn disjoint_gate_runs_are_not_fused_even_for_long_repeats() {
+    let text = printed_qsharp("REPEAT 999 {\nH 0 1 2\nM 6\nX 3 4 5\n}");
+    assert_eq!(text.matches("let gates_").count(), 2);
+    assert!(!text.contains("let between_"));
+}
+
+#[test]
+fn base_boundary_operations_inline_to_the_explicit_sequence() {
+    let round = "X 0\nCX 0 1\nX 2\nM 4\nX 1\nCX 1 0\nX 3\n";
+    let repeated = format!("REPEAT 97 {{\n{round}}}");
+    assert_eq!(
+        qir_from_printed_source(&repeated, Profile::Base),
+        qir_from_printed_source(&round.repeat(97), Profile::Base)
+    );
+}
+
+#[test]
+fn fused_boundary_preserves_correlated_noise_chains_and_readout_noise() {
+    let round = "E(0.125) X2\nELSE_CORRELATED_ERROR(0.25) Z0\nX 1\nM(0.125) 0\nX 1\nE(0.25) X2\nELSE_CORRELATED_ERROR(0.5) Z0\n";
+    let repeated = format!("REPEAT 97 {{\n{round}}}");
+    let explicit = round.repeat(97);
+    assert!(printed_qsharp(&repeated).contains("let between_"));
+    assert_eq!(noise_config(&repeated), noise_config(&explicit));
+    assert_eq!(
+        qir_from_printed_source(&repeated, Profile::AdaptiveRIF),
+        qir_from_printed_source(&explicit, Profile::AdaptiveRIF)
+    );
 }
 
 #[test]
@@ -185,12 +273,7 @@ fn outlined_correlated_noise_chain_finishes_before_the_measurement() {
     let round = "H 5\nE(0.25) X3\nELSE_CORRELATED_ERROR(0.5) Z3\nM(0.125) 9\n";
     let repeated = format!("REPEAT 9 {{\n{round}}}");
     let explicit = round.repeat(9);
-    let noise_for = |stim| {
-        let mut noise = NoiseConfig::NOISELESS;
-        crate::compile_to_qsharp_ast(stim, &mut noise).expect("valid noise chain");
-        noise.to_string()
-    };
-    assert_eq!(noise_for(&repeated), noise_for(&explicit));
+    assert_eq!(noise_config(&repeated), noise_config(&explicit));
     assert_eq!(
         qir_from_printed_source(&repeated, Profile::AdaptiveRIF),
         qir_from_printed_source(&explicit, Profile::AdaptiveRIF)

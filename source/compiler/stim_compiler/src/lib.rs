@@ -29,9 +29,11 @@ pub mod semantic;
 /// collect one immutable `Result[]` per iteration and flatten the chunks in order. Later
 /// lookbacks index that flat chunk. Repeats with cross-round feedback, loss peeks, or SELECT
 /// retries keep their scalar record bindings. Both paths can share gate sequences via
-/// a `Unit => Unit` operation capturing individual qubits. The target
-/// profile determines whether loops and calls survive in QIR. `Main` always returns the full
-/// measurement record in order, not just results referenced by detectors or feedback.
+/// a `Unit => Unit` operation capturing individual qubits. For long immutable repeats with
+/// overlapping gate operands at both ends, one shared call applies a round's trailing gates
+/// followed by the next round's leading gates. The first prefix and last suffix run separately.
+/// The target profile determines whether loops and calls survive in QIR. `Main` always returns
+/// the full measurement record in order, not just results referenced by detectors or feedback.
 pub fn compile_to_qsharp_ast(
     src: &str,
     noise: &mut NoiseConfig<f64, f64>,

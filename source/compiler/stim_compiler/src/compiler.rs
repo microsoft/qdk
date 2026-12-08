@@ -10,10 +10,10 @@ use qdk_simulators::noise_config::{
 };
 use qsc::ast;
 use qsc::ast::builder::{
-    build_binary_expr, build_block, build_break_stmt, build_expr_array_expr,
+    build_binary_expr, build_block, build_break_stmt, build_call_expr, build_expr_array_expr,
     build_if_expr_then_block, build_implicit_return_stmt, build_lit_bool_expr,
     build_lit_double_expr, build_local_decl, build_path_ident_expr, build_stmt_semi_from_expr,
-    build_top_level_ns_with_items, build_while_stmt, managed_qubit_alloc_array,
+    build_top_level_ns_with_items, build_while_stmt, create_unit_expr, managed_qubit_alloc_array,
     wrap_expr_in_parens,
 };
 use qsc_data_structures::span::Span;
@@ -25,11 +25,12 @@ use thiserror::Error;
 use crate::ast_builder::{
     build_any_loss_expr, build_continue_if_stmt, build_controlled_qsharp_op_call_stmt,
     build_counted_repeat, build_intrinsic_call_expr, build_intrinsic_call_stmt,
-    build_intrinsic_decl, build_main, build_operation_lambda, build_qsharp_op_call_expr,
-    build_qubit_expr, build_record_assign_stmt, build_record_equals_expr, build_record_expr,
-    build_record_let_stmt, build_record_mutable_decl_stmt, build_record_read,
-    build_records_return_stmt, build_round_results, build_scalar_records, build_within_apply_expr,
-    build_within_apply_stmts, fold_exprs_with_op,
+    build_intrinsic_decl, build_main, build_named_gate_run, build_operation_lambda,
+    build_qsharp_op_call_expr, build_qubit_expr, build_record_assign_stmt,
+    build_record_equals_expr, build_record_expr, build_record_let_stmt,
+    build_record_mutable_decl_stmt, build_record_read, build_records_return_stmt,
+    build_round_results, build_scalar_records, build_within_apply_expr, build_within_apply_stmts,
+    fold_exprs_with_op, qubit_alias,
 };
 use crate::parser::Pauli::{self, X, Y, Z};
 use crate::semantic::{self, Angle, InstructionSpans, Probability, Qubit};
@@ -416,11 +417,60 @@ impl<'noise> NoiseAccumulator<'noise> {
     }
 }
 
+struct GateRun {
+    name: String,
+    gates: Vec<ast::Stmt>,
+    qubits: BTreeSet<QubitId>,
+}
+
+impl GateRun {
+    /// `let gates_k = () => { gates };` and `gates_k();`.
+    fn into_lambda(self) -> (ast::Stmt, ast::Stmt) {
+        let decl = build_local_decl(
+            &self.name,
+            ast::Mutability::Immutable,
+            build_operation_lambda(self.gates, GENERATED_SPAN),
+            GENERATED_SPAN,
+            GENERATED_SPAN,
+        );
+        (
+            decl,
+            build_intrinsic_call_stmt(&self.name, vec![], GENERATED_SPAN, GENERATED_SPAN),
+        )
+    }
+
+    /// `operation gates_k(q_a : Qubit, ...) : Unit { gates }` and `gates_k(q_a, ...);`.
+    fn into_named_operation(self) -> (ast::Stmt, ast::Stmt) {
+        build_named_gate_run(
+            &self.name,
+            self.qubits.into_iter(),
+            self.gates,
+            GENERATED_SPAN,
+        )
+    }
+
+    fn worth_joining(&self, suffix: &Self, count: u32) -> bool {
+        let shared = self.qubits.intersection(&suffix.qubits).count() as u64;
+        let separate = self.qubits.len() as u64 + suffix.qubits.len() as u64;
+        let union = separate - shared;
+        // Each interior boundary saves `shared` call operands. Charge for the bridge signature,
+        // its two calls and fixed function overhead, with headroom for LLVM bitcode encoding.
+        // A shorter text module is not necessarily a smaller binary for short repeats.
+        u64::from(count - 1) * shared > 4 * (separate + union) + 128
+    }
+}
+
+enum RepeatSection {
+    Gates(GateRun),
+    Inline(Vec<ast::Stmt>),
+}
+
 struct Compiler<'noise> {
     errors: Vec<Error>,
     symbols: SymbolTable,
     noise_accumulator: NoiseAccumulator<'noise>,
-    capture_qubits: bool,
+    /// Present only while lowering a gate run, to record its actual scalar operands.
+    gate_qubits: Option<BTreeSet<QubitId>>,
     captured_qubits: BTreeSet<QubitId>,
 }
 
@@ -430,7 +480,7 @@ impl<'noise> Compiler<'noise> {
             errors: Vec::new(),
             symbols: SymbolTable::new(),
             noise_accumulator: NoiseAccumulator::new(noise),
-            capture_qubits: false,
+            gate_qubits: None,
             captured_qubits: BTreeSet::new(),
         }
     }
@@ -483,7 +533,7 @@ impl<'noise> Compiler<'noise> {
         }
         for &id in &self.captured_qubits {
             stmts.push(build_local_decl(
-                format!("q_{id}"),
+                qubit_alias(id),
                 ast::Mutability::Immutable,
                 build_qubit_expr(id, GENERATED_SPAN),
                 GENERATED_SPAN,
@@ -601,49 +651,34 @@ impl<'noise> Compiler<'noise> {
         };
         let error_count_before_repeat = self.errors.len();
         let mut stmts = Vec::new();
-        let mut definitions = Vec::new();
         let mut parts = Vec::new();
-        for items in body.chunk_by(|a, b| is_gate_run_item(a) == is_gate_run_item(b)) {
-            if is_gate_run_item(&items[0]) && worth_outlining(items) {
-                self.capture_qubits = true;
-                let gates = self.compile_block_body(items);
-                self.capture_qubits = false;
-                if !gates.is_empty() {
-                    let name = self.symbols.fresh_name("gates");
-                    let decl = build_local_decl(
-                        &name,
-                        ast::Mutability::Immutable,
-                        build_operation_lambda(gates, GENERATED_SPAN),
-                        GENERATED_SPAN,
-                        GENERATED_SPAN,
-                    );
-                    if chunk_end.is_some() {
-                        definitions.push(decl);
-                    } else {
-                        stmts.push(decl);
-                    }
-                    let call =
-                        build_intrinsic_call_stmt(&name, vec![], GENERATED_SPAN, GENERATED_SPAN);
+        let sections = body
+            .chunk_by(|a, b| is_gate_run_item(a) == is_gate_run_item(b))
+            .filter_map(|items| {
+                self.compile_repeat_section(items)
+                    .map(|section| (items, section))
+            });
+        if let Some(end) = chunk_end {
+            let sections = sections.map(|(_, section)| section).collect::<Vec<_>>();
+            debug_assert_eq!(end - start, count * (self.symbols.record_count - start));
+            let code = self.collect_round_results(start, count, block_span, sections);
+            self.symbols.record_chunks.push(start..end);
+            self.symbols.record_count = end;
+            return code;
+        }
+        for (items, section) in sections {
+            match section {
+                RepeatSection::Gates(run) => {
+                    let (decl, call) = run.into_lambda();
+                    stmts.push(decl);
                     stmts.push(call.clone());
                     parts.push(Part::Call(call));
                 }
-            } else {
-                stmts.extend(self.compile_block_body(items));
-                parts.push(Part::Inline(items));
+                RepeatSection::Inline(body) => {
+                    stmts.extend(body);
+                    parts.push(Part::Inline(items));
+                }
             }
-        }
-        if let Some(end) = chunk_end {
-            debug_assert_eq!(end - start, count * (self.symbols.record_count - start));
-            stmts.push(build_implicit_return_stmt(build_scalar_records(
-                start..self.symbols.record_count,
-                GENERATED_SPAN,
-            )));
-            let (round, decl) = self.bind_local("round", build_operation_lambda(stmts, block_span));
-            definitions.push(decl);
-            definitions.push(build_round_results(start, round, count, GENERATED_SPAN));
-            self.symbols.record_chunks.push(start..end);
-            self.symbols.record_count = end;
-            return definitions;
         }
         for _ in 1..count {
             if self.errors.len() > error_count_before_repeat {
@@ -657,6 +692,104 @@ impl<'noise> Compiler<'noise> {
             }
         }
         stmts
+    }
+
+    /// Lower a consecutive group to inline statements or an outlineable body using `q_k`
+    /// operands. Omit an outlined gate run that lowers to no operations (e.g. identities).
+    fn compile_repeat_section(&mut self, items: &[semantic::Item]) -> Option<RepeatSection> {
+        if !is_gate_run_item(&items[0]) || !worth_outlining(items) {
+            return Some(RepeatSection::Inline(self.compile_block_body(items)));
+        }
+        self.gate_qubits = Some(BTreeSet::new());
+        let gates = self.compile_block_body(items);
+        let qubits = self.gate_qubits.take().expect("gate run is active");
+        self.captured_qubits.extend(&qubits);
+        (!gates.is_empty()).then(|| {
+            RepeatSection::Gates(GateRun {
+                name: self.symbols.fresh_name("gates"),
+                gates,
+                qubits,
+            })
+        })
+    }
+
+    /// Normally emit `round = () => { P; M; S; results }` and collect `count` invocations.
+    /// For profitable gate boundaries rewrite `(P M S)^n` as `P M (S P M)^(n-1) S`.
+    /// P and S are already lowered: correlated noise chains are never joined across a round.
+    /// `first = round()` collects the initial M; `first + Flattened(ForEach(step, ...))`
+    /// appends each subsequent M after `step` applies S then P.
+    fn collect_round_results(
+        &mut self,
+        start: ResultId,
+        count: u32,
+        block_span: Span,
+        sections: Vec<RepeatSection>,
+    ) -> Vec<ast::Stmt> {
+        let mut code = Vec::new();
+        let mut middle = Vec::new();
+        let mut sections = sections.into_iter();
+        let (first, last, boundary) = match (sections.next(), sections.next_back()) {
+            (Some(RepeatSection::Gates(prefix)), Some(RepeatSection::Gates(suffix)))
+                if prefix.worth_joining(&suffix, count) =>
+            {
+                let (p_decl, p_call) = prefix.into_named_operation();
+                let (s_decl, s_call) = suffix.into_named_operation();
+                code.extend([p_decl, s_decl]);
+                (None, None, Some((p_call, s_call)))
+            }
+            (first, last) => (first, last, None),
+        };
+        for section in first.into_iter().chain(sections).chain(last) {
+            match section {
+                RepeatSection::Inline(stmts) => middle.extend(stmts),
+                RepeatSection::Gates(run) => {
+                    let (decl, call) = run.into_lambda();
+                    code.push(decl);
+                    middle.push(call);
+                }
+            }
+        }
+        middle.push(build_implicit_return_stmt(build_scalar_records(
+            start..self.symbols.record_count,
+            GENERATED_SPAN,
+        )));
+        let (round, decl) = self.bind_local("round", build_operation_lambda(middle, block_span));
+        code.push(decl);
+        if let Some((prefix, suffix)) = boundary {
+            let call =
+                |callee| build_call_expr(callee, create_unit_expr(GENERATED_SPAN), GENERATED_SPAN);
+            let (between, decl) = self.bind_local(
+                "between",
+                build_operation_lambda(vec![suffix.clone(), prefix.clone()], GENERATED_SPAN),
+            );
+            code.extend([decl, prefix]);
+            let (first, decl) = self.bind_local("first", call(round.clone()));
+            code.push(decl);
+            let step = build_operation_lambda(
+                vec![
+                    build_stmt_semi_from_expr(call(between)),
+                    build_implicit_return_stmt(call(round)),
+                ],
+                GENERATED_SPAN,
+            );
+            code.push(build_round_results(
+                start,
+                Some(first),
+                step,
+                count - 1,
+                GENERATED_SPAN,
+            ));
+            code.push(suffix);
+        } else {
+            code.push(build_round_results(
+                start,
+                None,
+                round,
+                count,
+                GENERATED_SPAN,
+            ));
+        }
+        code
     }
 
     /// `while true { …; break; }` if the block can restart, where REQUIRE and NOTLEAKED restart it
@@ -1859,9 +1992,9 @@ impl<'noise> Compiler<'noise> {
     /// requesting `q_k` also arranges for `let q_k = qs[k];` at the start of `Main`.
     fn qubit_arg(&mut self, qubit: Qubit) -> ast::Expr {
         let id = self.symbols.allocate_qubit(qubit.id);
-        if self.capture_qubits {
-            self.captured_qubits.insert(id);
-            build_path_ident_expr(format!("q_{id}"), qubit.span, qubit.span)
+        if let Some(qubits) = &mut self.gate_qubits {
+            qubits.insert(id);
+            build_path_ident_expr(qubit_alias(id), qubit.span, qubit.span)
         } else {
             build_qubit_expr(id, qubit.span)
         }
