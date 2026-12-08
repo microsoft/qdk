@@ -168,7 +168,7 @@ show the drift the unitarity tolerance allows as P(One) $> 1$), and how it
 keeps small probabilities accurate. A sum of squared amplitudes below
 $2^{-1001}$ is taken again over the amplitudes divided by the power of two
 at most their largest part (`src/engine/reference/scaled_squared_norm.rs`,
-which states its promises). That is safe scaling by a power of two, as
+which states its promise). That is safe scaling by a power of two, as
 Reference-LAPACK 3.10's DNRM2 and DLASSQ scale (Anderson, "Algorithm 978:
 Safe Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017). Dividing by a
 power of two adds no rounding, so every sum keeps the accuracy of a plain
@@ -178,20 +178,14 @@ far below the smallest normal `f64` the squares fall. So P(One), a
 conditional probability and a projection's probability are accurate to
 about $2n$ units while they are normal, given a condition or outcome of any
 probability above zero, and a projection keeps a norm of about 1 up to
-rounding. The answers are not scale-invariant in general.
-`src/engine/reference/scaled_squared_norm.rs` states where a state and its
-multiple by a power of two read alike, bit for bit: where both sums of a
-quotient are scaled, under its conditions.
+rounding. That is DNRM2's accuracy, and the reference promises no more.
 
-Its expectation reads each $\langle\psi\vert P\vert\psi\rangle$ in
-$\langle\psi\vert\psi\rangle$'s scale when that is below $2^{-1001}$.
-Each term's $\langle\psi\vert P\vert\psi\rangle /
-\langle\psi\vert\psi\rangle$ is accurate to about $n$ units in the last
-place of 1, not of its own value, since it is a signed sum. It adds its large
-terms apart, scaled by a power of two, as Blue's algorithm does
-(`src/engine/reference/overflow_safe_sum.rs`): large coefficients that
-cancel give their finite sum rather than an overflow, and the small terms
-beside them are kept.
+Its expectation adds the identity's coefficient and each coefficient times
+its term's $\langle\psi\vert P\vert\psi\rangle /
+\langle\psi\vert\psi\rangle$ as a plain sum, as BLAS's `zdotc` does. Each term's value is accurate to about $n$
+units in the last place of 1, not of its own value, since it is a signed
+sum. The sum is not guarded against overflow: coefficients near the largest
+`f64` may give an infinite or NaN answer.
 
 Its bonds count singular values found by the one-sided Jacobi method
 (`src/engine/reference/singular_values.rs`), which in practice gives each

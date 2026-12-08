@@ -43,7 +43,7 @@
 //!   their squares, about n units in the last place for n squares, however
 //!   far below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) the squares fall: a
 //!   sum below 2⁻¹⁰⁰¹ is taken again over the amplitudes divided by a power
-//!   of two (`scaled_squared_norm.rs`, which states the promises). So,
+//!   of two (`scaled_squared_norm.rs`, which states the promise). So,
 //!   given a condition or an outcome of any probability above zero,
 //!   P(One), a conditional probability and a projection's probability are
 //!   accurate to about 2n units while they are at least `MIN_POSITIVE`;
@@ -62,12 +62,10 @@
 use crate::sampling::{self, TooManyValues};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, Refusal, checks};
 use num_complex::Complex64;
-use overflow_safe_sum::OverflowSafeSum;
 use scaled_squared_norm::ScaledSquaredNorm;
 use singular_values::singular_values;
 use std::sync::OnceLock;
 
-mod overflow_safe_sum;
 mod scaled_squared_norm;
 mod singular_values;
 
@@ -297,14 +295,11 @@ impl ReferenceState {
     /// ⟨ψ|P|ψ⟩ for the Pauli string with X on the sites of `x` and Z on
     /// those of `z` (Y on both): P|i⟩ = i^#Y · (−1)^|i ∧ z| · |i ⊕ x⟩, from
     /// Y|b⟩ = i(−1)^b|1−b⟩. Only the real part is returned: P is
-    /// Hermitian, so the imaginary part is rounding. It reads the
-    /// amplitudes through `amplitude`, so that the expectation can read
-    /// them divided by the scale of a small ⟨ψ|ψ⟩, with the plain read's
-    /// loop unchanged.
-    fn pauli_expectation(&self, x: usize, z: usize, amplitude: impl Fn(usize) -> Complex64) -> f64 {
+    /// Hermitian, so the imaginary part is rounding.
+    fn pauli_expectation(&self, x: usize, z: usize) -> f64 {
         let (mut re, mut im) = (0.0, 0.0);
         for i in 0..self.re.len() {
-            let (a, b) = (amplitude(i), amplitude(i ^ x));
+            let (a, b) = (self.amplitude(i), self.amplitude(i ^ x));
             // conj(ψ_{i⊕x})·ψ_i, signed by the Z part.
             let sign = if (i & z).count_ones().is_multiple_of(2) {
                 1.0
@@ -663,59 +658,34 @@ impl MpsEngine for ExactReference {
     }
 
     /// Divides each Pauli term's ⟨ψ|P|ψ⟩ by ⟨ψ|ψ⟩, and adds the identity's
-    /// coefficient undivided, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. The real and
-    /// imaginary parts are summed apart, each over the identity's
-    /// coefficient and the terms' values (a coefficient times its
-    /// ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩).
-    ///
-    /// Each value has the absolute accuracy the module doc states, about
-    /// n·ε for n basis states. Where ⟨ψ|ψ⟩ is below `SMALL` (2⁻¹⁰⁰¹), it
-    /// and each ⟨ψ|P|ψ⟩ are read from the amplitudes divided by ⟨ψ|ψ⟩'s
-    /// scale, a power of two: the value is then, bit for bit, that of the
-    /// state times 1/scale, whose ⟨ψ|ψ⟩ is at least 1.
-    ///
-    /// Up to rounding, the answer is infinite only when the expectation's
-    /// exact value is past [`f64::MAX`]: large values that cancel give
-    /// their finite sum, and the small values beside them are kept, to the
-    /// rounding of a floating-point sum. While no value of a part is large,
-    /// above 2⁹⁵⁹ on a 64-bit target, that part is bit for bit the plain
-    /// left-to-right sum. Otherwise the large values are summed apart,
-    /// scaled by an exact power of two, as Blue's algorithm does.
+    /// coefficient undivided, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. It adds the
+    /// identity's coefficient and the terms' values (a coefficient times
+    /// its ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩) as a plain sum, as BLAS's `zdotc` does: each
+    /// value has the absolute accuracy the module doc states, about n·ε for
+    /// n basis states, and the sum is not guarded against overflow, so
+    /// coefficients near [`f64::MAX`] may give an infinite or NaN answer.
     fn expectation(
         &self,
         state: &ReferenceState,
         observable: &PauliSum,
     ) -> Result<Complex64, ReferenceError> {
         checks::expectation(state.sites, observable)?;
-        // Each ⟨ψ|P|ψ⟩ and ⟨ψ|ψ⟩ are read in the same scale: plain, or, for
-        // a ⟨ψ|ψ⟩ below `SMALL`, from the amplitudes divided by its scale, a
-        // power of two, exactly, so that their quotient is unscaled.
-        let amplitudes = (0..state.re.len()).map(|i| state.amplitude(i));
-        let whole = ScaledSquaredNorm::new(state.norm(), amplitudes);
-        let norm = whole.scaled();
-        let identity = observable.identity_coefficient();
-        let (mut re, mut im) = (OverflowSafeSum::new(), OverflowSafeSum::new());
-        re.add(identity.re);
-        im.add(identity.im);
-        for term in observable.terms() {
-            let (mut x, mut z) = (0usize, 0usize);
-            for &(site, pauli) in term.factors() {
-                let bit = 1 << site;
-                match pauli {
-                    Pauli::X => x |= bit,
-                    Pauli::Y => (x, z) = (x | bit, z | bit),
-                    Pauli::Z => z |= bit,
+        let norm = state.norm();
+        Ok(observable
+            .terms()
+            .iter()
+            .fold(observable.identity_coefficient(), |sum, term| {
+                let (mut x, mut z) = (0usize, 0usize);
+                for &(site, pauli) in term.factors() {
+                    let bit = 1 << site;
+                    match pauli {
+                        Pauli::X => x |= bit,
+                        Pauli::Y => (x, z) = (x | bit, z | bit),
+                        Pauli::Z => z |= bit,
+                    }
                 }
-            }
-            let pauli = match whole.scale() {
-                None => state.pauli_expectation(x, z, |i| state.amplitude(i)),
-                Some(scale) => state.pauli_expectation(x, z, |i| state.amplitude(i) / scale),
-            };
-            let value = pauli / norm;
-            re.add_product(term.coefficient().re, value);
-            im.add_product(term.coefficient().im, value);
-        }
-        Ok(Complex64::new(re.total(), im.total()))
+                sum + term.coefficient() * (state.pauli_expectation(x, z) / norm)
+            }))
     }
 
     /// Counts each cut's Schmidt rank on the state's matrix at that cut.

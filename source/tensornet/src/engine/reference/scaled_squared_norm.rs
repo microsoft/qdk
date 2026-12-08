@@ -19,46 +19,28 @@
 //!   below `MIN_POSITIVE`, as a sample draws;
 //! - a projection on such an outcome, which exact gates reach (a rotation
 //!   by a tiny angle): it keeps a ⟨ψ|ψ⟩ of about 1 up to rounding, so the
-//!   retained weight stays about 1;
-//! - the expectation of a state whose ⟨ψ|ψ⟩ is below [`SMALL`]: it reads
-//!   each ⟨ψ|P|ψ⟩ from the amplitudes divided by ⟨ψ|ψ⟩'s
-//!   [`scale`](ScaledSquaredNorm::scale). Its accuracy stays absolute, as
-//!   `ExactReference::expectation` says.
+//!   retained weight stays about 1.
 //!
-//! Its promises, for n amplitudes:
-//!
-//! - **Accuracy.** A squared norm has the relative error of a plain sum of
-//!   its squares, about n units in the last place (N. J. Higham, "Accuracy
-//!   and Stability of Numerical Algorithms", 2nd ed., SIAM, 2002, §4.2).
-//!   From [`SMALL`] up it is the plain sum, and its squares that round
-//!   below `MIN_POSITIVE` add at most one rounding. A quotient of two, a
-//!   probability, is accurate to about 2n units while it is at least
-//!   `MIN_POSITIVE`, and to the absolute accuracy of an `f64` below.
-//! - **Exact scaling.** Below `SMALL`, each scaled sum is, bit for bit,
-//!   the plain sum of the state times 1/scale, for that sum's own scale;
-//!   the squared norm is that sum times the scale's square, a product
-//!   never formed. Where both sums of a quotient are scaled, the quotient
-//!   is, bit for bit, that of the state times any power of two 2^k, while
-//!   no square of the state times 2^k, or of the state times 1/scale for
-//!   the scale of each sum, is subnormal, no sum overflows, and the
-//!   quotient is at least `MIN_POSITIVE`. No square of the state times
-//!   1/scale is subnormal while the nonzero parts of the amplitudes span
-//!   less than 2⁵¹¹.
-//! - **Straddle.** Where one sum of a quotient is scaled and the other is
-//!   plain, only the accuracy holds.
+//! Its promise, for n amplitudes, is the accuracy of DNRM2: a squared norm
+//! has the relative error of a plain sum of its squares, about n units in
+//! the last place (N. J. Higham, "Accuracy and Stability of Numerical
+//! Algorithms", 2nd ed., SIAM, 2002, §4.2). From [`SMALL`] up it is the
+//! plain sum, and its squares that round below `MIN_POSITIVE` add at most
+//! one rounding. A quotient of two, a probability, is accurate to about 2n
+//! units while it is at least `MIN_POSITIVE`, and to the absolute accuracy
+//! of an `f64` below.
 //!
 //! The method is safe scaling by a power of two, as Reference-LAPACK
 //! 3.10's DNRM2 and DLASSQ scale (E. Anderson, "Algorithm 978: Safe
-//! Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017; there with Blue's
-//! accumulators, as the expectation's sum does). The amplitudes are
+//! Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017). The amplitudes are
 //! divided by the scale, 2^k, the power of two at most their largest real
 //! or imaginary part, before they are squared, so each scaled square lies
 //! in [0, 8), the largest at least 1. Dividing by a power of two adds no
-//! rounding of its own, which makes the second promise exact. Dividing by
-//! the largest part itself, as DLASSQ did before 3.10, rounds each
-//! quotient again. The scaled sum takes two passes, one for the scale and
-//! one for the sum, and runs only below `SMALL`: a read whose sums are at
-//! least `SMALL` costs a comparison more than the plain sum.
+//! rounding of its own, where dividing by the largest part itself, as
+//! DLASSQ did before 3.10, rounds each quotient again. The scaled sum takes
+//! two passes, one for the scale and one for the sum, and runs only below
+//! `SMALL`: a read whose sums are at least `SMALL` costs a comparison more
+//! than the plain sum.
 //!
 //! Beside it: [`SMALL`], that threshold, with its derivation;
 //! [`sum_of_scaled_squares`], the constructor's scaled sum; and
@@ -120,21 +102,6 @@ impl ScaledSquaredNorm {
         }
     }
 
-    /// The sum of the squares of the amplitudes, each divided by
-    /// [`scale`](Self::scale) when there is one: the squared norm itself
-    /// when there is not, else that norm divided by the scale's square.
-    pub(super) fn scaled(self) -> f64 {
-        self.scaled
-    }
-
-    /// The power of two the amplitudes are divided by before squaring, or
-    /// `None` when the plain sum is kept. A read that divides another sum
-    /// of their products by this squared norm, as the expectation does,
-    /// divides the amplitudes by it too, so that the quotient is unscaled.
-    pub(super) fn scale(self) -> Option<f64> {
-        self.scale
-    }
-
     /// Whether this squared norm is above 0: an amplitude is not 0, and
     /// none is NaN. A scaled sum is at least 1, so a squared norm whose
     /// plain sum rounds to 0 is positive too.
@@ -172,10 +139,7 @@ impl ScaledSquaredNorm {
     /// `ratio`'s answer, which below [`f64::MIN_POSITIVE`] keeps fewer
     /// bits. It rounds twice, at the quotient and at the root, so it is
     /// accurate to about n units in the last place for n amplitudes: the
-    /// root halves the quotient's error. Where both sums are scaled, it is
-    /// the root on the state times a power of two, bit for bit, under the
-    /// module doc's conditions (the root of a power of two's square is
-    /// exact).
+    /// root halves the quotient's error.
     ///
     /// Its precondition: for a positive `self` and a whole below 2²¹, the
     /// quotient of the scaled sums is at least `MIN_POSITIVE`, which a
