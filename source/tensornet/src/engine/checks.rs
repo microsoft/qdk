@@ -13,8 +13,7 @@
 //! of a fault it finds. Which refusal a call with several faults gets is
 //! unspecified, except for `apply`, `sample` and
 //! `conditional_probability_of_one`, whose functions state the order they
-//! check in: for a list of sites, a site out of range first, then one
-//! named twice. An engine passes the refusal on with `?`:
+//! check in. An engine passes the refusal on with `?`:
 //!
 //! ```
 //! use num_complex::Complex64;
@@ -66,17 +65,13 @@ pub fn prepare(capacity: &MpsShape) -> Result<(), Refusal> {
 /// named twice, a matrix whose length is not `4^sites.len()`, or a matrix
 /// of that length that is not unitary.
 ///
-/// It checks in that order and refuses the first fault it finds. So an
-/// operator on more than two sites is refused as such, whatever its sites
-/// and its matrix.
+/// It checks in that order and refuses the first fault it finds.
 ///
 /// A matrix `M` is unitary when the entries of `M·M† − I` sum, in
 /// magnitude, to at most [`UNITARITY_TOLERANCE`]. A sum that is not finite
-/// (a matrix with a NaN or an infinite entry) is refused. For a gate on `k`
-/// sites, the check costs `d³ = 8^k` complex multiplications: `M` is `d×d`,
-/// `d = 2^k`, and each of the `d²` entries of `M·M†` sums `d` products.
-/// That is 8 for a one-site gate and 64 for a two-site one, small beside an
-/// engine's work on the gate, so every call is checked.
+/// (a matrix with a NaN or an infinite entry) is refused. The check costs
+/// `8^k` complex multiplications for a gate on `k` sites, small beside an
+/// engine's work on the gate.
 ///
 /// # Errors
 ///
@@ -140,9 +135,8 @@ pub fn probability_of_one(site_count: usize, site: usize) -> Result<(), Refusal>
 /// The refusals of [`MpsEngine::conditional_probability_of_one`][method]
 /// that its arguments alone decide, on a state of `site_count` sites: a
 /// site of `given` out of range or named twice, or `site` out of range.
-/// It checks in that order and refuses the first fault it finds: a site of
-/// `given` out of range first, then one named twice, then `site`.
-/// Once these pass, the method refuses a condition of probability zero
+/// It checks in that order and refuses the first fault it finds. The
+/// method refuses a condition of probability zero
 /// ([`Refusal::ZeroProbabilityOutcome`]) itself, since that reads the
 /// state.
 ///
@@ -164,8 +158,8 @@ pub fn conditional_probability_of_one(
 
 /// The refusal of [`MpsEngine::project`](crate::MpsEngine::project) that
 /// its arguments alone decide, on a state of `site_count` sites: `site` out
-/// of range. Once this passes, the method refuses an outcome of probability
-/// zero ([`Refusal::ZeroProbabilityOutcome`]) itself, since that reads the
+/// of range. The method refuses an outcome of probability zero
+/// ([`Refusal::ZeroProbabilityOutcome`]) itself, since that reads the
 /// state.
 ///
 /// # Errors
@@ -176,11 +170,10 @@ pub fn project(site_count: usize, site: usize) -> Result<(), Refusal> {
 }
 
 /// The refusal of [`MpsEngine::sample`](crate::MpsEngine::sample) on a
-/// state of `site_count` sites: a site out of range or named twice, in
-/// that order: a list with both faults is refused for the site out of
-/// range. An empty list of sites is no fault in itself. The number of shots
-/// is not checked, so a site out of range or repeated is refused even with
-/// zero shots.
+/// state of `site_count` sites: a site out of range or named twice,
+/// refused in that order. An empty list of sites is no fault. The number
+/// of shots is not checked, so a faulty list is refused even with zero
+/// shots.
 ///
 /// # Errors
 ///

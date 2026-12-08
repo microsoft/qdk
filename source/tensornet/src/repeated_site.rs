@@ -10,31 +10,24 @@
 //! with [`Refusal::RepeatedSite`](crate::Refusal::RepeatedSite), and the
 //! factors of a [`PauliTerm`](crate::PauliTerm), which it refuses with
 //! [`PauliSumError::RepeatedSite`](crate::PauliSumError::RepeatedSite).
-//! Both report the same site. It takes time linear in the list's length
-//! while the memory holds a set of its sites: a sample's draw checks a
-//! shot's earlier outcomes once per new prefix, and those lists grow with
-//! the chain. Short lists, every gate's among them, are checked without
-//! allocating: an engine checks every gate it applies, so the check avoids
-//! an allocation per gate. A longer list whose set the allocator cannot
-//! give is checked pairwise, in quadratic time, and gets the same answer,
-//! so the check never aborts the process.
+//! Both report the same site. Its cases: an engine checks every gate it
+//! applies, so a gate's check allocates nothing; a sample's draw checks a
+//! shot's earlier outcomes once per new prefix, lists that grow with the
+//! chain, so a long list takes linear time.
 
 use rustc_hash::FxHashSet;
 
 /// The longest list [`first_repeated_site`] checks by comparing each pair,
-/// which allocates nothing. Up to this length the comparisons, at most
-/// 120, cost less than building a set: one allocation and a hash per site.
-/// Every gate's list, of one or two sites, is far below it.
+/// which allocates nothing: up to this length, the at most 120 comparisons
+/// cost less than a set's allocation and hashes.
 const LONGEST_LIST_COMPARED_PAIRWISE: usize = 16;
 
 /// The first of `sites` equal to an earlier one, in the order given, or
-/// `None` when they are distinct. Above
-/// [`LONGEST_LIST_COMPARED_PAIRWISE`] sites it collects them in a set,
-/// reserved first; where the allocator cannot give the set, it compares each
-/// pair, which allocates nothing and finds the same site. The pairwise
-/// path reads `sites` again for each site, hence `Clone`: the callers
-/// pass an iterator over their own lists, since a copy would be the
-/// allocation short lists avoid.
+/// `None` when they are distinct. It never aborts the process: above
+/// [`LONGEST_LIST_COMPARED_PAIRWISE`] sites it collects them in a set, in
+/// linear time, and where the allocator cannot give the set it compares
+/// each pair, as it does for shorter lists. `Clone` lets the pairwise path
+/// read `sites` again without copying the caller's list.
 pub(crate) fn first_repeated_site(
     mut sites: impl ExactSizeIterator<Item = usize> + Clone,
 ) -> Option<usize> {

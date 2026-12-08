@@ -103,11 +103,8 @@ another. So the refusals are the crate's (`Refusal`), made in one place
 (`checks`, one function per method that can refuse a call), and an engine's
 error holds one and displays as it (`MpsEngineError`). Which refusal a call
 with several faults gets is unspecified, so no caller relies on it, except
-where [`checks`](../src/engine/checks.rs) states an order: `apply` refuses
-an operator on more than two sites as such, whatever its other faults, and
-`apply`, `sample` and `conditional_probability_of_one` refuse a site out of
-range before one named twice (the conditional, a fault of `given` before
-one of the queried site).
+where [`checks`](../src/engine/checks.rs) states an order: for `apply`,
+`sample` and `conditional_probability_of_one`.
 
 A refusal leaves the state unchanged, since the caller may go on. A failure
 leaves it unspecified (`MpsEngine` states both), because no use case
@@ -165,11 +162,10 @@ answers do not depend on a library's version, and it runs wherever the crate
 builds. The module doc of `src/engine/reference.rs` states its rules: why
 its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
 show the drift the unitarity tolerance allows as P(One) $> 1$), and how it
-keeps small probabilities accurate. A sum of squared amplitudes below
-$2^{-1001}$ is taken again over the amplitudes divided by the power of two
-at most their largest part (`src/engine/reference/scaled_squared_norm.rs`,
-which states its promise). That is safe scaling by a power of two, as
-Reference-LAPACK 3.10's DNRM2 and DLASSQ scale (Anderson, "Algorithm 978:
+keeps small probabilities accurate. Its sums of squared amplitudes are
+scaled by a power of two when small
+(`src/engine/reference/scaled_squared_norm.rs`, which states its promise),
+as Reference-LAPACK 3.10's DNRM2 and DLASSQ scale (Anderson, "Algorithm 978:
 Safe Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017). Dividing by a
 power of two adds no rounding, so every sum keeps the accuracy of a plain
 sum of its squares, about $n$ units in the last place for $n$ squares

@@ -5,13 +5,15 @@
 //! [`sample`](crate::MpsEngine::sample) built from its conditional
 //! probabilities.
 //!
-//! An engine that draws a sample's values itself asks its state for P(One)
-//! of each site given the shot's earlier values, and draws each value from
-//! one stream of uniforms. That is the same in every engine, so
-//! [`sample_by_conditionals`] writes it once. An engine keeps only its own
-//! probability call, and keeps `sample`'s promises of reproducibility,
-//! layout and memory. The uniforms come from [`SplitMix64`], which tests
-//! that need random circuits use too.
+//! It exists so that an engine that draws a sample's values itself writes
+//! only its probability call. Drawing each value from P(One) given the
+//! shot's earlier values is the same in every engine, so
+//! [`sample_by_conditionals`] writes it once, with `sample`'s promises of
+//! reproducibility, layout and memory. The reference engine samples so.
+//!
+//! The rest of the file: [`SampleOutOfMemory`], the draw's failure. The
+//! uniforms come from [`SplitMix64`], which tests that need random circuits
+//! use too.
 
 mod splitmix64;
 
@@ -39,33 +41,29 @@ pub struct SampleOutOfMemory {
 /// conditional probabilities: `values[s * sites.len() + t]` is shot `s`'s
 /// value of `sites[t]`.
 ///
-/// Shot by shot, and in each shot site by site, the value of `sites[t]` is
-/// One when the next uniform of the [`SplitMix64`] stream of `seed` is
-/// below `conditional_probability_of_one(sites[t], given)`. Here `given`
-/// holds the shot's earlier values, `(sites[j], value)` for `j < t`, in
-/// order. So:
+/// The value of `sites[t]` is One when the next uniform of the
+/// [`SplitMix64`] stream of `seed` is below
+/// `conditional_probability_of_one(sites[t], given)`, where `given` holds
+/// the shot's earlier values, `(sites[j], value)` for `j < t`, in order.
+/// So:
 ///
 /// - the same seed and the same probabilities give the same values;
-/// - a value of probability exactly zero is never drawn, since a uniform is
-///   at least 0 and below 1;
-/// - each value draws exactly one uniform;
+/// - a value of probability zero is never drawn;
+/// - each value draws exactly one uniform, shot after shot;
 /// - P(One) is asked once per distinct `given`, however many shots share
-///   it, and kept for the rest of the call: at most once per value drawn.
+///   it.
 ///
 /// The sites are not checked: an engine checks them first
-/// ([`checks::sample`](crate::checks::sample)), and the conditional
-/// probability may then skip its own checks.
+/// ([`checks::sample`](crate::checks::sample)), so its probability call
+/// may skip its own checks.
 ///
 /// # Errors
 ///
-/// [`SampleOutOfMemory`], converted into `E`, when the sample does not fit in
-/// memory: before any probability is asked when the values or a shot's
-/// earlier values do not fit, or during the draw, before P(One) of a new
-/// prefix is asked, when the prefix's node does not fit. An error of
-/// `conditional_probability_of_one` is returned as it is. Either way the
-/// draw stops there, and the values drawn so far are dropped. No values
-/// (no sites, or no shots) is no error: the call returns at once, asking
-/// nothing.
+/// [`SampleOutOfMemory`], converted into `E`, when the sample does not fit
+/// in memory; when its values alone do not, before any probability is
+/// asked. An error of `conditional_probability_of_one` is returned as it
+/// is. Either stops the draw. No sites, or no shots, give no values and
+/// ask nothing.
 ///
 /// ```
 /// use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
@@ -170,11 +168,10 @@ impl PrefixTree {
     }
 
     /// Adds the node of the prefix at `position`, with P(One) asked of
-    /// `ask`, and returns its index and P(One). `room` is the outcome of
-    /// reserving the node's slot. When it failed, the growth fails with
-    /// `out_of_memory` before `ask` is called, so no probability is computed
-    /// that the tree could not keep, and the tree stays as it was: a sample
-    /// whose node the allocator cannot give fails rather than aborts.
+    /// `ask`, and returns its index and P(One). `room`, the outcome of
+    /// reserving the node's slot, is an argument so that a test can fail
+    /// it. When it failed, fails with `out_of_memory` before `ask` is
+    /// called, and leaves the tree as it was.
     fn add<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,

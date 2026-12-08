@@ -89,20 +89,16 @@ fn apply_accepts_a_unitary_on_distinct_sites_in_range() {
     assert_eq!(checks::apply(3, &[2, 0], &cx()), Ok(()));
 }
 
-/// Each fault refused alone, then calls with several faults, each refused
-/// for the one checked first: the number of sites, then the sites, then
-/// the matrix's length, then its unitarity. The single faults: the
-/// one-element identity, the right length and unitary, on no site; the
-/// identity on three distinct sites of three, unitary and of the right
-/// length, as a method would pass a Toffoli it did not decompose; and a
-/// one-site matrix given for two sites, and a two-site one for one, which
-/// an engine reading `4^k` entries would read past or mostly ignore. The
-/// several faults: three sites, one out of range and one repeated, with an
-/// empty matrix; 32 sites, for which `4^32` would not fit a `usize`; no
-/// site with an empty matrix, whose length is not 1; a site out of range
-/// with a one-site matrix on two sites; and the 2×2 projector diag(1, 0)
-/// on two sites, which, read as rows of a 4×4 matrix, is the one row
-/// [1, 0, 0, 0], whose deviation from unitary is 0.
+/// Each fault alone, then several at once, each call refused for the
+/// fault checked first: the number of sites, then the sites, then the
+/// matrix's length, then its unitarity. Alone: the one-element identity
+/// on no site; the identity on three sites, as a method would pass a
+/// Toffoli it did not decompose; a one-site matrix for two sites, and a
+/// two-site one for one. Together: three sites, one out of range and one
+/// repeated, with an empty matrix; 32 sites, for which `4^32` would not
+/// fit a `usize`; no site with an empty matrix; a site out of range with
+/// a one-site matrix; and diag(1, 0) on two sites, whose four entries,
+/// read as one row of a 4×4 matrix, deviate from unitary by 0.
 #[test]
 fn apply_refuses_the_first_fault_in_the_order_it_checks() {
     let thirty_two: Vec<usize> = (0..32).collect();

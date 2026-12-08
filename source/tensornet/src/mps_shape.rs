@@ -43,14 +43,11 @@ impl MpsShape {
     ///
     /// Each bond is therefore named twice: `bond_right` of one site must equal
     /// `bond_left` of the next. Any positive bond is accepted, even one
-    /// larger than the largest Schmidt rank a state can have at its cut
-    /// (the dimension of the smaller side, the product of the physical
-    /// extents on that side), which no state needs.
+    /// larger than any state needs at its cut.
     ///
-    /// Nothing here is specific to qubits: a physical extent is just a
-    /// number, so a chain of qutrits or of fermionic modes is describable
-    /// as it is. An engine, which holds qubits, refuses any other site when
-    /// it prepares a state
+    /// A physical extent may be any positive number (a chain of qutrits is
+    /// a shape too); an engine, which holds qubits, refuses any other site
+    /// when it prepares a state
     /// ([`Refusal::NotTwoLevel`](crate::Refusal::NotTwoLevel)).
     ///
     /// # Errors
@@ -107,9 +104,8 @@ impl MpsShape {
     /// forces a truncation; an engine's cutoff may still drop Schmidt
     /// values.
     ///
-    /// It checks the sites' extents as [`MpsShape::new`] does before it
-    /// builds the list of sites, so that a chain refused for its extents is
-    /// refused at any length, `usize::MAX` sites included.
+    /// A chain refused for its extents is refused at any length,
+    /// `usize::MAX` sites included, before the list of sites is built.
     ///
     /// # Errors
     ///
@@ -118,9 +114,7 @@ impl MpsShape {
     /// overflows (a chain of more than 63 sites with an unbounded
     /// `max_bond_dimension`, on a 64-bit machine). Or
     /// [`MpsShapeError::OutOfMemory`] when the allocator cannot give the
-    /// shape: the list of sites, or a site's extents. Every vector it
-    /// makes is reserved fallibly, and [`MpsShape::new`], which takes the
-    /// list, allocates nothing.
+    /// shape: the list of sites, or a site's extents.
     pub fn qubit_chain(sites: usize, max_bond_dimension: usize) -> Result<Self, MpsShapeError> {
         let bond = |cut: usize| {
             let exponent = (cut + 1).min(sites - cut - 1);
@@ -160,10 +154,6 @@ impl MpsShape {
 
     /// How many levels one site carries, its physical dimension, or `None`
     /// if the chain has no such site.
-    ///
-    /// The physical axis is the first of a site that opens the chain and the
-    /// second of every other, because only the first site has no bond to its
-    /// left.
     #[must_use]
     pub fn physical_dimension(&self, site: usize) -> Option<usize> {
         let extents = self.sites.get(site)?;
