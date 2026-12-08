@@ -344,10 +344,12 @@ guarantee:
 
 - **At each call, before any backend call:** the contract's checks refuse
   a malformed call, so the backend sees only well-formed ones.
-- **At each projection or condition:** a value the state cannot take is
-  refused, and the state is left as it was.
-- **At each split:** the truncation stays within the cap and the cutoff,
-  and the retained weight records what it dropped.
+- **At each projection or condition:** a value of probability zero or
+  NaN is refused, leaving what reads see unchanged (the centre may have
+  moved).
+- **At each split:** the truncation stays within the cap, and within the
+  cutoff unless the cap cuts. On success, the retained weight records
+  what it dropped.
 
 ### State, settings and statistics
 

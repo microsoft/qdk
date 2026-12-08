@@ -53,7 +53,8 @@ pub(super) struct ScaledWeight {
     pub(super) scaled: f64,
     /// 1 when `scaled` is the plain sum, 0 when every element is 0 (below
     /// every other weight's scale), and otherwise the power of two at or
-    /// below the elements' largest real or imaginary part.
+    /// below the elements' largest real or imaginary part, or infinity
+    /// when that part is infinite.
     pub(super) scale: f64,
 }
 
@@ -72,11 +73,11 @@ impl HostSite<'_> {
     /// elements `T[·, value, ·]`.
     ///
     /// The current implementation sums the squares plainly, run by run,
-    /// while that sum lies from [`SMALL_WEIGHT`] to [`LARGE_WEIGHT`], and
-    /// otherwise sums them divided by the power of two that brings the
-    /// largest near 1 ([`ScaledWeight`]), because a plain sum loses digits
-    /// to underflow or overflows. A read whose weights need no scale costs
-    /// a comparison more.
+    /// while that sum lies from [`SMALL_WEIGHT`] to [`LARGE_WEIGHT`] or
+    /// is NaN, and otherwise sums them divided by the power of two that
+    /// brings the largest near 1 ([`ScaledWeight`]), because a plain sum
+    /// loses digits to underflow or overflows. A read whose weights need no
+    /// scale costs a comparison more.
     pub(super) fn weight_of(&self, value: usize) -> ScaledWeight {
         let plain: f64 = self.runs_of(value).map(squared_norm).sum();
         if (SMALL_WEIGHT..=LARGE_WEIGHT).contains(&plain) || plain.is_nan() {

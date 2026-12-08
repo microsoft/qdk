@@ -108,31 +108,33 @@ use tensornet::{MpsEngine, MpsShape, PauliSum, checks, sampling};
 /// gates, and how it applies a gate to sites far apart. The engine's files
 /// say how it does it, and the crate's `docs/engine.md` gives the numerics.
 ///
-/// **Truncation.** Every split drops a tail of singular values within the
-/// engine's cutoff, never the largest value, and keeps at most the
-/// capacity's bond at its cut (the `χ` a caller asks for in
-/// [`MpsEngine::prepare`]), as [`SiteAlgebra::gate_split`]'s contract
+/// **Truncation.** Every split keeps the largest singular value and at
+/// most the capacity's bond at its cut (the `χ` a caller asks for in
+/// [`MpsEngine::prepare`]). Unless that bond cuts, the squares it drops
+/// stay within the engine's cutoff, as [`SiteAlgebra::gate_split`]'s contract
 /// bounds every backend. A split normalises the values it keeps, so the
-/// chain keeps a norm of about 1, and multiplies the state's retained
-/// weight ([`MpsEngine::retained_weight`]) by the share they held.
+/// chain keeps a norm of about 1. On success it multiplies the state's
+/// retained weight ([`MpsEngine::retained_weight`]) by the share they held;
+/// it fails with [`CanonicalMpsError::WeightUnderflow`] when that weight
+/// would leave the normal range.
 ///
 /// **Fusion.** The engine defers gates until an operation needs the
 /// tensors they change: two-site gates on up to three sites gather into
 /// one pending window, and a one-site gate waits on its site. So the
 /// backend sees one application for a run of gates. A read always sees
 /// every gate applied. Fusion moves where the truncations fall, so a
-/// truncated run may differ from one that applies each gate at once,
-/// within the truncation error. The engine's `fusion.rs` gives the rules.
+/// truncated run may differ from one that applies each gate at once. The
+/// engine's `fusion.rs` gives the rules.
 ///
 /// **Sites far apart.** A window on two neighbours is applied by one split.
 /// Any other is applied as a matrix product operator (MPO) across its span,
 /// the sites from its first to its last. So the chain stays in the
 /// caller's order, and every split is at a caller's cut, where the state
-/// must fit the capacity anyway. While the span is multiplied, its bonds
-/// grow by the operator's bond; [`CanonicalMpsState::statistics`] reports
-/// them apart from the bonds at rest. The crate's `docs/engine.md` gives
-/// the cost, and compares this with routing the sites together by SWAP
-/// gates.
+/// must fit the capacity anyway. While the span is multiplied, each of
+/// its bonds grows to the chain's bond times the operator's;
+/// [`CanonicalMpsState::statistics`] reports them apart from the bonds at
+/// rest. The crate's `docs/engine.md` gives the cost, and compares this
+/// with routing the sites together by SWAP gates.
 ///
 /// **Failures.** After a failure the state is unspecified, as
 /// [`MpsEngine`] says, and the caller must drop it. [`CanonicalMpsError`]
@@ -156,7 +158,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 
     /// The same engine, at `cutoff`: each split may drop a tail of singular
     /// values whose squares sum to at most `cutoff` of their total
-    /// ([`GateSplitCall::cutoff`](crate::site_algebra::GateSplitCall::cutoff)).
+    /// ([`GateSplitCall::cutoff`](crate::site_algebra::GateSplitCall::cutoff)),
+    /// and the capacity's bond may cut more.
     ///
     /// The cutoff and the capacity's bond `χ` are the two settings that
     /// trade time for accuracy. The cutoff bounds the weight a split may
@@ -227,7 +230,8 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     ///
     /// The current implementation reads P(One) from the value's own weight
     /// at the centre, not as one minus the other's, so that a rare value
-    /// keeps its digits and a value of weight zero reads 0.
+    /// keeps its digits and a value of weight zero reads 0 when the other
+    /// value's weight is positive.
     fn probability_of_one(&self, state: &Self::State, site: usize) -> Result<f64, Self::Error> {
         let mut chain = state.chain.borrow_mut();
         checks::probability_of_one(chain.sites.len(), site)?;
@@ -266,8 +270,9 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     ///
     /// A projection does not compress the chain again, so the bonds
     /// [`MpsEngine::shape`] reports after it may exceed the state's Schmidt
-    /// ranks: on the chemistry circuits measured, recompressing cost more
-    /// than it saved, and the gates that follow regrow the bonds it shrinks.
+    /// ranks (the crate README's Concepts): on the chemistry circuits
+    /// measured, recompressing cost more than it saved, and the gates that
+    /// follow regrow the bonds it shrinks.
     fn project(&self, state: &mut Self::State, site: usize, one: bool) -> Result<f64, Self::Error> {
         let chain = state.chain.get_mut();
         checks::project(chain.sites.len(), site)?;
@@ -299,8 +304,8 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// [conditional probabilities](Self::conditional_probability_of_one),
     /// each prefix projected on a fork, so the state is not projected.
     ///
-    /// Fails with [`CanonicalMpsError::OutOfMemory`] when the draw does not
-    /// fit in memory, and as [`fork`](Self::fork) fails.
+    /// Fails with [`CanonicalMpsError::OutOfMemory`] when the samples'
+    /// storage cannot be reserved, and as [`fork`](Self::fork) fails.
     fn sample(
         &self,
         state: &Self::State,

@@ -25,12 +25,12 @@
 //!   would lose digits or overflow, as BLAS's `dznrm2` computes a norm
 //!   ([`ScaledWeight`](super::host_site::ScaledWeight)).
 //! - **Projections.** A projection refuses a value of probability zero
-//!   before it projects. It divides the site by the norm of what it kept,
-//!   computed scaled rather than as `√p`, and uploads the result as the
-//!   site's new tensor.
+//!   or NaN before it projects. It divides the site by the norm of what
+//!   it kept, computed scaled rather than as `√p`, and uploads the result
+//!   as the site's new tensor.
 //! - **Conditional reads.** A conditional probability, and so a sample,
-//!   refuses a state whose norm is zero as a projection does, even when no
-//!   condition is given.
+//!   refuses a probability of NaN, as a norm of zero or NaN gives, even
+//!   when no condition is given.
 //!
 //! A read at the centre `C`, every other site an isometry `iso`. A
 //! value's weight is the state, top, contracted with its conjugate,
