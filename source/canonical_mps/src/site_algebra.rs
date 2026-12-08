@@ -101,11 +101,13 @@ use std::borrow::Cow;
 /// # Errors
 ///
 /// Each method fails, with [`SiteAlgebra::Error`], when the backend's own
-/// computation fails (an allocation, a copy, a library call). It never
-/// fails for arguments that meet the preconditions above, with one
-/// exception. An implementation whose tensors belong to one instance may
-/// refuse another instance's tensor. The caller cannot check that, as
-/// tensors are opaque to it.
+/// computation fails (a copy, a library call). An implementation's doc
+/// says which of its allocations fail so; the others abort the process
+/// when the memory cannot hold them, as Rust's do. It never fails for
+/// arguments that meet the preconditions above, with one exception. An
+/// implementation whose tensors belong to one instance may refuse another
+/// instance's tensor. The caller cannot check that, as tensors are opaque
+/// to it.
 pub trait SiteAlgebra {
     /// Where one site tensor's elements live.
     type Tensor;

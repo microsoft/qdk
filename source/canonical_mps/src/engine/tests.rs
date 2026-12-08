@@ -62,6 +62,19 @@ pub(super) fn cz() -> Vec<Complex64> {
     m
 }
 
+/// The rotation `Ry(theta)` of the second operand controlled by the
+/// first, row-major. Its operator has rank 2 at any angle not 0: its two
+/// singular values are about 2 and `theta / 2`.
+pub(super) fn cry(theta: f64) -> Vec<Complex64> {
+    let mut m = vec![real(0.0); 16];
+    m[0] = real(1.0);
+    m[5] = real(1.0);
+    for (at, value) in [10, 11, 14, 15].into_iter().zip(ry(theta)) {
+        m[at] = value;
+    }
+    m
+}
+
 /// The Z⊗Z gate, which commutes with X⊗X.
 pub(super) fn zz() -> Vec<Complex64> {
     let mut m = vec![real(0.0); 16];

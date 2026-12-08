@@ -303,6 +303,12 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     ///
     /// Applies the pending window first, so the forks do not each apply it.
     /// Then duplicates every site through the algebra.
+    ///
+    /// Fails, rather than aborts, when the memory cannot hold the copy:
+    /// with [`CanonicalMpsError::OutOfMemory`] for the chain's own lists,
+    /// and with the algebra's error for a site tensor's copy. The window's
+    /// application may fail as any application does (Failures on
+    /// [`CanonicalMpsEngine`]).
     fn fork(&self, state: &Self::State) -> Result<Self::State, Self::Error> {
         let mut chain = state.chain.borrow_mut();
         self.flush_window_toward_centre(&mut chain)?;
@@ -321,8 +327,15 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// state is not projected. A value of probability exactly zero is never
     /// drawn, and a probability of NaN is refused, as
     /// [`conditional_probability_of_one`](Self::conditional_probability_of_one)
-    /// refuses it. Fails with [`CanonicalMpsError::TooManyValues`] when the
-    /// sample does not fit in memory, possibly during the draw.
+    /// refuses it.
+    ///
+    /// Fails with [`CanonicalMpsError::TooManyValues`] when the sampler's
+    /// values or prefixes do not fit in memory, before or during the draw,
+    /// and as [`fork`](Self::fork) fails when a fork's copy does not. The
+    /// draw's other allocations abort the process when the memory cannot
+    /// hold them, as Rust's do: the engine's on the host (a projected
+    /// site's values), and, on the [`CpuAlgebra`](crate::CpuAlgebra), an
+    /// upload's copy and a move's working memory.
     fn sample(
         &self,
         state: &Self::State,

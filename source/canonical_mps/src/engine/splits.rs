@@ -39,7 +39,8 @@
 //! retained weight by the fraction the algebra reports. Below the smallest
 //! normal `f64`, floats lose digits. So the split fails with
 //! [`CanonicalMpsError::WeightUnderflow`] instead of storing a weight below
-//! it.
+//! it. A fraction outside (0, 1], against [`GateSplitOutcome`]'s contract,
+//! fails with [`CanonicalMpsError::RetainedFractionOutOfRange`].
 //!
 //! The windows' operators are unitary and the chain's norm about 1. So the
 //! gated pair is never zero, as [`GateSplitCall`] requires. A planned
@@ -103,10 +104,15 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 
 /// `weight` times `fraction`: the retained weight after a split that kept
 /// `fraction` of the squared singular values. Fails rather than fall below
-/// the smallest normal `f64`.
+/// the smallest normal `f64`, and refuses a `fraction` outside (0, 1] or
+/// NaN, which breaks [`GateSplitOutcome`]'s contract.
 fn retained_weight_after<E>(weight: f64, fraction: f64) -> Result<f64, CanonicalMpsError<E>> {
-    // The fraction lies in (0, 1] (`GateSplitOutcome`), so the weight only
-    // shrinks, and is never NaN.
+    // Written so that NaN, failing both comparisons, is refused too.
+    if !(fraction > 0.0 && fraction <= 1.0) {
+        return Err(CanonicalMpsError::RetainedFractionOutOfRange { fraction });
+    }
+    // The fraction lies in (0, 1], so the weight only shrinks, and is never
+    // NaN.
     let weight = weight * fraction;
     if weight < f64::MIN_POSITIVE {
         return Err(CanonicalMpsError::WeightUnderflow);

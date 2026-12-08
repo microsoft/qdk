@@ -10,7 +10,8 @@
 //! - A fork keeps its parent's retained weight.
 //! - Reads keep their value however little weight many truncations kept.
 //! - The retained weight fails below the smallest normal `f64`, and a split
-//!   that would take it there fails the operation that applies it.
+//!   that would take it there fails the operation that applies it. So
+//!   does a split whose algebra reports a fraction outside (0, 1].
 //!
 //! The CPU algebra's rule of truncation itself is
 //! `Truncation`'s (`src/cpu_algebra/gate_split/truncation.rs`),
@@ -19,13 +20,13 @@
 mod fixed_fraction_fake_algebra;
 
 use super::retained_weight_after;
+use crate::CpuAlgebraError;
 use crate::engine::conformance::{capacity, cnot, entangler, real, ry};
 use crate::engine::tests::both_fusions;
 use crate::{
     CanonicalMpsEngine, CanonicalMpsError, CanonicalMpsState, CpuAlgebra, CpuMpsEngine as Engine,
     DEFAULT_CUTOFF,
 };
-use dense_linalg::SvdError;
 use fixed_fraction_fake_algebra::FixedFractionFakeAlgebra;
 use tensornet::{MpsEngine, MpsShape, Pauli, PauliSum, PauliTerm};
 
@@ -239,7 +240,7 @@ fn reads_after_many_truncations_keep_their_value() {
 fn the_retained_weight_fails_below_the_smallest_normal() {
     let smallest = f64::MIN_POSITIVE;
     let underflow = Err(CanonicalMpsError::WeightUnderflow);
-    let rows: [(f64, f64, Result<f64, CanonicalMpsError<SvdError>>); 6] = [
+    let rows: [(f64, f64, Result<f64, CanonicalMpsError<CpuAlgebraError>>); 6] = [
         // A Bell pair truncated to a bond of 1 halves the weight.
         (0.5, 0.5, Ok(0.25)),
         // At the smallest normal.
@@ -256,6 +257,28 @@ fn the_retained_weight_fails_below_the_smallest_normal() {
             retained_weight_after(weight, fraction),
             expected,
             "{weight:e} × {fraction:e}"
+        );
+    }
+}
+
+/// A retained fraction outside (0, 1], or NaN, breaks
+/// [`GateSplitOutcome`](crate::site_algebra::GateSplitOutcome)'s contract:
+/// the split fails with `RetainedFractionOutOfRange`, naming it, rather
+/// than store a weight that is NaN, infinite, above 1, or underflowed for
+/// a reason the message would misstate. Each row: a fraction, the weight
+/// being 1.
+#[test]
+fn a_retained_fraction_outside_zero_to_one_fails() {
+    let fractions = [f64::NAN, f64::INFINITY, 0.0, -0.5, 1.0f64.next_up()];
+    for fraction in fractions {
+        let result = retained_weight_after::<CpuAlgebraError>(1.0, fraction);
+        assert!(
+            matches!(
+                result,
+                Err(CanonicalMpsError::RetainedFractionOutOfRange { fraction: reported })
+                    if reported.to_bits() == fraction.to_bits()
+            ),
+            "{fraction:e}: {result:?}"
         );
     }
 }
@@ -278,7 +301,7 @@ fn both_fusions_of_a_fixed_fraction(fraction: f64) -> [(FixedFractionEngine, &'s
 fn split_and_read_the_weight(
     engine: &FixedFractionEngine,
     state: &mut CanonicalMpsState<FixedFractionFakeAlgebra>,
-) -> Result<f64, CanonicalMpsError<SvdError>> {
+) -> Result<f64, CanonicalMpsError<CpuAlgebraError>> {
     engine.apply(state, &[0, 1], &cnot())?;
     engine.retained_weight(state)
 }

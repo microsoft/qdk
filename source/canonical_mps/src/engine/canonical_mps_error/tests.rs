@@ -9,6 +9,7 @@ mod failing_fake_algebra;
 mod nan_reading_fake_algebra;
 mod zero_uploading_fake_algebra;
 
+use crate::CpuAlgebraError;
 use crate::engine::conformance::{capacity, cnot, real, ry};
 use crate::engine::tests::spy_algebra::{SpiedCalls, SpyAlgebra};
 use crate::engine::tests::{State, both_fusions, z_string};
@@ -17,7 +18,6 @@ use crate::{
     CanonicalMpsEngine, CanonicalMpsError, CanonicalMpsState, CpuAlgebra, CpuMpsEngine as Engine,
     DEFAULT_CUTOFF,
 };
-use dense_linalg::SvdError;
 use failing_fake_algebra::{AlgebraFailure, FailingFakeAlgebra, Operation};
 use nan_reading_fake_algebra::NanReadingFakeAlgebra;
 use num_complex::Complex64;
@@ -126,7 +126,7 @@ fn assert_one_of_site_0_reads_zero(engine: &Engine, state: &State, scene: &str) 
 /// On a prepared state of `engine`, whose probabilities read NaN, every
 /// read of site 0 is refused: with and without conditions, a sample, and
 /// a projection.
-fn assert_every_read_of_site_0_refused<A: SiteAlgebra<Error = SvdError>>(
+fn assert_every_read_of_site_0_refused<A: SiteAlgebra<Error = CpuAlgebraError>>(
     engine: &CanonicalMpsEngine<A>,
     scene: &str,
 ) {
@@ -164,7 +164,7 @@ fn assert_projection_on_rare_one_accepted(engine: &Engine, scene: &str) {
 /// On a state whose norm is zero or NaN, a conditional read of site 0
 /// without conditions and a sample of site 0 alone are each refused with
 /// [`Refusal::ZeroProbabilityOutcome`]: no projection refuses them first.
-fn assert_refused_without_conditions<A: SiteAlgebra<Error = SvdError>>(
+fn assert_refused_without_conditions<A: SiteAlgebra<Error = CpuAlgebraError>>(
     engine: &CanonicalMpsEngine<A>,
     state: &CanonicalMpsState<A>,
     scene: &str,
@@ -190,7 +190,7 @@ fn assert_refused_without_conditions<A: SiteAlgebra<Error = SvdError>>(
 /// A condition of site 1 on `one` at site 0, a condition of site 0 on it,
 /// and a projection of site 0 on it are each refused with
 /// [`Refusal::ZeroProbabilityOutcome`].
-fn assert_refused_on_site_0<A: SiteAlgebra<Error = SvdError>>(
+fn assert_refused_on_site_0<A: SiteAlgebra<Error = CpuAlgebraError>>(
     engine: &CanonicalMpsEngine<A>,
     state: &mut CanonicalMpsState<A>,
     one: bool,
@@ -359,7 +359,7 @@ type SpiedState = CanonicalMpsState<SpyAlgebra>;
 
 /// A call of a checked method on a state of two sites, and the error it
 /// returns.
-type CheckedCall = fn(&SpiedEngine, &mut SpiedState) -> CanonicalMpsError<SvdError>;
+type CheckedCall = fn(&SpiedEngine, &mut SpiedState) -> CanonicalMpsError<CpuAlgebraError>;
 
 /// A simulator that gets an error asks it whether it was a refusal, to
 /// keep the state: each method the contract checks refuses an invalid call
@@ -531,7 +531,7 @@ fn a_sample_too_large_for_memory_fails() {
         .expect_err("too many values");
     assert_eq!(
         error,
-        CanonicalMpsError::<SvdError>::TooManyValues {
+        CanonicalMpsError::<CpuAlgebraError>::TooManyValues {
             shots,
             sites: sites.len()
         }
