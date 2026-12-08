@@ -66,11 +66,12 @@ use std::borrow::Cow;
 ///   the copy ([`CpuAlgebraError::OutOfMemory`]), so that a fork of a
 ///   state too large to copy fails rather than aborts.
 ///
-/// The other operations never return an error. Their allocations are
-/// Rust's, which abort the process when the memory cannot hold them: an
-/// upload's copy, and the working memory of a split or a move (the
-/// products and factorisations of `dense_linalg`). A read or a duplicate
-/// past a tensor's end panics, naming both lengths. That is the refusal
+/// The other operations never return an error. Every operation's other
+/// allocations are Rust's, which abort the process when the memory cannot
+/// hold them: an upload's copy, and the working memory of a split or a
+/// move (the products and factorisations of `dense_linalg`). A read or a
+/// duplicate past a tensor's end panics, naming both lengths. That is the
+/// refusal
 /// [`SiteAlgebra::read`] asks for.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CpuAlgebra;
@@ -115,7 +116,7 @@ impl SiteAlgebra for CpuAlgebra {
     /// LAPACK's `zgesvd` scales its matrix. So a pair of any finite scale
     /// gives the outcome of the same pair near norm 1, to rounding relative
     /// to the pair, as long as the product of the sites and the gate
-    /// neither overflows nor falls below the normal range.
+    /// neither overflows nor loses digits to underflow.
     ///
     /// The SVD checks its factors against the gated pair before the
     /// truncation. When they do not give it back, the split fails with
@@ -143,9 +144,11 @@ impl SiteAlgebra for CpuAlgebra {
     /// (`cpu_algebra/qr_move.rs`) draws both directions.
     ///
     /// The move returns no error. Each column of the leaving site (each
-    /// row, for an LQ) is kept to rounding of its own norm, as a
-    /// Householder QR keeps it, as long as the squares of its elements
-    /// stay in the range of an `f64`.
+    /// row, for an LQ) comes back to rounding of its own norm under the
+    /// condition [`Qr::of`](dense_linalg::Qr::of) (or
+    /// [`Lq::of`](dense_linalg::Lq::of)) states on that norm, as a
+    /// Householder QR keeps it. The remainder enters the other site by a
+    /// plain matrix product.
     fn qr_move(
         &self,
         call: &QrMoveCall<'_, Self::Tensor>,

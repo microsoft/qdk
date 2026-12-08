@@ -202,7 +202,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     ///  site              1    2    3    4    B: multiplied, Q: an isometry,
     ///  multiplied        B    B    B    B    C: the centre
     ///  centre named      B    B    B    C
-    ///  moves 4 → 2       B    C    Q    Q    exact, d − 1 = 2 moves
+    ///  moves 4 → 2       B    C    Q    Q    untruncated, d − 1 = 2 moves
     ///  split at cut 1    Q    C    Q    Q    d = 3 splits, each truncating
     ///  split at cut 2    Q    Q    C    Q    its cut to the capacity
     ///  split at cut 3    Q    Q    Q    C    the centre on the high end

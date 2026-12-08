@@ -290,8 +290,9 @@ fn a_projection_keeps_the_retained_weight() {
 ///   their norm sets the scale, not the largest alone.
 /// - A lone site turned by 4e-162, so that P(One) rounds to the smallest
 ///   subnormal `f64`. Its one kept element, about 2e-162, has a square
-///   that rounds to that subnormal: a norm not scaled by the largest
-///   modulus would divide it by about 2.22e-162, a squared norm of 0.81.
+///   that rounds to that subnormal: a norm not scaled by a power of two
+///   near the largest real or imaginary part would divide it by about
+///   2.22e-162, a squared norm of 0.81.
 #[test]
 fn a_projection_hands_the_algebra_a_site_of_norm_one() {
     let rows = [
@@ -424,9 +425,10 @@ fn each_value_reads_its_own_weight_over_the_sum_of_both() {
 /// - A site whose `left` is 256: Zero's elements are 2⁻⁵¹¹ and 255 zeros,
 ///   of weight 2⁻¹⁰²², and One's are 256 of `(1 + 2⁻⁴⁶)·2⁻⁵¹⁵`, of weight
 ///   `(1 + 2⁻⁴⁶)²·2⁻¹⁰²²`. P(One) is `½ + 2⁻⁴⁷`, about `½ + 7.1e-15`. Each
-///   of One's squares, `(1 + 2⁻⁴⁵)·2⁻¹⁰³⁰`, is subnormal and loses its last
-///   half step of 2⁻¹⁰⁷⁴. Summed plainly, the 256 of them lose 2⁻¹⁰⁶⁷, 2⁻⁴⁵
-///   of the weight, and P(One) would read `½ + 2⁻⁴⁶`, off by 1.4e-14.
+///   of One's squares, `(1 + 2⁻⁴⁵ + 2⁻⁹²)·2⁻¹⁰³⁰`, is subnormal, just above
+///   halfway between two steps of 2⁻¹⁰⁷⁴, so it rounds up by 2⁻¹⁰⁷⁵.
+///   Summed plainly, the 256 of them gain 2⁻¹⁰⁶⁷, 2⁻⁴⁵ of the weight, and
+///   P(One) would read `½ + 2⁻⁴⁶`, off by 2⁻⁴⁷, 1.4e-14 relative to itself.
 #[test]
 fn a_probability_keeps_its_accuracy_at_any_scale() {
     let complex = |re: f64, im: f64| Complex64::new(re, im);

@@ -6,18 +6,20 @@
 //!
 //! It exists so that a computation whose answer does not depend on its
 //! input's scale can run near 1 whatever that scale: dividing by a power
-//! of two is exact, and the squares of the scaled elements neither
-//! overflow nor fall below the normal range, unless far below the largest.
-//! Without it, a sum of squares loses its digits below about 2⁻⁵¹¹ and
-//! overflows above about 2⁵¹¹.
+//! of two is exact, unless it takes an element below the normal range,
+//! and the squares of the scaled elements neither overflow nor fall below
+//! the normal range, unless far below the largest. Without it, a sum of
+//! squares loses its digits below about 2⁻⁵¹¹ and overflows above about
+//! 2⁵¹¹.
 //!
 //! The cases that need it:
 //!
 //! - the engine reads a value's weight, and normalises a projected site,
-//!   on the host, at any scale (the engine's `host_site` module);
-//! - the CPU algebra's gate split factors a pair of any finite scale,
-//!   since it keeps only the singular values' ratios (its `gate_split`
-//!   module).
+//!   on the host, where the plain sum of squares would lose digits or
+//!   overflow (the engine's `host_site` module);
+//! - the CPU algebra's gate split factors a pair far from norm 1, as
+//!   LAPACK's `zgesvd` scales its matrix, since it keeps only the singular
+//!   values' ratios (its `gate_split` module).
 //!
 //! `dense_linalg` scales its decompositions the same way, by a power of
 //! two near the largest part, but keeps that scaling private to itself.
@@ -34,10 +36,11 @@ pub(crate) fn largest_part(elements: &[Complex64]) -> f64 {
 }
 
 /// 2^k with 2^k ≤ `x` < 2^(k+1), for a positive finite `x`: `x` with the
-/// bits of its significand cleared. A subnormal `x` has no exponent of its
-/// own, so it is first multiplied by [`TO_NORMAL`], exactly, and the power
-/// found then divided by it, exactly, since every power of two from 2⁻¹⁰⁷⁴
-/// up is an `f64`.
+/// bits of its significand cleared. An infinite `x` gives itself, which a
+/// caller dividing by it turns into NaN. A subnormal `x` has no exponent
+/// of its own, so it is first multiplied by [`TO_NORMAL`], exactly, and the
+/// power found then divided by it, exactly, since every power of two from
+/// 2⁻¹⁰⁷⁴ up is an `f64`.
 pub(crate) fn power_of_two_at_most(x: f64) -> f64 {
     if x >= f64::MIN_POSITIVE {
         f64::from_bits(x.to_bits() & EXPONENT_BITS)
