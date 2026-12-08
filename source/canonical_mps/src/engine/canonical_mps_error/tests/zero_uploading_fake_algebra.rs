@@ -6,10 +6,10 @@
 //! what the engine refuses on a state whose norm is zero.
 
 use crate::CpuAlgebra;
+use crate::CpuAlgebraError;
 use crate::site_algebra::{
     GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
-use dense_linalg::SvdError;
 use num_complex::Complex64;
 use std::borrow::Cow;
 
@@ -20,7 +20,7 @@ pub(crate) struct ZeroUploadingFakeAlgebra;
 
 impl SiteAlgebra for ZeroUploadingFakeAlgebra {
     type Tensor = Vec<Complex64>;
-    type Error = SvdError;
+    type Error = CpuAlgebraError;
 
     fn upload(&self, values: &[Complex64]) -> Result<Self::Tensor, Self::Error> {
         CpuAlgebra.upload(&vec![Complex64::ZERO; values.len()])

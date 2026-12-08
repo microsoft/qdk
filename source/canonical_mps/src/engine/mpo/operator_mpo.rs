@@ -4,7 +4,7 @@
 //! A window's operator factored into one MPO tensor per window site.
 
 use super::mpo_site::MpoSite;
-use crate::engine::cutoffs::OPERATOR_RANK_CUTOFF;
+use crate::engine::cutoffs::operator_rank_cutoff;
 use dense_linalg::{MatrixRef, Svd, SvdError};
 use num_complex::Complex64;
 use std::ops::RangeInclusive;
@@ -23,10 +23,10 @@ impl OperatorMpo {
     /// Each SVD keeps, as the operator bond, as many singular values as the
     /// operator needs. Each already leaves out the values its trim finds to
     /// be rounding errors (`dense_linalg`'s SVD). The factoring also drops
-    /// the values at or below [`OPERATOR_RANK_CUTOFF`] times the largest.
-    /// What it drops is rounding the trim kept, or a part of the operator of
-    /// at most that relative size. The retained weight does not count it. A
-    /// CNOT has an operator bond of 2, a general two-site gate at most 4.
+    /// the values at or below [`operator_rank_cutoff`] times the largest:
+    /// rounding the trim kept. A CNOT has an operator bond of 2, a general
+    /// two-site gate at most 4, and a controlled rotation by an angle as
+    /// small as `1e-12` still 2.
     ///
     /// ```text
     ///  a CNOT on sites 1 and 4, one index per site:
@@ -132,7 +132,7 @@ fn factor_off_next_site(
     let rows = 4 * left;
     let cols = rest.len() / rows;
     let svd = Svd::of(MatrixRef::new(rows, cols, rest))?;
-    let kept = kept_operator_bond(&svd.singular_values);
+    let kept = kept_operator_bond(&svd.singular_values, operator_rank_cutoff(rows, cols));
     let Svd {
         u,
         singular_values,
@@ -148,11 +148,11 @@ fn factor_off_next_site(
 }
 
 /// The operator bond on a site's right: the number of singular `values`
-/// above [`OPERATOR_RANK_CUTOFF`] times the largest, at least one.
-fn kept_operator_bond(values: &[f64]) -> usize {
+/// above `rank_cutoff` times the largest, at least one.
+fn kept_operator_bond(values: &[f64], rank_cutoff: f64) -> usize {
     values
         .iter()
-        .take_while(|&&s| s > OPERATOR_RANK_CUTOFF * values[0])
+        .take_while(|&&s| s > rank_cutoff * values[0])
         .count()
         .max(1)
 }

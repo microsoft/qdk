@@ -6,10 +6,10 @@
 //! engine refuses on a probability of NaN.
 
 use crate::CpuAlgebra;
+use crate::CpuAlgebraError;
 use crate::site_algebra::{
     GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
-use dense_linalg::SvdError;
 use num_complex::Complex64;
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -39,7 +39,7 @@ impl NanReadingFakeAlgebra {
 
 impl SiteAlgebra for NanReadingFakeAlgebra {
     type Tensor = Vec<Complex64>;
-    type Error = SvdError;
+    type Error = CpuAlgebraError;
 
     fn upload(&self, values: &[Complex64]) -> Result<Self::Tensor, Self::Error> {
         self.uploads_left

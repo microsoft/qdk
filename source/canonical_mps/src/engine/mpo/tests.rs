@@ -18,7 +18,7 @@ use crate::engine::conformance::{
     assert_reads_agree, capacity, cnot, entangler, full_capacity, mixed_string, real, ry,
 };
 use crate::engine::tests::spy_algebra::SpyAlgebra;
-use crate::engine::tests::{Gates, both_fusions, circuit, cz, z_string, zz};
+use crate::engine::tests::{Gates, both_fusions, circuit, cry, cz, z_string, zz};
 use crate::{CanonicalMpsEngine, CpuMpsEngine as Engine, DEFAULT_CUTOFF};
 use num_complex::Complex64;
 use tensornet::reference::ExactReference;
@@ -206,12 +206,16 @@ fn transient_bond_of_a_gate_on_sites_0_and_2(engine: &Engine, gate: &[Complex64]
 /// - The entangler, a partial iSWAP with a phase, of rank 4, grows them
 ///   to 4.
 /// - Z⊗Z, of rank 1, leaves them at 1.
+/// - A rotation by `1e-12` controlled by site 0, of rank 2, grows them to
+///   2, though its operator's second singular value is far below the
+///   first.
 #[test]
 fn an_mpo_grows_the_span_by_the_operators_rank() {
     let rows = [
         ("CNOT", cnot(), 2),
         ("the entangler", entangler(0.9), 4),
         ("Z⊗Z", zz(), 1),
+        ("a controlled rotation by 1e-12", cry(1e-12), 2),
     ];
     for (row, gate, rank) in &rows {
         for (engine, name) in both_fusions(DEFAULT_CUTOFF) {

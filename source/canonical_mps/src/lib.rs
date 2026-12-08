@@ -17,6 +17,7 @@
 //!   gate to sites far apart.
 //! - [`CpuMpsEngine`] is the engine on [`CpuAlgebra`], the `SiteAlgebra`
 //!   of the host CPU, which passes the contract's conformance kit.
+//!   [`CpuAlgebraError`] says why a call of it failed.
 //! - [`site_algebra`] is the backend contract.
 //!   [`SiteAlgebra`](site_algebra::SiteAlgebra) is what a backend
 //!   implements: a site tensor's storage, a gate split, and a move of the
@@ -26,9 +27,10 @@
 //!   call by call. `engine_conformance` runs the engine on it over two
 //!   long circuits, checked against `tensornet`'s exact reference.
 //! - [`SvdError`], re-exported from the `dense_linalg` crate, says why its
-//!   checked singular value decomposition failed ([`CpuAlgebra`] says
-//!   when). That crate holds the products, QR and LQ decompositions, and
-//!   SVD the CPU algebra and the engine's host computations need.
+//!   checked singular value decomposition failed (in a gate split of the
+//!   [`CpuAlgebra`], or in the factorisation of a window's operator). That
+//!   crate holds the products, QR and LQ decompositions, and SVD the CPU
+//!   algebra and the engine's host computations need.
 //!
 //! The GHZ state on three qubits, its last qubit reached from the first by
 //! a gate on sites that are not neighbours:
@@ -74,9 +76,10 @@
 
 mod cpu_algebra;
 mod engine;
+mod scaling;
 pub mod site_algebra;
 
-pub use cpu_algebra::CpuAlgebra;
+pub use cpu_algebra::{CpuAlgebra, CpuAlgebraError};
 pub use dense_linalg::SvdError;
 #[cfg(feature = "conformance")]
 pub use engine::conformance as engine_conformance;
@@ -89,5 +92,5 @@ pub use engine::{
 /// CPU algebra, [`CpuAlgebra`]. `CpuMpsEngine::new(CpuAlgebra)` makes it,
 /// at the default cutoff ([`CanonicalMpsEngine::new`]). Its states are
 /// [`CanonicalMpsState<CpuAlgebra>`]. Its errors are
-/// [`CanonicalMpsError<SvdError>`](CanonicalMpsError).
+/// [`CanonicalMpsError<CpuAlgebraError>`](CanonicalMpsError).
 pub type CpuMpsEngine = CanonicalMpsEngine<CpuAlgebra>;

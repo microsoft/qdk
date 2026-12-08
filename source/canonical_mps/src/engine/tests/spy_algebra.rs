@@ -7,10 +7,10 @@
 //! operation takes, and what the engine hands the algebra.
 
 use crate::CpuAlgebra;
+use crate::CpuAlgebraError;
 use crate::site_algebra::{
     GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
-use dense_linalg::SvdError;
 use num_complex::Complex64;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -47,7 +47,7 @@ fn count(counter: &Cell<usize>) {
 
 impl SiteAlgebra for SpyAlgebra {
     type Tensor = Vec<Complex64>;
-    type Error = SvdError;
+    type Error = CpuAlgebraError;
 
     fn upload(&self, values: &[Complex64]) -> Result<Self::Tensor, Self::Error> {
         self.0.uploads.borrow_mut().push(values.to_vec());

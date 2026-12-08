@@ -268,9 +268,9 @@ once, with background in [Further reading](#further-reading):
   multiplied into the sites, and the span is compressed back by splits
   ([`docs/engine.md`](docs/engine.md#windows-applied-as-an-mpo)). Factoring the
   window's operator into those tensors drops its singular values at or
-  below the operator's **rank cutoff**, a fixed share of the largest
-  ([`cutoffs.rs`](src/engine/cutoffs.rs) gives it, with why). The retained
-  weight does not count that part.
+  below the operator's **rank cutoff**, rounding's size relative to the
+  largest ([`cutoffs.rs`](src/engine/cutoffs.rs) gives it, with why). The
+  retained weight does not count that part.
 - **Bond at rest, transient bond:** a bond **at rest** is one a cut
   holds between calls, as a split leaves it. A **transient** bond is one
   at a cut inside an MPO's span, after its sites are multiplied and
@@ -350,7 +350,9 @@ each guarantee in full:
   too, as on a state whose norm is zero or NaN.
 - **At each split:** the bounds of its Truncation paragraph hold. A
   retained weight below the smallest normal `f64` gives
-  `CanonicalMpsError::WeightUnderflow` instead.
+  `CanonicalMpsError::WeightUnderflow` instead. A backend's retained
+  fraction outside `(0, 1]` gives
+  `CanonicalMpsError::RetainedFractionOutOfRange`.
 - **At each window applied as an MPO:** the host's factorisation of its
   operator may fail, with `CanonicalMpsError::OperatorDecomposition`.
   Checked gates are not expected to reach it.
@@ -467,9 +469,11 @@ computes each operation directly from its contract, and passes the
 [conformance kit](#conformance-the-kit-and-the-engines-circuits).
 [`CpuMpsEngine`](src/lib.rs) is the engine on it. Its state is
 `CanonicalMpsState<CpuAlgebra>`, and its error
-`CanonicalMpsError<SvdError>`: only a gate split can fail, when its SVD
-does ([`SvdError`](../dense_linalg/src/svd.rs) says when), and the engine
-reports it as `CanonicalMpsError::Algebra`. The header of
+`CanonicalMpsError<CpuAlgebraError>`. Two operations can fail: a gate
+split, when its SVD does ([`SvdError`](../dense_linalg/src/svd.rs) says
+when), and a duplicate, for a fork, when the memory cannot hold the copy
+([`CpuAlgebraError`](src/cpu_algebra/cpu_algebra_error.rs)). The engine
+reports either as `CanonicalMpsError::Algebra`. The header of
 [`src/cpu_algebra.rs`](src/cpu_algebra.rs) says how each operation is
 computed. The CPU algebra is useful in three ways:
 
@@ -524,8 +528,8 @@ come from the [`dense_linalg`](../dense_linalg/README.md) crate, and so do
 the engine's computations on the host (an MPO's operator, the
 expectation's contractions, a site's norm). `dense_linalg`'s checked SVD
 either answers factors checked against the matrix, or reports a failure,
-`SvdError`, which this crate re-exports at its root as the CPU algebra's
-error.
+`SvdError`, which this crate re-exports at its root. The CPU algebra's
+error, `CpuAlgebraError`, holds it when a gate split fails.
 
 ## Tests
 

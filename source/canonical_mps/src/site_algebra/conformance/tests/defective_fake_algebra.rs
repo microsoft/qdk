@@ -11,10 +11,10 @@
 //! error, so that the kit's own reads are checked to stay within bounds.
 
 use crate::CpuAlgebra;
+use crate::CpuAlgebraError;
 use crate::site_algebra::{
     CentreSide, GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
-use dense_linalg::SvdError;
 use num_complex::Complex64;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -313,7 +313,7 @@ impl Drop for DefectiveTensor {
 #[derive(Debug, thiserror::Error)]
 pub(super) enum DefectiveError {
     #[error(transparent)]
-    Svd(#[from] SvdError),
+    Cpu(#[from] CpuAlgebraError),
     #[error("a read of {len} elements of a tensor of {held}")]
     ReadPastTheEnd { len: usize, held: usize },
     #[error("the move failed")]

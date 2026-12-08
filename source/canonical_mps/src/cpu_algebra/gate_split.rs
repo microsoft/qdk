@@ -5,8 +5,9 @@
 //! neighbouring sites and cuts the result back into two sites. It is the
 //! one call where the state's bonds are truncated, to keep the state small.
 //!
-//! Its steps: the gated pair (the two sites merged and gated), its SVD,
-//! and the two new sites ([`SplitSites`]) cut from the values it keeps.
+//! Its steps: the gated pair (the two sites merged and gated), brought
+//! near 1 when far from it, its SVD, and the two new sites
+//! ([`SplitSites`]) cut from the values it keeps.
 //!
 //! The split, for a left site `A` of extents `[l, 2, m]` and a right site
 //! `B` of extents `[m, 2, r]` (`n` the SVD's number of values, `k` the
@@ -18,6 +19,8 @@
 //!                               columns (q, b)
 //!    gate on (p, q) -> (s, t)   the gated pair θ, (2l × 2r): rows (a, s),
 //!                               columns (t, b)
+//!  near_one:                    θ times a power of two, when its largest
+//!                               part is far from 1
 //!  Svd::of(θ):                  U (2l × n) · S (n values) · V† (n × 2r)
 //!  Truncation::of(S):           keeps the k largest values, k ≤ n,
 //!                               divided by their L2 norm
@@ -41,9 +44,11 @@
 pub(super) mod truncation;
 
 use super::site_matrices::SiteMatrices;
+use crate::scaling::{largest_part, power_of_two_at_most};
 use crate::site_algebra::{CentreSide, GateSplitOutcome};
 use dense_linalg::{Matrix, Svd};
 use num_complex::Complex64;
+use std::ops::RangeInclusive;
 
 /// The gated pair: the two sites merged over the bond they share, then
 /// the two-qubit `gate` applied to their qubits. It is the `θ` of
@@ -57,6 +62,45 @@ pub(super) fn gated_pair(
 ) -> Matrix {
     let pair = Matrix::product(left.qubit_in_rows_matrix(), right.qubit_in_columns_matrix());
     apply_two_qubit_gate(&pair, gate, left.left_extent(), right.right_extent())
+}
+
+/// The gated pair `θ`, divided by the power of two that brings its largest
+/// real or imaginary part to `[1, 2)` when that part is finite, not zero,
+/// and outside [`UNSCALED`]. Otherwise `θ` as it is.
+///
+/// It exists so that a split of `θ` at any finite scale succeeds. The SVD
+/// scales such a `θ` too, but scales its singular values back. Below the
+/// normal range (2⁻¹⁰²²) they keep too few bits to pass its checks, and
+/// above `f64::MAX` they are infinite. The split keeps only the values'
+/// ratios ([`Truncation`](truncation::Truncation) divides them by the
+/// largest, then by their norm), and the singular vectors, so dividing `θ`
+/// changes its outcome by no more than rounding. Dividing by a power of
+/// two is exact, unless it takes an entry below the normal range: one
+/// more than 2¹⁰²² times smaller than the largest.
+pub(super) fn near_one(gated_pair: Matrix) -> Matrix {
+    let largest = largest_part(gated_pair.elements());
+    if largest == 0.0 || !largest.is_finite() || UNSCALED.contains(&largest) {
+        return gated_pair;
+    }
+    let scale = power_of_two_at_most(largest);
+    let (rows, cols) = (gated_pair.rows(), gated_pair.cols());
+    let mut elements = gated_pair.into_elements();
+    for element in &mut elements {
+        *element /= scale;
+    }
+    Matrix::new(rows, cols, elements)
+}
+
+/// The largest parts [`near_one`] leaves as they are, 2⁻¹⁰⁰ to 2¹⁰⁰: the
+/// range in which the SVD scales nothing either. So the split of a pair in
+/// it is the same, bit for bit, as without the step.
+const UNSCALED: RangeInclusive<f64> = power_of_two(-100)..=power_of_two(100);
+
+/// 2^`exponent`, for an exponent of a normal `f64`.
+const fn power_of_two(exponent: i64) -> f64 {
+    #[expect(clippy::cast_sign_loss, reason = "a biased exponent, 1 to 2046")]
+    let biased = (exponent + 1023) as u64;
+    f64::from_bits(biased << 52)
 }
 
 /// The two new sites of a split, before the values are absorbed, each a
