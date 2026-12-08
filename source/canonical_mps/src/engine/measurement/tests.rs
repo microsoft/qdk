@@ -31,7 +31,7 @@ use num_complex::Complex64;
 use std::borrow::Cow;
 use tensornet::MpsEngine;
 use tensornet::reference::ExactReference;
-use tensornet::sampling::{TooManyValues, sample_by_conditionals};
+use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
 
 /// Reads move the orthogonality centre, never the state they read; nor does
 /// a sample, which draws from forks. On a six-site circuit, reads of sites
@@ -511,7 +511,7 @@ fn a_sample_leaves_the_centre_on_the_first_site_it_samples() {
 }
 
 /// A gate on sites 1 and 3 left pending, then samples that draw no value
-/// (of no sites, of no shots, or of more values than memory holds): none
+/// (of no sites, of no shots, or too large for memory): none
 /// applies the gate, so none moves the centre, splits or applies an
 /// operator. A sample of one shot then applies it.
 #[test]
@@ -524,7 +524,7 @@ fn a_sample_that_draws_no_value_applies_no_pending_gate() {
         engine.sample(&state, &[3], 0, 0).expect("no shots");
         engine
             .sample(&state, &[0, 1], usize::MAX, 0)
-            .expect_err("more values than memory holds");
+            .expect_err("a sample that does not fit in memory");
         assert_eq!(state.statistics(), before, "{name}: no value drawn");
         engine.sample(&state, &[3], 1, 0).expect("one shot");
         assert_eq!(
@@ -552,7 +552,7 @@ fn a_sample_draws_from_the_splitmix64_stream_of_its_seed() {
         assert_eq!(p1.to_bits(), 0.5f64.to_bits(), "{name}: P(One) is ½");
         for seed in [0, 1, 42, u64::MAX] {
             let expected =
-                sample_by_conditionals(&[0], 64, seed, |_, _| Ok::<_, TooManyValues>(0.5))
+                sample_by_conditionals(&[0], 64, seed, |_, _| Ok::<_, SampleOutOfMemory>(0.5))
                     .expect("64 values");
             let values = engine.sample(&state, &[0], 64, seed).expect("a sample");
             assert_eq!(values, expected, "{name}, seed {seed}");

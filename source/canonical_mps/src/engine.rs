@@ -331,7 +331,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// [`conditional_probability_of_one`](Self::conditional_probability_of_one)
     /// refuses it.
     ///
-    /// Fails with [`CanonicalMpsError::TooManyValues`] when the sampler's
+    /// Fails with [`CanonicalMpsError::OutOfMemory`] when the sampler's
     /// values or prefixes do not fit in memory, before or during the draw,
     /// and as [`fork`](Self::fork) fails when a fork's copy does not. The
     /// draw's other allocations abort the process when the memory cannot
