@@ -233,6 +233,57 @@ def test_two_qubit_loss(sim_type):
     )
 
 
+# The Base profile compiler never reuses a qubit after Reset (it moves on to a
+# fresh one), so reusing the same qubit needs hand-written QIR.
+# H loses the qubit. Reset must reload it in |0>, as a measurement would, so the
+# X that follows is applied and the result is One. A qubit that stayed lost would
+# skip the X and read Loss.
+RESET_LOST_QUBIT_QIR = r"""
+%Result = type opaque
+%Qubit = type opaque
+
+define i64 @ENTRYPOINT__main() #0 {
+    call void @__quantum__rt__initialize(i8* null)
+    call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+    call void @__quantum__qis__reset__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+    call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+    call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+    call void @__quantum__rt__result_record_output(%Result* inttoptr (i64 0 to %Result*), i8* null)
+    ret i64 0
+}
+
+declare void @__quantum__rt__initialize(i8*)
+declare void @__quantum__qis__h__body(%Qubit*)
+declare void @__quantum__qis__reset__body(%Qubit*) #1
+declare void @__quantum__qis__x__body(%Qubit*)
+declare void @__quantum__qis__mresetz__body(%Qubit*, %Result*) #1
+declare void @__quantum__rt__result_record_output(%Result*, i8*)
+
+attributes #0 = { "entry_point" "output_labeling_schema" "qir_profiles"="base_profile" "required_num_qubits"="1" "required_num_results"="1" }
+attributes #1 = { "irreversible" }
+
+!llvm.module.flags = !{!0, !1, !2, !3}
+!0 = !{i32 1, !"qir_major_version", i32 1}
+!1 = !{i32 7, !"qir_minor_version", i32 0}
+!2 = !{i32 1, !"dynamic_qubit_management", i1 false}
+!3 = !{i32 1, !"dynamic_result_management", i1 false}
+"""
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_reset_reloads_lost_qubit(sim_type):
+    noise = NoiseConfig()
+    noise.h.loss = 1.0
+    results = run_qir(
+        RESET_LOST_QUBIT_QIR,
+        shots=100,
+        noise=noise,
+        seed=SEED,
+        type=sim_type,
+    )
+    assert results == ["1"] * 100
+
+
 # ===========================================================================
 # Loss-policy (on_loss) tests
 # ===========================================================================
