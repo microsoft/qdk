@@ -57,6 +57,11 @@ impl Rotation {
     /// orthogonal. Their squared norms are `α` and `β`. Their inner product
     /// is not 0.
     ///
+    /// It holds while `α` and `β` are normal and `ζ` (below) is far below
+    /// `f64::MAX`, as on the columns [`super::svd_by_rotations`] takes.
+    /// Columns far apart in scale overflow `ζ`, even at a normal inner
+    /// product, and get no turn.
+    ///
     /// A phase `φ` on `w_q` first makes the product real, `|w_p† w_q|`. The
     /// pair is then a real problem in the plane of the two columns. Rotating
     /// it by an angle of tangent `t` makes it orthogonal when `t` solves
@@ -122,8 +127,8 @@ pub(super) struct ColumnPair {
 /// Below `f64::MIN_POSITIVE`, the coupling, rounded to a subnormal, keeps
 /// few digits, and the quotient may be far from modulus 1 (`1 − i` for a
 /// product `t + it`, `t` the smallest subnormal): a rotation by it would
-/// not be unitary. There it takes [`phase_of`], which scales the product
-/// first.
+/// not be unitary. An infinite coupling would give 0. In both cases it
+/// takes [`phase_of`], which scales the product first.
 fn phase_making_product_real(pair: &ColumnPair) -> Complex64 {
     let (re, im) = pair.inner_product;
     if pair.coupling.is_normal() {

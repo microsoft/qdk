@@ -62,17 +62,19 @@
 //! with plain loops. The pivoted QR's column norms are downdated after each
 //! step. They are recomputed once cancellation has eaten into them. So no
 //! other column's norm exceeds the pivot's by more than about `√ε/2`
-//! (7e-9) of it. These norms are squared, so a column far below the largest
-//! entry may have its norm underflow, even to 0. The SVD calls the pivoted
-//! QR on the input its scaling leaves, where such columns are far below
-//! rounding of the largest entry, so only their order is at stake. Each
-//! reflector, in turn, scales its column when the column's squared norm is
-//! out of range. It reflects a column with a nonzero entry below its
-//! first, even when that entry's square underflows
-//! ([`turn_into_reflector`]). A scaling down, which the QRs never need
-//! since they scale their input first, rounds such entries to zero. So
-//! the thin QR keeps each column to rounding of its own norm, down to the
-//! limit [`Qr::of`](crate::Qr::of) states.
+//! (7e-9) of it, times a factor that grows with the number of rows, as in
+//! LAPACK's `zgeqp3`. These norms are squared, so a column far below the
+//! largest entry may have its norm underflow, even to 0. The SVD calls the
+//! pivoted QR on the input its scaling leaves, where such columns are far
+//! below rounding of the largest entry, so only their order is at stake.
+//! Each reflector, in turn, scales its column when the column's squared
+//! norm is out of range. It reflects a column with a nonzero entry below
+//! its first, even when that entry's square underflows
+//! ([`turn_into_reflector`]). Only a scaling down, which the QRs never
+//! need since they scale their input first, rounds to zero entries about
+//! `2¹⁰⁷⁵` times smaller than the largest. So the thin QR keeps each
+//! column to rounding of its own norm, down to the limit
+//! [`Qr::of`](crate::Qr::of) states.
 //! Its `τ` is computed from its stored vector, so `Q` stays orthonormal
 //! there too.
 //!
@@ -377,8 +379,9 @@ impl ColumnNorms {
 /// and entries of `x[1..]` about `2¹⁰⁷⁵` times smaller than the largest,
 /// or less, become zero. An `x[1..]` far below rounding of `‖x‖`, even one
 /// whose squares underflow to 0, is reflected: `H·(β·e₀)` gives back each
-/// of its entries to that entry's rounding, or a few units of the smallest
-/// subnormal, as long as no nonzero entry of `v[1..]` underflows to 0.
+/// of its entries to that entry's rounding, or to a few units of the
+/// smallest subnormal times `‖x‖`. That second term is the rounding of a
+/// subnormal `v[i]`, which `H` multiplies by about `2·‖x‖`.
 /// Let `θ` be the phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
 /// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in
 /// `v[0] = x[0] − β`, rather than subtract them, which would cancel.

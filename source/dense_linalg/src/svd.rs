@@ -380,7 +380,7 @@ fn factor<K: Kernels>(tall: MatrixRef<'_>) -> Option<ColumnMajorSvd> {
 ///
 /// - The choice then does not rest on `|R_ii|` being nonincreasing.
 ///   [`Kernels::pivoted_qr`]'s pivoting keeps it so only to within about
-///   `√ε/2` of the pivot.
+///   `√ε/2` of the pivot, times a factor that grows with the size.
 /// - A blocked pivoting need not keep it at all. On a 4 × 4 matrix from an
 ///   MPS simulation of H₂, t4a-faer's put a pivot of 1.9e-16 before one of
 ///   1.3e-9, as faer 0.24's did.
