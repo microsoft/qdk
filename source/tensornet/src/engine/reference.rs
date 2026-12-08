@@ -1,68 +1,41 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`ExactReference`]: the [`MpsEngine`] every other engine is checked
-//! against, a full state vector that never truncates.
+//! [`ExactReference`]: the [`MpsEngine`] other engines are checked
+//! against, a full state vector that does not truncate.
 //!
 //! Its uses:
 //!
 //! - an engine's tests compare its answers with the reference's;
-//! - this crate's tests check on it what the contract provides itself (the
-//!   trait's default conditional probability, the layout of a Pauli's
-//!   matrix), and its examples run on it;
+//! - this crate's tests and examples run on it;
 //! - the tests of a method that runs on any engine (an MPS simulator) run
 //!   on it where no other engine is available.
 //!
-//! It is for tests and small examples only, so it builds only with the
-//! feature `conformance`.
+//! It is for tests and small examples, so it builds under the feature
+//! `conformance`.
 //!
 //! It holds all 2ⁿ amplitudes of a state, for up to
-//! [`ExactReference::MAX_SITES`] sites, and never truncates, so its answers
-//! differ from the exact ones only by rounding, as the rules below state.
-//! It reports the exact chain: the bond at each cut is the state's numerical
-//! Schmidt rank there (the count of its singular values above a small absolute
-//! tolerance, found by the one-sided Jacobi method), or 1 when that rank is 0.
+//! [`ExactReference::MAX_SITES`] sites. Its answers carry rounding error
+//! alone, which grows modestly with the number of sites, on states of
+//! moderate scale (⟨ψ|ψ⟩ near 1). Small probabilities keep that accuracy.
+//! An expectation's error is relative to ⟨ψ|ψ⟩, not to its value, since it
+//! is a signed sum.
 //!
-//! It accepts a capacity whatever its bonds. Since it never truncates,
-//! [`shape`](MpsEngine::shape) reports a state whose exact chain outgrows
-//! its capacity; the caller checks.
+//! Its chain is the exact one: the bond at each cut is the state's
+//! numerical Schmidt rank there (its singular values above a small absolute
+//! tolerance), or 1 when that rank is 0. It accepts any capacity, so
+//! [`shape`](MpsEngine::shape) may report a chain larger than the
+//! capacity; the caller checks.
 //!
-//! Its calls never abort the process when an allocation fails: each fails
-//! instead, as [`ReferenceError::OutOfMemory`] states. Every vector they
-//! allocate is reserved first with `try_reserve`, which returns an error
-//! where a `vec!`, a `clone` or a `collect` would abort (`reserved`, and the
-//! sampler's own reservations); `tests/failed_allocation.rs` denies each
-//! allocation of every call in turn and checks that the call fails so.
+//! Its calls report a failed allocation as [`ReferenceError::OutOfMemory`]
+//! rather than abort the process.
 //!
-//! Its arithmetic is its own, with no library beneath it. Its rules:
+//! Its conventions:
 //!
-//! - basis state `i` has site `k` as bit `k` of `i`, the order its dense
-//!   vector is stored in; no engine call depends on it;
-//! - its reads divide by ⟨ψ|ψ⟩, so they are of the normalized state.
-//!   `apply` accepts a matrix within [`UNITARITY_TOLERANCE`] of unitary,
-//!   which may change the norm by as much, and such changes add up gate by
-//!   gate. The identity's coefficient of an observable is added
-//!   undivided;
-//! - its sums of squared amplitudes keep the accuracy of a plain sum of
-//!   their squares, about n units in the last place for n squares, however
-//!   far below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) the squares fall: a
-//!   sum below 2⁻¹⁰⁰¹ is taken again over the amplitudes scaled by a power
-//!   of two, as BLAS's DNRM2 scales a norm (E. Anderson, "Algorithm 978:
-//!   Safe Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017;
-//!   `scaled_squared_norm.rs` states the promise). So, given a condition or
-//!   an outcome of any probability above zero, P(One), a conditional
-//!   probability and a projection's probability are accurate to about 2n
-//!   units while they are at least `MIN_POSITIVE`; below, they have the
-//!   absolute accuracy of an `f64`, and a projection whose probability
-//!   rounds to 0 is refused, as zero. A projection keeps
-//!   ⟨ψ|ψ⟩ up to rounding on a state whose ⟨ψ|ψ⟩ is about 1, as every
-//!   state its calls build;
-//! - its expectation's accuracy is absolute: on a state whose ⟨ψ|ψ⟩ is
-//!   about 1, as every state its calls build, each term's
-//!   ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩ is within about n·ε of its exact value, for n basis
-//!   states and ε = [`f64::EPSILON`], not within n units of its own last
-//!   place. ⟨ψ|P|ψ⟩ is a signed sum bounded by ⟨ψ|ψ⟩, so a small value may
-//!   lose all its bits. A term's coefficient scales that error.
+//! - basis state `i` has site `k` as bit `k` of `i`; no engine call
+//!   depends on it;
+//! - its reads are of the normalized state, since `apply` accepts a matrix
+//!   within [`UNITARITY_TOLERANCE`] of unitary, which may move ⟨ψ|ψ⟩.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -76,9 +49,8 @@ use std::sync::OnceLock;
 mod scaled_squared_norm;
 mod singular_values;
 
-/// The dimension of a two-site gate, the largest
-/// [`checks::apply`] accepts: `apply` holds a gate's local amplitudes in
-/// arrays of this length.
+/// The dimension of a two-site gate, the largest [`checks::apply`]
+/// accepts.
 const LARGEST_GATE_DIMENSION: usize = 4;
 
 /// The exact reference engine. It holds no state of its own, so one value
@@ -104,9 +76,7 @@ pub struct ReferenceState {
     re: Vec<f64>,
     im: Vec<f64>,
     sites: usize,
-    /// ⟨ψ|ψ⟩, once a read has computed it, until the amplitudes change:
-    /// reads one after another, such as the conditional probabilities of
-    /// a sample, then scan the state for it once rather than each time.
+    /// ⟨ψ|ψ⟩, once a read has computed it, until the amplitudes change.
     norm: OnceLock<f64>,
 }
 
@@ -134,20 +104,9 @@ impl ReferenceState {
         )
     }
 
-    /// The state with these amplitudes, basis state `i` with site `k` as
-    /// bit `k`. It is for tests that need a state the reference's own calls
-    /// do not reach but other engines do, such as a truncated chain; the
-    /// reference's answers on it are its contract too. Like `prepare`, it
-    /// holds at most [`ExactReference::MAX_SITES`] sites, which the
-    /// conditional's scaled sums rely on. With finite amplitudes, its
-    /// ⟨ψ|ψ⟩ is at most 1 + 16·ε, for ε = [`f64::EPSILON`]: every state the
-    /// reference's calls build has a norm of about 1 (`prepare` gives 1;
-    /// gates keep it within `apply`'s unitarity tolerance and rounding, for
-    /// as long as `ScaledSquaredNorm::root_of_ratio` says; `project` keeps
-    /// it), and a smaller norm models a state with tiny parts. The reads
-    /// are not made for norms near `f64::MAX`, where products of amplitudes
-    /// overflow. A NaN or infinite amplitude models a broken state, such as
-    /// an engine's whose arithmetic failed.
+    /// The state with these amplitudes, for tests that need a state the
+    /// reference's calls do not build, such as a truncated chain or a broken
+    /// one.
     #[cfg(test)]
     pub(super) fn from_amplitudes(amplitudes: &[Complex64]) -> Self {
         let sites = amplitudes.len().trailing_zeros() as usize;
@@ -177,7 +136,7 @@ impl ReferenceState {
         state
     }
 
-    /// The probability of basis state `i`, `re² + im²`.
+    /// |ψᵢ|², not divided by ⟨ψ|ψ⟩.
     fn probability(&self, i: usize) -> f64 {
         let (r, m) = (
             self.re.get(i).copied().unwrap_or(0.0),
@@ -186,36 +145,27 @@ impl ReferenceState {
         r * r + m * m
     }
 
-    /// ⟨ψ|ψ⟩, the sum of [`probability`](Self::probability) over the basis
-    /// states: computed at the first read, and kept until the amplitudes
-    /// change. It adds them in increasing index order, as the conditional
-    /// probability's sums do. P(One) relies on that order to take it as
-    /// its condition's sum, bit for bit; the conditional, for a finite
-    /// ⟨ψ|ψ⟩ to bound its sums.
+    /// ⟨ψ|ψ⟩, kept until the amplitudes change.
     fn norm(&self) -> f64 {
+        // In index order, as the conditional's sums, which it then bounds.
         *self
             .norm
             .get_or_init(|| (0..self.re.len()).map(|i| self.probability(i)).sum())
     }
 
-    /// The real and imaginary parts of the amplitudes, to change. The kept
-    /// norm is dropped, since the change may move it.
+    /// The real and imaginary parts of the amplitudes, to change; the kept
+    /// norm is dropped.
     fn amplitudes_mut(&mut self) -> (&mut [f64], &mut [f64]) {
         self.norm.take();
         (&mut self.re, &mut self.im)
     }
 
     /// The basis states that agree with `want` on the bits of `mask`, in
-    /// increasing order: `want` with each subset of the other bits of the
-    /// state's indices. So a condition on k sites visits 2ⁿ⁻ᵏ basis states,
-    /// not all 2ⁿ. `want` has bits of `mask` only: a bit outside it would
-    /// be set in every index visited, so the walk would visit states that
-    /// do not agree. Each next subset is `(subset − free) & free`: the
-    /// subtraction borrows through the bits outside `free`, so it counts
-    /// up in the free bits alone, and the walk ends when it wraps to 0.
+    /// increasing order, for the conditional's sums.
     fn matching_indices(&self, mask: usize, want: usize) -> impl Iterator<Item = usize> + Clone {
         debug_assert_eq!(want & !mask, 0, "`want` has a bit outside `mask`");
         let free = (self.re.len() - 1) & !mask;
+        // `(subset − free) & free` counts up in the free bits alone.
         std::iter::successors(Some(0), move |&subset: &usize| {
             let next = subset.wrapping_sub(free) & free;
             (next != 0).then_some(next)
@@ -224,12 +174,8 @@ impl ReferenceState {
     }
 
     /// The basis states where the site of `bit` is One, in increasing
-    /// order, as runs of their real and imaginary parts: each run is the
-    /// upper half of a block of 2·`bit` basis states. It is
-    /// [`matching_indices`](Self::matching_indices)`(bit, bit)` as
-    /// contiguous slices, so that P(One), which reads half the state, steps
-    /// through memory with no index arithmetic or bounds check per basis
-    /// state.
+    /// order, as runs of their real and imaginary parts, for P(One)'s pass
+    /// over half the state.
     fn runs_where_one(&self, bit: usize) -> impl Iterator<Item = (&[f64], &[f64])> {
         fn upper_halves(parts: &[f64], bit: usize) -> impl Iterator<Item = &[f64]> {
             parts
@@ -239,15 +185,13 @@ impl ReferenceState {
         upper_halves(&self.re, bit).zip(upper_halves(&self.im, bit))
     }
 
-    /// ⟨ψ|P|ψ⟩ for the Pauli string with X on the sites of `x` and Z on
-    /// those of `z` (Y on both): P|i⟩ = i^#Y · (−1)^|i ∧ z| · |i ⊕ x⟩, from
-    /// Y|b⟩ = i(−1)^b|1−b⟩. Only the real part is returned: P is
-    /// Hermitian, so the imaginary part is rounding.
+    /// ⟨ψ|P|ψ⟩, real since P is Hermitian, for the Pauli string with X on
+    /// the sites of `x` and Z on those of `z` (Y on both).
     fn pauli_expectation(&self, x: usize, z: usize) -> f64 {
         let (mut re, mut im) = (0.0, 0.0);
         for i in 0..self.re.len() {
             let (a, b) = (self.amplitude(i), self.amplitude(i ^ x));
-            // conj(ψ_{i⊕x})·ψ_i, signed by the Z part.
+            // P|i⟩ = i^#Y · (−1)^|i ∧ z| · |i ⊕ x⟩.
             let sign = if (i & z).count_ones().is_multiple_of(2) {
                 1.0
             } else {
@@ -264,13 +208,8 @@ impl ReferenceState {
         }
     }
 
-    /// The rank of the state as a matrix with sites 0..=cut as rows and
-    /// the rest as columns, or 1 when it is 0: the bond an exact chain
-    /// needs at that cut. It counts the matrix's [`singular_values()`] above
-    /// `ZERO`: the numerical rank at that absolute tolerance, which suits a
-    /// state whose norm is 1 up to the drift `apply` allows. Fails with
-    /// [`ReferenceError::OutOfMemory`] when the allocator cannot give the
-    /// matrix or the steps of its singular values.
+    /// The bond an exact chain needs at `cut`: the state's numerical
+    /// Schmidt rank there, or 1 when it is 0.
     fn schmidt_rank(&self, cut: usize) -> Result<usize, ReferenceError> {
         const ZERO: f64 = 1e-10;
         let rank = singular_values(self.cut_vectors(cut)?)?
@@ -281,12 +220,7 @@ impl ReferenceState {
     }
 
     /// The state as a matrix with sites 0..=cut as rows and the rest as
-    /// columns, given as the vectors of its smaller side: its rows when it
-    /// has no more rows than columns, else its columns. The matrix has no
-    /// more singular values than such vectors, so [`singular_values()`]
-    /// triangularizes the fewest. Its 2ⁿ entries are as many as the
-    /// state's amplitudes, so it fails with [`ReferenceError::OutOfMemory`]
-    /// when the allocator cannot give them.
+    /// columns, for its singular values.
     fn cut_vectors(&self, cut: usize) -> Result<Vec<Vec<Complex64>>, ReferenceError> {
         let low = cut + 1;
         let (rows, cols) = (1usize << low, 1usize << (self.sites - low));
@@ -307,8 +241,7 @@ impl ReferenceState {
 }
 
 /// Why the reference did not do an operation: refused, a state larger than
-/// it holds, memory the machine could not give, or a sample that does not
-/// fit in memory.
+/// it holds, or memory the machine could not give.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ReferenceError {
     /// The call's arguments break the contract.
@@ -356,11 +289,8 @@ impl MpsEngine for ExactReference {
     type State = ReferenceState;
     type Error = ReferenceError;
 
-    /// Beyond the contract's refusals, fails with
-    /// [`ReferenceError::ChainTooLong`] past
-    /// [`ExactReference::MAX_SITES`] sites, and with
-    /// [`ReferenceError::OutOfMemory`] when the allocator cannot give the
-    /// 2ⁿ amplitudes.
+    /// |0…0⟩ on the capacity's sites; fails with
+    /// [`ReferenceError::ChainTooLong`] past [`ExactReference::MAX_SITES`].
     fn prepare(&self, capacity: &MpsShape) -> Result<ReferenceState, ReferenceError> {
         checks::prepare(capacity)?;
         let sites = capacity.site_count();
@@ -386,9 +316,7 @@ impl MpsEngine for ExactReference {
         })
     }
 
-    /// Applies the gate to each group of basis states that differ only on
-    /// its sites, with the group's amplitudes held on the stack, so it
-    /// allocates nothing.
+    /// Applies the gate in place, allocating nothing.
     fn apply(
         &self,
         state: &mut ReferenceState,
@@ -432,9 +360,8 @@ impl MpsEngine for ExactReference {
         Ok(())
     }
 
-    /// P(One) is the conditional probability of One given nothing. A state
-    /// whose ⟨ψ|ψ⟩ is zero, NaN or infinite has no probability, so it
-    /// answers NaN there, where the conditional refuses.
+    /// The conditional probability of One given nothing, or NaN on a state
+    /// with no probability (⟨ψ|ψ⟩ zero, NaN or infinite).
     fn probability_of_one(
         &self,
         state: &ReferenceState,
@@ -447,20 +374,9 @@ impl MpsEngine for ExactReference {
         }
     }
 
-    /// P(One) of `site` given the values of `given`: the squared norm of the
-    /// basis states that agree with `given` and have `site` One, over that
-    /// of the basis states that agree with `given`. It is at most 1, with
-    /// the accuracy the module doc states. It reads the state in place, with
-    /// no copy, and visits only the 2ⁿ⁻ᵏ basis states that agree with the k
-    /// sites of `given`.
-    ///
-    /// It refuses a `given` when no amplitude that agrees with it is
-    /// nonzero, or when ⟨ψ|ψ⟩ is NaN or infinite, as a NaN or infinite
-    /// amplitude makes it: some of its sums may then be NaN or infinite, so
-    /// it refuses every `given` rather than answer some wrongly. It answers
-    /// any other `given`, even one whose probability rounds to 0 as an
-    /// `f64`; the trait's default refuses such a `given` when one of its
-    /// steps' probabilities rounds to 0.
+    /// P(One) of `site` given `given`, with the accuracy the module doc
+    /// states. Unlike the trait's default, it answers a condition whose
+    /// probability rounds to 0.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -478,10 +394,8 @@ impl MpsEngine for ExactReference {
         }
         let bit = 1 << site;
         let (selected, ones, every_one_is_zero) = if mask == 0 {
-            // With no condition, the condition's sum is ⟨ψ|ψ⟩, which is
-            // kept: only the basis states where `site` is One are visited,
-            // half the state. ⟨ψ|ψ⟩ adds the same squares in the same
-            // order, so the answer is the same, bit for bit.
+            // The condition's sum is the kept ⟨ψ|ψ⟩, which adds the same
+            // squares in the same order as the path below.
             let (mut ones, mut every_one_is_zero) = (0.0, true);
             for (re, im) in state.runs_where_one(bit) {
                 for (&re, &im) in re.iter().zip(im) {
@@ -509,25 +423,16 @@ impl MpsEngine for ExactReference {
         if !selected.is_positive() || !state.norm().is_finite() {
             return Err(Refusal::ZeroProbabilityOutcome.into());
         }
-        // A `site` whose One has no amplitude, common when sampling, is
-        // answered 0 from the flag, with no second pass over the One
-        // amplitudes to look for a scale. That answer also avoids 0 · ∞
-        // when `selected`'s scale is 2⁻¹⁰²⁴ or less (such as 2⁻¹⁰⁷⁴), whose
-        // inverse overflows.
+        // Answering 0 here avoids `ratio`'s 0 · ∞ under a tiny scale.
         if every_one_is_zero {
             return Ok(0.0);
         }
-        // Past the flag, `site` is free in the condition or wanted One, so
-        // the basis states where it is One are those that agree with
-        // `want | bit` on `mask | bit`.
+        // `site` is free in the condition or wanted One.
         let ones_amplitudes = state
             .matching_indices(mask | bit, want | bit)
             .map(amplitude);
         let probability = ScaledSquaredNorm::new(ones, ones_amplitudes).ratio(selected);
-        // `selected` and `ones` add the squares that ⟨ψ|ψ⟩ adds, in its
-        // increasing index order, and rounded addition is monotone, so a
-        // finite ⟨ψ|ψ⟩ bounds both: their ratio is no NaN, and `ratio`
-        // keeps it at most 1.
+        // A finite ⟨ψ|ψ⟩ bounds `selected` and `ones`, so it is no NaN.
         debug_assert!(
             probability.is_finite(),
             "a finite norm gives a finite answer"
@@ -535,16 +440,8 @@ impl MpsEngine for ExactReference {
         Ok(probability)
     }
 
-    /// Computes `p` as the kept amplitudes' weight over the whole state's,
-    /// each scaled when small, so `p` has the accuracy the module doc
-    /// states, and refuses a `p` that is NaN or rounds to 0, as zero. It
-    /// divides the kept amplitudes by the root of that ratio, before its
-    /// clamp, so it keeps ⟨ψ|ψ⟩ up to rounding on a state whose ⟨ψ|ψ⟩ is
-    /// about 1, as every state its calls build, or a normal weight below 1,
-    /// as a truncated chain leaves. A state of subnormal norm, which only
-    /// tests build, gets no such promise: its kept weight may be lost or
-    /// grow. The `p` it returns is at most 1: where rounding puts the ratio
-    /// above 1, it is 1.
+    /// Projects `site` on its outcome, keeping ⟨ψ|ψ⟩ up to rounding, and
+    /// returns the outcome's probability.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -579,8 +476,6 @@ impl MpsEngine for ExactReference {
         Ok(p)
     }
 
-    /// Fails with [`ReferenceError::OutOfMemory`] when the allocator cannot
-    /// give the copy's amplitudes.
     fn fork(&self, state: &ReferenceState) -> Result<ReferenceState, ReferenceError> {
         let mut re = reserved(state.re.len())?;
         re.extend_from_slice(&state.re);
@@ -594,15 +489,8 @@ impl MpsEngine for ExactReference {
         })
     }
 
-    /// Draws by [`sampling::sample_by_conditionals`] from this engine's
-    /// conditional probabilities; fails with
-    /// [`ReferenceError::OutOfMemory`] when the sample does not fit in
-    /// memory. It passes on the conditionals' refusals, of a state whose
-    /// amplitudes are all zero or whose ⟨ψ|ψ⟩ is NaN or infinite. On a
-    /// state whose ⟨ψ|ψ⟩ is finite and whose amplitudes are not all zero it
-    /// refuses nothing: the sampler never draws a value of probability
-    /// zero, so each condition it asks for agrees with a nonzero amplitude,
-    /// and a condition of probability that rounds to 0 is answered.
+    /// Draws from this engine's conditional probabilities, by
+    /// [`sampling::sample_by_conditionals`].
     fn sample(
         &self,
         state: &ReferenceState,
@@ -616,15 +504,8 @@ impl MpsEngine for ExactReference {
         })
     }
 
-    /// Divides each Pauli term's ⟨ψ|P|ψ⟩ by ⟨ψ|ψ⟩, and adds the identity's
-    /// coefficient undivided, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. It adds the
-    /// identity's coefficient and the terms' values (a coefficient times
-    /// its ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩) as a plain sum, as BLAS's `zdotu` does. On a
-    /// state whose ⟨ψ|ψ⟩ is about 1, each term's ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩ has the
-    /// absolute accuracy the module doc states, about n·ε for n basis
-    /// states, and its coefficient scales that error. The sum is not
-    /// guarded against overflow, so coefficients near [`f64::MAX`] may give
-    /// an infinite or NaN answer.
+    /// The observable's value on the normalized state, with the accuracy
+    /// the module doc states.
     fn expectation(
         &self,
         state: &ReferenceState,
@@ -649,9 +530,7 @@ impl MpsEngine for ExactReference {
             }))
     }
 
-    /// Counts each cut's Schmidt rank on the state's matrix at that cut.
-    /// Fails with [`ReferenceError::OutOfMemory`] when the allocator cannot
-    /// give such a matrix, the steps of its singular values, or the chain.
+    /// The exact chain, as the module doc states.
     fn shape(&self, state: &ReferenceState) -> Result<MpsShape, ReferenceError> {
         let n = state.sites;
         let mut bonds = reserved(n.saturating_sub(1))?;
@@ -671,23 +550,16 @@ impl MpsEngine for ExactReference {
             .expect("a chain of one or more qubit sites with Schmidt-rank bonds is a chain"))
     }
 
-    /// ⟨ψ|ψ⟩: the reference holds the weight as the norm, since it never
-    /// truncates and its projection keeps a norm of about 1 up to
-    /// rounding. On every state its calls reach, that is 1 up to rounding
-    /// and the drift the unitarity tolerance of `apply` allows.
+    /// ⟨ψ|ψ⟩, since the reference does not truncate.
     fn retained_weight(&self, state: &ReferenceState) -> Result<f64, ReferenceError> {
         Ok(state.norm())
     }
 }
 
-/// An empty vector with room for exactly `len` items, or
-/// [`ReferenceError::OutOfMemory`], naming the bytes asked for, when the
-/// allocator cannot give them. It exists so that the reference's calls fail
-/// as their contract says where a `vec!`, a `clone` or a `collect` would
-/// abort the process: every vector whose length grows with the state is
-/// reserved through it, and so are the chain's lists in
-/// [`shape`](MpsEngine::shape), so that a test can deny any allocation of
-/// a call. A length too large to count in bytes names `usize::MAX`.
+/// An empty vector with room for `len` items, or
+/// [`ReferenceError::OutOfMemory`] naming the bytes asked for: the calls
+/// reserve through it so that a failed allocation fails the call rather
+/// than aborts the process.
 fn reserved<T>(len: usize) -> Result<Vec<T>, ReferenceError> {
     let mut items = Vec::new();
     items

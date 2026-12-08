@@ -56,10 +56,9 @@ Today the crate holds:
     for, is its failure when the sample does not fit in memory, and each
     engine converts it into its own out-of-memory error;
   - [`ExactReference`](src/engine/reference.rs) is the exact engine: a dense
-    state vector of at most `ExactReference::MAX_SITES` sites that never
-    truncates, so its answers differ from the exact ones only by rounding,
-    as its rustdoc states. It is for tests, not for simulation (feature
-    `conformance`).
+    state vector of at most `ExactReference::MAX_SITES` sites that does not
+    truncate, so its answers carry rounding error alone. It is for tests,
+    not for simulation (feature `conformance`).
 - **The chain's shape.** [`MpsShape`](src/mps_shape.rs) is the shape of a
   chain, by the extents of its sites alone. It describes both the capacity a
   caller asks for and the chain an engine holds. `MpsShape::qubit_chain(n, χ)`

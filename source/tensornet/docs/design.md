@@ -159,41 +159,16 @@ $w = \prod_t (1 - \varepsilon_t)$.
 
 `ExactReference` does its own arithmetic, with no library beneath it. So its
 answers do not depend on a library's version, and it runs wherever the crate
-builds. The module doc of `src/engine/reference.rs` states its rules: why
-its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
-show the drift the unitarity tolerance allows as P(One) $> 1$), and how it
-keeps small probabilities accurate. Its sums of squared amplitudes are
-scaled by a power of two when small
-(`src/engine/reference/scaled_squared_norm.rs`, which states its promise),
-as Reference-LAPACK 3.10's DNRM2 and DLASSQ scale (Anderson, "Algorithm 978:
-Safe Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017). Dividing by a
-power of two adds no rounding, so every sum keeps the accuracy of a plain
-sum of its squares, about $n$ units in the last place for $n$ squares
-(Higham, "Accuracy and Stability of Numerical Algorithms", §4.2), however
-far below the smallest normal `f64` the squares fall. So P(One), a
-conditional probability and a projection's probability are accurate to
-about $2n$ units while they are normal, given a condition or outcome of any
-probability above zero, and a projection keeps a norm of about 1 up to
-rounding. That is DNRM2's accuracy, and the reference promises no more.
+builds. Its module doc states its accuracy. Two choices keep it:
 
-Its expectation adds the identity's coefficient and each coefficient times
-its term's $\langle\psi\vert P\vert\psi\rangle /
-\langle\psi\vert\psi\rangle$ as a plain sum, as BLAS's `zdotu` does. On a
-state whose $\langle\psi\vert\psi\rangle$ is about 1, as every state its
-calls build, each term's $\langle\psi\vert P\vert\psi\rangle /
-\langle\psi\vert\psi\rangle$ is accurate to about $n$ units in the last
-place of 1, not of its own value, since it is a signed sum. Its
-coefficient scales that error. The sum is not guarded against overflow:
-coefficients near the largest `f64` may give an infinite or NaN answer.
+- Its reads divide by $\langle\psi\vert\psi\rangle$, so the drift the
+  unitarity tolerance allows does not show as P(One) $> 1$.
+- Its sums of squared amplitudes are scaled when small, so small
+  probabilities keep the accuracy of large ones.
 
-Its bonds count singular values found by the one-sided Jacobi method
-(`src/engine/reference/singular_values.rs`), which in practice gives each
-to within a small multiple of rounding, far below the bonds' tolerance.
-
-Without it, the bonds would come from a cheaper decomposition such as
-elimination, whose pivots are not singular values, so they would count too
-many: the state `ill_conditioned_rank_two` of
-`src/engine/reference/tests.rs` is one where they would.
+Its bonds count singular values, not the pivots of a cheaper decomposition
+such as elimination, which would count a wrong rank on ill-conditioned
+states.
 
 ## What is deliberately not here
 

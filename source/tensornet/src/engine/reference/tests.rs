@@ -3,9 +3,8 @@
 
 //! The exact reference's promises, each pinned by a test: its layout of
 //! basis states and operators, its refusals and failures, its exact reads
-//! (probabilities, conditionals, expectations, projections) down to the
-//! precision its rustdoc states, and its chain, whose bonds are the
-//! Schmidt ranks with the threshold its rustdoc states.
+//! (probabilities, conditionals, expectations, projections) to rounding,
+//! and its chain, whose bonds are the Schmidt ranks above its threshold.
 //!
 //! Every other engine is checked against the reference, so a fault here
 //! would pass a wrong engine or fail a right one. Hence its Schmidt ranks

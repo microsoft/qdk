@@ -5,11 +5,9 @@
 //! [`sample`](crate::MpsEngine::sample) built from its conditional
 //! probabilities.
 //!
-//! It exists so that an engine that draws a sample's values itself writes
-//! only its probability call. Drawing each value from P(One) given the
-//! shot's earlier values is the same in every engine, so
-//! [`sample_by_conditionals`] writes it once, with `sample`'s promises of
-//! reproducibility, layout and memory. The reference engine samples so.
+//! It exists so that an engine writes only its probability call:
+//! [`sample_by_conditionals`] draws the values from it, the same way in
+//! every engine. The reference engine samples so.
 //!
 //! The rest of the file: [`SampleOutOfMemory`], the draw's failure. The
 //! uniforms come from [`SplitMix64`], which tests that need random circuits
@@ -38,33 +36,18 @@ pub struct SampleOutOfMemory {
 }
 
 /// Draws `shots` shots of the values of `sites`, as
-/// [`MpsEngine::sample`](crate::MpsEngine::sample) asks, from an engine's
-/// conditional probabilities: `values[s * sites.len() + t]` is shot `s`'s
-/// value of `sites[t]`.
-///
-/// The value of `sites[t]` is One when the next uniform of the
-/// [`SplitMix64`] stream of `seed` is below
-/// `conditional_probability_of_one(sites[t], given)`, where `given` holds
-/// the shot's earlier values, `(sites[j], value)` for `j < t`, in order.
-/// So:
-///
-/// - the same seed and the same probabilities give the same values;
-/// - a value of probability zero is never drawn;
-/// - each value draws exactly one uniform, shot after shot;
-/// - P(One) is asked once per distinct `given`, however many shots share
-///   it.
+/// [`MpsEngine::sample`](crate::MpsEngine::sample) asks, each value from
+/// P(One) of its site given the shot's earlier values, `(site, value)` in
+/// the order of `sites`. The draw is reproducible from `seed`, and
+/// `values[s * sites.len() + t]` is shot `s`'s value of `sites[t]`.
 ///
 /// The sites are not checked: an engine checks them first
-/// ([`checks::sample`](crate::checks::sample)), so its probability call
-/// may skip its own checks.
+/// ([`checks::sample`](crate::checks::sample)).
 ///
 /// # Errors
 ///
 /// [`SampleOutOfMemory`], converted into `E`, when the sample does not fit
-/// in memory; when its values alone do not, before any probability is
-/// asked. An error of `conditional_probability_of_one` is returned as it
-/// is. Either stops the draw. No sites, or no shots, give no values and
-/// ask nothing.
+/// in memory, and an error of `conditional_probability_of_one` as it is.
 ///
 /// ```
 /// use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
@@ -113,9 +96,8 @@ pub fn sample_by_conditionals<E: From<SampleOutOfMemory>>(
     Ok(values)
 }
 
-/// Reserves room for exactly `additional` more items in `items`, or fails
-/// naming the bytes the allocator was asked for: room for `items.len()`
-/// and `additional` more.
+/// Reserves room for `additional` more items in `items`, or fails naming
+/// the bytes asked for.
 fn reserve_exact<T>(items: &mut Vec<T>, additional: usize) -> Result<(), SampleOutOfMemory> {
     items
         .try_reserve_exact(additional)
@@ -127,11 +109,8 @@ fn reserve_exact<T>(items: &mut Vec<T>, additional: usize) -> Result<(), SampleO
         })
 }
 
-/// P(One) of the next value given each distinct prefix of values that a
-/// shot drew, kept in a tree of the prefixes: a node per prefix, whose next
-/// node for each value is the prefix one value longer. A shot walks it one
-/// node per value, so a prefix is asked for once, and the tree holds at
-/// most one node per value drawn.
+/// P(One) of the next value given each distinct prefix of values a shot
+/// drew, so that shots sharing a prefix ask for it once.
 #[derive(Default)]
 struct PrefixTree {
     nodes: Vec<PrefixNode>,
@@ -139,10 +118,10 @@ struct PrefixTree {
 
 /// A prefix: P(One) of the next value given it, and the node of the prefix
 /// one value longer for each value (`next[0]` for Zero, `next[1]` for One),
-/// once a shot drew it. Node 0, the empty prefix, is no node's next, so a
-/// next node's index is never zero.
+/// once a shot drew it.
 struct PrefixNode {
     p1: f64,
+    // Node 0, the empty prefix, is no node's next.
     next: [Option<NonZeroUsize>; 2],
 }
 
@@ -157,8 +136,6 @@ enum Position {
 impl PrefixTree {
     /// The node of the prefix at `position`, and P(One) of the next value
     /// given it: kept, or asked of `ask` the first time a shot reaches it.
-    /// Fails with [`SampleOutOfMemory`] when the tree cannot grow to keep
-    /// it.
     fn p1_at<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,
@@ -177,23 +154,20 @@ impl PrefixTree {
         self.add(position, room, ask)
     }
 
-    /// Room for one more node. A full tree doubles its room (to 4 nodes at
-    /// first), as a `Vec` grows, so that adding a node costs amortized
-    /// constant time; the reservation is explicit so that its failure names
-    /// the bytes asked for.
+    /// Room for one more node, or the bytes the tree failed to grow by.
     fn reserve_node(&mut self) -> Result<(), SampleOutOfMemory> {
         if self.nodes.len() < self.nodes.capacity() {
             return Ok(());
         }
+        // Doubling, as a `Vec` grows, keeps adding a node amortized O(1).
         let additional = self.nodes.len().max(4);
         reserve_exact(&mut self.nodes, additional)
     }
 
     /// Adds the node of the prefix at `position`, with P(One) asked of
-    /// `ask`, and returns its index and P(One). `room`, the outcome of
-    /// reserving the node's slot, is an argument so that a test can fail
-    /// it. When it failed, returns its error before `ask` is called, and
-    /// leaves the tree as it was.
+    /// `ask`, and returns its index and P(One). A failed `room` is returned
+    /// before `ask` is called, and leaves the tree as it was; it is an
+    /// argument so that a test can fail it.
     fn add<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,
