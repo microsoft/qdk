@@ -95,7 +95,8 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 /// - `[0.7·2⁵¹², 0.8·2⁵¹²]`: `‖x‖²` overflows, though neither square
 ///   does;
 /// - `[2⁵¹¹, 2⁵¹¹]`: `‖x‖² = 2¹⁰²³` is summed as it is, but
-///   `|v₀|² = (|x[0]| + ‖x‖)²` overflows;
+///   `|v₀|² = (|x[0]| + ‖x‖)²` would overflow, so `v` must be made
+///   without it;
 /// - `[2⁻¹⁰⁶⁰, 2⁻¹⁰⁶⁰]`: `x` is subnormal, as what the QR leaves of a
 ///   column can be, and `β` is rounded to a subnormal.
 #[test]
@@ -156,8 +157,8 @@ fn a_reflector_counts_every_entry_of_a_long_column_whose_squares_underflow() {
 
 /// A reflector keeps an `x[1..]` far below rounding of `‖x‖`, even one
 /// whose squares underflow to 0: `H·(β·e₀)` gives back each entry of `x`
-/// to rounding of that entry, or a few units of the smallest subnormal,
-/// not only to rounding of `‖x‖`. Step `k` of a QR gives
+/// to rounding of that entry, or to a few units of the smallest subnormal
+/// times `‖x‖`, not only to rounding of `‖x‖`. Step `k` of a QR gives
 /// back what is left of column `k` as `H·(β·e₀)`, so a dropped tail would
 /// lose the column's small entries. Each column:
 ///
@@ -171,7 +172,12 @@ fn a_reflector_counts_every_entry_of_a_long_column_whose_squares_underflow() {
 /// - `[1, 2⁻⁶⁰⁰, 0]`: `x[1..]`'s nonzero entry is before a zero;
 /// - `[1, 2⁻¹⁰⁴⁰]`: `x[1..]` is subnormal, and `‖x‖²` is summed as it is;
 /// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]`: after scaling, `x[1..]`'s square, `2⁻¹⁰⁴⁰`, is
-///   subnormal.
+///   subnormal;
+/// - `[2⁵⁰⁰, 3·2⁻⁵⁷⁵]` and `[2¹⁰⁰, 3·2⁻⁹⁷⁵]`: `‖x‖²` is summed as it is,
+///   and `v[1]`, `0.75·2⁻¹⁰⁷⁴`, rounds to the smallest subnormal. `H`
+///   multiplies that rounding by about `2·‖x‖`, so the entry comes back as
+///   `4·2⁻⁵⁷⁵` (or `4·2⁻⁹⁷⁵`), a third too large, yet within a unit of the
+///   smallest subnormal times `‖x‖`.
 #[test]
 fn a_reflector_gives_back_each_entry_of_a_tail_far_below_rounding() {
     let tiny = power_of_two(-600);
@@ -183,8 +189,12 @@ fn a_reflector_gives_back_each_entry_of_a_tail_far_below_rounding() {
         vec![real(1.0), real(tiny), real(0.0)],
         vec![real(1.0), real(subnormal_2_to_minus_1040())],
         vec![real(power_of_two(-500)), real(power_of_two(-1020))],
+        vec![real(power_of_two(500)), real(3.0 * power_of_two(-575))],
+        vec![real(power_of_two(100)), real(3.0 * power_of_two(-975))],
     ];
     for x in columns {
+        let largest = largest_part(&x);
+        let norm = norm_divided_by(&x, largest) * largest;
         let mut stored = x.clone();
         let scale = turn_into_reflector(&mut stored);
         let mut beta_e0 = vec![real(0.0); x.len()];
@@ -198,7 +208,7 @@ fn a_reflector_gives_back_each_entry_of_a_tail_far_below_rounding() {
         for (i, (back, entry)) in beta_e0.iter().zip(&x).enumerate() {
             let error = (back - entry).norm();
             assert!(
-                error <= 1e-13 * entry.norm() + 4.0 * f64::from_bits(1),
+                error <= 1e-13 * entry.norm() + 4.0 * f64::from_bits(1) * norm,
                 "{x:?}: entry {i} comes back as {back}, {error:e} away"
             );
         }
