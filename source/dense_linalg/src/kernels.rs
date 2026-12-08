@@ -30,8 +30,8 @@ pub(crate) trait Kernels {
     /// its `Q` (for instance, its reflectors).
     type Q;
 
-    /// The product `a·b`. `a.cols()` equals `b.rows()`, and the product's
-    /// element count fits `usize`.
+    /// The product `a·b`, within [`Matrix::product`]'s range. `a.cols()`
+    /// equals `b.rows()`, and the product's element count fits `usize`.
     fn product(a: MatrixRef<'_>, b: MatrixRef<'_>) -> Matrix;
 
     /// Up to rounding of `a`'s largest entry, the thin QR decomposition of
