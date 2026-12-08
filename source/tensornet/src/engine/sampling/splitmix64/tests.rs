@@ -50,8 +50,7 @@ fn a_uniform_is_the_top_53_bits_of_the_next_value() {
 }
 
 /// A uniform is in [0, 1), with both ends of its range reached: 0 from one
-/// seed, and the largest, 1 − 2⁻⁵³, from another. So a sampler that draws
-/// One below P(One) never draws a value of probability zero.
+/// seed, and the largest, 1 − 2⁻⁵³, from another.
 #[test]
 fn a_uniform_reaches_zero_and_its_largest_value() {
     assert_eq!(SplitMix64::new(SEED_OF_A_ZERO_UNIFORM).next_uniform(), 0.0);

@@ -11,11 +11,10 @@ fn distinct_then(length: usize, tail: &[usize]) -> Vec<usize> {
     (0..length).chain(tail.iter().copied()).collect()
 }
 
-/// Each row's answer is the site whose second naming comes first, which is
-/// not the site named earliest: in `[3, 1, 2, 1, 3]`, 1 is named a second
-/// time before 3 is. The rows run on both sides of
-/// [`LONGEST_LIST_COMPARED_PAIRWISE`]: the short ones by comparing pairs,
-/// the long ones through a set.
+/// The answer is the site whose second naming comes first: in
+/// `[3, 1, 2, 1, 3]`, 1 is named a second time before 3. The rows: empty;
+/// distinct lists and lists with a repeat, on both sides of
+/// [`LONGEST_LIST_COMPARED_PAIRWISE`].
 #[test]
 fn the_first_site_named_a_second_time_is_found() {
     let longest_pairwise = LONGEST_LIST_COMPARED_PAIRWISE;

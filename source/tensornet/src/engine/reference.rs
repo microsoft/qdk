@@ -23,9 +23,9 @@
 //!
 //! Its chain is the exact one: the bond at each cut is the state's
 //! numerical Schmidt rank there (its singular values above a small absolute
-//! tolerance), or 1 when that rank is 0. It accepts any capacity, so
-//! [`shape`](MpsEngine::shape) may report a chain larger than the
-//! capacity; the caller checks.
+//! tolerance), or 1 when that rank is 0. The capacity does not bound its
+//! bonds, so [`shape`](MpsEngine::shape) may report a chain larger than
+//! the capacity; the caller checks.
 //!
 //! Its calls report a failed allocation as [`ReferenceError::OutOfMemory`]
 //! rather than abort the process.
@@ -440,8 +440,8 @@ impl MpsEngine for ExactReference {
         Ok(probability)
     }
 
-    /// Projects `site` on its outcome, keeping ⟨ψ|ψ⟩ up to rounding, and
-    /// returns the outcome's probability.
+    /// Projects `site` on its outcome, keeping ⟨ψ|ψ⟩ up to rounding on a
+    /// state of moderate scale, and returns the outcome's probability.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -489,8 +489,6 @@ impl MpsEngine for ExactReference {
         })
     }
 
-    /// Draws from this engine's conditional probabilities, by
-    /// [`sampling::sample_by_conditionals`].
     fn sample(
         &self,
         state: &ReferenceState,

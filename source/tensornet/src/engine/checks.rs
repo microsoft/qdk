@@ -83,9 +83,6 @@ pub fn apply(site_count: usize, sites: &[usize], matrix: &[Complex64]) -> Result
             actual: matrix.len(),
         });
     }
-    // Should this check cost too much beside an engine's work, the
-    // fallback is a `Unitary` matrix type that `apply` takes, checked once
-    // when built; never an unchecked `apply`.
     let deviation = unitarity_deviation(matrix, 1 << sites.len());
     if deviation <= UNITARITY_TOLERANCE {
         Ok(())

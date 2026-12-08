@@ -174,12 +174,9 @@ fn apply_refuses_the_first_fault_in_the_order_it_checks() {
 
 /// A matrix of the right length that is not unitary is refused with its
 /// deviation, the sum of the magnitudes of the entries of `M·M† − I`. The
-/// rows: a measurement's projector passed as a gate, which only its
-/// deviation tells apart; the identity on two sites with its last diagonal
-/// entry zero, every row but the last a row of a unitary, which a check
-/// reading only the first rows, or one site's worth of them, would take;
-/// and M = [[1, 2], [0, 0]], whose `M·M† − I` = [[4, 0], [0, −1]] sums to
-/// 5, while `M†·M − I` = [[0, 2], [2, 3]] sums to 7.
+/// rows: a projector; the identity on two sites with its last diagonal
+/// entry zero, a unitary but for its last row; and M = [[1, 2], [0, 0]],
+/// whose `M·M† − I` = [[4, 0], [0, −1]] sums to 5.
 #[test]
 fn apply_refuses_a_non_unitary_matrix_with_the_deviation_of_m_times_its_adjoint() {
     let last_diagonal_zero: Vec<Complex64> = (0..16)
@@ -229,9 +226,8 @@ fn apply_takes_a_matrix_within_the_tolerance_as_unitary() {
     ));
 }
 
-/// A NaN or an infinite entry makes the deviation NaN or infinite, and a
-/// NaN compares false with every bound, so a check written as "refuse
-/// above the tolerance" would let it through.
+/// A NaN entry and an infinite entry are refused, the NaN with a NaN
+/// deviation.
 #[test]
 fn apply_refuses_a_matrix_with_a_non_finite_entry() {
     assert!(matches!(

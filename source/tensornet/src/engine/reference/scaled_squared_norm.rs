@@ -2,8 +2,7 @@
 // Licensed under the MIT License.
 
 //! [`ScaledSquaredNorm`]: the squared norm Σ |a|² of some of a state's
-//! amplitudes, which keeps its accuracy however far below
-//! [`f64::MIN_POSITIVE`] the squares fall.
+//! amplitudes, scaled when small.
 //!
 //! It exists so that the reference's reads stay accurate on small
 //! probabilities. A plain sum of squares below `MIN_POSITIVE` keeps fewer

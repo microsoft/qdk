@@ -35,7 +35,7 @@ fn applied(paulis: &[Pauli]) -> [num_complex::Complex64; 2] {
 
 /// Each Pauli on |0⟩ and on |1⟩, the amplitudes of |0⟩ and |1⟩ after it.
 /// Y|0⟩ = i|1⟩ and Y|1⟩ = −i|0⟩, so in `M[out][in]` the entry M[1][0] is
-/// i and M[0][1] is −i, and the transposed layout would swap them.
+/// i and M[0][1] is −i.
 #[test]
 fn each_pauli_matrix_is_row_major_out_by_in() {
     let (o, l) = (c(0.0, 0.0), c(1.0, 0.0));

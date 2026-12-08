@@ -151,13 +151,11 @@ fn no_values_ask_nothing() {
     assert_eq!(asked, 0);
 }
 
-/// More values than can be held fail with `SampleOutOfMemory`, not a panic,
-/// before any probability is asked, naming the bytes of the values' room
-/// in its field and its message: `2^(bits − 1)` shots of two sites, a
-/// count that wraps to zero and would otherwise give no values and no
-/// error, name `usize::MAX`, more than a `usize` can count; of one site, a
-/// count a `usize` holds but no allocation does (more bytes than an
-/// `isize`), name that count, one byte per value.
+/// More values than can be held fail with `SampleOutOfMemory` before any
+/// probability is asked, naming the bytes in its field and its message.
+/// The rows, at `2^(bits − 1)` shots: two sites, more values than a
+/// `usize` counts, name `usize::MAX`; one site, a count a `usize` holds
+/// but no allocation does, name that count, one byte per value.
 #[test]
 fn values_that_cannot_be_held_fail_before_any_probability_is_asked() {
     let shots = usize::MAX / 2 + 1;

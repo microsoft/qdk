@@ -14,15 +14,11 @@ fn squared_norm(amplitudes: &[f64]) -> ScaledSquaredNorm {
     ScaledSquaredNorm::new(amplitudes.clone().map(|a| a.norm_sqr()).sum(), amplitudes)
 }
 
-/// A ratio is the part's squared norm over its whole's, as a probability:
-/// 0 for a part of amplitudes all 0, over a plain whole or a scaled one; 1
-/// where rounding puts it past 1, which it can by up to about 2n units in
-/// the last place for n amplitudes (1 + 2⁻⁵² over 1 stands for any); and
-/// the share to rounding for a part of many amplitudes, scaled, over a
-/// whole just above 2⁻¹⁰²⁰. That part, eight of 1.9·2⁻⁵¹⁴, scales to
-/// 8·1.9² ≈ 28.9, and its whole adds 2⁻⁵¹⁰, so the share is
-/// 8·1.9² / (8·1.9² + 2⁸). Scaled alike, the two give it; a plain whole
-/// there would put the quotient of the sums past `f64::MAX`.
+/// A ratio is the part's squared norm over its whole's, at most 1. The
+/// rows: a part of zeros over a plain whole and over a scaled one; a ratio
+/// that rounds past 1 (1 + 2⁻⁵² over 1); and a scaled part of eight
+/// amplitudes 1.9·2⁻⁵¹⁴ over a whole that adds 2⁻⁵¹⁰, just above 2⁻¹⁰²⁰,
+/// whose share is 8·1.9² / (8·1.9² + 2⁸).
 #[test]
 fn a_ratio_is_the_parts_share_of_the_whole_at_most_one() {
     let past_one = ScaledSquaredNorm {

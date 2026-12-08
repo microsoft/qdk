@@ -10,9 +10,7 @@
 //! [`MpsShape::qubit_chain`] fails with [`MpsShapeError::OutOfMemory`].
 //!
 //! It exists so that the fallible reservations are checked where they
-//! fail. No input makes a small allocation fail, so without it a
-//! reservation made infallible again (a `vec!`, a `clone`, a `push` with
-//! no `try_reserve` before it) would pass every other test.
+//! fail: no input makes a small allocation fail.
 //!
 //! The case that needs it: a caller asking an engine for more shots, or a
 //! larger state, than the allocator can give gets an error it can handle

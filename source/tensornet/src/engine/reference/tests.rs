@@ -2,9 +2,10 @@
 // Licensed under the MIT License.
 
 //! The exact reference's promises, each pinned by a test: its layout of
-//! basis states and operators, its refusals and failures, its exact reads
-//! (probabilities, conditionals, expectations, projections) to rounding,
-//! and its chain, whose bonds are the Schmidt ranks above its threshold.
+//! basis states and operators, its refusals and failures, its reads
+//! (probabilities, conditionals, expectations, projections) to the
+//! rounding its module doc states, and its chain, whose bonds are the
+//! Schmidt ranks above its threshold.
 //!
 //! Every other engine is checked against the reference, so a fault here
 //! would pass a wrong engine or fail a right one. Hence its Schmidt ranks
@@ -386,42 +387,19 @@ fn amplitude_of_subnormal_square() -> f64 {
     1.224_744_871_391_589 * 2f64.powi(-537)
 }
 
-/// A condition of small probability gives the other site's conditional
-/// probability to the accuracy of a plain sum of its squares, however far
-/// below [`f64::MIN_POSITIVE`] its squares fall, even when its probability
-/// rounds to 0 as an `f64`. In the first rows, site 0 One is the
-/// condition, and site 1 is One with the probability answered:
-/// - sin²(10⁻¹⁵⁰), about 10⁻³⁰⁰, a normal `f64`;
-/// - about 1.5·2⁻¹⁰⁷⁴, below [`f64::MIN_POSITIVE`]: site 0 One has the
-///   amplitude s of [`amplitude_of_subnormal_square`] and site 1 One
-///   probability 0.36, so the amplitudes of the condition, 0.8·s and
-///   0.6·s, square to about 0.96·2⁻¹⁰⁷⁴ and 0.54·2⁻¹⁰⁷⁴, and each rounds
-///   to 2⁻¹⁰⁷⁴: their plain ratio would be 1/2, not 0.36;
-/// - 0.8·2⁻¹⁰⁷⁴, whose two amplitudes square to 0.4·2⁻¹⁰⁷⁴ each and round
-///   to 0: their plain sum would be 0, a condition refused, where the
-///   answer is 1/2;
-/// - 2⁻⁶⁰⁰, a normal `f64`, with site 1 One of amplitude 2³⁰⁰·s, s of
-///   [`amplitude_of_subnormal_square`]: the answer's basis state has the
-///   amplitude 2⁻³⁰⁰·2³⁰⁰·s = s, whose square rounds to 2⁻¹⁰⁷⁴, while the
-///   condition's sum is 2⁻⁶⁰⁰, far above any threshold. So the answer,
-///   (2³⁰⁰·s)², about 2.9·10⁻¹⁴³, needs its own sum scaled: in the
-///   condition's scale, it was a third too small;
-/// - site 0 One with the two amplitudes 2⁻⁵⁴⁰, nonzero, one with site 1
-///   One: its probability, 2·2⁻¹⁰⁸⁰, is below the smallest `f64`, and
-///   the answer is 1/2. The trait's default refuses it: its projection on
-///   site 0 One reads a probability that rounds to 0;
-/// - site 0 One of amplitude 2⁻¹⁰⁷⁴ with site 1 Zero: the answer is 0,
-///   though the condition's sum is scaled by 2⁻¹⁰⁷⁴, whose inverse
-///   overflows (0 times it would be NaN).
-///
-/// Then one site, with no condition: the amplitudes 2⁻⁵⁴⁰ and 2⁻⁵⁴⁰,
-/// whose norm, a plain sum, reads 0, and the answer is 1/2; and the
-/// amplitudes 2⁻¹⁰⁷⁴ and 0, the answer 0, as above. Last, three sites,
-/// each of sites 0 and 1 One with probability 2⁻⁶⁰⁰ and site 2 One with
-/// probability 1/2: the condition that sites 0 and 1 are One has
-/// probability 2⁻¹²⁰⁰, which rounds to 0, though each of its amplitudes,
-/// about 2⁻⁶⁰⁰/√2, is a normal `f64`; the answer is 1/2, as the trait's
-/// default, projecting on one site at a time, answers.
+/// A conditional probability is answered to rounding, however small the
+/// condition's probability, even below the smallest `f64`. The rows, with
+/// site 0 One the condition unless named:
+/// - a condition of about 10⁻³⁰⁰, normal;
+/// - a condition whose squares are below [`f64::MIN_POSITIVE`];
+/// - a condition whose squares round to 0;
+/// - a condition of 2⁻⁶⁰⁰ whose answer's amplitude squares below
+///   `MIN_POSITIVE`;
+/// - a condition of probability 2⁻¹⁰⁷⁹, below the smallest `f64`;
+/// - an answer of 0 under a condition of the least subnormal amplitude;
+/// - no condition: a norm that rounds to 0, and an answer of 0;
+/// - sites 0 and 1 One as the condition, of probability 2⁻¹²⁰⁰, though
+///   each of its amplitudes is normal.
 #[test]
 fn a_condition_of_small_probability_is_answered_to_rounding() {
     let small_normal = rotated(2, &[(0, 1e-150), (1, 0.35f64.sin())]);
@@ -543,49 +521,21 @@ type OutcomeRow = (
     Option<f64>,
 );
 
-/// A projection returns the outcome's probability to its absolute
-/// accuracy, leaves the kept amplitudes with their relative weights and
-/// keeps the state's weight, as `project`'s doc bounds it, for
-/// probabilities below [`f64::MIN_POSITIVE`] too (site 0 One is the
-/// outcome):
-/// - a Bell pair: p is 1/2, and the kept |11⟩ becomes 1 while |00⟩, of
-///   the other value, becomes 0;
-/// - a weight of 0.64, normal and below 1, as a truncation leaves, with
-///   the amplitudes 0.48 and 0.64: One has probability 0.4096 / 0.64 =
-///   0.64, and its amplitude becomes 0.64 / 0.8 = 0.8, so the weight read
-///   stays 0.64;
-/// - sin²(10⁻¹⁵⁰), about 10⁻³⁰⁰, a normal `f64`, beside site 1 One with
-///   probability sin²(0.35): the kept amplitudes become cos(0.35) and
-///   sin(0.35);
-/// - one site with the amplitude s of [`amplitude_of_subnormal_square`]
-///   for One: p is s², and the kept amplitude becomes 1. Squared plainly,
-///   p read 2⁻¹⁰⁷⁴ and the amplitude became 1.2247…, leaving ⟨ψ|ψ⟩ at
-///   1.5;
-/// - two sites, site 0 One with amplitude s = 1.4141·2⁻⁵³⁷ and site 1 One
-///   with probability 1/4: the kept amplitudes, √0.75·s and 0.5·s, square
-///   to about 1.5·2⁻¹⁰⁷⁴ and 0.5·2⁻¹⁰⁷⁴, which round to 2⁻¹⁰⁷⁴ and 0; they
-///   become √0.75 and 0.5 (squared plainly, ⟨ψ|ψ⟩ became 2);
-/// - a state of weight 25·2⁻¹⁰⁸⁰, amplitudes 3i·2⁻⁵⁴⁰ and 4i·2⁻⁵⁴⁰,
-///   below the weight of any state an engine holds (a truncation that
-///   would leave less than [`f64::MIN_POSITIVE`] fails), kept because it
-///   pins a scale taken from both parts (the amplitudes are imaginary) and
-///   a whole that is scaled too: One has probability 16/25 = 0.64, and its
-///   amplitude becomes 4i·2⁻⁵⁴⁰/0.8 = 5i·2⁻⁵⁴⁰. No weight is promised on
-///   a state of subnormal norm, so the weight read is not checked;
-/// - one site with the amplitude √(1 + 3·2⁻¹⁶)·2⁻⁵³⁰ for One: p is about
-///   (1 + 3·2⁻¹⁶)·2⁻¹⁰⁶⁰, a subnormal of 15 bits, which a plain square
-///   rounds to (1 + 2⁻¹⁴)·2⁻¹⁰⁶⁰, 1.5·10⁻⁵ too large; the kept amplitude
-///   becomes 1. So a sum is scaled well above the last bits of the
-///   subnormals (a threshold of 2⁻¹⁰⁶⁰ or less fails it);
-/// - twenty sites, the largest state, with One of site 0 (the odd basis
-///   states) holding 2¹⁹ − 1 amplitudes s = √1.49·2⁻⁵³⁷ and, last, one
-///   amplitude 2⁻⁵¹¹, beside amplitude 1 on |0…0⟩: p is 2⁻¹⁰²²·(1 + e),
-///   e = (2¹⁹ − 1)·1.49·2⁻⁵², above [`f64::MIN_POSITIVE`], yet each s²
-///   rounds to 2⁻¹⁰⁷⁴, so the plain sum is 2⁻¹⁰²²·(1 + e/1.49), off by
-///   about 6·10⁻¹¹. So the threshold of scaling counts every amplitude of
-///   the state, not one alone (a threshold of `MIN_POSITIVE` fails it).
-///   The kept 2⁻⁵¹¹ becomes 1/√(1 + e). It comes last, so the scaled sum
-///   adds the small squares first and rounds below 10⁻¹⁵.
+/// A projection returns the outcome's probability, and leaves the kept
+/// amplitudes at their relative weights and the state's weight as it was.
+/// Site 0 One is the outcome. The rows:
+/// - a Bell pair;
+/// - a weight of 0.64, as a truncation leaves, amplitudes 0.48 and 0.64:
+///   p = 0.4096 / 0.64 = 0.64, and One's amplitude becomes 0.8;
+/// - a probability of about 10⁻³⁰⁰, normal;
+/// - one site whose One's square is below [`f64::MIN_POSITIVE`];
+/// - two sites whose kept squares are below `MIN_POSITIVE`;
+/// - a weight below `MIN_POSITIVE`, amplitudes 3i·2⁻⁵⁴⁰ and 4i·2⁻⁵⁴⁰: the
+///   probability and the amplitude only, since no weight is promised on
+///   a state of subnormal norm;
+/// - a probability near 2⁻¹⁰⁶⁰, a subnormal of 15 bits;
+/// - the largest state, whose One holds 2¹⁹ − 1 subnormal squares and
+///   one normal square, beside |0…0⟩.
 #[test]
 fn a_projection_returns_its_probability_and_keeps_the_weight() {
     let (sin, cos) = 0.35f64.sin_cos();
@@ -782,27 +732,15 @@ fn double_double_ratio(part: (f64, f64), whole: (f64, f64)) -> f64 {
     (part.0 + part.1) / (whole.0 + whole.1)
 }
 
-/// Each sum of squares the reference takes, plain or scaled, has the
-/// accuracy of a plain sum: for n amplitudes, n − 1 additions, each
-/// rounded by at most u = 2⁻⁵³ relative, after squares rounded by u and
-/// re² + im² by u more, so within (n + 1)·u (Higham, "Accuracy and
-/// Stability of Numerical Algorithms", §4.2, to first order), plus one
-/// rounding where squares fall below [`f64::MIN_POSITIVE`]: (n + 2)·u. A
-/// ratio of a part, at most n/2 amplitudes, over its whole is then within
-/// (n/2 + 2)·u + (n + 2)·u + u, below (2n + 8)·u, and so is the weight a
-/// projection keeps, whose root adds a rounding and each kept amplitude
-/// two. The reference values are ratios of [`double_double_squared_norm`]s
-/// on the state times 2⁵⁰⁰, whose squares are all normal, within 3u. So
-/// each answer is within (2n + 8)·u of the exact one, relative. The rows,
-/// each of probability at least `MIN_POSITIVE`, read by P(One), the
-/// conditional and the projection:
-/// - `[2⁻⁵⁰¹, 2⁻⁵⁰¹]`: site 0 One, given nothing, is scaled under its
-///   plain whole of 2⁻¹⁰⁰¹;
-/// - `[√1.5·2⁻⁵³⁷, √1.4·2⁻⁵³⁷]`: site 0 One, given nothing, whose plain
-///   squares both round to 2⁻¹⁰⁷⁴, so plain sums would read ½;
-/// - [`gates_whose_condition_is_plain_and_outcome_scaled`]: site 0 One
-///   given site 11 One, scaled under a plain condition, and a projection
-///   of site 11, about 1.5·2⁻¹⁰⁰¹.
+/// Each answer is within (2n + 8)·u, relative, of the ratio of sums of
+/// twice the precision, for n amplitudes and u = 2⁻⁵³: a bound on the
+/// rounding of a plain sum of n squares, a part's sum, their ratio and a
+/// projection's root. The rows, each of probability at least
+/// `MIN_POSITIVE`, read by P(One), the conditional and the projection:
+/// - a part scaled under a plain whole, `[2⁻⁵⁰¹, 2⁻⁵⁰¹]`;
+/// - two subnormal squares, `[√1.5·2⁻⁵³⁷, √1.4·2⁻⁵³⁷]`;
+/// - [`gates_whose_condition_is_plain_and_outcome_scaled`]: an outcome
+///   scaled under a plain condition, and that condition's projection.
 #[test]
 fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
     struct Row {
@@ -1105,9 +1043,7 @@ fn state_with_second_singular_value(second: f64) -> ReferenceState {
 /// d = (−.8t, .6t, √(1 − t²), 0), t = 1e-8: a and b are orthonormal, and
 /// so are c and d, so its two singular values are both 1/√2 and its rank
 /// is 2. Sites 0 and 1 index a's and b's entries, sites 2 and 3 c's and
-/// d's. Elimination with partial pivoting, which the reference first used,
-/// leaves pivots of about 0.27, 9.4e-9, 2.9e-9 and 0 on it, so it counted
-/// a rank of 3: a pivot is not a singular value.
+/// d's.
 fn ill_conditioned_rank_two() -> ReferenceState {
     let t = 1e-8_f64;
     let (a, b) = ([0.36, 0.48, 0.48, 0.64], [-0.8, 0.0, 0.6, 0.0]);
@@ -1133,8 +1069,7 @@ fn ill_conditioned_rank_two() -> ReferenceState {
 /// - a singular value of rounding's size (about 1e-12, as gates that
 ///   entangle then disentangle leave) and one of 0.9e-10, just below the
 ///   threshold, count as zero; one of 1.1e-10, just above, counts;
-/// - an ill-conditioned state of rank 2, whose elimination pivots are
-///   not its singular values, has rank 2.
+/// - an ill-conditioned state of rank 2.
 #[test]
 fn the_rank_counts_the_singular_values_above_its_threshold() {
     let (o, l, r) = (c(0.0, 0.0), c(1.0, 0.0), ry(1e-6));

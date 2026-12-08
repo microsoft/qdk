@@ -104,31 +104,17 @@ fn values_above_rounding(rows: Vec<Vec<Complex64>>) -> Vec<f64> {
     values
 }
 
-/// Each value is the matrix's, to 1e-14, a small multiple of ε for
-/// matrices of norm about 1. The rows:
-///
+/// Each value is the matrix's, to 1e-14, for matrices of norm about 1. The
+/// rows:
 /// - values spread over nine orders, one of them zero, on a wide matrix
-///   (4 × 8) and its transpose (8 × 4): rank deficiency and either side
-///   the longer;
-/// - every value equal (an 8 × 8 unitary scaled by 1/√8), the spectrum of
-///   a state of maximal entanglement, on which the sweeps alone converged
-///   slowly;
-/// - pairs of values 1e-7 apart, on a matrix mixed so that the
-///   triangularization leaves each pair's columns far from orthogonal:
-///   the sweeps must run until each pair is orthogonal to working
-///   precision, since an overlap left at a fraction f of the columns'
-///   norms moves such a pair's values by about f times their size;
-/// - the zero matrix, which has no value above zero;
-/// - the wide spread matrix with a row of zeros before each of its rows,
-///   which leaves its values as they are;
-/// - a row with a NaN entry: the computation ends, with a NaN value,
-///   where a row taken for zeros would give none;
-/// - two equal rows (z, s), s = 1/√2 and z = (1 + i)·2⁻¹⁰⁷⁴, whose
-///   first entry's parts are the least subnormal: rank 1, its value
-///   √2·‖(z, s)‖ = 1 to rounding. It is the cut of H on site 0 and
-///   [[z, 1], [1, −z̄]] on site 1, applied to |00⟩ (s·z rounds to z); the
-///   reflection's phase, taken as z / |z| with |z| rounded to 2⁻¹⁰⁷⁴, was
-///   1 + i, not a unit, so the first row kept a tail and the rank read 2.
+///   (4 × 8) and its transpose;
+/// - every value equal (an 8 × 8 unitary scaled by 1/√8);
+/// - pairs of values 1e-7 apart, on a mixed matrix;
+/// - the zero matrix;
+/// - the spread matrix with a row of zeros before each of its rows;
+/// - a row with a NaN entry, which gives a NaN value;
+/// - two equal rows (z, 1/√2), z's parts the least subnormal: rank 1, its
+///   value 1.
 #[test]
 fn the_values_are_the_matrix_singular_values() {
     let zero = Complex64::new(0.0, 0.0);
@@ -172,15 +158,14 @@ fn the_values_are_the_matrix_singular_values() {
 }
 
 /// The phase factor of z is the unit number with z's argument, to
-/// rounding, and 1 for zero, at every scale of z's parts. The rows, with
-/// m = 2⁻¹⁰⁷⁴ the least subnormal:
-///
-/// - (1 + i)·m, whose modulus rounds to m, so z / |z| would be 1 + i;
-/// - m + 3i·m, the parts unequal subnormals: (1 + 3i) / √10;
-/// - 3 + 4i, a normal number: 0.6 + 0.8i;
-/// - (1 + i)·[`f64::MAX`], whose modulus overflows, so z / |z| would be 0;
-/// - −[`f64::MAX`], a real number at the limit: −1;
-/// - zero, whose argument is taken as 0: 1.
+/// rounding, and 1 for zero. The rows, with m = 2⁻¹⁰⁷⁴ the least
+/// subnormal:
+/// - equal subnormal parts, (1 + i)·m: (1 + i)/√2;
+/// - unequal subnormal parts, m + 3i·m: (1 + 3i)/√10;
+/// - a normal number, 3 + 4i: 0.6 + 0.8i;
+/// - parts at the limit, (1 + i)·[`f64::MAX`]: (1 + i)/√2;
+/// - a real number at the limit, −[`f64::MAX`]: −1;
+/// - zero: 1.
 #[test]
 fn a_phase_factor_is_the_unit_number_with_its_argument() {
     let m = f64::from_bits(1);
@@ -211,13 +196,11 @@ fn a_phase_factor_is_the_unit_number_with_its_argument() {
     }
 }
 
-/// A pair rotation keeps the pair's total squared norm, as a unitary map
-/// does, even where the columns' overlap has subnormal parts. The columns
-/// x = (2⁻⁵³⁷) and y = ((1 + i)·2⁻⁵³⁷) have squared norms 2⁻¹⁰⁷⁴ and
-/// 2⁻¹⁰⁷³ and overlap xᴴy = (1 + i)·2⁻¹⁰⁷⁴, whose modulus rounds to
-/// 2⁻¹⁰⁷⁴: a phase taken as overlap / |overlap| was 1 − i, of modulus √2.
-/// The rotation is applied to the pair scaled by 2⁵³⁷, x = (1) and
-/// y = (1 + i), so that the norms it returns are normal numbers: 1 + 2.
+/// A pair rotation keeps the pair's squared norm, as a unitary map does,
+/// when the columns' overlap is subnormal: x = (2⁻⁵³⁷) and
+/// y = ((1 + i)·2⁻⁵³⁷), of squared norms 2⁻¹⁰⁷⁴ and 2⁻¹⁰⁷³ and overlap
+/// (1 + i)·2⁻¹⁰⁷⁴. It is applied to the columns scaled by 2⁵³⁷, so that
+/// the norms it returns are normal: 1 + 2.
 #[test]
 fn a_pair_rotation_keeps_the_pair_norm_when_the_overlap_is_subnormal() {
     let least_subnormal = f64::from_bits(1);

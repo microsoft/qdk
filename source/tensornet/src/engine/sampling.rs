@@ -159,15 +159,13 @@ impl PrefixTree {
         if self.nodes.len() < self.nodes.capacity() {
             return Ok(());
         }
-        // Doubling, as a `Vec` grows, keeps adding a node amortized O(1).
         let additional = self.nodes.len().max(4);
         reserve_exact(&mut self.nodes, additional)
     }
 
     /// Adds the node of the prefix at `position`, with P(One) asked of
     /// `ask`, and returns its index and P(One). A failed `room` is returned
-    /// before `ask` is called, and leaves the tree as it was; it is an
-    /// argument so that a test can fail it.
+    /// before `ask` is called, and leaves the tree as it was.
     fn add<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,

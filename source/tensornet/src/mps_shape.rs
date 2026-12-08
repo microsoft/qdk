@@ -248,9 +248,7 @@ pub enum MpsShapeError {
 }
 
 /// The last site [`MpsShape::qubit_chain`] checks before it builds the
-/// list of sites, so that a refused chain is refused at any length: past
-/// it, every bond up to the middle is χ, so no later site is the first
-/// refused.
+/// list of sites, so that a refused chain is refused at any length.
 const LAST_SITE_TO_CHECK: usize = usize::BITS as usize;
 
 /// The checks [`MpsShape::new`] and [`MpsShape::qubit_chain`] make on each
