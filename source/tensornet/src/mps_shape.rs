@@ -102,8 +102,9 @@ impl MpsShape {
     /// `[2, 2, 2, 2]` with χ = 2, and `[2, 4, 4, 2]` with χ unbounded. Given
     /// to [`MpsEngine::prepare`](crate::MpsEngine::prepare), it is the
     /// capacity of a method whose max bond dimension is χ.
-    /// `qubit_chain(n, usize::MAX)` holds every state of n qubits, so it
-    /// never forces a truncation; an engine's cutoff may still drop Schmidt
+    /// When `qubit_chain(n, usize::MAX)` returns a shape (see Errors for
+    /// when it does not), it holds every state of n qubits, so it never
+    /// forces a truncation; an engine's cutoff may still drop Schmidt
     /// values.
     ///
     /// It checks the sites' extents as [`MpsShape::new`] does before it

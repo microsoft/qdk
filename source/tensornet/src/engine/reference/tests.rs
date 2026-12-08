@@ -527,7 +527,9 @@ type ConditionRow = (
 /// zero or NaN is refused, anything above zero is answered, however small.
 /// A NaN makes the norm NaN wherever it is, so it is refused on a state the
 /// condition selects and on one it does not; with no condition, the answer
-/// itself is NaN.
+/// itself is NaN. A probability that rounds to 0 is zero: site 0 One has
+/// the two amplitudes 2⁻⁵⁴⁰, nonzero, so the condition's probability is
+/// 2·2⁻¹⁰⁸⁰, below the smallest `f64`.
 #[test]
 fn a_condition_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
@@ -540,8 +542,9 @@ fn a_condition_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     );
     apply(&mut tiny, &[0, 1], &cx());
     let from = ReferenceState::from_amplitudes;
+    let rounds_to_zero = c(2f64.powi(-540), 0.0);
     // Site 1 Zero selects basis states 0 and 1.
-    let rows: [ConditionRow; 5] = [
+    let rows: [ConditionRow; 6] = [
         ("probability zero", bell(3), 0, &[(2, true)], None),
         ("a NaN, no condition", from(&[nan, one]), 0, &[], None),
         (
@@ -559,6 +562,13 @@ fn a_condition_is_refused_exactly_when_its_probability_is_zero_or_nan() {
             None,
         ),
         ("probability 1e-18", tiny, 1, &[(0, true)], Some(1.0)),
+        (
+            "a probability that rounds to 0",
+            from(&[one, rounds_to_zero, zero, rounds_to_zero]),
+            1,
+            &[(0, true)],
+            None,
+        ),
     ];
     for (scene, state, site, given, answer) in rows {
         let result = ENGINE.conditional_probability_of_one(&state, site, given);
@@ -586,7 +596,9 @@ fn same_amplitudes(a: &ReferenceState, b: &ReferenceState) -> bool {
 /// The probability of the value, over the state's norm, decides a
 /// projection: zero (One on |0⟩) or NaN is refused, leaving the state
 /// unchanged; anything above zero is projected on, however small, such as
-/// the 1e-18 that `Ry(2·10⁻⁹)` leaves One.
+/// the 1e-18 that `Ry(2·10⁻⁹)` leaves One. A probability that rounds to 0
+/// is zero: One of amplitude 2⁻⁵⁴⁰i, nonzero, has probability 2⁻¹⁰⁸⁰,
+/// below the smallest `f64`.
 #[test]
 fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     let (s, k) = 1e-9f64.sin_cos();
@@ -597,11 +609,19 @@ fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
         &[c(k, 0.0), c(-s, 0.0), c(s, 0.0), c(k, 0.0)],
     );
     let nan = ReferenceState::from_amplitudes(&[c(f64::NAN, 0.0), c(1.0, 0.0)]);
+    let rounds_to_zero = ReferenceState::from_amplitudes(&[c(1.0, 0.0), c(0.0, 2f64.powi(-540))]);
     // (scene, state, site, value, `None` for a refusal, or the probability
     // returned and the basis state the projection leaves of amplitude 1)
     let rows = [
         ("probability zero", prepared(2), 1, true, None),
         ("a NaN", nan, 0, true, None),
+        (
+            "a probability that rounds to 0",
+            rounds_to_zero,
+            0,
+            true,
+            None,
+        ),
         ("probability 1e-18", tiny, 0, true, Some((s * s, 0b01))),
     ];
     for (scene, mut state, site, one, projected) in rows {
@@ -695,6 +715,23 @@ fn a_condition_of_small_probability_is_answered_to_rounding() {
     }
 }
 
+/// The largest state, of [`ExactReference::MAX_SITES`] sites: amplitude 1
+/// on |0…0⟩, then √1.49·2⁻⁵³⁷ on each odd basis state but the last, and
+/// 2⁻⁵¹¹ on the last; with the count of the small amplitudes, 2¹⁹ − 1.
+fn many_subnormal_squares_beside_a_normal_one() -> (ReferenceState, f64) {
+    let count = 1 << ExactReference::MAX_SITES;
+    let mut amplitudes = vec![c(0.0, 0.0); count];
+    amplitudes[0] = c(1.0, 0.0);
+    let small = 1.49f64.sqrt() * 2f64.powi(-537);
+    let mut small_count = 0.0;
+    for amplitude in amplitudes.iter_mut().take(count - 1).skip(1).step_by(2) {
+        *amplitude = c(small, 0.0);
+        small_count += 1.0;
+    }
+    amplitudes[count - 1] = c(2f64.powi(-511), 0.0);
+    (ReferenceState::from_amplitudes(&amplitudes), small_count)
+}
+
 /// A row of the next test: its scene, the state, the probability of site
 /// 0 One, the amplitudes that projecting on it leaves, by basis state,
 /// and the weight read then, if it is to be checked.
@@ -721,19 +758,38 @@ type SmallOutcomeRow = (
 ///   with probability 1/4: the kept amplitudes, √0.75·s and 0.5·s, square
 ///   to about 1.5·2⁻¹⁰⁷⁴ and 0.5·2⁻¹⁰⁷⁴, which round to 2⁻¹⁰⁷⁴ and 0; they
 ///   become √0.75 and 0.5 (squared plainly, ⟨ψ|ψ⟩ became 2);
-/// - a state of weight 25·2⁻¹⁰⁸⁰, amplitudes 3i·2⁻⁵⁴⁰ and 4i·2⁻⁵⁴⁰
-///   (imaginary, so the scale is taken from both parts), below any a call
-///   reaches but one a truncation could leave: One has probability 16/25 =
-///   0.64, and its amplitude becomes 4i·2⁻⁵⁴⁰/0.8 = 5i·2⁻⁵⁴⁰, so the weight
-///   stays 25·2⁻¹⁰⁸⁰. Its squares round to 0, so the weight read, a plain
-///   sum, is not checked.
+/// - a state of weight 25·2⁻¹⁰⁸⁰, amplitudes 3i·2⁻⁵⁴⁰ and 4i·2⁻⁵⁴⁰,
+///   below the weight of any state an engine holds (a truncation that
+///   would leave less than [`f64::MIN_POSITIVE`] fails), kept because it
+///   pins a scale taken from both parts (the amplitudes are imaginary) and
+///   a whole that is scaled too: One has probability 16/25 = 0.64, and its
+///   amplitude becomes 4i·2⁻⁵⁴⁰/0.8 = 5i·2⁻⁵⁴⁰, so the weight stays
+///   25·2⁻¹⁰⁸⁰. Its squares round to 0, so the weight read, a plain sum, is
+///   not checked;
+/// - one site with the amplitude √(1 + 3·2⁻¹⁶)·2⁻⁵³⁰ for One: p is about
+///   (1 + 3·2⁻¹⁶)·2⁻¹⁰⁶⁰, a subnormal of 15 bits, which a plain square
+///   rounds to (1 + 2⁻¹⁴)·2⁻¹⁰⁶⁰, 1.5·10⁻⁵ too large; the kept amplitude
+///   becomes 1. So a sum is scaled well above the last bits of the
+///   subnormals (a threshold of 2⁻¹⁰⁶⁰ or less fails it);
+/// - twenty sites, the largest state, with One of site 0 (the odd basis
+///   states) holding 2¹⁹ − 1 amplitudes s = √1.49·2⁻⁵³⁷ and, last, one
+///   amplitude 2⁻⁵¹¹, beside amplitude 1 on |0…0⟩: p is 2⁻¹⁰²²·(1 + e),
+///   e = (2¹⁹ − 1)·1.49·2⁻⁵², above [`f64::MIN_POSITIVE`], yet each s²
+///   rounds to 2⁻¹⁰⁷⁴, so the plain sum is 2⁻¹⁰²²·(1 + e/1.49), off by
+///   about 6·10⁻¹¹. So the threshold of scaling counts every amplitude of
+///   the state, not one alone (a threshold of `MIN_POSITIVE` fails it).
+///   The kept 2⁻⁵¹¹ becomes 1/√(1 + e). It comes last, so the scaled sum
+///   adds the small squares first and rounds below 10⁻¹⁵.
 #[test]
 fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weight() {
     let (sin, cos) = 0.35f64.sin_cos();
     let one_site = amplitude_of_subnormal_square();
     let two_sites = 1.4141 * 2f64.powi(-537);
     let tiny = 2f64.powi(-540);
-    let rows: [SmallOutcomeRow; 4] = [
+    let near_2_pow_minus_1060 = (1.0 + 3.0 * 2f64.powi(-16)).sqrt() * 2f64.powi(-530);
+    let (many, many_small) = many_subnormal_squares_beside_a_normal_one();
+    let many_excess = many_small * 1.49 * 2f64.powi(-52);
+    let rows: [SmallOutcomeRow; 6] = [
         (
             "about 1e-300",
             rotated(2, &[(0, 1e-150), (1, sin)]),
@@ -761,6 +817,23 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
             0.64,
             vec![(0b1, c(0.0, 5.0 * tiny))],
             None,
+        ),
+        (
+            "a weight near 2^-1060",
+            rotated(1, &[(0, near_2_pow_minus_1060)]),
+            near_2_pow_minus_1060 * near_2_pow_minus_1060,
+            vec![(0b1, c(1.0, 0.0))],
+            Some(1.0),
+        ),
+        (
+            "many subnormal squares beside a normal one",
+            many,
+            2f64.powi(-1022) * (1.0 + many_excess),
+            vec![(
+                (1 << ExactReference::MAX_SITES) - 1,
+                c(1.0 / (1.0 + many_excess).sqrt(), 0.0),
+            )],
+            Some(1.0),
         ),
     ];
     for (scene, mut state, expected, kept, weight) in rows {

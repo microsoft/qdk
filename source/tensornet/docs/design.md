@@ -33,9 +33,9 @@ are the state's amplitudes, one index per site. That rank is at most the
 dimension of the smaller side,
 $\min\big(\prod_{j \le k} d_j,\ \prod_{j > k} d_j\big)$.
 `MpsShape::qubit_chain` caps each bond by that bound, so a capacity asks for
-no more than any state needs, and a capacity at the bound holds every state:
-it never forces a truncation, though an engine's cutoff may still drop
-Schmidt values.
+no more than any state needs, and a capacity at the bound, when it can be
+built, holds every state: it never forces a truncation, though an engine's
+cutoff may still drop Schmidt values.
 `MpsShape::new` accepts a larger bond all the same, because a shape is a
 description: any line of positive extents whose neighbours agree is a chain.
 
@@ -166,17 +166,17 @@ builds. The module doc of `src/engine/reference.rs` states its rules: why
 its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
 show the drift the unitarity tolerance allows as P(One) $> 1$), and how it
 keeps the precision of small probabilities: a sum of squared amplitudes
-near or below the smallest normal `f64` is taken again over the amplitudes divided
-by their largest part, as LAPACK's DLASSQ does
+near or below the smallest normal `f64` is taken again over the amplitudes
+divided by their largest part, as LAPACK's DLASSQ did before 3.10
 (`src/engine/reference/scaled_squared_norm.rs`), so a projection on an
 outcome of any probability that does not round to 0 keeps the norm. Its
-expectation adds its large terms apart, scaled by a power of two, as Blue's algorithm does
-(`src/engine/reference/overflow_safe_sum.rs`): large coefficients that
-cancel give their finite sum rather than an overflow, and the small terms
-beside them are kept. Its bonds count singular values found by the
-one-sided Jacobi method (`src/engine/reference/singular_values.rs`), which
-in practice gives each to within a small multiple of rounding, far below
-the bonds' tolerance.
+expectation adds its large terms apart, scaled by a power of two, as
+Blue's algorithm does (`src/engine/reference/overflow_safe_sum.rs`): large
+coefficients that cancel give their finite sum rather than an overflow,
+and the small terms beside them are kept. Its bonds count singular values
+found by the one-sided Jacobi method
+(`src/engine/reference/singular_values.rs`), which in practice gives each
+to within a small multiple of rounding, far below the bonds' tolerance.
 
 Without it, the bonds would come from a cheaper decomposition such as
 elimination, whose pivots are not singular values, so they would count too

@@ -5,13 +5,13 @@
 //! amplitudes, kept to rounding however small it is.
 //!
 //! It exists so that the reference's projections and conditional
-//! probabilities hold for outcomes of any probability. Without it, the
-//! square of an amplitude below 2⁻⁵¹¹ falls below [`f64::MIN_POSITIVE`],
-//! where it keeps fewer bits, down to none: 1.2247·2⁻⁵³⁷ squares to
-//! 1.5·2⁻¹⁰⁷⁴, which rounds to 2⁻¹⁰⁷⁴. A projection on that amplitude
-//! then divided it by the root of a probability a third too small, and
-//! left ⟨ψ|ψ⟩ at 1.5 where it was 1; repeated, such projections drove the
-//! norm to infinity or to 0.
+//! probabilities hold for outcomes of any probability that does not round
+//! to 0. Without it, the square of an amplitude below 2⁻⁵¹¹ falls below
+//! [`f64::MIN_POSITIVE`], where it keeps fewer bits, down to none:
+//! 1.2247·2⁻⁵³⁷ squares to 1.5·2⁻¹⁰⁷⁴, which rounds to 2⁻¹⁰⁷⁴. A
+//! projection on that amplitude then divided it by the root of a
+//! probability a third too small, and left ⟨ψ|ψ⟩ at 1.5 where it was 1;
+//! repeated, such projections drove the norm to infinity or to 0.
 //!
 //! The cases that need it:
 //!
@@ -20,15 +20,18 @@
 //!   state's norm, so its retained weight stays 1;
 //! - a conditional probability given such an outcome, as a sample draws,
 //!   is the ratio of two such squared norms, which must keep their
-//!   precision for the ratio to.
+//!   precision for the ratio to keep its own.
 //!
-//! The method is DLASSQ's, of Reference-LAPACK 3.10: the amplitudes are
-//! divided by the largest of their real and imaginary parts before they
-//! are squared, so each square lies in [0, 1] and keeps its precision, and
-//! the squared norm is that sum times the scale squared, a product never
-//! formed. It runs only when the plain sum is below [`SMALL`], where the
-//! plain sum may have lost precision: a read of an outcome of larger
-//! probability costs a comparison more than the plain sum.
+//! The method is the classic scaled sum of squares, as LAPACK's DLASSQ
+//! computed it before Reference-LAPACK 3.10 (whose DLASSQ uses Blue's
+//! accumulators instead, as the expectation's sum does): the amplitudes
+//! are divided by the largest of their real and imaginary parts before
+//! they are squared, so each square lies in [0, 1] and keeps its
+//! precision, and the squared norm is that sum times the scale squared, a
+//! product never formed. Here it takes two passes, one for the scale and
+//! one for the sum. It runs only when the plain sum is below [`SMALL`],
+//! where the plain sum may have lost precision: a read of an outcome of
+//! larger probability costs a comparison more than the plain sum.
 //!
 //! Beside it: [`SMALL`], that threshold, with its derivation; and
 //! [`sum_of_scaled_squares`], the scaled sum that the constructor and

@@ -414,7 +414,8 @@ impl MpsEngine for ExactReference {
     /// divides by ⟨ψ|ψ⟩, computed at the first read and kept until the
     /// amplitudes change, so the conditionals of a sample do not rescan
     /// the whole state. The sums are scaled when small, so the answer
-    /// holds to rounding however small the probability of `given`. Like
+    /// holds to rounding however small the probability of `given`, short
+    /// of rounding to 0. Like
     /// the trait's default, it refuses a `given` whose probability (that
     /// sum over ⟨ψ|ψ⟩) is zero or NaN, rounding to 0 included, and an
     /// answer of NaN. So on a state whose norm is zero or NaN it refuses
