@@ -78,6 +78,18 @@ impl Tracer for TestTracer<'_> {
         let _ = writeln!(self.trace, "measure({name}, q_{q}, {r:?})");
     }
 
+    fn measure_joint(
+        &mut self,
+        stack: &[Frame],
+        name: &str,
+        q0: usize,
+        q1: usize,
+        r: &val::Result,
+    ) {
+        self.write_stack(stack);
+        let _ = writeln!(self.trace, "measure_joint({name}, q_{q0}, q_{q1}, {r:?})");
+    }
+
     fn reset(&mut self, stack: &[Frame], q: usize) {
         self.write_stack(stack);
         let _ = writeln!(self.trace, "reset(q_{q})");
@@ -859,6 +871,33 @@ fn lambda_in_entry_expr() {
             AllocateQubitArray@qsharp-library-source:core/qir.qs:21:8 -> loop: 0..size - 1@qsharp-library-source:core/qir.qs:21:29[1] -> (1)@qsharp-library-source:core/qir.qs:22:23 -> qubit_allocate(q_0)
             .lambda_1@<entry>:2:10 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
             ReleaseQubitArray@qsharp-library-source:core/qir.qs:39:8 -> loop: qs@qsharp-library-source:core/qir.qs:39:20[1] -> (1)@qsharp-library-source:core/qir.qs:40:12 -> qubit_release(q_0)
+        "#]],
+    );
+}
+
+#[test]
+fn joint_measurements_are_traced_once_with_both_qubits() {
+    check_trace(
+        indoc! {"
+            operation Main() : Unit {
+                use (a, b) = (Qubit(), Qubit());
+                let _ = MXX(b, a);
+                let _ = MYY(a, b);
+                let _ = MZZ(b, a);
+                let _ = MZY(a, b);
+            }
+        "},
+        "A.Main()",
+        ExecGraphConfig::NoDebug,
+        &expect![[r#"
+            Main@A.qs:1:18 -> qubit_allocate(q_0)
+            Main@A.qs:1:27 -> qubit_allocate(q_1)
+            Main@A.qs:2:12 -> MXX@qsharp-library-source:Std/Measurement.qs:248:4 -> measure_joint(MXX, q_1, q_0, Id(0))
+            Main@A.qs:3:12 -> MYY@qsharp-library-source:Std/Measurement.qs:268:4 -> measure_joint(MYY, q_0, q_1, Id(1))
+            Main@A.qs:4:12 -> MZZ@qsharp-library-source:Std/Measurement.qs:288:4 -> measure_joint(MZZ, q_1, q_0, Id(2))
+            Main@A.qs:5:12 -> MZY@qsharp-library-source:Std/Measurement.qs:308:4 -> measure_joint(MZY, q_0, q_1, Id(3))
+            Main@A.qs:1:27 -> qubit_release(q_1)
+            Main@A.qs:1:18 -> qubit_release(q_0)
         "#]],
     );
 }
