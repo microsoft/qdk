@@ -165,9 +165,11 @@ pub trait MpsEngine {
     /// from [`shape`](Self::shape)). It then forks the state and
     /// [`project`](Self::project)s the fork on each condition in order, as a
     /// split would. It passes on the projection's refusal of a value of
-    /// probability zero or NaN. It refuses an answer of NaN itself, since an
-    /// empty `given` projects nothing. So on a state whose norm is zero or
-    /// NaN it refuses every `given`, as every engine must. It reads
+    /// probability zero or NaN, so it refuses also a `given` of probability
+    /// above zero when a step's probability rounds to 0. It refuses an
+    /// answer of NaN itself, since an empty `given` projects nothing. So on
+    /// a state whose norm is zero or NaN it refuses every `given`, as every
+    /// engine must. It reads
     /// [`shape`](Self::shape) only for the site count: an engine whose
     /// `shape` costs a synchronization or a contraction should override
     /// this method.

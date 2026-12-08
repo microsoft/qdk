@@ -523,16 +523,32 @@ type ConditionRow = (
     Option<f64>,
 );
 
-/// The probability of a condition, over the state's norm, decides it:
-/// zero or NaN is refused, anything above zero is answered, however small.
+/// A condition is refused when no nonzero amplitude agrees with it
+/// (probability zero), or when a NaN arises, and answered otherwise,
+/// however small its probability, even one that rounds to 0 as an `f64`.
 /// A NaN makes the norm NaN wherever it is, so it is refused on a state the
 /// condition selects and on one it does not; with no condition, the answer
-/// itself is NaN. A probability that rounds to 0 is zero: site 0 One has
-/// the two amplitudes 2⁻⁵⁴⁰, nonzero, so the condition's probability is
-/// 2·2⁻¹⁰⁸⁰, below the smallest `f64`.
+/// itself is NaN. An infinite amplitude leaves the norm infinite, not NaN,
+/// but the answer ∞/∞ is NaN. The rows answered:
+/// - site 0 One of probability 10⁻¹⁸, where site 1 follows it (a CNOT);
+/// - site 0 One with the two amplitudes 2⁻⁵⁴⁰, nonzero, one with site 1
+///   One: its probability, 2·2⁻¹⁰⁸⁰, is below the smallest `f64`, and
+///   the answer is 1/2. The trait's default refuses it, since its
+///   projection on site 0 One reads a probability of 0;
+/// - one site with the amplitudes 2⁻⁵⁴⁰ and 2⁻⁵⁴⁰ and no condition: the
+///   state's norm, a plain sum, reads 0, and the answer is 1/2;
+/// - three sites, each of sites 0 and 1 One with probability 2⁻⁶⁰⁰ and
+///   site 2 One with probability 1/2: the condition that sites 0 and 1
+///   are One has probability 2⁻¹²⁰⁰, which rounds to 0, though each of
+///   its amplitudes, about 2⁻⁶⁰⁰/√2, is a normal `f64`; the answer is 1/2,
+///   as the trait's default, projecting on one site at a time, answers;
+/// - site 0 One of amplitude 2⁻¹⁰⁷⁴ with site 1 Zero: the answer is 0,
+///   though the condition's sum is scaled by 2⁻¹⁰⁷⁴, whose inverse
+///   squared overflows (0 times it would be NaN).
 #[test]
-fn a_condition_is_refused_exactly_when_its_probability_is_zero_or_nan() {
+fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_a_nan_arises() {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
+    let infinite = c(f64::INFINITY, 0.0);
     let (s, k) = 1e-9f64.sin_cos();
     let mut tiny = prepared(2);
     apply(
@@ -543,8 +559,17 @@ fn a_condition_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     apply(&mut tiny, &[0, 1], &cx());
     let from = ReferenceState::from_amplitudes;
     let rounds_to_zero = c(2f64.powi(-540), 0.0);
+    let joint_rounds_to_zero = rotated(
+        3,
+        &[
+            (0, 2f64.powi(-300)),
+            (1, 2f64.powi(-300)),
+            (2, FRAC_1_SQRT_2),
+        ],
+    );
+    let smallest = c(SMALLEST_POSITIVE, 0.0);
     // Site 1 Zero selects basis states 0 and 1.
-    let rows: [ConditionRow; 6] = [
+    let rows: [ConditionRow; 10] = [
         ("probability zero", bell(3), 0, &[(2, true)], None),
         ("a NaN, no condition", from(&[nan, one]), 0, &[], None),
         (
@@ -561,13 +586,41 @@ fn a_condition_is_refused_exactly_when_its_probability_is_zero_or_nan() {
             &[(1, false)],
             None,
         ),
+        (
+            "an infinite amplitude",
+            from(&[one, infinite]),
+            0,
+            &[],
+            None,
+        ),
         ("probability 1e-18", tiny, 1, &[(0, true)], Some(1.0)),
         (
             "a probability that rounds to 0",
             from(&[one, rounds_to_zero, zero, rounds_to_zero]),
             1,
             &[(0, true)],
-            None,
+            Some(0.5),
+        ),
+        (
+            "a norm that rounds to 0",
+            from(&[rounds_to_zero, rounds_to_zero]),
+            0,
+            &[],
+            Some(0.5),
+        ),
+        (
+            "a joint probability that rounds to 0",
+            joint_rounds_to_zero,
+            2,
+            &[(0, true), (1, true)],
+            Some(0.5),
+        ),
+        (
+            "an answer of 0 beside the smallest amplitude",
+            from(&[one, smallest, zero, zero]),
+            1,
+            &[(0, true)],
+            Some(0.0),
         ),
     ];
     for (scene, state, site, given, answer) in rows {
@@ -598,7 +651,9 @@ fn same_amplitudes(a: &ReferenceState, b: &ReferenceState) -> bool {
 /// unchanged; anything above zero is projected on, however small, such as
 /// the 1e-18 that `Ry(2·10⁻⁹)` leaves One. A probability that rounds to 0
 /// is zero: One of amplitude 2⁻⁵⁴⁰i, nonzero, has probability 2⁻¹⁰⁸⁰,
-/// below the smallest `f64`.
+/// below the smallest `f64`. So is One of amplitude 0 beside a Zero of
+/// the smallest `f64`, 2⁻¹⁰⁷⁴, whose squared norm is kept in the scale
+/// 2⁻¹⁰⁷⁴: the ratio of the scales overflows, and 0 times it is NaN.
 #[test]
 fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     let (s, k) = 1e-9f64.sin_cos();
@@ -610,6 +665,8 @@ fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     );
     let nan = ReferenceState::from_amplitudes(&[c(f64::NAN, 0.0), c(1.0, 0.0)]);
     let rounds_to_zero = ReferenceState::from_amplitudes(&[c(1.0, 0.0), c(0.0, 2f64.powi(-540))]);
+    let beside_the_smallest =
+        ReferenceState::from_amplitudes(&[c(SMALLEST_POSITIVE, 0.0), c(0.0, 0.0)]);
     // (scene, state, site, value, `None` for a refusal, or the probability
     // returned and the basis state the projection leaves of amplitude 1)
     let rows = [
@@ -618,6 +675,13 @@ fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
         (
             "a probability that rounds to 0",
             rounds_to_zero,
+            0,
+            true,
+            None,
+        ),
+        (
+            "probability zero beside the smallest amplitude",
+            beside_the_smallest,
             0,
             true,
             None,
@@ -679,8 +743,9 @@ fn amplitude_of_subnormal_square() -> f64 {
 }
 
 /// A condition of small probability gives the other site's conditional
-/// probability to rounding, however small (site 0 One is the condition;
-/// site 1 is One with the probability answered):
+/// probability to rounding, however small the condition or the answer
+/// (site 0 One is the condition; site 1 is One with the probability
+/// answered):
 /// - sin²(10⁻¹⁵⁰), about 10⁻³⁰⁰, a normal `f64`;
 /// - about 1.5·2⁻¹⁰⁷⁴, below [`f64::MIN_POSITIVE`]: site 0 One has the
 ///   amplitude s of [`amplitude_of_subnormal_square`] and site 1 One
@@ -689,7 +754,13 @@ fn amplitude_of_subnormal_square() -> f64 {
 ///   to 2⁻¹⁰⁷⁴: their plain ratio would be 1/2, not 0.36;
 /// - 0.8·2⁻¹⁰⁷⁴, whose two amplitudes square to 0.4·2⁻¹⁰⁷⁴ each and round
 ///   to 0: their plain sum would be 0, a condition refused, where the
-///   answer is 1/2.
+///   answer is 1/2;
+/// - 2⁻⁶⁰⁰, a normal `f64`, with site 1 One of amplitude 2³⁰⁰·s, s of
+///   [`amplitude_of_subnormal_square`]: the answer's basis state has the
+///   amplitude 2⁻³⁰⁰·2³⁰⁰·s = s, whose square rounds to 2⁻¹⁰⁷⁴, while the
+///   condition's sum is 2⁻⁶⁰⁰, far above any threshold. So the answer,
+///   (2³⁰⁰·s)², about 2.9·10⁻¹⁴³, needs its own sum scaled: in the
+///   condition's scale, it was a third too small.
 #[test]
 fn a_condition_of_small_probability_is_answered_to_rounding() {
     let small_normal = rotated(2, &[(0, 1e-150), (1, 0.35f64.sin())]);
@@ -698,18 +769,25 @@ fn a_condition_of_small_probability_is_answered_to_rounding() {
         2,
         &[(0, 0.8f64.sqrt() * 2f64.powi(-537)), (1, 0.5f64.sqrt())],
     );
+    let small_answer = amplitude_of_subnormal_square() * 2f64.powi(300);
+    let answer_below_min_positive = rotated(2, &[(0, 2f64.powi(-300)), (1, small_answer)]);
     // (scene, state, the answer)
     let rows = [
         ("about 1e-300", small_normal, 0.35f64.sin().powi(2)),
         ("below MIN_POSITIVE", below_min_positive, 0.36),
         ("squares that round to 0", squares_round_to_zero, 0.5),
+        (
+            "an answer below MIN_POSITIVE",
+            answer_below_min_positive,
+            small_answer * small_answer,
+        ),
     ];
     for (scene, state, expected) in rows {
         let p1 = ENGINE
             .conditional_probability_of_one(&state, 1, &[(0, true)])
             .expect("a condition of probability above zero is answered");
         assert!(
-            (p1 - expected).abs() < 1e-12,
+            (p1 - expected).abs() <= 1e-12 * expected,
             "{scene}: {p1}, not {expected}"
         );
     }
@@ -779,7 +857,13 @@ type SmallOutcomeRow = (
 ///   about 6·10⁻¹¹. So the threshold of scaling counts every amplitude of
 ///   the state, not one alone (a threshold of `MIN_POSITIVE` fails it).
 ///   The kept 2⁻⁵¹¹ becomes 1/√(1 + e). It comes last, so the scaled sum
-///   adds the small squares first and rounds below 10⁻¹⁵.
+///   adds the small squares first and rounds below 10⁻¹⁵;
+/// - a weight of 10³⁰⁸, far above the 1 that `prepare` gives and gates
+///   keep, with amplitudes 10¹⁵⁴ for Zero and t = 2.7223…·10⁻⁸ for One,
+///   t² = 1.5·2⁻¹⁰⁷⁴·10³⁰⁸: neither sum is small, but p = t²/10³⁰⁸, about
+///   1.5·2⁻¹⁰⁷⁴, rounds to a whole multiple of 2⁻¹⁰⁷⁴. So the root that
+///   divides t is t/10¹⁵⁴, the ratio of the roots, and t becomes 10¹⁵⁴;
+///   the root of the rounded p left the weight 25% off.
 #[test]
 fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weight() {
     let (sin, cos) = 0.35f64.sin_cos();
@@ -789,7 +873,9 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
     let near_2_pow_minus_1060 = (1.0 + 3.0 * 2f64.powi(-16)).sqrt() * 2f64.powi(-530);
     let (many, many_small) = many_subnormal_squares_beside_a_normal_one();
     let many_excess = many_small * 1.49 * 2f64.powi(-52);
-    let rows: [SmallOutcomeRow; 6] = [
+    let large = 1e154;
+    let small_ratio = 2.722_312_378_772_630_5e-8;
+    let rows: [SmallOutcomeRow; 7] = [
         (
             "about 1e-300",
             rotated(2, &[(0, 1e-150), (1, sin)]),
@@ -835,6 +921,13 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
             )],
             Some(1.0),
         ),
+        (
+            "a probability below MIN_POSITIVE of a weight of 1e308",
+            ReferenceState::from_amplitudes(&[c(large, 0.0), c(small_ratio, 0.0)]),
+            small_ratio * small_ratio / (large * large),
+            vec![(0b1, c(large, 0.0))],
+            Some(large * large),
+        ),
     ];
     for (scene, mut state, expected, kept, weight) in rows {
         let p = ENGINE
@@ -854,7 +947,7 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
         if let Some(weight) = weight {
             let kept = ENGINE.retained_weight(&state).expect("a read");
             assert!(
-                (kept - weight).abs() < 1e-12,
+                (kept - weight).abs() <= 1e-12 * weight,
                 "{scene}: the weight kept is {kept}, not {weight}"
             );
         }

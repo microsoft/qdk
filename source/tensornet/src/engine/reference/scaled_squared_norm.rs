@@ -4,14 +4,15 @@
 //! [`ScaledSquaredNorm`]: the squared norm Σ |a|² of some of a state's
 //! amplitudes, kept to rounding however small it is.
 //!
-//! It exists so that the reference's projections and conditional
-//! probabilities hold for outcomes of any probability that does not round
-//! to 0. Without it, the square of an amplitude below 2⁻⁵¹¹ falls below
-//! [`f64::MIN_POSITIVE`], where it keeps fewer bits, down to none:
-//! 1.2247·2⁻⁵³⁷ squares to 1.5·2⁻¹⁰⁷⁴, which rounds to 2⁻¹⁰⁷⁴. A
-//! projection on that amplitude then divided it by the root of a
-//! probability a third too small, and left ⟨ψ|ψ⟩ at 1.5 where it was 1;
-//! repeated, such projections drove the norm to infinity or to 0.
+//! It exists so that the reference's projections hold for outcomes of any
+//! probability that does not round to 0, and its conditional probabilities
+//! for conditions of any probability above zero. Without it, the square
+//! of an amplitude below 2⁻⁵¹¹ falls below [`f64::MIN_POSITIVE`], where
+//! it keeps fewer bits, down to none: 1.2247·2⁻⁵³⁷ squares to
+//! 1.5·2⁻¹⁰⁷⁴, which rounds to 2⁻¹⁰⁷⁴. A projection on that amplitude
+//! then divided it by the root of a probability a third too small, and
+//! left ⟨ψ|ψ⟩ at 1.5 where it was 1; repeated, such projections drove the
+//! norm to infinity or to 0.
 //!
 //! The cases that need it:
 //!
@@ -19,8 +20,8 @@
 //!   which exact gates reach (a rotation by a tiny angle), keeps the
 //!   state's norm, so its retained weight stays 1;
 //! - a conditional probability given such an outcome, as a sample draws,
-//!   is the ratio of two such squared norms, which must keep their
-//!   precision for the ratio to keep its own.
+//!   is the ratio of two such squared norms, each in its own scale, which
+//!   must keep their precision for the ratio to keep its own.
 //!
 //! The method is the classic scaled sum of squares, as LAPACK's DLASSQ
 //! computed it before Reference-LAPACK 3.10 (whose DLASSQ uses Blue's
@@ -34,8 +35,7 @@
 //! larger probability costs a comparison more than the plain sum.
 //!
 //! Beside it: [`SMALL`], that threshold, with its derivation; and
-//! [`sum_of_scaled_squares`], the scaled sum that the constructor and
-//! [`fraction`](ScaledSquaredNorm::fraction) share.
+//! [`sum_of_scaled_squares`], the constructor's scaled sum.
 
 use super::ExactReference;
 use num_complex::Complex64;
@@ -89,21 +89,18 @@ impl ScaledSquaredNorm {
         }
     }
 
-    /// The fraction of this squared norm that `part`, some of its
-    /// amplitudes, holds, given the plain sum of their squares. Both are
-    /// in this norm's scale, so the fraction keeps its precision when both
-    /// are small: a conditional probability given an outcome of tiny
-    /// probability.
-    pub(super) fn fraction(self, plain: f64, part: impl Iterator<Item = Complex64>) -> f64 {
-        match self.scale {
-            None => plain / self.scaled,
-            Some(scale) => sum_of_scaled_squares(part, scale) / self.scaled,
-        }
+    /// Whether this squared norm is above 0: an amplitude is not 0, and
+    /// none is NaN. It is, however small the plain sum of their squares,
+    /// since a scaled sum is at least 1.
+    pub(super) fn is_positive(self) -> bool {
+        self.scaled > 0.0
     }
 
     /// `self / whole`, two squared norms in their own scales: a
     /// probability, whose absolute accuracy is what matters, so it may
-    /// round to a subnormal or to 0.
+    /// round to a subnormal or to 0. A `self` of 0 over a `whole` whose
+    /// scale is 2⁻¹⁰⁷⁴ is NaN (0 · ∞): a projection refuses it as it
+    /// refuses 0, and a conditional answers 0 without asking.
     pub(super) fn ratio(self, whole: Self) -> f64 {
         let scales = self.scale.unwrap_or(1.0) / whole.scale.unwrap_or(1.0);
         self.scaled / whole.scaled * scales * scales
@@ -112,12 +109,20 @@ impl ScaledSquaredNorm {
     /// The root of [`ratio`](Self::ratio)`(whole)`, by which the
     /// amplitudes of `self` are divided so that they alone then hold
     /// `whole`'s squared norm. It is formed from the scaled sums and the
-    /// ratio of the scales, never from the ratio itself, which may have
-    /// lost its precision below [`f64::MIN_POSITIVE`]. Without scales, it
-    /// is the root of the plain ratio, bit for bit.
+    /// ratio of the scales, never from `ratio`'s answer, which may have
+    /// lost its precision below [`f64::MIN_POSITIVE`]. When the ratio of
+    /// the scaled sums is itself below `MIN_POSITIVE` (a whole far above
+    /// 1), it is the ratio of their roots instead. Otherwise, without
+    /// scales, it is the root of the plain ratio, bit for bit.
     pub(super) fn root_of_ratio(self, whole: Self) -> f64 {
         let scales = self.scale.unwrap_or(1.0) / whole.scale.unwrap_or(1.0);
-        (self.scaled / whole.scaled).sqrt() * scales
+        let sums = self.scaled / whole.scaled;
+        let root_of_sums = if sums < f64::MIN_POSITIVE {
+            self.scaled.sqrt() / whole.scaled.sqrt()
+        } else {
+            sums.sqrt()
+        };
+        root_of_sums * scales
     }
 }
 
