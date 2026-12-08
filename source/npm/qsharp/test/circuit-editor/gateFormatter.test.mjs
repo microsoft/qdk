@@ -260,6 +260,77 @@ test("joint measurement splits around an earlier classical wire between adjacent
   assert.notEqual(gate.querySelector(".measurement-connector"), null);
 });
 
+test("gates inside a conditional split around a classical wire started before it", () => {
+  // q0's result wire runs between q0 and q1 before the `if` group, so multi-wire bodies inside the
+  // group must split around it just as they do outside.
+  const registers = {};
+  for (const [q, count] of [
+    [0, 1],
+    [1, 2],
+  ]) {
+    const y = 40 + 80 * q;
+    registers[q] = {
+      type: RegisterType.Qubit,
+      y,
+      children: Array.from({ length: count }, (_, i) => ({
+        type: RegisterType.Classical,
+        y: y + 30 * (i + 1),
+      })),
+    };
+  }
+  const measure = (qubit) => ({
+    kind: "measurement",
+    gate: "M",
+    qubits: [{ qubit }],
+    results: [{ qubit, result: 0 }],
+  });
+  const { renderDataArray } = processOperations(
+    [
+      { components: [measure(0)] },
+      { components: [measure(1)] },
+      {
+        components: [
+          {
+            kind: "unitary",
+            gate: "if",
+            targets: [{ qubit: 0 }, { qubit: 1 }],
+            controls: [{ qubit: 1, result: 0 }],
+            children: [
+              {
+                components: [
+                  {
+                    kind: "unitary",
+                    gate: "Rxx",
+                    targets: [{ qubit: 0 }, { qubit: 1 }],
+                  },
+                ],
+              },
+              {
+                components: [
+                  {
+                    kind: "measurement",
+                    gate: "MYY",
+                    qubits: [{ qubit: 0 }, { qubit: 1 }],
+                    results: [{ qubit: 1, result: 1 }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    40,
+    120,
+    registers,
+  );
+
+  const [[rxx], [myy]] =
+    renderDataArray[renderDataArray.length - 1][0].children;
+  assert.deepEqual(rxx.targetsY, [[40], [120]]);
+  assert.deepEqual(myy.measuredQubitGroupsY, [[40], [120]]);
+});
+
 // ---------------------------------------------------------------------------
 // Test fixture helper
 // ---------------------------------------------------------------------------

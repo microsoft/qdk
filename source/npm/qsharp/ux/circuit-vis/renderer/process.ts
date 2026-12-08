@@ -35,6 +35,8 @@ import { getMinGateWidth } from "./gateWidth.js";
  * @param topY y-coordinate of the topmost register involved in the operation.
  * @param bottomY y-coordinate of the bottommost register involved in the operation.
  * @param renderLocations Optional function to map source locations to link hrefs and titles.
+ * @param outerClassicalY y coords of classical wires started outside `componentGrid` (e.g. before an
+ *   enclosing group) that are already running through it, so multi-wire bodies split around them.
  *
  * @returns An object containing `renderDataArray` (2D Array of GateRenderData objects), `svgWidth`
  *   (width of the entire SVG), and layout info (`localScope`, `childScopes`) for the LayoutMap.
@@ -45,6 +47,7 @@ const processOperations = (
   bottomY: number,
   registers: RegisterMap,
   renderLocations?: (s: SourceLocation[]) => { title: string; href: string },
+  outerClassicalY: number[] = [],
 ): {
   renderDataArray: GateRenderData[][];
   svgWidth: number;
@@ -84,14 +87,35 @@ const processOperations = (
   const classicalRegs: [number, Register][] =
     _getClassicalRegStarts(componentGrid);
 
+  // y coords of classical wires that started at a column matching `includeCol`, plus any wires
+  // inherited from an enclosing grid.
+  const classicalWiresY = (includeCol: (regCol: number) => boolean) => [
+    ...outerClassicalY,
+    ...classicalRegs
+      .filter(([regCol]) => includeCol(regCol))
+      .map(([, reg]) => {
+        if (reg.result == null)
+          throw new Error("Could not find cId for classical register.");
+        const { children } = registers[reg.qubit];
+        if (children == null)
+          throw new Error(
+            `Failed to find classical registers for qubit ID ${reg.qubit}.`,
+          );
+        return children[reg.result].y;
+      }),
+  ];
+
   // Map operation index to gate render data for formatting later
   const renderDataArray: GateRenderData[][] = componentGrid.map(
     (col, colIndex) =>
       col.components.map((op) => {
+        // Wires already running when this column starts pass through any expanded group here.
+        // Wires started by this column's own children are handled inside the group.
         const renderData: GateRenderData = _opToRenderData(
           op,
           registers,
           renderLocations,
+          classicalWiresY((regCol) => regCol < colIndex),
         );
 
         let targets: Register[];
@@ -144,18 +168,7 @@ const processOperations = (
         // y coords of classical wires already present in this column, i.e. ones a multi-wire body
         // must not cover. Classical controls of this op (or its descendants) may pass through.
         const classicalWiresToSplitAround = (): number[] => {
-          const classicalRegY: number[] = classicalRegs
-            .filter(([regCol]) => regCol <= colIndex)
-            .map(([, reg]) => {
-              if (reg.result == null)
-                throw new Error("Could not find cId for classical register.");
-              const { children } = registers[reg.qubit];
-              if (children == null)
-                throw new Error(
-                  `Failed to find classical registers for qubit ID ${reg.qubit}.`,
-                );
-              return children[reg.result].y;
-            });
+          const classicalRegY = classicalWiresY((regCol) => regCol <= colIndex);
 
           const allowedThroughY = (renderData.classicalControlRegs ?? []).map(
             (reg) => _getRegY(reg, registers),
@@ -295,6 +308,9 @@ function _collectClassicalControlsFromSourceChildren(
  *
  * @param op        Operation to be mapped into render data.
  * @param registers Array of registers.
+ * @param renderLocations Optional function to map source locations to link hrefs and titles.
+ * @param outerClassicalY y coords of classical wires already running through `op`'s column, passed
+ *   on to its children if it is an expanded group.
  *
  * @returns GateRenderData representation of given operation.
  */
@@ -302,6 +318,7 @@ const _opToRenderData = (
   op: Operation | null,
   registers: RegisterMap,
   renderLocations?: (s: SourceLocation[]) => { title: string; href: string },
+  outerClassicalY: number[] = [],
 ): GateRenderData => {
   const renderData: GateRenderData = {
     type: GateType.Invalid,
@@ -409,7 +426,13 @@ const _opToRenderData = (
     if (hasChildren) {
       renderData.type = GateType.Group;
       if (isExpanded) {
-        _processChildren(renderData, children!, registers, renderLocations);
+        _processChildren(
+          renderData,
+          children!,
+          registers,
+          renderLocations,
+          outerClassicalY,
+        );
 
         // Add additional width for classical control circle. (The group width comes from children
         // layout; it doesn't account for controls.)
@@ -427,7 +450,13 @@ const _opToRenderData = (
     renderData.label = gate;
 
     if (isExpanded) {
-      _processChildren(renderData, children!, registers, renderLocations);
+      _processChildren(
+        renderData,
+        children!,
+        registers,
+        renderLocations,
+        outerClassicalY,
+      );
     }
   } else if (op.kind === "unitary" && gate === OMITTED_LOOP_ITERATIONS_GATE) {
     renderData.type = GateType.Ellipsis;
@@ -797,12 +826,14 @@ const _offsetChildrenX = (
  * @param children          Nested operations to be processed.
  * @param registers         Mapping from qubit IDs to register render data.
  * @param renderLocations   Optional function to map source locations to link hrefs and titles
+ * @param outerClassicalY   y coords of classical wires already running through the parent's column
  */
 function _processChildren(
   renderData: GateRenderData,
   children: ComponentGrid,
   registers: RegisterMap,
   renderLocations?: (s: SourceLocation[]) => { title: string; href: string },
+  outerClassicalY: number[] = [],
 ) {
   const topY = Math.min(...(renderData.targetsY as number[]));
   const bottomY = Math.max(...(renderData.targetsY as number[]));
@@ -813,6 +844,7 @@ function _processChildren(
     bottomY,
     registers,
     renderLocations,
+    outerClassicalY,
   );
 
   renderData.children = childrenInstrs.renderDataArray;
