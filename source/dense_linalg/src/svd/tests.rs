@@ -543,10 +543,12 @@ mod factor {
 }
 
 /// The SVD answers at any scale while its largest singular value is in
-/// `f64`'s normal range, and beyond it refuses values stored with more
-/// error than the checks' bound. The scaling of subnormal entries and the
-/// phase of a subnormal entry are the QR's and the kernels' rules, pinned
-/// in their tests.
+/// `f64`'s normal range, short of rounding at its top, and beyond it
+/// refuses values stored with more error than the checks' bound. The
+/// scaling of subnormal entries and the phase of a subnormal entry are the
+/// QR's and the kernels' rules, pinned in their tests. That the checks
+/// take a stored `f64::MAX` whose factors pass is theirs, pinned in their
+/// tests.
 mod scale {
     use crate::test_utils::{
         c, check_svd, check_svd_of, matrix, naive_product, times_power_of_two,
@@ -597,10 +599,11 @@ mod scale {
 
     /// The SVD answers while its largest singular value is in `f64`'s
     /// normal range, from `f64::MIN_POSITIVE` (`2⁻¹⁰²²`) to `f64::MAX`
-    /// (just below `2¹⁰²⁴`), and beyond it fails rather than answer values
-    /// stored with more error than the checks' bound. One row per scene,
-    /// each with finite entries, and the one value answered (to `1e-13`,
-    /// relative) or the error:
+    /// (just below `2¹⁰²⁴`), short of rounding at its top, and beyond it
+    /// fails rather than answer values stored with more error than the
+    /// checks' bound. One row per scene, each with finite entries, and the
+    /// outcomes it may have: the one value answered (to `1e-13`, relative)
+    /// or the error:
     ///
     /// - inside, at the bottom: a 2 × 2 matrix of `(1+i)·2⁻¹⁰²³`, subnormal
     ///   entries, has one value, `‖A‖_F = √2·2⁻¹⁰²²`, normal;
@@ -612,15 +615,17 @@ mod scale {
     /// - inside, at the top: the column `[2¹⁰²³, 2¹⁰²³]` has one value,
     ///   `√2·2¹⁰²³`;
     /// - at the edge: `u·v†·2¹⁰²³` with `u = [0.6+0.8i, −0.8+0.6i, 0]` and
-    ///   `v = [1, i]`, each of norm `√2`, has one value, `2¹⁰²⁴`, above
-    ///   `f64::MAX`. The SVD's rounding leaves it finite, as `f64::MAX`,
-    ///   and the checks accept it, since the factors give back the matrix
-    ///   within their bound;
+    ///   `v = [1, i]`, each of norm `√2`, has one value, `2¹⁰²⁴`, one part
+    ///   in `2⁵³` above `f64::MAX`. The SVD's rounding decides whether it
+    ///   comes back as `f64::MAX`, answered, or as infinity, refused; that
+    ///   rounding depends on the platform's `hypot`, so either passes;
     /// - outside, at the top: the random 6 × 4 matrix scaled up by `2¹⁰²⁴`
     ///   (entries up to about 9e307), whose largest value, at least
     ///   `2¹⁰²⁴`, is infinite once stored.
     #[test]
     fn answers_while_the_largest_value_is_normal_and_refuses_values_beyond_the_checks_bound() {
+        // The outcomes a scene may have: its one value, or the error.
+        type Outcomes = Vec<Result<f64, SvdError>>;
         let at_one = matrix(6, 4, 1);
         assert!(
             check_svd(&at_one)[0] >= 1.0,
@@ -634,50 +639,48 @@ mod scale {
             u * v_conjugate * top
         });
         let refused = |rows, cols| Err(SvdError::FailedChecks { rows, cols });
-        let rows: [(&str, Matrix, Result<f64, SvdError>); 6] = [
+        let rows: [(&str, Matrix, Outcomes); 6] = [
             (
                 "(1+i)·2⁻¹⁰²³",
                 filled(f64::MIN_POSITIVE / 2.0),
-                Ok(2_f64.sqrt() * f64::MIN_POSITIVE),
+                vec![Ok(2_f64.sqrt() * f64::MIN_POSITIVE)],
             ),
             (
                 "(1+i)·2⁻¹⁰⁴⁰",
                 filled(f64::MIN_POSITIVE * 2_f64.powi(-18)),
-                refused(2, 2),
+                vec![refused(2, 2)],
             ),
             (
                 "6 × 4 at 2⁻¹⁰⁶⁰",
                 times_power_of_two(&at_one, -1060),
-                refused(6, 4),
+                vec![refused(6, 4)],
             ),
             (
                 "[2¹⁰²³, 2¹⁰²³]",
                 Matrix::new(2, 1, vec![c(top, 0.0); 2]),
-                Ok(2_f64.sqrt() * top),
+                vec![Ok(2_f64.sqrt() * top)],
             ),
-            ("u·v†·2¹⁰²³", outer, Ok(f64::MAX)),
+            ("u·v†·2¹⁰²³", outer, vec![Ok(f64::MAX), refused(3, 2)]),
             (
                 "6 × 4 at 2¹⁰²⁴",
                 times_power_of_two(&at_one, 1024),
-                refused(6, 4),
+                vec![refused(6, 4)],
             ),
         ];
-        for (scene, a, expected) in rows {
+        for (scene, a, outcomes) in rows {
             assert!(
                 a.view().elements().iter().all(|x| x.is_finite()),
                 "{scene}: precondition, finite entries"
             );
             let answer = Svd::of(a.view()).map(|svd| svd.singular_values);
-            match (answer, expected) {
+            let is = |outcome: &Result<f64, SvdError>| match (&answer, outcome) {
                 (Ok(values), Ok(value)) => {
-                    assert_eq!(values.len(), 1, "{scene}: {values:?}");
-                    let error = (values[0] - value).abs();
-                    assert!(error <= 1e-13 * value, "{scene}: {values:?}");
+                    values.len() == 1 && (values[0] - value).abs() <= 1e-13 * value
                 }
-                (answer, expected) => {
-                    assert_eq!(answer.map(|_| ()), expected.map(|_| ()), "{scene}");
-                }
-            }
+                (Err(error), Err(expected)) => error == expected,
+                _ => false,
+            };
+            assert!(outcomes.iter().any(is), "{scene}: {answer:?}");
         }
     }
 }

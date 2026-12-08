@@ -275,3 +275,43 @@ fn fails_when_the_svd_reports_a_failure() {
     let error = checked::<DefaultKernels>(a.view(), None).expect_err("a failure");
     assert_eq!(error, SvdError::DidNotConverge { rows: 5, cols: 3 });
 }
+
+/// A largest singular value stored as `f64::MAX`, as the SVD's rounding
+/// may store a value at the top of the `f64` range, is taken when the
+/// factors give back the matrix; stored as infinity, it is refused. Two
+/// matrices: `[f64::MAX]`, whose value is exact, and the column of four
+/// `2¹⁰²³`, whose value, `2¹⁰²⁴`, is one part in `2⁵³` above
+/// `f64::MAX`. The factors are exact: `u = [1]` or `[½, ½, ½, ½]`, and
+/// `v† = [1]`.
+#[test]
+fn takes_a_value_stored_as_the_largest_f64_and_refuses_infinity() {
+    let top = 2_f64.powi(1023);
+    let column =
+        |rows: usize, entry: f64| Matrix::new(rows, 1, vec![Complex64::new(entry, 0.0); rows]);
+    let scenes = [
+        ("[f64::MAX]", column(1, f64::MAX), 1.0),
+        ("[2¹⁰²³; 4]", column(4, top), 0.5),
+    ];
+    for (scene, a, u_entry) in scenes {
+        let answer = |value: f64| {
+            Some(Svd {
+                u: column(a.rows(), u_entry),
+                singular_values: vec![value],
+                v_adjoint: column(1, 1.0),
+            })
+        };
+        let taken = checked::<DefaultKernels>(a.view(), answer(f64::MAX))
+            .unwrap_or_else(|_| panic!("{scene}: f64::MAX, taken"));
+        assert_eq!(taken.singular_values, [f64::MAX], "{scene}");
+        let error = checked::<DefaultKernels>(a.view(), answer(f64::INFINITY))
+            .expect_err(&format!("{scene}: infinity, refused"));
+        assert_eq!(
+            error,
+            SvdError::FailedChecks {
+                rows: a.rows(),
+                cols: 1
+            },
+            "{scene}"
+        );
+    }
+}
