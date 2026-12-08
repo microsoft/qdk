@@ -7,13 +7,17 @@
 //!
 //! They exist so that every engine refuses a faulty call with the same
 //! [`Refusal`]: an engine calls the method's check before it changes the
-//! state. They make every refusal but [`Refusal::ZeroProbabilityOutcome`],
-//! which reads the state. Which refusal a call with several faults gets is
+//! state, so a refused call leaves the state as it was. They make every
+//! refusal but [`Refusal::ZeroProbabilityOutcome`], which reads the state:
+//! the method makes that one itself, once its check passes.
+//!
+//! Each function takes the method's arguments in the method's order, with
+//! the state's site count in place of the state, and returns the refusal
+//! of a fault it finds. Which refusal a call with several faults gets is
 //! unspecified, except where a function states the order it checks in
 //! (`apply`, `sample` and `conditional_probability_of_one`): for a list of
-//! sites, a site out of range first, then one named twice. Each function
-//! takes the method's arguments, with the state's site count in place of
-//! the state, and an engine passes its refusal on with `?`:
+//! sites, a site out of range first, then one named twice. An engine
+//! passes the refusal on with `?`:
 //!
 //! ```
 //! use num_complex::Complex64;
@@ -34,7 +38,9 @@ use num_complex::Complex64;
 // COMPATIBILITY NOTE: this tolerance and rule are those of Q#'s `Apply` in
 // the evaluator's backend, hence a matrix one accepts, the other accepts too.
 /// How far the entries of `M·M† − I` may sum, in magnitude, for `apply` to
-/// take `M` as unitary: loose enough for a gate computed in `f64`.
+/// take `M` as unitary: loose enough for the rounding of a gate computed
+/// in `f64`, even a product of many fused gates. A larger deviation is
+/// refused.
 pub const UNITARITY_TOLERANCE: f64 = 1e-9;
 
 /// The most sites an operator given to `apply` may act on. It refuses a
@@ -42,7 +48,8 @@ pub const UNITARITY_TOLERANCE: f64 = 1e-9;
 pub(crate) const MAX_GATE_SITES: usize = 2;
 
 /// The refusal of [`MpsEngine::prepare`](crate::MpsEngine::prepare): a
-/// site of `capacity` that is not two-level.
+/// site of `capacity` that is not two-level. Each site holds one qubit, so
+/// its physical extent, the number of values it can take, must be 2.
 ///
 /// # Errors
 ///
@@ -65,10 +72,23 @@ pub fn prepare(capacity: &MpsShape) -> Result<(), Refusal> {
 /// The refusal of [`MpsEngine::apply`](crate::MpsEngine::apply) on a state
 /// of `site_count` sites: no site or more than two, a site out of range or
 /// named twice, a matrix whose length is not `4^sites.len()`, or a matrix
-/// not unitary within [`UNITARITY_TOLERANCE`], a NaN or infinite entry
-/// included. It refuses the first fault in that order, so an operator on
-/// more than two sites is refused as such, whatever its sites and its
-/// matrix.
+/// of that length that is not unitary. On `k` sites the matrix is
+/// `2^k × 2^k`, one row and one column per joint value of the sites, so it
+/// has `4^k` entries.
+///
+/// It checks in that order and refuses the first fault it finds. So an
+/// operator on more than two sites is refused as such, whatever its sites
+/// and its matrix.
+///
+/// A matrix `M` is unitary when the entries of `M·M† − I` sum, in
+/// magnitude, to at most [`UNITARITY_TOLERANCE`];
+/// [`MpsEngine::apply`](crate::MpsEngine::apply) says why an engine needs
+/// it. A sum that is not finite (a matrix with a NaN or an infinite entry)
+/// is refused. For a gate on `k` sites, the check costs `d³ = 8^k` complex
+/// multiplications: `M` is `d×d`, `d = 2^k`, and each of the `d²` entries
+/// of `M·M†` sums `d` products. That is 8 for a one-site gate and 64 for a
+/// two-site one, small beside an engine's work on the gate, so every call
+/// is checked.
 ///
 /// # Errors
 ///
@@ -91,6 +111,9 @@ pub fn apply(site_count: usize, sites: &[usize], matrix: &[Complex64]) -> Result
             actual: matrix.len(),
         });
     }
+    // Should this check cost too much beside an engine's work, the
+    // fallback is a `Unitary` matrix type that `apply` takes, checked once
+    // when built; never an unchecked `apply`.
     let deviation = unitarity_deviation(matrix, 1 << sites.len());
     if deviation <= UNITARITY_TOLERANCE {
         Ok(())
@@ -126,9 +149,14 @@ pub fn probability_of_one(site_count: usize, site: usize) -> Result<(), Refusal>
     in_range(site_count, site)
 }
 
-/// The refusal of [`MpsEngine::conditional_probability_of_one`][method]
-/// on a state of `site_count` sites: a site of `given` out of range or
-/// named twice, or `site` out of range, the first fault in that order.
+/// The refusals of [`MpsEngine::conditional_probability_of_one`][method]
+/// that its arguments alone decide, on a state of `site_count` sites: a
+/// site of `given` out of range or named twice, or `site` out of range.
+/// It checks in that order and refuses the first fault it finds: a site of
+/// `given` out of range first, then one named twice, then `site`.
+/// Once these pass, the method makes its own refusal,
+/// [`Refusal::ZeroProbabilityOutcome`], since that reads the state.
+///
 /// `site` may be among the sites of `given`: the answer is then 0 or 1.
 ///
 /// # Errors
@@ -145,8 +173,10 @@ pub fn conditional_probability_of_one(
     in_range(site_count, site)
 }
 
-/// The refusal of [`MpsEngine::project`](crate::MpsEngine::project) on a
-/// state of `site_count` sites: `site` out of range.
+/// The refusal of [`MpsEngine::project`](crate::MpsEngine::project) that
+/// its arguments alone decide, on a state of `site_count` sites: `site` out
+/// of range. Once this passes, the method makes its own refusal,
+/// [`Refusal::ZeroProbabilityOutcome`], since that reads the state.
 ///
 /// # Errors
 ///
@@ -156,9 +186,11 @@ pub fn project(site_count: usize, site: usize) -> Result<(), Refusal> {
 }
 
 /// The refusal of [`MpsEngine::sample`](crate::MpsEngine::sample) on a
-/// state of `site_count` sites: a site out of range or named twice, the
-/// first fault in that order. No sites is no fault, and the number of
-/// shots is not checked.
+/// state of `site_count` sites: a site out of range or named twice, in
+/// that order: a list with both faults is refused for the site out of
+/// range. An empty list of sites is no fault in itself. The number of shots
+/// is not checked, so a site out of range or repeated is refused even with
+/// zero shots.
 ///
 /// # Errors
 ///
@@ -194,9 +226,10 @@ fn in_range(site_count: usize, site: usize) -> Result<(), Refusal> {
     }
 }
 
-/// A site of `items` (sites, or conditions) out of range or named twice,
-/// the out-of-range site first. It reads the items in place, so that a
-/// gate's check allocates nothing.
+/// A site of `items` out of range or named twice: an out-of-range site
+/// first, then the first site named a second time. It takes the items as
+/// they come (sites, or conditions), so the check of a conditional
+/// probability copies no condition, and a gate's check allocates nothing.
 fn distinct_sites<T>(
     site_count: usize,
     items: &[T],
