@@ -67,10 +67,12 @@
 //! QR on the input its scaling leaves, where such columns are far below
 //! rounding of the largest entry, so only their order is at stake. Each
 //! reflector, in turn, scales its column when the column's squared norm is
-//! out of range ([`turn_into_reflector`]). So the thin QR keeps each
-//! column to rounding of its own norm, down to the limit
-//! [`Qr::of`](crate::Qr::of) states. Its `τ` is computed from its stored
-//! vector, so `Q` stays orthonormal there too.
+//! out of range. It reflects a column with a nonzero entry below its
+//! first, even when that entry's square underflows
+//! ([`turn_into_reflector`]). So the thin QR keeps each column to rounding
+//! of its own norm, down to the limit [`Qr::of`](crate::Qr::of) states.
+//! Its `τ` is computed from its stored vector, so `Q` stays orthonormal
+//! there too.
 //!
 //! # Further reading
 //!
@@ -365,11 +367,16 @@ impl ColumnNorms {
 /// Makes `x` the reflector that maps it to `β·e₀`, for any nonempty `x`
 /// whose norm is below `f64::MAX`, short of rounding at its top. On
 /// return, `x[0] = β` and `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns
-/// `τ`. It is 0 when `x[1..]`'s squared norm, as computed (after any
-/// scaling), is 0: `x[1..]` is then zero or far below rounding of `‖x‖`,
-/// `H = I`, and `x[1..]` is left unspecified. Then `β = x[0]`, except
-/// after a scaling down (when `‖x‖²` overflows), which rounds a part of
-/// `x[0]` it takes below `f64::MIN_POSITIVE`, as [`crate::scaling`] says.
+/// `τ`. It is 0 exactly when `x[1..]` is zero, the test of LAPACK's
+/// `zlarfg` (which also asks a real `x[0]`, since its `β` is real): then
+/// `H = I`, `x[1..]` is left unspecified, and `β = x[0]`. A scaling down
+/// (when `‖x‖²` overflows) is the one exception. It rounds a part it takes
+/// below `f64::MIN_POSITIVE` ([`crate::scaling`]): `x[0]` may be rounded,
+/// and entries of `x[1..]` about `2¹⁰⁷⁵` times smaller than the largest,
+/// or less, become zero. An `x[1..]` far below rounding of `‖x‖`, even one
+/// whose squares underflow to 0, is reflected: `H·(β·e₀)` gives back each
+/// of its entries to that entry's rounding, as long as `v[1..]` is
+/// normal.
 /// Let `θ` be the phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
 /// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in
 /// `v[0] = x[0] − β`, rather than subtract them, which would cancel.
@@ -413,7 +420,9 @@ fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
 /// or when `x` is zero or not finite: `tail = ‖x[1..]‖²` and
 /// `squared = ‖x‖²`.
 fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) -> f64 {
-    if tail == 0.0 {
+    // A tail whose squares underflow to 0 is not zero, and is reflected:
+    // `‖x‖` is then `|x[0]|`, to rounding.
+    if tail == 0.0 && is_zero(&x[1..]) {
         return 0.0;
     }
     let first = x[0];
@@ -430,6 +439,12 @@ fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) ->
     // From the stored `v`, so that `H` is unitary however `v` was rounded,
     // and without `|v0|²`, which may overflow (above).
     2.0 / (1.0 + squared_norm(&x[1..]))
+}
+
+/// Whether every entry of `x` is zero, read entry by entry: its squared
+/// norm may underflow to 0 while it is not.
+fn is_zero(x: &[Complex64]) -> bool {
+    x.iter().all(|z| z.re == 0.0 && z.im == 0.0)
 }
 
 /// `e^{iθ} = z / |z|`, of modulus 1 up to rounding, or 1 when `z` is

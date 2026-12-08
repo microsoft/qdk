@@ -47,6 +47,8 @@ pub(crate) trait Kernels {
     /// rounded to 0. The pivot of each step is the remaining column of
     /// largest norm. So, to within about `√ε/2` of the pivot (the allowance
     /// a norm downdate may need), `|R_kk| ≥ ‖R[k.., j]‖` for every `j > k`.
+    /// Columns whose squared norms underflow, far below rounding at those
+    /// scales, may come in any order among themselves.
     /// The SVD's trim reads the rank from `R`. `a` has elements.
     ///
     /// [`PowerOfTwoScaling`]: crate::scaling::PowerOfTwoScaling

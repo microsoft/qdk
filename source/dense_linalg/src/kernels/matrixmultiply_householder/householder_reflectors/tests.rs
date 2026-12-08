@@ -7,7 +7,9 @@
 //! norm loses its entry in row `k`, and is measured again from the rows
 //! below once that leaves it at `√ε` of the norm last measured; a swap of
 //! columns carries both norms; a reflector maps its column to
-//! `(β, 0, …, 0)` where squares it is made from underflow or overflow.
+//! `(β, 0, …, 0)` where squares it is made from underflow or overflow,
+//! keeps each entry of a tail far below rounding, and leaves a zero tail
+//! as it is.
 
 use super::{ColumnNorms, Reflector, turn_into_reflector};
 use crate::norm_divided_by;
@@ -67,18 +69,21 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 
 /// A reflector maps its column `x` to `(β, 0, …, 0)`, to rounding of
 /// `‖x‖`, where a square in `‖x‖²` or in `|v₀|²` would underflow or
-/// overflow. Every column here has an `x[1..]` whose squared norm, as
-/// computed after any scaling, is not 0, so it reflects (`τ ≠ 0`), and
-/// `β = −e^{iθ}·‖x‖`, `θ` the phase of `x[0]` (0 when `x[0] = 0`).
-/// `H·x` is the reflector applied to a copy of `x`, as a QR step applies
-/// it. Rounding of a subnormal is absolute, so each check also allows a
-/// few units of the smallest subnormal. Each column:
+/// overflow. Every column here has a nonzero `x[1..]`, so it reflects
+/// (`τ ≠ 0`), and `β = −e^{iθ}·‖x‖`, `θ` the phase of `x[0]` (0 when
+/// `x[0] = 0`). `H·x` is the reflector applied to a copy of `x`, as a QR
+/// step applies it. Rounding of a subnormal is absolute, so each check also
+/// allows a few units of the smallest subnormal. Each column:
 ///
 /// - `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`: `‖x‖²` underflows to 0;
 /// - `[(0.3 + 0.4i)·z, (0.8 − 0.6i)·z]`, `z = 2⁻⁵³⁷`: `‖x‖²` is subnormal,
 ///   with few bits;
 /// - `[2⁻⁴⁹⁵, 2⁻⁵³⁸]`: `‖x‖² = 2⁻⁹⁹⁰` is normal, but the entry below the
 ///   first, `2⁻⁴³` (1.1e-13) of `‖x‖`, squares to 0;
+/// - `[1, 2⁻⁶⁰⁰]`: `‖x‖²` is summed as it is, but `x[1..]`'s square
+///   underflows to 0;
+/// - `[2⁻³⁰⁰, 2⁻⁹⁰⁰]`: `‖x‖²` underflows, and after scaling, `x[1..]`'s
+///   square still does;
 /// - `[0, 2⁻⁶⁰⁰]`: `x[0]` is zero, so the scaling must read the tail;
 /// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]` and `[2⁻¹⁰²⁰, 2⁻⁵⁰⁰]`: entries more than `2⁵¹²`
 ///   apart, so a scaling read from the smaller one alone overflows the
@@ -99,6 +104,8 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
         [real(power_of_two(-540)), real(power_of_two(-540))],
         [c(0.3, 0.4) * z, c(0.8, -0.6) * z],
         [real(power_of_two(-495)), real(power_of_two(-538))],
+        [real(1.0), real(power_of_two(-600))],
+        [real(power_of_two(-300)), real(power_of_two(-900))],
         [real(0.0), real(power_of_two(-600))],
         [real(power_of_two(-500)), real(power_of_two(-1020))],
         [real(power_of_two(-1020)), real(power_of_two(-500))],
@@ -113,10 +120,7 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
     for x in columns {
         let mut stored = x;
         let scale = turn_into_reflector(&mut stored);
-        assert_ne!(
-            scale, 0.0,
-            "{x:?}: x[1..]'s squared norm, as computed, is not 0, but τ is 0"
-        );
+        assert_ne!(scale, 0.0, "{x:?}: x[1..] is not zero, but τ is 0");
         let (error, beta_error, allowed) = reflection_errors(x, &stored, scale);
         assert!(error <= allowed, "{x:?}: H·x is {error:e} from β·e₀");
         assert!(
@@ -126,30 +130,74 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
     }
 }
 
-/// A column whose `x[1..]` has a squared norm, as computed, of 0 (`x[1..]`
-/// zero, or far below rounding of `‖x‖`) gets no reflection: `τ = 0`,
-/// so `H = I`, and `β = x[0]`, exactly. These columns are scaled up or
-/// not at all, and a power of two that leaves every part normal is
-/// exact. Each column:
+/// A reflector keeps an `x[1..]` far below rounding of `‖x‖`, even one
+/// whose squares underflow to 0: `H·(β·e₀)` gives back each entry of `x`
+/// to rounding of that entry, not only of `‖x‖`. Step `k` of a QR gives
+/// back what is left of column `k` as `H·(β·e₀)`, so a dropped tail would
+/// lose the column's small entries. Each column:
 ///
-/// - `[1, 2⁻⁶⁰⁰]`: `x[1..]` is not zero, but its square underflows and
-///   `‖x‖²` is summed as it is;
+/// - `[1, 2⁻⁶⁰⁰]`: `‖x‖²` is summed as it is, and `x[1..]`'s square
+///   underflows to 0;
+/// - `[2⁻³⁰⁰, 2⁻⁹⁰⁰]`: `x` is scaled up first, and `x[1..]`'s square
+///   still underflows to 0;
+/// - `[0.6 + 0.8i, 2⁻⁶⁰⁰·i]`: `x[0]` has a phase, and `x[1..]` has an
+///   imaginary part alone;
+/// - `[1, 0, 2⁻⁶⁰⁰]`: `x[1..]`'s nonzero entry is past its first;
+/// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]`: after scaling, `x[1..]`'s square, `2⁻¹⁰⁴⁰`, is
+///   subnormal.
+#[test]
+fn a_reflector_gives_back_each_entry_of_a_tail_far_below_rounding() {
+    let tiny = power_of_two(-600);
+    let columns = [
+        vec![real(1.0), real(tiny)],
+        vec![real(power_of_two(-300)), real(power_of_two(-900))],
+        vec![c(0.6, 0.8), c(0.0, tiny)],
+        vec![real(1.0), real(0.0), real(tiny)],
+        vec![real(power_of_two(-500)), real(power_of_two(-1020))],
+    ];
+    for x in columns {
+        let mut stored = x.clone();
+        let scale = turn_into_reflector(&mut stored);
+        let mut beta_e0 = vec![real(0.0); x.len()];
+        beta_e0[0] = stored[0];
+        let reflector = Reflector {
+            first_row: 0,
+            vector: &stored,
+            scale,
+        };
+        reflector.reflect_columns(&mut beta_e0, x.len());
+        for (i, (back, entry)) in beta_e0.iter().zip(&x).enumerate() {
+            let error = (back - entry).norm();
+            assert!(
+                error <= 1e-13 * entry.norm() + 4.0 * f64::from_bits(1),
+                "{x:?}: entry {i} comes back as {back}, {error:e} away"
+            );
+        }
+    }
+}
+
+/// A column whose `x[1..]` is zero gets no reflection: `τ = 0`, so
+/// `H = I`, and `β = x[0]`, exactly. A scaling down may round `x[1..]` to
+/// zero. These columns are scaled by powers of two that leave `x[0]`
+/// normal, which is exact. Each column:
+///
+/// - `[1, 0]`: `‖x‖²` is summed as it is;
 /// - `[2⁻⁶⁰⁰, 0]`: `‖x‖²` underflows, so `x` is scaled up first;
+/// - `[2⁶⁰⁰, 2⁻⁶⁰⁰]`: `‖x‖²` overflows, so `x` is scaled down by `2⁻⁶⁰⁰`,
+///   which rounds `x[1..]`, `2⁻¹²⁰⁰`, to zero;
 /// - `[0, 0]`: a zero column, as the QR leaves of a rank-deficient matrix.
 #[test]
-fn a_column_whose_tail_squares_to_zero_is_left_as_it_is() {
+fn a_column_whose_tail_is_zero_is_left_as_it_is() {
     let columns = [
-        [real(1.0), real(power_of_two(-600))],
+        [real(1.0), real(0.0)],
         [real(power_of_two(-600)), real(0.0)],
+        [real(power_of_two(600)), real(power_of_two(-600))],
         [real(0.0), real(0.0)],
     ];
     for x in columns {
         let mut stored = x;
         let scale = turn_into_reflector(&mut stored);
-        assert_eq!(
-            scale, 0.0,
-            "{x:?}: x[1..]'s squared norm, as computed, is 0, but τ is {scale}"
-        );
+        assert_eq!(scale, 0.0, "{x:?}: x[1..] is zero, but τ is {scale}");
         assert_eq!(stored[0], x[0], "{x:?}: H = I, but β is not x[0]");
     }
 }

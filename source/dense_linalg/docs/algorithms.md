@@ -330,7 +330,9 @@ whose header draws one step. Both QRs reduce each column by one step, and
 make their reflectors by one rule, which takes the phase of a
 subnormal entry without losing its modulus, and scales a column by a
 power of two when squares in its squared norm may have underflowed or
-overflowed. So the thin QR keeps each column to rounding of its own norm,
+overflowed. Like LAPACK's `zlarfg`, the rule reflects a column whenever an
+entry below its first is nonzero, even one whose square underflows. So the
+thin QR keeps each column to rounding of its own norm,
 not only of the largest entry, down to the limit
 [`Qr::of`](../src/qr.rs) states. As the trim needs, the
 pivoted QR keeps each pivot's $\lvert R_{kk} \rvert$ at least the norm of
