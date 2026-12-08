@@ -96,13 +96,16 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
   `r` stays in `f64`'s normal range, short of rounding at its top (scaled
   by a power of two, as the
   [checked SVD](docs/algorithms.md#the-checked-svd)'s matrix is);
-  [its doc](src/qr.rs) says what happens beyond. It cannot fail and, like
+  [its doc](src/qr.rs) says what happens beyond. Each column comes back to
+  rounding of its own norm, even far below the largest entry, down to the
+  limit [its doc](src/qr.rs) states. It cannot fail and, like
   `Matrix::product`, does not check its answer. A matrix with an entry that
   is not finite gets unspecified factors.
 - [`Lq::of`](src/lq.rs) is the thin LQ decomposition `a = l·q`, with `q`'s
   rows orthonormal: the QR of `a†`, read back. Like `Qr::of`, it answers
   while the largest entry of `l` stays in `f64`'s normal range, short of
-  rounding at its top, cannot fail and does not check its answer.
+  rounding at its top, keeps each row to rounding of its own norm, cannot
+  fail and does not check its answer.
 - [`norm`, `squared_norm` and `norm_divided_by`](src/norms.rs) give a
   vector's norm, or a matrix's Frobenius norm, from its elements, summed
   from the first to the last. `norm_divided_by` stays in range at any

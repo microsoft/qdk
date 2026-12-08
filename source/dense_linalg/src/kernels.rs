@@ -34,11 +34,11 @@ pub(crate) trait Kernels {
     /// equals `b.rows()`, and the product's element count fits `usize`.
     fn product(a: MatrixRef<'_>, b: MatrixRef<'_>) -> Matrix;
 
-    /// Up to rounding of `a`'s largest entry, the thin QR decomposition of
-    /// `a`. It holds at the scales [`Qr::of`]'s scaling leaves: entries far
-    /// below the largest may be rounded to 0. `a` has elements, so its
-    /// dimensions are at most its element count. [`Qr::of`] answers an
-    /// empty matrix itself.
+    /// The thin QR decomposition of `a`, each column to rounding of its own
+    /// norm ([`Qr::of`] says for which columns). It holds at the scales
+    /// [`Qr::of`]'s scaling leaves. `a` has elements, so its dimensions are
+    /// at most its element count. [`Qr::of`] answers an empty matrix
+    /// itself.
     fn qr(a: MatrixRef<'_>) -> Qr;
 
     /// Up to rounding, the thin column-pivoted QR decomposition `a·P = Q·R`
