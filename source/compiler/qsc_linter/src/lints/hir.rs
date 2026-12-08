@@ -11,7 +11,7 @@ use qsc_hir::{
     ty::{Prim, Ty},
     visit::{self, Visitor},
 };
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -77,8 +77,12 @@ impl HirLintPass for DoubleEquality {
 #[derive(Default)]
 struct RepeatedQubit {
     level: LintLevel,
-    named_gates: Option<FxHashSet<ItemId>>,
+    named_rules: Option<FxHashMap<ItemId, DistinctOperands>>,
 }
+
+// These scalar qubit arguments must be pairwise distinct. The role only selects
+// the diagnostic; an operation need not have any controls.
+type DistinctOperands = &'static [(usize, QubitRole)];
 
 impl HirLintPass for RepeatedQubit {
     fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, compilation: Compilation) {
@@ -104,46 +108,90 @@ impl HirLintPass for RepeatedQubit {
         }
 
         if let ExprKind::Tuple(operands) = &args.kind
-            && let Some((target, positional_controls)) = operands.split_last()
-            && matches!(positional_controls, [c] | [c, _] if c.ty == Ty::Prim(Prim::Qubit))
             && let ExprKind::Var(Res::Item(id), _) = callee.kind
             && id.package != compilation.compile_unit.package_id()
-            && self.is_named_controlled_gate(id, compilation)
+            && let Some(rule) = self.named_rule(id, compilation)
         {
-            for control in positional_controls {
-                self.check_argument(control, QubitRole::Control, &mut controls, buffer);
-            }
-            self.check_argument(target, QubitRole::Target, &mut controls, buffer);
+            self.check_distinct_operands(operands, rule, &mut controls, buffer);
         } else if !controls.is_empty() {
-            self.check_argument(args, QubitRole::Target, &mut controls, buffer);
+            self.check_argument(args, QubitRole::Operand, &mut controls, buffer);
         }
     }
 }
 
 impl RepeatedQubit {
-    fn is_named_controlled_gate(&mut self, id: ItemId, compilation: Compilation) -> bool {
-        self.named_gates
+    fn named_rule(&mut self, id: ItemId, compilation: Compilation) -> Option<DistinctOperands> {
+        use QubitRole::{Control, Operand};
+        const SINGLE_CONTROL: DistinctOperands = &[(0, Control), (1, Operand)];
+        const DOUBLE_CONTROL: DistinctOperands = &[(0, Control), (1, Control), (2, Operand)];
+
+        self.named_rules
             .get_or_insert_with(|| {
                 let globals = &compilation.compile_unit.ast.globals;
                 [
-                    ("Canon", "CX"),
-                    ("Canon", "CY"),
-                    ("Canon", "CZ"),
-                    ("Intrinsic", "CNOT"),
-                    ("Intrinsic", "CCNOT"),
-                    ("Intrinsic", "AND"),
+                    ("Canon", "CX", SINGLE_CONTROL),
+                    ("Canon", "CY", SINGLE_CONTROL),
+                    ("Canon", "CZ", SINGLE_CONTROL),
+                    ("Intrinsic", "CNOT", SINGLE_CONTROL),
+                    ("Intrinsic", "CCNOT", DOUBLE_CONTROL),
+                    ("Intrinsic", "AND", DOUBLE_CONTROL),
                 ]
                 .into_iter()
-                .filter_map(|(namespace, name)| {
-                    globals
+                .filter_map(|(namespace, name, rule)| {
+                    let id = globals
                         .find_namespace(["Std", namespace], None)
                         .and_then(|ns| globals.table(NameKind::Term).get(ns))
                         .and_then(|items| items.get(name))
-                        .and_then(resolve::Res::item_id)
+                        .and_then(resolve::Res::item_id)?;
+                    Some((id, rule))
                 })
                 .collect()
             })
-            .contains(&id)
+            .get(&id)
+            .copied()
+    }
+
+    fn check_distinct_operands(
+        &self,
+        args: &[Expr],
+        rule: DistinctOperands,
+        controls: &mut SeenControls,
+        buffer: &mut Vec<Lint>,
+    ) {
+        let mut seen = FxHashMap::default();
+        for (index, arg) in args.iter().enumerate() {
+            if let Some(&(_, role)) = rule.iter().find(|(position, _)| *position == index)
+                && arg.ty == Ty::Prim(Prim::Qubit)
+                && let Some(key) = Operand::from_expr(arg)
+            {
+                let previous = if controls.contains_qubit(&key) {
+                    Some(QubitRole::Control)
+                } else {
+                    seen.get(&key).copied()
+                };
+                // A later ordinary operand must not hide an earlier control.
+                if previous != Some(QubitRole::Control) {
+                    seen.insert(key, role);
+                }
+                if let Some(previous) = previous {
+                    buffer.push(
+                        if role == QubitRole::Control && previous == QubitRole::Control {
+                            self.duplicate_control(arg.span)
+                        } else {
+                            lint!(self, arg.span)
+                        },
+                    );
+                }
+            } else {
+                // Even an unselected argument (e.g. an angle) can change a later index.
+                if !seen.is_empty() && writes_local(arg) {
+                    seen.clear();
+                }
+                if !controls.is_empty() {
+                    self.check_argument(arg, QubitRole::Operand, controls, buffer);
+                }
+            }
+        }
     }
 
     fn check_argument(
@@ -178,7 +226,7 @@ impl RepeatedQubit {
                 if controls.check(key, &expr.ty, role) {
                     let mut lint = match role {
                         QubitRole::Control => self.duplicate_control(expr.span),
-                        QubitRole::Target => lint!(self, expr.span),
+                        QubitRole::Operand => lint!(self, expr.span),
                     };
                     if matches!(expr.ty, Ty::Array(_)) {
                         lint.message = "this array contains a qubit that is already a control";
@@ -201,10 +249,37 @@ impl RepeatedQubit {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum QubitRole {
     Control,
-    Target,
+    Operand,
+}
+
+#[test]
+fn named_rule_compares_only_its_selected_qubits() {
+    let args: Vec<_> = (0..3)
+        .map(|lo| Expr {
+            kind: ExprKind::Var(Res::Local(NodeId::FIRST), Vec::new()),
+            ty: Ty::Prim(Prim::Qubit),
+            span: Span { lo, hi: lo + 1 },
+            ..Expr::default()
+        })
+        .collect();
+    let mut lints = Vec::new();
+    RepeatedQubit::new().check_distinct_operands(
+        &args,
+        &[(1, QubitRole::Operand), (2, QubitRole::Operand)],
+        &mut SeenControls::default(),
+        &mut lints,
+    );
+    let actual: Vec<_> = lints.iter().map(|lint| (lint.span, lint.message)).collect();
+    assert_eq!(
+        actual,
+        [(
+            args[2].span,
+            "this qubit is used more than once in this call"
+        )]
+    );
 }
 
 #[derive(Default)]
@@ -218,15 +293,16 @@ impl SeenControls {
         self.qubits.is_empty() && self.registers.is_empty()
     }
 
+    fn contains_qubit(&self, key: &Operand) -> bool {
+        self.qubits.contains(key)
+            || key
+                .array()
+                .is_some_and(|array| self.registers.contains(array))
+    }
+
     fn check(&mut self, key: Operand, ty: &Ty, role: QubitRole) -> bool {
         let (overlaps, seen) = match ty {
-            Ty::Prim(Prim::Qubit) => (
-                self.qubits.contains(&key)
-                    || key
-                        .array()
-                        .is_some_and(|array| self.registers.contains(array)),
-                &mut self.qubits,
-            ),
+            Ty::Prim(Prim::Qubit) => (self.contains_qubit(&key), &mut self.qubits),
             // Registers and slices may be empty. Only a qubit read from this register
             // proves that it overlaps an earlier control.
             Ty::Array(item) if **item == Ty::Prim(Prim::Qubit) => (

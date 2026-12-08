@@ -439,6 +439,7 @@ fn repeated_qubit_in_controlled_and_adjoint_calls() {
             Adjoint Controlled Rz([qs[1]], (0.25, qs[1]));
             Controlled Controlled X([qs[0x0]], ([qs[0]], qs[1]));
             Controlled Adjoint CCNOT([qs[2]], (qs[0], qs[2], qs[1]));
+            Controlled CX([qs[0x0]], (qs[0b0], qs[0]));
         }
         operation Main() : Unit {}
     "};
@@ -450,6 +451,8 @@ fn repeated_qubit_in_controlled_and_adjoint_calls() {
             ("qs[1]", "this qubit is used more than once in this call"),
             ("qs[0]", "this qubit is already a control"),
             ("qs[2]", "this qubit is already a control"),
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[0]", "this qubit is used more than once in this call"),
         ]
     );
 }
