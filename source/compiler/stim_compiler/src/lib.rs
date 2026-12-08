@@ -37,6 +37,9 @@ pub mod semantic;
 /// first round's measurements. This keeps correction order and loss handling unchanged.
 /// Reused composite gates may share a named operation with scalar qubit arguments. Its body
 /// contains the original primitive gates in order; identities and direct mappings stay inline.
+/// Repeated `MPP` measurements can likewise share an adjointable basis change for the same
+/// ordered Pauli axes. The existing `within`/`apply` still handles inversion and uncomputation;
+/// each site produces its own result and applies readout noise after uncomputation.
 /// The target profile determines whether loops and calls survive in QIR. `Main` always returns
 /// the full measurement record in order, not just results referenced by detectors or feedback.
 pub fn compile_to_qsharp_ast(

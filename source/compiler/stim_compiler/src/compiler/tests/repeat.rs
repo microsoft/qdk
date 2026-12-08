@@ -44,6 +44,100 @@ fn adaptive_gate_only_repeat_has_one_gate_site() {
 }
 
 #[test]
+fn adaptive_mpp_shares_compute_and_uncompute_without_sharing_measurements() {
+    let stim = "REPEAT 128 {\nMPP(0.125) X0*Y1*X2*Z3*Y4\n}\nM 0 1 2 3 4";
+    let ir = qir_from_printed_source(stim, Profile::Adaptive);
+    assert_eq!(
+        ir.matches("define internal void @Stim_MppBasis_XYXZY(")
+            .count(),
+        1
+    );
+    assert_eq!(
+        ir.matches("define internal void @Stim_MppBasis_XYXZY__Adj(")
+            .count(),
+        1
+    );
+    let calls: Vec<_> = ir
+        .lines()
+        .filter(|line| line.contains("call void @"))
+        .collect();
+    let rounds: Vec<_> = calls
+        .windows(4)
+        .filter(|calls| calls[0].contains("@Stim_MppBasis_XYXZY("))
+        .collect();
+    assert_eq!(rounds.len(), 128);
+    for (id, round) in rounds.into_iter().enumerate() {
+        let result_arg = format!("ptr inttoptr (i64 {id} to ptr))");
+        assert!(round[1].contains("@__quantum__qis__m__body(") && round[1].ends_with(&result_arg));
+        assert!(round[2].contains("@Stim_MppBasis_XYXZY__Adj("));
+        assert!(
+            round[3].contains("@__quantum__rt__readout_noise(") && round[3].ends_with(&result_arg)
+        );
+    }
+    assert_eq!(
+        ir.matches("call void @__quantum__rt__result_record_output(")
+            .count(),
+        133
+    );
+}
+
+#[test]
+fn canonical_mpp_basis_is_reused_across_wires_signs_and_readout_probabilities() {
+    let stim = "X 2\n".to_owned() + &"MPP Z0*Y1*X2\nMPP(0.25) !X9*Z4*Y6\n".repeat(16);
+    let qs = printed_qsharp(&stim);
+    assert_eq!(qs.matches("operation Stim_MppBasis_").count(), 1);
+    assert_eq!(
+        qs.matches("Stim_MppBasis_ZYX(qs[2], qs[1], qs[0]);")
+            .count(),
+        16
+    );
+    assert_eq!(
+        qs.matches("Stim_MppBasis_ZYX(qs[5], qs[3], qs[4]);")
+            .count(),
+        16
+    );
+}
+
+#[test]
+fn negative_all_z_basis_keeps_first_use_mapping_and_original_uncompute() {
+    let repeated = "REPEAT 64 {\nMPP !Z9*Z3*Z4*Z7\n}\nM 3 4 7 9";
+    // Wire 4 is touched before the focus wire 3, but the helper takes the focus first.
+    assert!(printed_qsharp(repeated).contains("Stim_MppBasis_ZZZZ(qs[1], qs[0], qs[2], qs[3]);"));
+    let explicit = "CX 4 3 7 3 9 3\nX 3\nM 3\nX 3\nCX 9 3 7 3 4 3\n".repeat(64) + "M 3 4 7 9";
+    assert_eq!(
+        qir_from_printed_source(repeated, Profile::Base),
+        qir_from_printed_source(&explicit, Profile::Base)
+    );
+}
+
+#[test]
+fn repeated_mpp_with_permuted_axes_uses_distinct_basis_helpers() {
+    let qs = printed_qsharp("REPEAT 31 {\nMPP X0*Y1*Z2 Z0*X1*Y2\n}");
+    assert_eq!(qs.matches("operation Stim_MppBasis_XYZ(").count(), 1);
+    assert_eq!(qs.matches("operation Stim_MppBasis_ZXY(").count(), 1);
+}
+
+#[test]
+fn short_all_z_repeat_keeps_its_basis_inline() {
+    let qs = printed_qsharp("REPEAT 9 {\nMPP Z0*Z1*Z2*Z3\n}");
+    assert!(!qs.contains("Stim_MppBasis_"));
+    assert!(qs.contains("CNOT("));
+}
+
+#[test]
+fn adjoint_basis_restores_eigenstate_and_negation_stays_per_measurement() {
+    let stim = "H 0 1\nS 1\nX 2\nREPEAT 18 {\nMPP X0*Y1*Z2 !X0*Y1*Z2\n}\nH 0\nS_DAG 1\nH 1\nM 0 1 2\nR 0 1 2";
+    let expected = ["One", "Zero"]
+        .into_iter()
+        .cycle()
+        .take(36)
+        .chain(["Zero", "Zero", "One"])
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert_eq!(simulate_printed_source(stim), format!("[{expected}]"));
+}
+
+#[test]
 fn adaptive_measured_rounds_share_a_single_expensive_gate_decomposition() {
     let stim = "R 0 1 2\nREPEAT 128 {\nSQRT_YY 0 1\nM 2\n}\nM 0 1";
     let ir = qir_from_printed_source(stim, Profile::Adaptive);

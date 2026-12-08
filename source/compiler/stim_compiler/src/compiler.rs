@@ -5,7 +5,7 @@ mod decomposition;
 #[cfg(test)]
 mod tests;
 
-use decomposition::{Gate, count_gate_uses};
+use decomposition::{Gate, count_gate_uses, rotation_to_z};
 
 use miette::Diagnostic;
 use qdk_simulators::noise_config::{
@@ -1463,7 +1463,7 @@ impl<'noise> Compiler<'noise> {
         qubit: Qubit,
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
-        let basis_change = self.rotate_to_z_basis(observable, qubit, source_spans);
+        let basis_change = self.decomposition_stmts(rotation_to_z(observable), qubit, source_spans);
         self.compile_measurement(
             basis_change,
             qubit,
@@ -1560,7 +1560,7 @@ impl<'noise> Compiler<'noise> {
         if product.factors.is_empty() {
             return vec![];
         }
-        let basis_change = self.map_pauli_product_to_z(&product.factors, source_spans);
+        let basis_change = self.compile_mpp_basis(&product.factors, source_spans);
         let qubit = product.factors[0].q;
         self.compile_measurement(
             basis_change,
@@ -1871,41 +1871,6 @@ impl<'noise> Compiler<'noise> {
         let apply =
             vec![self.rotation_stmt(QSharpOp::Rz, angle, &[product.factors[0].q], source_spans)];
         build_within_apply_stmts(within, apply, source_spans.instruction_span)
-    }
-
-    /// Rotates each factor to the Z basis, then folds their parity onto the first qubit with
-    /// CNOTs, so that the product acts as Z on the first qubit.
-    fn map_pauli_product_to_z(
-        &mut self,
-        factors: &[semantic::PauliFactor],
-        source_spans: InstructionSpans,
-    ) -> Vec<ast::Stmt> {
-        let focus = factors[0].q;
-        let mut stmts: Vec<ast::Stmt> = factors
-            .iter()
-            .flat_map(|factor| self.rotate_to_z_basis(factor.pauli, factor.q, source_spans))
-            .collect();
-        stmts.extend(
-            factors[1..]
-                .iter()
-                .map(|factor| self.op_call_stmt(QSharpOp::CNOT, &[factor.q, focus], source_spans)),
-        );
-        stmts
-    }
-
-    fn rotate_to_z_basis(
-        &mut self,
-        pauli: Pauli,
-        qubit: Qubit,
-        source_spans: InstructionSpans,
-    ) -> Vec<ast::Stmt> {
-        use QSharpOp as Op;
-        let basis_change: &[Op] = match pauli {
-            X => &[Op::H],
-            Y => &[Op::SAdj, Op::H],
-            Z => &[],
-        };
-        self.decomposition_stmts(basis_change, qubit, source_spans)
     }
 
     /// `{op}(qs[a], qs[b], …)`
