@@ -24,23 +24,12 @@ use tensornet::MpsEngine;
 /// contract's [`Refusal`]. The other variants are failures.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum CanonicalMpsError<E> {
-    /// A call the contract refuses. Either way, the state every read sees
-    /// is unchanged:
-    ///
-    /// - a call whose arguments break the contract is refused before any
-    ///   call of the algebra;
-    /// - a projection or condition on a value of probability zero (or NaN)
-    ///   is refused after the engine applied its pending window, as a read
-    ///   does.
-    ///
-    /// It displays as the refusal, word for word.
+    /// A call the contract refuses; every read still sees the state
+    /// unchanged. It displays as the refusal.
     #[error(transparent)]
     Refused(#[from] Refusal),
 
     /// A call of the algebra failed ([`SiteAlgebra::Error`], its source).
-    /// A failed application of the pending window may have lost its gates.
-    /// A read applies a pending window too. The state is then unspecified
-    /// ([`CanonicalMpsEngine`](super::CanonicalMpsEngine)'s Failures).
     #[error("the site algebra failed")]
     Algebra(#[source] E),
 
@@ -54,16 +43,14 @@ pub enum CanonicalMpsError<E> {
     },
 
     /// A split whose truncation would take the retained weight below the
-    /// smallest normal `f64` ([`f64::MIN_POSITIVE`]), which
-    /// [`MpsEngine::retained_weight`]'s contract makes a failure. Below it,
-    /// the weight loses precision, down to zero.
+    /// normal range of `f64`, where it loses precision, which
+    /// [`MpsEngine::retained_weight`]'s contract makes a failure.
     #[error("a truncation would take the retained weight below the smallest normal f64")]
     WeightUnderflow,
 
     /// A split whose algebra reported a retained fraction outside (0, 1],
-    /// or NaN, which breaks [`GateSplitOutcome`]'s contract: a fault of
-    /// the algebra. The retained weight is left as it was, so it is never
-    /// NaN, infinite or above 1.
+    /// which breaks [`GateSplitOutcome`]'s contract: a fault of the
+    /// algebra. The retained weight is left as it was.
     ///
     /// [`GateSplitOutcome`]: crate::site_algebra::GateSplitOutcome
     #[error("the site algebra reported a retained fraction of {fraction}, outside (0, 1]")]
@@ -72,12 +59,10 @@ pub enum CanonicalMpsError<E> {
         fraction: f64,
     },
 
-    /// The factorisation of a pending window's operator into a matrix
-    /// product operator failed. The host's SVD of the operator
-    /// ([`SvdError`](crate::SvdError), its source) did not converge or
-    /// failed its checks. It is not expected. A window holds only gates
-    /// checked finite and unitary, whose SVD converges. So only a fault of
-    /// the host's SVD would reach it.
+    /// The host's SVD of a pending window's operator, which factors it into
+    /// a matrix product operator, failed ([`SvdError`](crate::SvdError), its
+    /// source). It is not expected: a window holds only gates checked
+    /// finite and unitary.
     #[error("the factorisation of a window's operator failed")]
     OperatorDecomposition(#[source] crate::SvdError),
 }

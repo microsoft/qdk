@@ -59,19 +59,13 @@ use std::borrow::Cow;
 /// Two operations fail, each with its own [`CpuAlgebraError`]:
 ///
 /// - [`gate_split`](SiteAlgebra::gate_split), when `dense_linalg`'s SVD
-///   of the gated pair `θ` does ([`CpuAlgebraError::Svd`]): its rotations
-///   do not converge, `θ` holds a value that is not finite, or the factors
-///   fail the checks the SVD makes of them;
+///   of the gated pair fails ([`CpuAlgebraError::Svd`]);
 /// - [`duplicate`](SiteAlgebra::duplicate), when the memory cannot hold
 ///   the copy ([`CpuAlgebraError::OutOfMemory`]), so that a fork of a
 ///   state too large to copy fails rather than aborts.
 ///
-/// The other operations never return an error. Every operation's other
-/// allocations are Rust's, which abort the process when the memory cannot
-/// hold them: an upload's copy, and the working memory of a split or a
-/// move (the products and factorisations of `dense_linalg`). A read or a
-/// duplicate past a tensor's end panics, naming both lengths. That is the
-/// refusal [`SiteAlgebra::read`] asks for.
+/// A read or a duplicate past a tensor's end panics, naming both lengths:
+/// the refusal [`SiteAlgebra::read`] asks for.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CpuAlgebra;
 
@@ -111,14 +105,11 @@ impl SiteAlgebra for CpuAlgebra {
     /// site. This algebra's `gate_split` module
     /// (`cpu_algebra/gate_split.rs`) draws each step's shapes.
     ///
-    /// A gated pair far from norm 1 is first divided by a power of two, as
-    /// LAPACK's `zgesvd` scales a matrix whose largest entry is out of its
-    /// range. So a pair multiplied by a power of two gives the outcome of
-    /// the pair itself, to rounding relative to the pair, as long as the
-    /// product of the sites and the gate neither overflows nor loses
-    /// digits to underflow. A factor that is not a power of two changes
-    /// the pair's digits, so singular vectors of close values may then
-    /// differ by more than rounding.
+    /// The current implementation first divides a gated pair far from
+    /// norm 1 by a power of two, as LAPACK's `zgesvd` scales a matrix whose
+    /// largest entry is out of its range, because the split keeps only the
+    /// singular values' ratios and the singular vectors. So a pair far from
+    /// norm 1 splits as one near it does.
     ///
     /// The SVD checks its factors against the gated pair before the
     /// truncation. When they do not give it back, the split fails with
@@ -145,15 +136,9 @@ impl SiteAlgebra for CpuAlgebra {
     /// centre. This algebra's `qr_move` module
     /// (`cpu_algebra/qr_move.rs`) draws both directions.
     ///
-    /// The move returns no error. Each column of the gated leaving site
-    /// (each row, for an LQ) comes back to rounding of its own norm, as a
-    /// Householder QR keeps it, under all the conditions
-    /// [`Qr::of`](dense_linalg::Qr::of) (or
-    /// [`Lq::of`](dense_linalg::Lq::of)) states: finite entries, the
-    /// remainder's largest entry in `f64`'s normal range, and the column's
-    /// norm at least `f64::MIN_POSITIVE` times the larger of 1 and the
-    /// site's largest entry. The remainder enters the other site by a
-    /// plain matrix product.
+    /// The move returns no error. Up to rounding, it leaves the pair's
+    /// product unchanged, within the range [`Qr::of`](dense_linalg::Qr::of)
+    /// and [`Lq::of`](dense_linalg::Lq::of) state.
     fn qr_move(
         &self,
         call: &QrMoveCall<'_, Self::Tensor>,

@@ -80,13 +80,10 @@ fn every_failed_allocation_of_a_fork_is_out_of_memory() {
 /// fails: with the bytes it could not hold, whether the allocation is the
 /// shared sampler's or the fork's.
 ///
-/// The sampler's allocations all come before the first fork: two sites
-/// grow its prefix tree past no reservation, so it makes as many as with
-/// any probability call that allocates nothing. The fork, made for the
-/// second site's conditional probability, copies the state as a fork of it
-/// does alone, so it makes as many allocations. The test denies that many
-/// in turn. The projection on the fork comes next, and its allocations
-/// abort, as `sample`'s doc says.
+/// The sampler's allocations all come before the first fork, and the
+/// fork, made for the second site's conditional probability, makes as
+/// many allocations as a fork of the state does alone. The test denies
+/// that many in turn.
 #[test]
 fn a_sample_whose_first_fork_cannot_be_held_fails() {
     let engine = CpuMpsEngine::new(CpuAlgebra);
