@@ -132,7 +132,8 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
 
 /// A reflector keeps an `x[1..]` far below rounding of `‖x‖`, even one
 /// whose squares underflow to 0: `H·(β·e₀)` gives back each entry of `x`
-/// to rounding of that entry, not only of `‖x‖`. Step `k` of a QR gives
+/// to rounding of that entry, or a few units of the smallest subnormal,
+/// not only to rounding of `‖x‖`. Step `k` of a QR gives
 /// back what is left of column `k` as `H·(β·e₀)`, so a dropped tail would
 /// lose the column's small entries. Each column:
 ///
@@ -143,6 +144,8 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
 /// - `[0.6 + 0.8i, 2⁻⁶⁰⁰·i]`: `x[0]` has a phase, and `x[1..]` has an
 ///   imaginary part alone;
 /// - `[1, 0, 2⁻⁶⁰⁰]`: `x[1..]`'s nonzero entry is past its first;
+/// - `[1, 2⁻⁶⁰⁰, 0]`: `x[1..]`'s nonzero entry is before a zero;
+/// - `[1, 2⁻¹⁰⁴⁰]`: `x[1..]` is subnormal, and `‖x‖²` is summed as it is;
 /// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]`: after scaling, `x[1..]`'s square, `2⁻¹⁰⁴⁰`, is
 ///   subnormal.
 #[test]
@@ -153,6 +156,8 @@ fn a_reflector_gives_back_each_entry_of_a_tail_far_below_rounding() {
         vec![real(power_of_two(-300)), real(power_of_two(-900))],
         vec![c(0.6, 0.8), c(0.0, tiny)],
         vec![real(1.0), real(0.0), real(tiny)],
+        vec![real(1.0), real(tiny), real(0.0)],
+        vec![real(1.0), real(subnormal_2_to_minus_1040())],
         vec![real(power_of_two(-500)), real(power_of_two(-1020))],
     ];
     for x in columns {
@@ -211,6 +216,11 @@ fn power_of_two(exponent: i32) -> f64 {
 /// `2⁻¹⁰⁶⁰`, a subnormal: `powi` overflows `2¹⁰⁶⁰` on its way to it.
 fn subnormal_2_to_minus_1060() -> f64 {
     power_of_two(-1000) * power_of_two(-60)
+}
+
+/// `2⁻¹⁰⁴⁰`, a subnormal, built as [`subnormal_2_to_minus_1060`] is.
+fn subnormal_2_to_minus_1040() -> f64 {
+    power_of_two(-1000) * power_of_two(-40)
 }
 
 /// The complex number `re + 0i`.
