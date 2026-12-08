@@ -62,11 +62,14 @@
 //! with plain loops. The pivoted QR's column norms are downdated after each
 //! step. They are recomputed once cancellation has eaten into them. So no
 //! other column's norm exceeds the pivot's by more than about `√ε/2`
-//! (7e-9) of it. Their squared norms underflow for entries far below the
-//! largest, which they may then round to 0. The SVD and `Qr::of` call them
-//! on scaled input, where what is lost is far below rounding of the
-//! largest entry. Each reflector's `τ` is computed from its stored vector,
-//! so `Q` stays orthonormal there too.
+//! (7e-9) of it. These norms are squared, so a column far below the largest
+//! entry may have its norm underflow, even to 0. The SVD calls the pivoted
+//! QR on the input its scaling leaves, where such columns are far below
+//! rounding of the largest entry, so only their order is at stake. Each
+//! reflector, in turn, keeps its column's squared norm in range
+//! ([`turn_into_reflector`]), so each column is kept to rounding of its own
+//! norm. Its `τ` is computed from its stored vector, so `Q` stays
+//! orthonormal there too.
 //!
 //! # Further reading
 //!
@@ -84,6 +87,7 @@ use super::super::PivotedQr;
 use crate::matrix::{Matrix, MatrixRef};
 use crate::norms::squared_norm;
 use crate::qr::Qr;
+use crate::scaling::PowerOfTwoScaling;
 use num_complex::Complex64;
 
 /// The `Q` of a QR decomposition as its Householder reflectors,
@@ -357,18 +361,50 @@ impl ColumnNorms {
     }
 }
 
-/// Makes `x` the reflector that maps it to `β·e₀`. On return, `x[0] = β`
-/// and `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns `τ`, 0 when `x[1..]`
-/// is already zero (then `H = I`). Let `θ` be the phase of `x[0]`. Then
-/// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in `v[0] = x[0] − β`,
-/// rather than subtract them, which would cancel.
+/// Makes `x` the reflector that maps it to `β·e₀`, for any finite `x`
+/// whose norm is in `f64`'s normal range. On return, `x[0] = β` and
+/// `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns `τ`, 0 when `x[1..]` is
+/// already zero to rounding of `‖x‖` (then `H = I`, and `x[1..]` is left
+/// unspecified). Let `θ` be the phase of `x[0]`. Then `β = −e^{iθ}·‖x‖`.
+/// Its sign adds `x[0]` and `‖x‖` in `v[0] = x[0] − β`, rather than
+/// subtract them, which would cancel.
+///
+/// `‖x‖²` is summed as it is when the sum is finite and far above the
+/// subnormal range. Otherwise squares underflowed or overflowed, and a
+/// column far below the matrix's largest entry would lose its entries
+/// below the diagonal (their squares round to 0). So `x` is then scaled by
+/// a power of two first ([`PowerOfTwoScaling`]), as LAPACK's `zlarfg`
+/// rescales such a column. The scale changes neither `v` nor `τ`; `β` is
+/// scaled back.
 fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
+    // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` each square loses to underflow
+    // is far below rounding of `‖x‖²`, at any length of `x`.
+    let summed_as_it_is = 2f64.powi(-200)..=f64::MAX;
     let tail = squared_norm(&x[1..]);
+    let squared = x[0].norm_sqr() + tail;
+    if summed_as_it_is.contains(&squared) {
+        return reflector_from_squared_norms(x, tail, squared);
+    }
+    let Some(scaling) = PowerOfTwoScaling::of(x) else {
+        // `x` is zero, or has an entry that is not finite.
+        return reflector_from_squared_norms(x, tail, squared);
+    };
+    scaling.scale(x);
+    let tail = squared_norm(&x[1..]);
+    let squared = x[0].norm_sqr() + tail;
+    let scale = reflector_from_squared_norms(x, tail, squared);
+    x[0] = scaling.scaled_back(x[0]);
+    scale
+}
+
+/// [`turn_into_reflector`]'s steps once `x`'s squared norms are in range:
+/// `tail = ‖x[1..]‖²` and `squared = ‖x‖²`.
+fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) -> f64 {
     if tail == 0.0 {
         return 0.0;
     }
     let first = x[0];
-    let norm = (first.norm_sqr() + tail).sqrt();
+    let norm = squared.sqrt();
     let phase = phase_of(first);
     // `v0 = e^{iθ}·(|x[0]| + ‖x‖)`, inverted through its phase, which keeps
     // `v`'s digits: `1 / v0` as `v0* / |v0|²` loses them once `|v0|²` is

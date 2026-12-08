@@ -5,11 +5,13 @@
 //! orthonormal columns in `Q` and `R` upper trapezoidal, at each scale
 //! from subnormal entries to entries about `2¹⁰¹⁹`, and for an empty matrix
 //! of any size. Below the normal range, an entry of `R` is rounded to a
-//! subnormal. On an entry that is not finite, it still answers factors of
-//! the thin shapes rather than panic.
+//! subnormal. It keeps each column to rounding of its own norm, even far
+//! below the largest entry. On an entry that is not finite, it still
+//! answers factors of the thin shapes rather than panic.
 
 use crate::test_utils::{
-    adjoint, c, distance, identity, matrix, naive_product, scenarios_at_each_scale,
+    adjoint, c, columns_far_below_the_largest, distance, identity,
+    largest_error_relative_to_each_column, matrix, naive_product, scenarios_at_each_scale,
 };
 use crate::{Matrix, Qr};
 
@@ -53,6 +55,22 @@ fn a_thin_qr_gives_back_the_matrix_with_orthonormal_q_at_each_scale() {
         for a in matrices {
             check_qr(a, scenario);
         }
+    }
+}
+
+/// A thin QR keeps each column to rounding of its own norm, not only of
+/// the matrix's largest entry, in each of
+/// [`columns_far_below_the_largest`]. A reflector whose squared norm
+/// underflowed dropped such a column's entries below the diagonal, or
+/// rounded its norm, while `q·r` still gave back `a` to rounding of its
+/// largest entry.
+#[test]
+fn keeps_each_column_to_rounding_of_its_own_norm() {
+    for (scenario, a) in columns_far_below_the_largest() {
+        let Qr { q, r } = Qr::of(a.view());
+        let q_r = naive_product(q.view(), r.view());
+        let error = largest_error_relative_to_each_column(&q_r, &a);
+        assert!(error <= 1e-13, "{scenario}: {error:e}");
     }
 }
 

@@ -5,7 +5,8 @@
 //! matrices, naive products and adjoints written apart from the code they
 //! check, and the SVD's checks and scenarios.
 
-use crate::{Matrix, MatrixRef, Svd};
+use crate::scaling::largest_part;
+use crate::{Matrix, MatrixRef, Svd, norm_divided_by};
 use num_complex::Complex64;
 
 /// The complex number `re + i·im`.
@@ -78,19 +79,42 @@ pub(crate) fn naive_product(a: MatrixRef<'_>, b: MatrixRef<'_>) -> Matrix {
 /// The largest modulus of the entries of `a − b`; NaN when any is NaN.
 pub(crate) fn distance(a: &Matrix, b: &Matrix) -> f64 {
     assert_eq!((a.rows(), a.cols()), (b.rows(), b.cols()));
-    a.elements()
-        .iter()
-        .zip(b.elements())
-        .map(|(x, y)| (x - y).norm())
-        // Not `f64::max`, which drops a NaN: a NaN entry must fail the
-        // caller's `< tolerance` check.
-        .fold(0.0, |m, d| {
-            if m.is_nan() || d.is_nan() {
-                f64::NAN
-            } else {
-                m.max(d)
-            }
-        })
+    largest_or_nan(
+        a.elements()
+            .iter()
+            .zip(b.elements())
+            .map(|(x, y)| (x - y).norm()),
+    )
+}
+
+/// The largest error of a column of `computed`, relative to the norm of
+/// the same column of `a`: `‖computed_j − a_j‖ / ‖a_j‖`, each norm
+/// computed in range at any scale. NaN when any is NaN. `a` has no zero
+/// column.
+pub(crate) fn largest_error_relative_to_each_column(computed: &Matrix, a: &Matrix) -> f64 {
+    assert_eq!((computed.rows(), computed.cols()), (a.rows(), a.cols()));
+    let rows = a.rows();
+    let columns = computed
+        .elements()
+        .chunks(rows)
+        .zip(a.elements().chunks(rows));
+    largest_or_nan(columns.map(|(computed_j, a_j)| {
+        let difference: Vec<Complex64> = computed_j.iter().zip(a_j).map(|(x, y)| x - y).collect();
+        let scale = largest_part(a_j);
+        norm_divided_by(&difference, scale) / norm_divided_by(a_j, scale)
+    }))
+}
+
+/// The largest of `values`, 0 when there are none. Not `f64::max`, which
+/// drops a NaN: a NaN must fail the caller's tolerance check.
+fn largest_or_nan(values: impl Iterator<Item = f64>) -> f64 {
+    values.fold(0.0, |m, d| {
+        if m.is_nan() || d.is_nan() {
+            f64::NAN
+        } else {
+            m.max(d)
+        }
+    })
 }
 
 /// The conjugate transpose of `m`.
@@ -209,4 +233,58 @@ fn with_a_column_apart() -> Vec<Matrix> {
             })
         })
         .collect()
+}
+
+/// The scenarios, each named, where a column is far below the matrix's
+/// largest entry, and a QR must keep it to rounding of its own norm. Its
+/// reflector sees the column's rows from the diagonal down:
+///
+/// - `[1, 0; 0, 2⁻⁵⁴⁰; 0, 2⁻⁵⁴⁰]`: column 1's, `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`, whose
+///   squared norm underflows to 0;
+/// - `[(0.3 + 0.4i)·z, 1; (0.8 − 0.6i)·z, 1]`, `z = 2⁻⁵³⁷`: column 0, whose
+///   squared norm is subnormal, with few bits;
+/// - `[2⁻⁵⁰⁰, 1; 2⁻⁵³⁸, 1]`: column 0, whose squared norm is normal, but
+///   whose entry below the diagonal, `2⁻³⁸` of its norm, squares to 0;
+/// - `[2⁻⁶⁰⁰, 1; 0, 1]`: column 0, already reduced, whose diagonal entry
+///   `R` keeps;
+/// - `[2⁶⁰⁰, 0; 0, 2⁻⁴⁰⁰; 0, 2⁻⁴⁰⁰]`, which the QR scales by `2⁻⁶⁰⁰`:
+///   column 1's, then `[2⁻¹⁰⁰⁰, 2⁻¹⁰⁰⁰]`.
+pub(crate) fn columns_far_below_the_largest() -> [(&'static str, Matrix); 5] {
+    let real = |x: f64| c(x, 0.0);
+    let p = |exponent| 2_f64.powi(exponent);
+    let z = p(-537);
+    [
+        (
+            "[1, 0; 0, 2⁻⁵⁴⁰; 0, 2⁻⁵⁴⁰]",
+            Matrix::new(
+                3,
+                2,
+                [1.0, 0.0, 0.0, 0.0, p(-540), p(-540)].map(real).into(),
+            ),
+        ),
+        (
+            "[(0.3 + 0.4i)·2⁻⁵³⁷, 1; (0.8 − 0.6i)·2⁻⁵³⁷, 1]",
+            Matrix::new(
+                2,
+                2,
+                vec![c(0.3, 0.4) * z, c(0.8, -0.6) * z, real(1.0), real(1.0)],
+            ),
+        ),
+        (
+            "[2⁻⁵⁰⁰, 1; 2⁻⁵³⁸, 1]",
+            Matrix::new(2, 2, [p(-500), p(-538), 1.0, 1.0].map(real).into()),
+        ),
+        (
+            "[2⁻⁶⁰⁰, 1; 0, 1]",
+            Matrix::new(2, 2, [p(-600), 0.0, 1.0, 1.0].map(real).into()),
+        ),
+        (
+            "[2⁶⁰⁰, 0; 0, 2⁻⁴⁰⁰; 0, 2⁻⁴⁰⁰]",
+            Matrix::new(
+                3,
+                2,
+                [p(600), 0.0, 0.0, 0.0, p(-400), p(-400)].map(real).into(),
+            ),
+        ),
+    ]
 }

@@ -4,11 +4,13 @@
 //! The tests of the thin LQ (`lq`): it gives back the matrix, with `L`
 //! lower trapezoidal and orthonormal rows in `Q`, at each scale from
 //! subnormal entries to entries about `2¹⁰¹⁹`, and for an empty matrix of
-//! any size. On an entry that is not finite, it still answers factors of
-//! the thin shapes rather than panic.
+//! any size. It keeps each row to rounding of its own norm, even far below
+//! the largest entry. On an entry that is not finite, it still answers
+//! factors of the thin shapes rather than panic.
 
 use crate::test_utils::{
-    adjoint, c, distance, identity, matrix, naive_product, scenarios_at_each_scale,
+    adjoint, c, columns_far_below_the_largest, distance, identity,
+    largest_error_relative_to_each_column, matrix, naive_product, scenarios_at_each_scale,
 };
 use crate::{Lq, Matrix};
 
@@ -55,6 +57,21 @@ fn a_thin_lq_gives_back_the_matrix_with_orthonormal_rows_at_each_scale() {
             check_lq(a, scenario);
             check_lq(&adjoint(a), &format!("{scenario}, adjointed"));
         }
+    }
+}
+
+/// A thin LQ keeps each row to rounding of its own norm, not only of the
+/// matrix's largest entry, in the adjoint of each of
+/// [`columns_far_below_the_largest`]: the LQ of `a` is the QR of `a†`,
+/// which meets the scenario itself. The rows of `l·q` are the columns of
+/// its adjoint.
+#[test]
+fn keeps_each_row_to_rounding_of_its_own_norm() {
+    for (scenario, a_adjoint) in columns_far_below_the_largest() {
+        let Lq { l, q } = Lq::of(adjoint(&a_adjoint).view());
+        let l_q_adjoint = adjoint(&naive_product(l.view(), q.view()));
+        let error = largest_error_relative_to_each_column(&l_q_adjoint, &a_adjoint);
+        assert!(error <= 1e-13, "{scenario}, adjointed: {error:e}");
     }
 }
 
