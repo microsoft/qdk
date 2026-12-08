@@ -533,9 +533,9 @@ mod factor {
     }
 }
 
-/// The SVD answers from subnormal entries up to entries near the top of
-/// `f64`'s range, and refuses rather than answer values rounding has
-/// spoiled beyond it.
+/// The SVD answers while its largest singular value is in `f64`'s normal
+/// range, and refuses rather than answer values rounding has spoiled
+/// beyond it.
 mod scale {
     use crate::test_utils::{
         c, check_svd, check_svd_of, matrix, naive_product, times_power_of_two,

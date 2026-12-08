@@ -329,12 +329,15 @@ make their reflectors by one rule, which takes the phase of a
 subnormal entry without losing its modulus, and scales a column by a
 power of two when squares in its squared norm may have underflowed or
 overflowed. Like LAPACK's `zlarfg`, the rule reflects a column whenever an
-entry below its first is nonzero, even one whose square underflows. So
-the thin QR keeps each column to rounding of its own norm, as
-[`Qr::of`](../src/qr.rs) states. As the trim needs, the pivoted QR picks
-as each pivot the remaining column of largest norm, up to the rounding of
-its norms' downdate, as in LAPACK's `zgeqp3`; the file's header explains
-it.
+entry below its first is nonzero, even one whose square underflows. A
+scale-down can round an entry far below the column's largest, but
+[`Qr::of`](../src/qr.rs), [`Lq::of`](../src/lq.rs) and
+[`Svd::of`](../src/svd.rs) scale the matrix first, so it does not arise
+under them. There, the thin QR keeps each column to rounding of its own
+norm, as [`Qr::of`](../src/qr.rs) states. As the trim needs, the pivoted
+QR picks as each pivot the remaining column of largest norm, up to the
+rounding of its norms' downdate, as in LAPACK's `zgeqp3`; the file's
+header explains it.
 
 Each computation runs on the calling thread, in pure Rust, so the crate
 builds for WebAssembly too.

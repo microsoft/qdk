@@ -50,8 +50,9 @@ SVD's steps and the kernels.
   Otherwise it fails with an [`SvdError`](src/svd.rs).
 - **Rounding left out.** Values of rounding's size, relative to the
   largest, may be left out. The zero matrix gives one value, 0.
-- **Wide range.** It answers from subnormal entries up to entries near the
-  top of `f64`'s range.
+- **Wide range.** It answers while the largest singular value is in
+  `f64`'s normal range, and beyond it refuses an answer rounding has
+  spoiled.
 
 [`svd.rs`](src/svd.rs)'s header gives the steps, and
 [The checked SVD](docs/algorithms.md#the-checked-svd) explains them.
@@ -113,7 +114,8 @@ folder's `tests.rs` (for instance
 [`src/svd/tests.rs`](src/svd/tests.rs)), through the crate's public items
 where they can be, and on hand-made inputs for the SVD's and the kernels'
 parts. They cover random, rank-deficient, degenerate and graded matrices,
-entries from subnormal to near `f64::MAX`, and the errors.
+largest singular values across `f64`'s normal range and beyond it, and
+the errors.
 
 ## Platforms
 

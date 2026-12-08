@@ -35,7 +35,8 @@ impl Qr {
     /// The current implementation applies Householder reflections
     /// (`docs/algorithms.md`'s Terms; the kernel's `householder_reflectors.rs`
     /// draws a step), to `a` scaled by a power of two when its largest entry
-    /// is far from 1, as the SVD does, then scales `r` back.
+    /// is far from 1 (as `PowerOfTwoScaling::of` in `scaling.rs` decides),
+    /// as the SVD does, then scales `r` back.
     #[must_use]
     pub fn of(a: MatrixRef<'_>) -> Self {
         let (rows, cols) = (a.rows(), a.cols());
