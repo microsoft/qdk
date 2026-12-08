@@ -11,7 +11,7 @@
 //! state is unspecified, as [`MpsEngine`] says, and the caller drops it.
 //! [`MpsEngineError::refusal`] tells a refusal from a failure.
 
-use tensornet::sampling::TooManyValues;
+use tensornet::sampling::SampleOutOfMemory;
 use tensornet::{MpsEngineError, Refusal};
 
 #[cfg(doc)]
@@ -44,25 +44,9 @@ pub enum CanonicalMpsError<E> {
     #[error("the site algebra failed")]
     Algebra(#[source] E),
 
-    /// A sample that does not fit in memory, as [`TooManyValues`] says:
-    /// `shots × sites` overflows a `usize`, or an allocation of the
-    /// sampler fails (`tensornet`'s [`sample_by_conditionals`]), for the
-    /// values or for the prefixes it keeps during the draw. The arguments
-    /// break no rule, so it is a failure, not a refusal.
-    ///
-    /// [`sample_by_conditionals`]: tensornet::sampling::sample_by_conditionals
-    #[error("{shots} shots of {sites} sites are more values than memory holds")]
-    TooManyValues {
-        /// The shots asked for.
-        shots: usize,
-        /// How many sites each shot draws.
-        sites: usize,
-    },
-
-    /// A fork whose copy of the chain's own lists (its sites, their
-    /// pending gates, the capacity's bonds) the memory cannot hold. A
-    /// site tensor's copy is the algebra's, and fails with its error
-    /// ([`CanonicalMpsError::Algebra`]).
+    /// An allocation the memory cannot hold: a fork's copy of the chain's
+    /// own lists, or a sample's draw ([`SampleOutOfMemory`]). A site
+    /// tensor's copy is the algebra's, and fails with its error.
     #[error("the memory could not hold a reservation of {bytes} bytes")]
     OutOfMemory {
         /// The size of the reservation that failed.
@@ -98,9 +82,9 @@ pub enum CanonicalMpsError<E> {
     OperatorDecomposition(#[source] crate::SvdError),
 }
 
-impl<E> From<TooManyValues> for CanonicalMpsError<E> {
-    fn from(TooManyValues { shots, sites }: TooManyValues) -> Self {
-        Self::TooManyValues { shots, sites }
+impl<E> From<SampleOutOfMemory> for CanonicalMpsError<E> {
+    fn from(SampleOutOfMemory { bytes }: SampleOutOfMemory) -> Self {
+        Self::OutOfMemory { bytes }
     }
 }
 
@@ -109,7 +93,6 @@ impl<E: std::error::Error + 'static> MpsEngineError for CanonicalMpsError<E> {
         match self {
             Self::Refused(refusal) => Some(refusal),
             Self::Algebra(_)
-            | Self::TooManyValues { .. }
             | Self::OutOfMemory { .. }
             | Self::WeightUnderflow
             | Self::RetainedFractionOutOfRange { .. }

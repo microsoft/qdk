@@ -3,7 +3,7 @@
 
 //! A fork the memory cannot hold fails with an error, never by aborting:
 //! each allocation of the fork is denied in turn, alone and inside a
-//! sample. The chain's own lists fail with
+//! sample. The chain's own lists and the sampler's fail with
 //! [`CanonicalMpsError::OutOfMemory`], a site tensor's copy with the CPU
 //! algebra's [`CpuAlgebraError::OutOfMemory`], each naming the bytes
 //! denied.
@@ -45,6 +45,7 @@ use canonical_mps::{
     CanonicalMpsError, CanonicalMpsState, CpuAlgebra, CpuAlgebraError, CpuMpsEngine,
 };
 use num_complex::Complex64;
+use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
 use tensornet::{MpsEngine, MpsEngineError, MpsShape};
 
 /// A fork of the GHZ state on three sites fails with the bytes it could
@@ -76,16 +77,16 @@ fn every_failed_allocation_of_a_fork_is_out_of_memory() {
 
 /// A sample of two sites of the GHZ state, four shots from seed 7, fails
 /// rather than aborts when an allocation before or in its first fork
-/// fails. Its sampler's own allocations, before the fork, fail with
-/// `TooManyValues { shots: 4, sites: 2 }`, and the fork's with the bytes
-/// it could not hold, as [`every_failed_allocation_of_a_fork_is_out_of_memory`]
-/// says.
+/// fails: with the bytes it could not hold, whether the allocation is the
+/// shared sampler's or the fork's.
 ///
-/// The fork, made for the second site's conditional probability, copies
-/// the state as a fork of it does alone, so it makes as many
-/// allocations. The test denies the sample's allocations in turn, until
-/// it has denied that many of the fork's. The projection on the fork
-/// comes next, and its allocations abort, as `sample`'s doc says.
+/// The sampler's allocations all come before the first fork: two sites
+/// grow its prefix tree past no reservation, so it makes as many as with
+/// any probability call that allocates nothing. The fork, made for the
+/// second site's conditional probability, copies the state as a fork of it
+/// does alone, so it makes as many allocations. The test denies that many
+/// in turn. The projection on the fork comes next, and its allocations
+/// abort, as `sample`'s doc says.
 #[test]
 fn a_sample_whose_first_fork_cannot_be_held_fails() {
     let engine = CpuMpsEngine::new(CpuAlgebra);
@@ -93,27 +94,18 @@ fn a_sample_whose_first_fork_cannot_be_held_fails() {
     let sample = || engine.sample(&state, &[0, 1], 4, 7);
     let (unfailed, _) = counting_allocations(sample);
     unfailed.expect("the unfailed sample fits in memory");
+    let (_, sampler_allocations) = counting_allocations(|| {
+        sample_by_conditionals(&[0, 1], 4, 7, |_, _| Ok::<_, SampleOutOfMemory>(0.5))
+    });
     let (_, fork_allocations) = counting_allocations(|| engine.fork(&state));
-    let mut forks_denied = 0;
-    let mut denied = 0;
-    while forks_denied < fork_allocations {
+    assert!(sampler_allocations > 0, "the sampler allocates");
+    for denied in 0..sampler_allocations + fork_allocations {
         let (outcome, denied_bytes) = denying_allocation(denied, sample);
         let context = format!("allocation {denied} denied");
         let bytes = denied_bytes.unwrap_or_else(|| panic!("{context}: it is made"));
         let error = outcome.expect_err(&context);
-        if let Some(named) = bytes_not_held(&error) {
-            assert_eq!(named, bytes, "{context}: the bytes named");
-            forks_denied += 1;
-        } else {
-            assert_eq!(forks_denied, 0, "{context}: after the fork's: {error}");
-            assert_eq!(
-                error,
-                CanonicalMpsError::TooManyValues { shots: 4, sites: 2 },
-                "{context}"
-            );
-        }
+        assert_eq!(bytes_not_held(&error), Some(bytes), "{context}: {error}");
         assert_eq!(error.refusal(), None, "{context}: {error}");
-        denied += 1;
     }
 }
 

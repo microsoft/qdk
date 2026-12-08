@@ -527,23 +527,20 @@ fn assert_fails_in(error: &Failure, operation: Operation, context: &str) {
     assert!(error.refusal().is_none(), "{context}");
 }
 
-/// A sample of more values than memory holds fails, not a refusal and not a
-/// panic: `usize::MAX` shots of two sites overflow the count. The count's
-/// other edges are the shared sampler's, tested in `tensornet`.
+/// A sample that does not fit in memory fails for memory, not a refusal and
+/// not a panic: `usize::MAX` shots of two sites overflow the count, which
+/// names `usize::MAX` bytes. The count's other edges are the shared
+/// sampler's, tested in `tensornet`.
 #[test]
 fn a_sample_too_large_for_memory_fails() {
     let engine = Engine::new(CpuAlgebra);
     let state = engine.prepare(&capacity(2, 2)).expect("prepare");
-    let (sites, shots) = (&[0, 1][..], usize::MAX);
     let error = engine
-        .sample(&state, sites, shots, 0)
-        .expect_err("too many values");
+        .sample(&state, &[0, 1], usize::MAX, 0)
+        .expect_err("a sample too large for memory");
     assert_eq!(
         error,
-        CanonicalMpsError::<CpuAlgebraError>::TooManyValues {
-            shots,
-            sites: sites.len()
-        }
+        CanonicalMpsError::<CpuAlgebraError>::OutOfMemory { bytes: usize::MAX }
     );
     assert!(error.refusal().is_none());
 }
