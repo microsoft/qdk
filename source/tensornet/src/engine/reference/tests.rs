@@ -1019,67 +1019,6 @@ fn a_projection_keeps_the_retained_weight() {
     }
 }
 
-/// 12 sites where gates alone put site 11 One at about 2⁻⁹⁴⁷, the plain
-/// sum below which the reference scales a sum, and site 0 One but for
-/// about 1.6·10⁻¹⁵: `Ry(θ)` on site 11, θ = 2·2⁻⁴⁷³·⁵ plus 8 units in the
-/// last place; `Ry(0.4 + 0.13·k + 0.14)` on each site k from 1 to 10,
-/// which spreads site 11 One over 2¹⁰ basis states of unequal amplitudes;
-/// and `Ry(π − 8·10⁻⁸)` on site 0. Given site 11 One, the plain sum of the
-/// condition is 2⁻⁹⁴⁷ itself, kept plain, and that of site 0 One within
-/// it, drifted by the rounding of its additions, just below. That depends
-/// on the amplitudes' last bits: on the angles' order of addition (0.54 +
-/// 0.13·k does not straddle), and so on the platform's sine and cosine.
-/// [`amplitudes_that_straddle_the_scaled_sums_threshold`] straddles on
-/// every platform.
-fn gates_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
-    let ry = |angle: f64| {
-        let (sin, cos) = (angle / 2.0).sin_cos();
-        [c(cos, 0.0), c(-sin, 0.0), c(sin, 0.0), c(cos, 0.0)]
-    };
-    let theta = f64::from_bits((2.0 * 2f64.powi(-947).sqrt()).to_bits() + 8);
-    let mut state = prepared(12);
-    apply(&mut state, &[11], &ry(theta));
-    for site in 1..=10u32 {
-        let angle = 0.4 + 0.13 * f64::from(site) + 0.14;
-        apply(&mut state, &[site as usize], &ry(angle));
-    }
-    apply(&mut state, &[0], &ry(std::f64::consts::PI - 8e-8));
-    state
-}
-
-/// 9 sites: r = 1.815628381370721·10⁻¹⁴⁴ on each of the 255 odd basis
-/// states below 510, where site 0 is One, and c = 1.5·10⁻¹⁵⁰ on basis
-/// state 510. 255·r² is just above 2⁻⁹⁴⁷, the plain sum below which the
-/// reference scales a sum, but the rounding of the 255 additions leaves
-/// their plain sum 8 units in the last place below it; c² lifts the
-/// whole's plain sum 4 units above. Every square is normal. Site 0 One has
-/// probability 1 but for about 2.7·10⁻¹⁵.
-fn amplitudes_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
-    let mut amplitudes = [c(0.0, 0.0); 512];
-    for k in 0..255 {
-        amplitudes[2 * k + 1] = c(1.815_628_381_370_721e-144, 0.0);
-    }
-    amplitudes[510] = c(1.5e-150, 0.0);
-    ReferenceState::from_amplitudes(&amplitudes)
-}
-
-/// 20 sites, the largest state: x = 5.662756933273686·10⁻¹⁴⁶ on each of
-/// the first 2¹⁸ − 1 odd basis states, where site 0 is One, and
-/// z = 7.820637090558988·10⁻¹⁴⁹ on basis state 2²⁰ − 2, where it is Zero.
-/// x is the largest `f64` whose 2¹⁸ − 1 squares have a plain sum below
-/// 2⁻⁹⁴⁷, the plain sum below which the reference scales a sum, and z²
-/// lifts the whole's plain sum to 2⁻⁹⁴⁷. Every square is normal. Site 0
-/// One has probability 1 but for about 7.3·10⁻¹².
-fn largest_state_that_straddles_the_scaled_sums_threshold() -> ReferenceState {
-    let mut amplitudes = vec![c(0.0, 0.0); 1 << ExactReference::MAX_SITES];
-    for k in 0..(1 << 18) - 1 {
-        amplitudes[2 * k + 1] = c(5.662_756_933_273_686e-146, 0.0);
-    }
-    let last_zero = amplitudes.len() - 2;
-    amplitudes[last_zero] = c(7.820_637_090_558_988e-149, 0.0);
-    ReferenceState::from_amplitudes(&amplitudes)
-}
-
 /// The controlled Hadamard, its first site the control.
 fn controlled_hadamard() -> [Complex64; 16] {
     let (o, l, h) = (c(0.0, 0.0), c(1.0, 0.0), c(FRAC_1_SQRT_2, 0.0));
@@ -1144,6 +1083,108 @@ fn largest_state_with_squares_on_ties_under_a_larger_square() -> ReferenceState 
     ReferenceState::from_amplitudes(&amplitudes)
 }
 
+/// 10 sites, the two levels of round-offs a plain sum of squares makes
+/// below [`f64::MIN_POSITIVE`]: 1 on |0…0⟩, g = 1.5·2⁻⁴⁷⁴ on basis state
+/// 1, and (re, im) on every other odd basis state, where site 0 is One.
+/// re² is 2⁻¹⁰⁰⁰ − 2⁻¹⁰²⁹, and im² rounds, as a subnormal, to
+/// 2⁻¹⁰²⁹ + 2⁻¹⁰⁵³, a tie of re² + im² onto 2⁻¹⁰⁰⁰, where the exact im² is
+/// just above it. 2⁻¹⁰⁰⁰ is in turn half a unit in the last place of
+/// g² = 1.125·2⁻⁹⁴⁷, so each addition of it to the running sum of site 0
+/// One is a tie too. The fixture checks the first level.
+fn squares_on_ties_at_two_levels() -> ReferenceState {
+    let re = 2f64.powi(-500) * (1.0 - 2f64.powi(-30));
+    // 2⁻¹⁰²⁹ + 2⁻¹⁰⁵³, subnormal: `powi` would take 1 / 2¹⁰²⁹ = 0.
+    let im_square = f64::from_bits(1 << 45 | 1 << 21);
+    let lift = 2f64.powi(500);
+    let mut im = im_square.sqrt();
+    while !((im * im).to_bits() == im_square.to_bits()
+        && (im * lift) * (im * lift) > im_square * lift * lift)
+    {
+        im = im.next_up();
+    }
+    assert_eq!(
+        re * re + im * im,
+        2f64.powi(-1000),
+        "re² + im² ties to even"
+    );
+    let mut amplitudes = vec![c(re, im); 1 << 10];
+    for even in amplitudes.iter_mut().step_by(2) {
+        *even = c(0.0, 0.0);
+    }
+    amplitudes[0] = c(1.0, 0.0);
+    amplitudes[1] = c(1.5 * 2f64.powi(-474), 0.0);
+    ReferenceState::from_amplitudes(&amplitudes)
+}
+
+/// 12 sites, by gates alone, where given site 11 One, the condition's sum
+/// of squares is plain and site 0 One's within it scaled: [`rotated`]
+/// turns site 11 with sin² = 1.5·2⁻¹⁰⁰¹, `Ry(0.4 + 0.13·k)` each site k
+/// from 1 to 10, and a Hadamard site 0. The condition's plain sum is about
+/// 1.5·2⁻¹⁰⁰¹, at least 2⁻¹⁰⁰¹, the plain sum below which the reference
+/// scales a sum, and the half of it where site 0 is One about
+/// 0.75·2⁻¹⁰⁰¹, below: margins far wider than any rounding. Every square
+/// is normal. The fixture checks both plain sums.
+fn gates_whose_condition_is_plain_and_outcome_scaled() -> ReferenceState {
+    let mut state = rotated(12, &[(11, 3f64.sqrt() * 2f64.powi(-501))]);
+    for site in 1..=10u32 {
+        apply(
+            &mut state,
+            &[site as usize],
+            &ry(0.4 + 0.13 * f64::from(site)),
+        );
+    }
+    apply(&mut state, &[0], &hadamard());
+    let plain_sum = |bits: usize| {
+        (0..state.re.len())
+            .filter(|i| i & bits == bits)
+            .map(|i| state.amplitude(i).norm_sqr())
+            .sum::<f64>()
+    };
+    let threshold = 2f64.powi(-1001);
+    assert!(plain_sum(1 << 11) >= threshold, "the condition is plain");
+    assert!(plain_sum(1 << 11 | 1) < threshold, "site 0 One is scaled");
+    state
+}
+
+/// The rotation `Ry(angle)`, [[cos, −sin], [sin, cos]] of `angle / 2`.
+fn ry(angle: f64) -> [Complex64; 4] {
+    let (sin, cos) = (angle / 2.0).sin_cos();
+    [c(cos, 0.0), c(-sin, 0.0), c(sin, 0.0), c(cos, 0.0)]
+}
+
+/// 16 sites, by 16 gates, where the plain sum of the squares where site
+/// 0 is One rounds up by nearly half a unit in the last place at each of
+/// its last 2¹⁴ additions, the worst case of a plain sum: it ends more
+/// than 4·10³ units above the exact sum, within the accuracy of a plain
+/// sum of 2¹⁵ squares, yet far from exact. [`rotated`] turns site 0 One with
+/// probability 0.375 and site 15 One with a tiny one, and a Hadamard on
+/// each of sites 1 to 14 spreads each basis state over 2¹⁴. In the sum's
+/// order, the squares where site 15 is Zero come first and bring it to
+/// about 0.375, whose units are 2⁻⁵⁴; then each square where site 15 is
+/// One is 1.01 half-units, and each addition rounds it up to a whole
+/// unit. The fixture checks the drift.
+fn gates_whose_plain_sum_rounds_up_at_every_step() -> ReferenceState {
+    let (sites, spread) = (16, f64::from(1u32 << 14));
+    let one = 0.375f64;
+    let step = 1.01 * 2f64.powi(-55);
+    let mut state = rotated(
+        sites,
+        &[(0, one.sqrt()), (15, (step * spread / one).sqrt())],
+    );
+    for site in 1..=14 {
+        apply(&mut state, &[site], &hadamard());
+    }
+    let ones = (0..state.re.len()).filter(|i| i & 1 == 1);
+    let plain: f64 = ones.clone().map(|i| state.amplitude(i).norm_sqr()).sum();
+    let (hi, lo) = double_double_squared_norm(ones.map(|i| state.amplitude(i)));
+    let drift = units_apart(plain, hi + lo);
+    assert!(
+        plain > hi + lo && drift > 4000,
+        "the plain sum drifts up by {drift} units"
+    );
+    state
+}
+
 /// `state` with every amplitude times `factor`.
 fn times(state: &ReferenceState, factor: f64) -> ReferenceState {
     let amplitudes: Vec<_> = (0..state.re.len())
@@ -1157,34 +1198,168 @@ fn units_apart(a: f64, b: f64) -> u64 {
     a.to_bits().abs_diff(b.to_bits())
 }
 
-/// Scaling a state by a power of two changes none of its probabilities,
-/// and a projection scales the state's ⟨ψ|ψ⟩ alike. So, for outcomes of
-/// probability at least [`f64::MIN_POSITIVE`], the reference's answers on
-/// a state whose sums of squares are small, and scaled, are those on the
-/// same state times 2⁵⁰⁰, whose sums are all plain: on these rows, bit for
-/// bit. (Below `MIN_POSITIVE`, the root a projection divides by may be a
-/// unit in the last place apart.) The rows:
-/// - [`gates_that_straddle_the_scaled_sums_threshold`]: the conditional of
-///   site 0 given site 11 One, and a projection of site 11 on One, of
-///   probability about 2⁻⁹⁴⁷;
-/// - [`amplitudes_that_straddle_the_scaled_sums_threshold`] and
-///   [`largest_state_that_straddles_the_scaled_sums_threshold`]: site 0,
-///   given nothing, and projected on One;
-/// - [`gates_that_leave_squares_on_ties`] and
-///   [`largest_state_with_squares_on_ties_under_a_larger_square`]: site 0,
-///   given nothing, and projected on One, of probability about 2⁻⁹⁷⁰ and
-///   2⁻⁹⁶⁰.
-///
-/// The first three each have one sum just below 2⁻⁹⁴⁷, the plain sum below
-/// which the reference scales a sum, and its whole at or just above it: a
-/// sum scaled by anything but a power of two rounds apart from its whole's.
-/// Scaled by the largest part itself, the 2¹⁸ − 1 row's conditional was 1,
-/// above 1 − 7.3·10⁻¹², so a sample never drew Zero. The last two have a
-/// plain sum that loses its ties: kept plain, it is 255 and 512 units in
-/// the last place off, so they pin the threshold above 2⁻¹⁰⁰¹ and above
-/// 2⁻⁹⁶⁰.
+/// Where every sum of squares is scaled, the reference sums the squares
+/// of the amplitudes divided by a power of two, exactly, so its answers
+/// are, bit for bit, those of the state times a power of two whose sums
+/// are plain: the conditional, a projection's probability, and the
+/// amplitudes it keeps, divided back by that power, except that a kept
+/// amplitude below [`f64::MIN_POSITIVE`] is rounded to the subnormal
+/// grid, within its smallest unit. Each row is a random circuit's state
+/// times a small power of two, so every sum is below 2⁻¹⁰⁰¹, the plain sum
+/// below which the reference scales a sum, compared with that state
+/// lifted back, exactly: 6 sites times 2⁻⁶⁰⁰, and 10 sites times 2⁻¹⁰²⁰,
+/// where all but at most 16 of the 2¹⁰ amplitudes, those below ¼, become
+/// subnormal. Divided by its largest part itself, a scaled square is
+/// rounded again, and the answers drift apart.
 #[test]
-fn scaling_a_state_by_a_power_of_two_changes_no_answer_of_probability_at_least_min_positive() {
+fn answers_from_scaled_sums_are_those_of_the_state_times_a_power_of_two() {
+    struct Row {
+        scene: &'static str,
+        sites: usize,
+        lowered: i32,
+        /// The conditional's site and `given`.
+        site: usize,
+        given: &'static [(usize, bool)],
+        /// The site projected on One.
+        projected: usize,
+    }
+    let rows = [
+        Row {
+            scene: "6 sites times 2⁻⁶⁰⁰",
+            sites: 6,
+            lowered: -600,
+            site: 3,
+            given: &[(0, true), (5, false)],
+            projected: 2,
+        },
+        Row {
+            scene: "10 sites times 2⁻¹⁰²⁰",
+            sites: 10,
+            lowered: -1020,
+            site: 7,
+            given: &[(1, false), (4, true)],
+            projected: 9,
+        },
+    ];
+    let mut stream = Stream(SplitMix64::new(0x005C_A1ED));
+    for Row {
+        scene,
+        sites,
+        lowered,
+        site,
+        given,
+        projected,
+    } in rows
+    {
+        let circuit = random_circuit(&mut stream, sites, 4 * sites, 2 * sites);
+        let small = times(&reference_of(sites, &circuit), 2f64.powi(lowered));
+        assert!(
+            small.norm() < 2f64.powi(-1001),
+            "{scene}: every sum is scaled"
+        );
+        let lift = 2f64.powi(-lowered);
+        let lifted = times(&small, lift);
+        let conditional = |state: &ReferenceState| {
+            ENGINE
+                .conditional_probability_of_one(state, site, given)
+                .unwrap_or_else(|e| panic!("{scene}: the conditional refused, {e:?}"))
+        };
+        let (answer, lifted_answer) = (conditional(&small), conditional(&lifted));
+        assert_eq!(
+            answer.to_bits(),
+            lifted_answer.to_bits(),
+            "{scene}: the conditional, {answer:e} against {lifted_answer:e}, {} units apart",
+            units_apart(answer, lifted_answer)
+        );
+        let (mut kept, mut lifted_kept) = (small, lifted);
+        let project = |state: &mut ReferenceState| {
+            ENGINE
+                .project(state, projected, true)
+                .unwrap_or_else(|e| panic!("{scene}: the projection refused, {e:?}"))
+        };
+        let (p, lifted_p) = (project(&mut kept), project(&mut lifted_kept));
+        assert_eq!(
+            p.to_bits(),
+            lifted_p.to_bits(),
+            "{scene}: the projection's probability, {p:e} against {lifted_p:e}, {} units apart",
+            units_apart(p, lifted_p)
+        );
+        let lowered_back = 2f64.powi(lowered);
+        for i in 0..kept.re.len() {
+            let (amplitude, lifted_amplitude) = (kept.amplitude(i), lifted_kept.amplitude(i));
+            for (part, lifted_part) in [
+                (amplitude.re, lifted_amplitude.re),
+                (amplitude.im, lifted_amplitude.im),
+            ] {
+                let lowered_part = lifted_part * lowered_back;
+                let same = if part.abs() >= f64::MIN_POSITIVE {
+                    part.to_bits() == lowered_part.to_bits()
+                } else {
+                    (part - lowered_part).abs() <= SMALLEST_POSITIVE
+                };
+                assert!(
+                    same,
+                    "{scene}: kept amplitude {i}, {amplitude} against {lifted_amplitude} lowered"
+                );
+            }
+        }
+    }
+}
+
+/// Σ |a|² over `amplitudes`, as an unevaluated sum `hi + lo` of about
+/// twice an `f64`'s precision: each square split exactly into its rounded
+/// value and its error by a fused multiply-add, and each addition's error
+/// kept by Knuth's two-sum. Exact to a relative 2⁻¹⁰⁰ or so for the sums
+/// the tests take, whose squares are all normal.
+fn double_double_squared_norm(amplitudes: impl Iterator<Item = Complex64>) -> (f64, f64) {
+    let (mut hi, mut lo) = (0.0f64, 0.0f64);
+    for a in amplitudes {
+        for x in [a.re, a.im] {
+            let square = x * x;
+            let error = x.mul_add(x, -square);
+            let sum = hi + square;
+            let back = sum - hi;
+            lo += (hi - (sum - back)) + (square - back) + error;
+            hi = sum;
+        }
+    }
+    (hi, lo)
+}
+
+/// `part / whole` of two [`double_double_squared_norm`]s: their exact
+/// ratio to about three roundings.
+fn double_double_ratio(part: (f64, f64), whole: (f64, f64)) -> f64 {
+    (part.0 + part.1) / (whole.0 + whole.1)
+}
+
+/// Each sum of squares the reference takes, plain or scaled, has the
+/// accuracy of a plain sum: for n amplitudes, n − 1 additions, each
+/// rounded by at most u = 2⁻⁵³ relative, after squares rounded by u and
+/// re² + im² by u more, so within (n + 1)·u (Higham, "Accuracy and
+/// Stability of Numerical Algorithms", §4.2, to first order), plus one
+/// rounding where squares fall below [`f64::MIN_POSITIVE`]: (n + 2)·u. A
+/// ratio of a part, at most n/2 amplitudes, over its whole is then within
+/// (n/2 + 2)·u + (n + 2)·u + u, below (2n + 8)·u, and so is the weight a
+/// projection keeps, whose root adds a rounding and each kept amplitude
+/// two. The reference values are ratios of [`double_double_squared_norm`]s
+/// on the state times 2⁵⁰⁰, whose squares are all normal, within 3u. So
+/// each answer is within (2n + 8)·u of the exact one, relative. The rows,
+/// each of probability at least `MIN_POSITIVE`:
+/// - `[2⁻⁵⁰¹, 2⁻⁵⁰¹]`: site 0 One, given nothing, is scaled under its
+///   plain whole of 2⁻¹⁰⁰¹, in the conditional and the projection;
+/// - [`gates_whose_condition_is_plain_and_outcome_scaled`]: site 0 One
+///   given site 11 One, scaled under a plain condition, and a projection
+///   of site 11, about 1.5·2⁻¹⁰⁰¹;
+/// - [`gates_that_leave_squares_on_ties`],
+///   [`largest_state_with_squares_on_ties_under_a_larger_square`] and
+///   [`squares_on_ties_at_two_levels`]: site 0, given nothing and
+///   projected on One, whose plain sums round squares below
+///   `MIN_POSITIVE` onto ties;
+/// - [`gates_whose_plain_sum_rounds_up_at_every_step`]: site 0, given
+///   nothing and projected on One, whose plain sum ends thousands of units
+///   from the exact one, as the bound allows.
+#[test]
+fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
     struct Row {
         scene: &'static str,
         state: ReferenceState,
@@ -1194,28 +1369,21 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer_of_probability_at_least_m
         /// The site projected on One.
         projected: usize,
     }
-    let lift = 2f64.powi(500);
+    let half = 2f64.powi(-501);
     let rows = [
         Row {
-            scene: "gates",
-            state: gates_that_straddle_the_scaled_sums_threshold(),
+            scene: "[2⁻⁵⁰¹, 2⁻⁵⁰¹]",
+            state: ReferenceState::from_amplitudes(&[c(half, 0.0), c(half, 0.0)]),
+            site: 0,
+            given: &[],
+            projected: 0,
+        },
+        Row {
+            scene: "gates with a plain condition and a scaled outcome",
+            state: gates_whose_condition_is_plain_and_outcome_scaled(),
             site: 0,
             given: &[(11, true)],
             projected: 11,
-        },
-        Row {
-            scene: "255 amplitudes on One",
-            state: amplitudes_that_straddle_the_scaled_sums_threshold(),
-            site: 0,
-            given: &[],
-            projected: 0,
-        },
-        Row {
-            scene: "2¹⁸ − 1 amplitudes on One",
-            state: largest_state_that_straddles_the_scaled_sums_threshold(),
-            site: 0,
-            given: &[],
-            projected: 0,
         },
         Row {
             scene: "2⁸ squares on ties, by gates",
@@ -1231,7 +1399,22 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer_of_probability_at_least_m
             given: &[],
             projected: 0,
         },
+        Row {
+            scene: "squares on ties at two levels",
+            state: squares_on_ties_at_two_levels(),
+            site: 0,
+            given: &[],
+            projected: 0,
+        },
+        Row {
+            scene: "a plain sum that rounds up at every step, by gates",
+            state: gates_whose_plain_sum_rounds_up_at_every_step(),
+            site: 0,
+            given: &[],
+            projected: 0,
+        },
     ];
+    let lift = 2f64.powi(500);
     for Row {
         scene,
         state,
@@ -1240,40 +1423,43 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer_of_probability_at_least_m
         projected,
     } in rows
     {
-        let lifted = times(&state, lift);
-        let conditional = |state: &ReferenceState| {
-            ENGINE
-                .conditional_probability_of_one(state, site, given)
-                .unwrap_or_else(|e| panic!("{scene}: the conditional refused, {e:?}"))
+        let n = f64::from(u32::try_from(state.re.len()).expect("at most 2²⁰ amplitudes"));
+        let tolerance = (2.0 * n + 8.0) * f64::EPSILON / 2.0;
+        let lifted_sum = |state: &ReferenceState, bits: usize, values: usize| {
+            double_double_squared_norm(
+                (0..state.re.len())
+                    .filter(|i| i & bits == values)
+                    .map(|i| state.amplitude(i) * lift),
+            )
         };
-        let (answer, lifted_answer) = (conditional(&state), conditional(&lifted));
-        assert_eq!(
-            answer.to_bits(),
-            lifted_answer.to_bits(),
-            "{scene}: the conditional, {answer:e} against {lifted_answer:e}, {} units apart",
-            units_apart(answer, lifted_answer)
-        );
-        let (mut kept, mut lifted_kept) = (state, lifted);
-        let project = |state: &mut ReferenceState| {
-            ENGINE
-                .project(state, projected, true)
-                .unwrap_or_else(|e| panic!("{scene}: the projection refused, {e:?}"))
+        let within = |what: &str, answer: f64, exact: f64| {
+            assert!(
+                (answer - exact).abs() <= tolerance * exact,
+                "{scene}: {what}, {answer:e} against {exact:e}, {} units apart",
+                units_apart(answer, exact)
+            );
         };
-        let (p, lifted_p) = (project(&mut kept), project(&mut lifted_kept));
-        assert_eq!(
-            p.to_bits(),
-            lifted_p.to_bits(),
-            "{scene}: the projection's probability, {p:e} against {lifted_p:e}, {} units apart",
-            units_apart(p, lifted_p)
+        let (bits, values) = given.iter().fold((0, 0), |(bits, values), &(s, one)| {
+            (bits | 1 << s, values | usize::from(one) << s)
+        });
+        let exact_conditional = double_double_ratio(
+            lifted_sum(&state, bits | 1 << site, values | 1 << site),
+            lifted_sum(&state, bits, values),
         );
-        let weight = ENGINE.retained_weight(&kept).expect("a read") * lift * lift;
-        let lifted_weight = ENGINE.retained_weight(&lifted_kept).expect("a read");
-        assert_eq!(
-            weight.to_bits(),
-            lifted_weight.to_bits(),
-            "{scene}: ⟨ψ|ψ⟩ after the projection, {weight:e} against {lifted_weight:e}, {} units apart",
-            units_apart(weight, lifted_weight)
-        );
+        let answer = ENGINE
+            .conditional_probability_of_one(&state, site, given)
+            .unwrap_or_else(|e| panic!("{scene}: the conditional refused, {e:?}"));
+        within("the conditional", answer, exact_conditional);
+        let whole = lifted_sum(&state, 0, 0);
+        let exact_p =
+            double_double_ratio(lifted_sum(&state, 1 << projected, 1 << projected), whole);
+        let mut kept = state;
+        let p = ENGINE
+            .project(&mut kept, projected, true)
+            .unwrap_or_else(|e| panic!("{scene}: the projection refused, {e:?}"));
+        within("the projection's probability", p, exact_p);
+        let weight_kept = double_double_ratio(lifted_sum(&kept, 0, 0), whole);
+        within("the weight the projection keeps", weight_kept, 1.0);
     }
 }
 

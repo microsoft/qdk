@@ -171,9 +171,9 @@ more than about a unit in its last place is taken again over the
 amplitudes divided by the power of two at most their largest part
 (`src/engine/reference/scaled_squared_norm.rs`). That is safe scaling by a
 power of two, as Reference-LAPACK 3.10's DNRM2 and DLASSQ scale, there with
-Blue's accumulators. Dividing by a power of two is exact, so the sum rounds
-as it would on the state times a power of two that needs no scale, up to
-about a unit in the last place. So a projection on an outcome of any
+Blue's accumulators. Dividing by a power of two is exact, so the sum keeps
+the accuracy of a plain sum of its squares, about n units in the last place
+for n squares. So a projection on an outcome of any
 probability that does not round to 0 keeps the norm up to rounding, and, on
 a state of finite norm, a conditional probability holds to rounding given a
 condition of any probability above zero. Its expectation adds its

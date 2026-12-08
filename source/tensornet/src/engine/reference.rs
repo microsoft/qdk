@@ -47,8 +47,8 @@
 //!   enough for such squares to move it by more than about a unit in its
 //!   last place, it divides the amplitudes by the power of two at most
 //!   their largest part before squaring them (`scaled_squared_norm.rs`),
-//!   which rounds the sum as on the state times a power of two that needs
-//!   no scale, up to about a unit in the last place. So a projection keeps
+//!   so each sum keeps the accuracy of a plain sum of its squares, about
+//!   n units in the last place for n squares. So a projection keeps
 //!   ⟨ψ|ψ⟩ up to the rounding of its sums, and the kept amplitudes their
 //!   relative weights. A probability it returns has the absolute accuracy
 //!   of an `f64`: below `MIN_POSITIVE` it keeps fewer bits, and a
@@ -512,9 +512,9 @@ impl MpsEngine for ExactReference {
     /// Computes `p` as the kept amplitudes' weight over the whole state's,
     /// and divides the kept amplitudes by its root, so ⟨ψ|ψ⟩ is kept,
     /// whatever it is, up to the rounding of the two weights. Both are
-    /// scaled by powers of two when small, which rounds them as on the
-    /// state times a power of two that needs no scale, up to about a unit
-    /// in the last place, so this holds however small `p` is; a `p` that
+    /// scaled by powers of two when small, so each keeps the accuracy of
+    /// a plain sum of its squares, about n units in the last place for n
+    /// squares, and this holds however small `p` is; a `p` that
     /// rounds to 0 is refused as zero. The `p` it returns is at most 1:
     /// where rounding puts the ratio above 1, it is 1, while the amplitudes
     /// are divided by the root of the ratio before that clamp.
