@@ -185,9 +185,10 @@ pub trait SiteAlgebra {
     ) -> Result<GateSplitOutcome<Self::Tensor>, Self::Error>;
 
     /// Moves the orthogonality centre across the bond of a pair of
-    /// neighbouring sites, exactly. The engine calls it to bring the centre
-    /// to a gate or a read without truncating, applying a pending one-site
-    /// gate on the way. It also calls it to compress an MPO's span exactly.
+    /// neighbouring sites, without truncation. The engine calls it to bring
+    /// the centre to a gate or a read, applying a pending one-site gate on
+    /// the way. It also calls it to compress an MPO's span, before the
+    /// splits that truncate.
     ///
     /// It makes one QR decomposition of the site the centre leaves, its
     /// one-site `call.gate` applied first. That site keeps an isometry. The

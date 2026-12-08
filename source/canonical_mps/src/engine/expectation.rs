@@ -57,6 +57,12 @@
 //! divides out on the centre's site.
 //! Elsewhere it shifts the value by at most that order.
 //!
+//! The squared norm and the contractions are plain sums, unscaled, as a
+//! dot product's are in BLAS (`zdotc`). The engine's splits and
+//! projections keep the state's norm near 1, far from both ends of the
+//! `f64` range. A state whose squared norm overflows or falls to zero
+//! would read NaN.
+//!
 //! # All the terms in one walk
 //!
 //! [`expectation_of`](CanonicalMpsEngine::expectation_of) runs these

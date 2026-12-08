@@ -3,7 +3,7 @@
 
 //! The engine's errors, [`CanonicalMpsError`]: its refusals, then its
 //! failures, on the fake [`FailingFakeAlgebra`] (the CPU algebra fails only
-//! in its SVD).
+//! in its SVD and in `duplicate`).
 
 mod failing_fake_algebra;
 mod nan_reading_fake_algebra;
