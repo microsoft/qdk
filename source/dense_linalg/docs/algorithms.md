@@ -331,7 +331,9 @@ make their reflectors by one rule, which takes the phase of a
 subnormal entry without losing its modulus, and scales a column by a
 power of two when squares in its squared norm may have underflowed or
 overflowed. Like LAPACK's `zlarfg`, the rule reflects a column whenever an
-entry below its first is nonzero, even one whose square underflows. So the
+entry below its first is nonzero, even one whose square underflows. A
+scaling down, which the QRs never need since they scale their input first,
+rounds such entries to zero. So the
 thin QR keeps each column to rounding of its own norm,
 not only of the largest entry, down to the limit
 [`Qr::of`](../src/qr.rs) states. As the trim needs, the

@@ -69,8 +69,10 @@
 //! reflector, in turn, scales its column when the column's squared norm is
 //! out of range. It reflects a column with a nonzero entry below its
 //! first, even when that entry's square underflows
-//! ([`turn_into_reflector`]). So the thin QR keeps each column to rounding
-//! of its own norm, down to the limit [`Qr::of`](crate::Qr::of) states.
+//! ([`turn_into_reflector`]). A scaling down, which the QRs never need
+//! since they scale their input first, rounds such entries to zero. So
+//! the thin QR keeps each column to rounding of its own norm, down to the
+//! limit [`Qr::of`](crate::Qr::of) states.
 //! Its `τ` is computed from its stored vector, so `Q` stays orthonormal
 //! there too.
 //!
@@ -375,8 +377,8 @@ impl ColumnNorms {
 /// and entries of `x[1..]` about `2¹⁰⁷⁵` times smaller than the largest,
 /// or less, become zero. An `x[1..]` far below rounding of `‖x‖`, even one
 /// whose squares underflow to 0, is reflected: `H·(β·e₀)` gives back each
-/// of its entries to that entry's rounding, as long as `v[1..]` is
-/// normal.
+/// of its entries to that entry's rounding, or a few units of the smallest
+/// subnormal, as long as no nonzero entry of `v[1..]` underflows to 0.
 /// Let `θ` be the phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
 /// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in
 /// `v[0] = x[0] − β`, rather than subtract them, which would cancel.
