@@ -61,3 +61,28 @@ fn loop_with_local_qubit_array_and_early_return_compiles() {
     "#;
     let _ = compile_source_to_qir(source, Profile::Adaptive.into());
 }
+
+#[test]
+fn zero_iteration_loop_ending_in_return_compiles() {
+    for (case, iterable) in [("array", "xs"), ("range", "1..0")] {
+        let source = format!(
+            r#"
+            operation After(q : Qubit) : Unit {{ body intrinsic; }}
+            operation Run(qs : Qubit[], xs : Int[]) : Unit {{
+                for i in {iterable} {{
+                    X(qs[i]);
+                    return ();
+                }}
+                After(qs[1]);
+            }}
+            @EntryPoint(Adaptive) operation Main() : Result[] {{
+                use qs = Qubit[2];
+                Run(qs, []);
+                MResetEachZ(qs)
+            }}
+            "#
+        );
+        let qir = compile_source_to_qir(&source, Profile::Adaptive.into());
+        assert!(qir.contains("call void @After("), "{case}: {qir}");
+    }
+}
