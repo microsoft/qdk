@@ -4,7 +4,7 @@
 //! The tests of the checks every SVD answer passes (`svd::checks`): an
 //! answer that is not finite, does not give back the matrix or has singular
 //! vectors that are not orthonormal fails the SVD, at any scale, and one
-//! within the bounds, rounding's, is taken. The answers are a real SVD's,
+//! within rounding's bounds is taken. The answers are a real SVD's,
 //! spoiled.
 
 use crate::test_utils::{matrix, times_power_of_two};
@@ -170,9 +170,9 @@ fn large() -> Matrix {
     Matrix::new(5, 3, elements)
 }
 
-/// An SVD with a NaN in one factor, in an entry's real or imaginary
-/// part, as faer 0.24's own SVD returned on some finite matrices: the
-/// SVD fails rather than answer it.
+/// An SVD with a NaN in one factor fails, as faer 0.24's SVD returned on
+/// some finite matrices. Rows: a NaN in U, the values or V†, in an entry's
+/// real or imaginary part.
 #[test]
 fn refuses_an_svd_that_is_not_finite() {
     let a = matrix(5, 3, 7);
@@ -187,14 +187,11 @@ fn refuses_an_svd_that_is_not_finite() {
     }
 }
 
-/// An SVD whose factors are finite but whose product is not the
-/// matrix, as faer 0.24's divide and conquer returned without reporting
-/// it: the SVD fails, its error saying that the factors failed the
-/// checks. An error just under the bound, rounding's of a large matrix,
-/// is taken. The same at 2^-700 (entries near 1e-208) and 2^700 (near
-/// 5e213), where `‖A‖²` underflows to 0 or overflows, of a complex
-/// matrix, of its real part, and of its real part times `i`: the check
-/// is relative to the largest entry, whichever part holds it.
+/// Finite factors whose product is not the matrix fail the SVD, as faer
+/// 0.24's divide and conquer returned without reporting it; an error just
+/// under the bound is taken. Rows: a complex matrix, its real part, and
+/// its real part times `i`, each at scale 1, 2⁻⁷⁰⁰ and 2⁷⁰⁰, where `‖A‖²`
+/// underflows or overflows.
 #[test]
 fn refuses_factors_that_do_not_give_back_the_matrix() {
     type Part = fn(Complex64) -> Complex64;
@@ -227,11 +224,10 @@ fn refuses_factors_that_do_not_give_back_the_matrix() {
     }
 }
 
-/// An SVD whose factors give back the matrix but whose U or V† is not
-/// orthonormal. A caller keeping them as a basis relies on it. The
-/// deviation of `U†U − I` (or `V†V − I`) is real on the diagonal, or
-/// imaginary or real off it. The SVD fails rather than take it. A
-/// deviation just under the bound, rounding's, is taken.
+/// Factors that give back the matrix but whose U or V† is not
+/// orthonormal fail the SVD, since a caller keeping them as a basis relies
+/// on it; a deviation just under the bound is taken. Rows: `U†U − I` (or
+/// `V†V − I`) real on the diagonal, or imaginary or real off it.
 #[test]
 fn refuses_singular_vectors_that_are_not_orthonormal() {
     type Deviation = fn(MatrixRef<'_>, bool, f64) -> Svd;
@@ -267,8 +263,7 @@ fn refuses_singular_vectors_that_are_not_orthonormal() {
 }
 
 /// An SVD that reports a failure, as the rotations do when they still
-/// turn after their last sweep: the SVD fails, its error saying that it
-/// did not converge.
+/// turn after their last sweep, fails as not converged.
 #[test]
 fn fails_when_the_svd_reports_a_failure() {
     let a = matrix(5, 3, 7);
@@ -276,11 +271,9 @@ fn fails_when_the_svd_reports_a_failure() {
     assert_eq!(error, SvdError::DidNotConverge { rows: 5, cols: 3 });
 }
 
-/// The zero matrix, whose bound is 0, is given back only by a product
-/// that is exactly zero, as LAPACK's SVD tests (`zbdt01`) require. A
-/// singular value of 2⁻⁵³⁸ or 2⁻¹⁰⁷⁴, the smallest subnormal, gives a
-/// nonzero product whose squares underflow to 0: the SVD fails rather
-/// than take it. The value 0 is taken.
+/// The zero matrix is given back only by an exactly zero product, as in
+/// LAPACK's `zbdt01`. Rows: the value 0 (taken); 2⁻⁵³⁸ and the smallest
+/// subnormal, whose product's squares underflow to 0 (refused).
 #[test]
 fn takes_only_an_exactly_zero_product_for_the_zero_matrix() {
     let zero = Matrix::new(3, 3, vec![Complex64::new(0.0, 0.0); 9]);
@@ -310,13 +303,10 @@ fn takes_only_an_exactly_zero_product_for_the_zero_matrix() {
     }
 }
 
-/// A largest singular value stored as `f64::MAX`, as the SVD's rounding
-/// may store a value at the top of the `f64` range, is taken when the
-/// factors give back the matrix; stored as infinity, it is refused. Two
-/// matrices: `[f64::MAX]`, whose value is exact, and the column of four
-/// `2¹⁰²³`, whose value, `2¹⁰²⁴`, is one part in `2⁵³` above
-/// `f64::MAX`. The factors are exact: `u = [1]` or `[½, ½, ½, ½]`, and
-/// `v† = [1]`.
+/// A largest value stored as `f64::MAX` is taken when the factors give
+/// back the matrix; stored as infinity, it is refused. Rows: `[f64::MAX]`,
+/// whose value is exact, and four `2¹⁰²³`, whose value, `2¹⁰²⁴`, is just
+/// above `f64::MAX`; the factors are exact.
 #[test]
 fn takes_a_value_stored_as_the_largest_f64_and_refuses_infinity() {
     let top = 2_f64.powi(1023);

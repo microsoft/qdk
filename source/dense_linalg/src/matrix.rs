@@ -63,19 +63,10 @@ impl Matrix {
         Self::new(rows, cols, elements)
     }
 
-    /// The product `a·b`. With `n = a.cols()` terms per entry, each entry
-    /// is within `2n·ε·(Σₖ |a_ik|·|b_kj| + f64::MIN_POSITIVE)` of the exact
-    /// one, while that sum plus the bound is below `f64::MAX`.
-    ///
-    /// The bound is relative to the terms' moduli, not to the entry: where
-    /// the terms cancel, the entry may be rounding alone. The
-    /// `f64::MIN_POSITIVE` covers terms rounded below the normal range.
-    /// Near `f64::MAX`, a term `a_ik·b_kj`, or a sum of some, can overflow,
-    /// and the entry may then be infinite or NaN, even where the terms
-    /// cancel. For instance, a term can overflow once both its factors are
-    /// above the limit that [`squared_norm`](crate::squared_norm) states
-    /// for a square. `docs/algorithms.md`'s Terms define `ε` and the
-    /// normal range.
+    /// The product `a·b`, each entry up to rounding error that grows
+    /// modestly with `a.cols()`, relative to the moduli of its terms
+    /// `Σₖ |a_ik|·|b_kj|`, not to the entry: where the terms cancel, the
+    /// entry may be rounding alone. Near `f64::MAX`, a term can overflow.
     ///
     /// # Panics
     ///
@@ -243,8 +234,8 @@ impl<'a> MatrixRef<'a> {
 ///
 /// # Panics
 ///
-/// When it overflows `usize`. Unchecked, in a build without overflow
-/// checks, it would wrap to a count that a shorter `elements` could match.
+/// When it overflows `usize`, so that a wrapped count cannot match a
+/// shorter `elements`.
 fn element_count(rows: usize, cols: usize) -> usize {
     let Some(count) = rows.checked_mul(cols) else {
         panic!("a {rows} × {cols} matrix has more elements than `usize` counts");

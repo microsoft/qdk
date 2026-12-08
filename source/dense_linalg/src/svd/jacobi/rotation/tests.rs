@@ -25,16 +25,11 @@ fn pair_with_product(re: f64, im: f64) -> ColumnPair {
 /// real and positive, and the rotation is unitary, whatever the coupling
 /// it was found from. Both read `φ`: `z·φ` must be `|z|`, and, applied to
 /// the one-entry columns `w_p = 0`, `w_q = 1`, the rotation leaves
-/// `|−s·φ|² + |c·φ|² = |φ|²`, which must be 1. Each is checked to within
-/// `4ε`, `z` divided by its largest part, so that a subnormal `z` is
-/// checked to rounding too. One row per inner product `z`:
+/// `|φ|²`, which must be 1, each to rounding. Rows, by the coupling `|z|`:
 ///
-/// - `1 + i`, a normal coupling;
-/// - `t + it` and `3t + it`, `t` the smallest subnormal: the coupling,
-///   rounded to a subnormal, is `t` or `3t`, and dividing the product by
-///   it would give a phase of modulus `√2` or `√10 / 3`;
-/// - `m + im`, `m = 0.8·f64::MAX`: the coupling overflows to infinity, and
-///   dividing the product by it would give a phase of 0.
+/// - normal: `1 + i`;
+/// - subnormal: `t + it` and `3t + it`, `t` the smallest subnormal;
+/// - overflowing to infinity: `m + im`, `m = 0.8·f64::MAX`.
 #[test]
 fn a_rotation_makes_the_product_real_and_is_unitary_at_any_coupling() {
     let t = f64::from_bits(1);
