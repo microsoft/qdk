@@ -94,6 +94,7 @@ fn transform_body_to_ssa(
                 &mut var_map,
                 &FxHashSet::default(),
                 None,
+                next_var_id,
             );
             block_var_map.insert(block_id, var_map);
             continue;
@@ -191,7 +192,13 @@ fn transform_body_to_ssa(
 
         // Now that the block has finished processing, apply any updates to the block and
         // merge those updates into the stored variable map to propagate to successors.
-        map_variable_use_in_block(block, &mut var_map, &FxHashSet::default(), None);
+        map_variable_use_in_block(
+            block,
+            &mut var_map,
+            &FxHashSet::default(),
+            None,
+            next_var_id,
+        );
 
         block_var_map.insert(block_id, var_map);
     }
