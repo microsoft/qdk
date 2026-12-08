@@ -8,8 +8,9 @@
 //! remainder (the decomposition's other factor), by `dense_linalg`'s thin
 //! QR to the right and its thin LQ to the left. The isometry stays on that
 //! site; the remainder is multiplied into the other site, which becomes the
-//! centre. The pair's product is unchanged up to rounding; nothing is
-//! truncated.
+//! centre. Nothing is truncated: up to rounding, the pair's product, the
+//! leaving site gated, is unchanged, under the conditions
+//! `CpuAlgebra::qr_move` states.
 //!
 //! For a left site `A` of extents `[l, 2, m]`, a right site `B` of extents
 //! `[m, 2, r]`, and `k` the new bond:
