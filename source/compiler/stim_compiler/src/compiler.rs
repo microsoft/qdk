@@ -1,8 +1,11 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+mod decomposition;
 #[cfg(test)]
 mod tests;
+
+use decomposition::{Gate, count_gate_uses};
 
 use miette::Diagnostic;
 use qdk_simulators::noise_config::{
@@ -198,7 +201,7 @@ struct SymbolTable {
     /// Whether we are inside a SELECT loop that can restart. Records measured there are declared
     /// `mutable` at the top of `Main`, since the loop may reassign them.
     hoist_records: bool,
-    declared_intrinsics: FxHashMap<String, ast::Item>,
+    declarations: BTreeMap<String, ast::Item>,
 }
 
 impl SymbolTable {
@@ -211,7 +214,7 @@ impl SymbolTable {
             peek_loss_record_ids: FxHashSet::default(),
             hoisted_record_ids: Vec::new(),
             hoist_records: false,
-            declared_intrinsics: FxHashMap::default(),
+            declarations: BTreeMap::new(),
         }
     }
 
@@ -530,7 +533,12 @@ fn section_kind(item: &semantic::Item) -> SectionKind {
     }
 }
 
+fn repeat_sections(body: &[semantic::Item]) -> impl Iterator<Item = &[semantic::Item]> {
+    body.chunk_by(|a, b| section_kind(a) == section_kind(b))
+}
+
 struct Compiler<'noise> {
+    decomposition_uses: FxHashMap<Gate, u32>,
     errors: Vec<Error>,
     symbols: SymbolTable,
     noise_accumulator: NoiseAccumulator<'noise>,
@@ -543,6 +551,7 @@ struct Compiler<'noise> {
 impl<'noise> Compiler<'noise> {
     fn new(noise: &'noise mut NoiseConfig<f64, f64>) -> Self {
         Self {
+            decomposition_uses: FxHashMap::default(),
             errors: Vec::new(),
             symbols: SymbolTable::new(),
             noise_accumulator: NoiseAccumulator::new(noise),
@@ -561,6 +570,7 @@ impl<'noise> Compiler<'noise> {
     }
 
     fn compile_circuit(&mut self, circuit: &semantic::Circuit) -> ast::Package {
+        count_gate_uses(&circuit.items, 1, &mut self.decomposition_uses);
         // Compiled first, because it determines the qubits and records to declare.
         let body = self.compile_block_body(&circuit.items);
 
@@ -574,7 +584,7 @@ impl<'noise> Compiler<'noise> {
         ));
 
         let mut items = vec![build_main(stmts, circuit.span)];
-        items.extend(self.sorted_intrinsic_declarations());
+        items.extend(std::mem::take(&mut self.symbols.declarations).into_values());
 
         ast::Package {
             nodes: Box::new([build_top_level_ns_with_items(circuit.span, "Stim", items)]),
@@ -610,15 +620,6 @@ impl<'noise> Compiler<'noise> {
             stmts.push(build_record_mutable_decl_stmt(result_id, GENERATED_SPAN));
         }
         stmts
-    }
-
-    fn sorted_intrinsic_declarations(&mut self) -> Vec<ast::Item> {
-        let mut declarations: Vec<_> = self.symbols.declared_intrinsics.drain().collect();
-        declarations.sort_by(|(a, _), (b, _)| a.cmp(b));
-        declarations
-            .into_iter()
-            .map(|(_, declaration)| declaration)
-            .collect()
     }
 
     /// Compiles the items, then ends any pending correlated error chain, since chains can't leave
@@ -718,7 +719,7 @@ impl<'noise> Compiler<'noise> {
         let error_count_before_repeat = self.errors.len();
         let mut stmts = Vec::new();
         let mut parts = Vec::new();
-        let sections = body.chunk_by(|a, b| section_kind(a) == section_kind(b));
+        let sections = repeat_sections(body);
         if let Some(end) = chunk_end {
             let sections = sections
                 .filter_map(|items| self.compile_repeat_section(items, count))
@@ -934,10 +935,10 @@ impl<'noise> Compiler<'noise> {
                 self.compile_single_qubit_gate(*q, *gate, source_spans)
             }
             semantic::InstructionKind::TwoQubitGate { q0, q1, gate } => {
-                self.compile_two_qubit_gate(*q0, *q1, *gate, source_spans)
+                self.compile_two_qubit_gate([*q0, *q1], *gate, source_spans)
             }
             semantic::InstructionKind::ThreeQubitGate { q0, q1, q2, gate } => {
-                self.compile_three_qubit_gate(*q0, *q1, *q2, *gate, source_spans)
+                self.compile_three_qubit_gate([*q0, *q1, *q2], *gate, source_spans)
             }
             semantic::InstructionKind::PauliProductGate { product, gate } => {
                 self.compile_pauli_product_gate(product, *gate, source_spans)
@@ -1073,21 +1074,27 @@ impl<'noise> Compiler<'noise> {
             G::H_XY => &[Op::X, Op::S],              // H 0; S 0; S 0; H 0; S 0
             G::H_YZ => &[Op::SX, Op::Z],             // H 0; S 0; H 0; S 0; S 0
         };
-        self.decomposition_stmts(decomposition, qubit, source_spans)
+        self.compile_gate_recipe(
+            Gate::Single(gate),
+            [qubit],
+            decomposition.iter().map(|&op| (op, &[0][..])),
+            source_spans,
+        )
     }
 
     fn compile_two_qubit_gate(
         &mut self,
-        q0: Qubit,
-        q1: Qubit,
+        qubits: [Qubit; 2],
         gate: semantic::TwoQubitGateKind,
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
         use QSharpOp as Op;
         use semantic::TwoQubitGateKind as G;
 
+        // Operand positions in STIM order, independent of the actual wires at the call site.
+        let [q0, q1] = [0, 1];
         // Decompositions are Stim's (into H, S, CX, M, R), with `S S S` written as `SAdj`.
-        let decomposition: &[(Op, &[Qubit])] = match gate {
+        let decomposition: &[(Op, &[usize])] = match gate {
             G::II => &[],
             G::CX => &[(Op::CNOT, &[q0, q1])],
             G::CY => &[(Op::CY, &[q0, q1])],
@@ -1202,17 +1209,25 @@ impl<'noise> Compiler<'noise> {
             ],
             G::YCZ => &[(Op::SAdj, &[q0]), (Op::CNOT, &[q1, q0]), (Op::S, &[q0])],
             G::CH => {
-                return vec![self.controlled_op_call_stmt(Op::H, &[q0], q1, source_spans)];
+                return vec![self.controlled_op_call_stmt(
+                    Op::H,
+                    &qubits[..1],
+                    qubits[1],
+                    source_spans,
+                )];
             }
         };
-        self.multi_qubit_decomposition_stmts(decomposition, source_spans)
+        self.compile_gate_recipe(
+            Gate::Two(gate),
+            qubits,
+            decomposition.iter().copied(),
+            source_spans,
+        )
     }
 
     fn compile_three_qubit_gate(
         &mut self,
-        q0: Qubit,
-        q1: Qubit,
-        q2: Qubit,
+        qubits: [Qubit; 3],
         gate: semantic::ThreeQubitGateKind,
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
@@ -1220,11 +1235,17 @@ impl<'noise> Compiler<'noise> {
         use semantic::ThreeQubitGateKind as G;
 
         // CCZ uses Clifft's decomposition: H 2; CCX 0 1 2; H 2
-        let decomposition: &[(Op, &[Qubit])] = match gate {
+        let [q0, q1, q2] = [0, 1, 2];
+        let decomposition: &[(Op, &[usize])] = match gate {
             G::CCX => &[(Op::CCNOT, &[q0, q1, q2])],
             G::CCZ => &[(Op::H, &[q2]), (Op::CCNOT, &[q0, q1, q2]), (Op::H, &[q2])],
         };
-        self.multi_qubit_decomposition_stmts(decomposition, source_spans)
+        self.compile_gate_recipe(
+            Gate::Three(gate),
+            qubits,
+            decomposition.iter().copied(),
+            source_spans,
+        )
     }
 
     fn compile_pauli_product_gate(
@@ -2047,7 +2068,7 @@ impl<'noise> Compiler<'noise> {
     /// Declares the intrinsic `@{attr}() operation {name}(…: {param_tys}) : {output}`, once.
     fn declare_intrinsic(&mut self, name: &str, attr: &str, param_tys: &[&str], output: &str) {
         self.symbols
-            .declared_intrinsics
+            .declarations
             .entry(name.to_string())
             .or_insert(build_intrinsic_decl(
                 name,

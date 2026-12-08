@@ -44,6 +44,80 @@ fn adaptive_gate_only_repeat_has_one_gate_site() {
 }
 
 #[test]
+fn adaptive_measured_rounds_share_a_single_expensive_gate_decomposition() {
+    let stim = "R 0 1 2\nREPEAT 128 {\nSQRT_YY 0 1\nM 2\n}\nM 0 1";
+    let ir = qir_from_printed_source(stim, Profile::Adaptive);
+    assert_eq!(ir.matches("define internal void @Stim_SQRT_YY(").count(), 1);
+    assert_eq!(ir.matches("call void @Stim_SQRT_YY(").count(), 128);
+    assert_eq!(
+        ir.matches("call void @__quantum__rt__result_record_output(")
+            .count(),
+        130
+    );
+}
+
+#[test]
+fn aliases_on_different_wire_pairs_use_the_same_gate_definition() {
+    let stim = "CZSWAP 3 2\nSWAPCZ 7 11\n".repeat(4) + "M 3 2 7 11";
+    let qs = printed_qsharp(&stim);
+    assert_eq!(qs.matches("operation Stim_CZSWAP(").count(), 1);
+    assert_eq!(qs.matches("Stim_CZSWAP(qs[0], qs[1]);").count(), 4);
+    assert_eq!(qs.matches("Stim_CZSWAP(qs[2], qs[3]);").count(), 4);
+    let explicit =
+        "H 3\nCX 3 2\nCX 2 3\nH 2\nH 7\nCX 7 11\nCX 11 7\nH 11\n".repeat(4) + "M 3 2 7 11";
+    assert_eq!(
+        qir_from_printed_source(&stim, Profile::Base),
+        qir_from_printed_source(&explicit, Profile::Base)
+    );
+}
+
+#[test]
+fn shared_ccz_keeps_target_first_qubit_allocation_but_control_first_call_order() {
+    let stim = "CCZ 10 5 7\n".repeat(9) + "M 10 5 7";
+    let explicit = "H 7\nCCX 10 5 7\nH 7\n".repeat(9) + "M 10 5 7";
+    assert_eq!(
+        printed_qsharp(&stim)
+            .matches("Stim_CCZ(qs[1], qs[2], qs[0]);")
+            .count(),
+        9
+    );
+    assert_eq!(
+        qir_from_printed_source(&stim, Profile::AdaptiveRI),
+        qir_from_printed_source(&explicit, Profile::AdaptiveRI)
+    );
+}
+
+#[test]
+fn short_single_qubit_recipe_needs_more_reuse_than_a_long_recipe() {
+    let short = printed_qsharp("REPEAT 5 {\nH_XY 0\nM 1\n}");
+    let long = printed_qsharp("REPEAT 5 {\nSQRT_YY 0 2\nM 1\n}");
+    assert!(!short.contains("Stim_H_XY"));
+    assert!(long.contains("operation Stim_SQRT_YY("));
+
+    let often = "REPEAT 25 {\nH_XY 0\nM 1\n}\nM 0";
+    assert!(printed_qsharp(often).contains("operation Stim_H_XY(arg0 : Qubit)"));
+    let explicit = "X 0\nS 0\nM 1\n".repeat(25) + "M 0";
+    assert_eq!(
+        qir_from_printed_source(often, Profile::AdaptiveRIF),
+        qir_from_printed_source(&explicit, Profile::AdaptiveRIF)
+    );
+}
+
+#[test]
+fn counted_gate_loop_does_not_need_a_helper_for_its_single_recipe() {
+    let qs = printed_qsharp("REPEAT 128 {\nSQRT_YY 0 1\n}\nM 0 1");
+    assert!(qs.contains("for _ in 1..128"));
+    assert!(!qs.contains("Stim_SQRT_YY"));
+}
+
+#[test]
+fn measured_round_does_not_wrap_a_decomposition_already_shared_by_a_gate_run() {
+    let qs = printed_qsharp("REPEAT 128 {\nSQRT_YY 0 1\nX 1\nH 0\nM 2\n}");
+    assert!(qs.contains("let gates_0 = () =>"));
+    assert!(!qs.contains("Stim_SQRT_YY"));
+}
+
+#[test]
 fn base_measured_repeat_matches_explicit_sequence() {
     let gates = "X 3\nH 2\nCX 2 3\nM 1\n";
     let repeated = format!("REPEAT 4 {{\n{gates}}}\n");

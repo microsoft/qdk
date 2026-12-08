@@ -249,7 +249,7 @@ impl fmt::Debug for Probability {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)]
 pub enum SingleQubitGateKind {
     I,
@@ -315,7 +315,7 @@ impl SingleQubitGateKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[allow(non_camel_case_types)]
 pub enum TwoQubitGateKind {
     CX,
@@ -387,7 +387,7 @@ impl TwoQubitGateKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ThreeQubitGateKind {
     CCZ,
     CCX,
