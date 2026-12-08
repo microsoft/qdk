@@ -13,11 +13,6 @@ import {
   window,
 } from "vscode";
 import { qsharpExtensionId } from "./common";
-import {
-  getBlochWebviewHtml,
-  getBlochWebviewOptions,
-  getBlochWebviewPanelOptions,
-} from "./webviewHtml";
 
 // The Bloch sphere is a standalone interactive view with its own dedicated
 // bundle (bloch.js), so it gets its own webview type and serializer rather
@@ -69,11 +64,16 @@ function showBlochPanel() {
       viewColumn: ViewColumn.Active,
       preserveFocus: true,
     },
-    // Note: If retainContextWhenHidden is false, the webview gets reloaded
-    // every time you hide it by switching to another tab and then switch
-    // back. While we've done the work to persist the underlying state, the
-    // dynamic state of the DOM on the page is lost if this occurs.
-    getBlochWebviewPanelOptions(outRoot),
+    {
+      enableScripts: true,
+      enableFindWidget: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [outRoot],
+      // Note: If retainContextWhenHidden is false, the webview gets reloaded
+      // every time you hide it by switching to another tab and then switch
+      // back. While we've done the work to persist the underlying state, the
+      // dynamic state of the DOM on the page is lost if this occurs.
+    },
   );
 
   initBlochPanel(panel);
@@ -82,9 +82,10 @@ function showBlochPanel() {
 function initBlochPanel(panel: WebviewPanel) {
   log.info("Creating Bloch sphere webview panel");
   blochPanel = panel;
-  panel.webview.options = getBlochWebviewOptions(
-    Uri.joinPath(extensionUri, "out"),
-  );
+  panel.webview.options = {
+    enableScripts: true,
+    localResourceRoots: [Uri.joinPath(extensionUri, "out")],
+  };
   panel.webview.html = getWebviewContent(panel.webview);
   panel.onDidDispose(() => {
     log.info("Disposing Bloch sphere webview panel");
@@ -94,18 +95,33 @@ function initBlochPanel(panel: WebviewPanel) {
 
 function getWebviewContent(webview: Webview) {
   function getUri(pathList: string[]) {
-    return webview
-      .asWebviewUri(Uri.joinPath(extensionUri, ...pathList))
-      .toString();
+    return webview.asWebviewUri(Uri.joinPath(extensionUri, ...pathList));
   }
 
-  return getBlochWebviewHtml({
-    cspSource: webview.cspSource,
-    githubCss: getUri(["out", "katex", "github-markdown-dark.css"]),
-    katexCss: getUri(["out", "katex", "katex.min.css"]),
-    blochCss: getUri(["out", "webview", "bloch.css"]),
-    blochJs: getUri(["out", "webview", "bloch.js"]),
-  });
+  const katexCss = getUri(["out", "katex", "katex.min.css"]);
+  const githubCss = getUri(["out", "katex", "github-markdown-dark.css"]);
+  const blochCss = getUri(["out", "webview", "bloch.css"]);
+  const blochJs = getUri(["out", "webview", "bloch.js"]);
+  const cspSource = webview.cspSource;
+
+  return /*html*/ `
+  <!DOCTYPE html>
+  <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src ${cspSource}; style-src ${cspSource} 'unsafe-inline'; font-src ${cspSource}; script-src ${cspSource};" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Bloch Sphere</title>
+      <link rel="stylesheet" href="${githubCss}" />
+      <link rel="stylesheet" href="${katexCss}" />
+      <link rel="stylesheet" href="${blochCss}" />
+      <script src="${blochJs}"></script>
+    </head>
+    <body>
+    </body>
+  </html>
+`;
 }
 
 export class BlochViewPanelSerializer implements WebviewPanelSerializer {

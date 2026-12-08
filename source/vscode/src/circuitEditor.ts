@@ -3,10 +3,6 @@
 
 import * as vscode from "vscode";
 import { runProgramInTerminal } from "./run";
-import {
-  getCircuitEditorWebviewHtml,
-  getCircuitEditorWebviewOptions,
-} from "./webviewHtml";
 
 export class CircuitEditorProvider implements vscode.CustomTextEditorProvider {
   private static readonly viewType = "qsharp-webview.circuit";
@@ -29,9 +25,12 @@ export class CircuitEditorProvider implements vscode.CustomTextEditorProvider {
     webviewPanel: vscode.WebviewPanel,
   ): Promise<void> {
     // Setup initial content for the webview
-    webviewPanel.webview.options = getCircuitEditorWebviewOptions(
-      vscode.Uri.joinPath(this.context.extensionUri, "out"),
-    );
+    webviewPanel.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [
+        vscode.Uri.joinPath(this.context.extensionUri, "out"),
+      ],
+    };
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 
     webviewPanel.webview.onDidReceiveMessage(async (e) => {
@@ -110,18 +109,33 @@ export class CircuitEditorProvider implements vscode.CustomTextEditorProvider {
     const extensionUri = this.context.extensionUri;
 
     function getUri(pathList: string[]) {
-      return webview
-        .asWebviewUri(vscode.Uri.joinPath(extensionUri, ...pathList))
-        .toString();
+      return webview.asWebviewUri(
+        vscode.Uri.joinPath(extensionUri, ...pathList),
+      );
     }
 
-    return getCircuitEditorWebviewHtml({
-      cspSource: webview.cspSource,
-      githubCss: getUri(["out", "katex", "github-markdown-dark.css"]),
-      katexCss: getUri(["out", "katex", "katex.min.css"]),
-      webviewCss: getUri(["out", "webview", "webview.css"]),
-      scriptUri: getUri(["out", "webview", "editor.js"]),
-    });
+    const katexCss = getUri(["out", "katex", "katex.min.css"]);
+    const githubCss = getUri(["out", "katex", "github-markdown-dark.css"]);
+    const webviewCss = getUri(["out", "webview", "webview.css"]);
+    const scriptUri = getUri(["out", "webview", "editor.js"]);
+    const cspSource = webview.cspSource;
+    return `
+      <!DOCTYPE html>
+      <html lang="en">
+        <head>
+          <meta charset="UTF-8">
+          <meta http-equiv="Content-Security-Policy"
+            content="default-src 'none'; img-src ${cspSource}; style-src ${cspSource} 'unsafe-inline'; font-src ${cspSource}; script-src ${cspSource}; worker-src blob:;" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Q#</title>
+          <link rel="stylesheet" href="${githubCss}" />
+          <link rel="stylesheet" href="${katexCss}" />
+          <link rel="stylesheet" href="${webviewCss}" />
+          <script src="${scriptUri}"></script>
+        </head>
+        <body>
+        </body>
+      </html>`;
   }
 
   private getDocumentAsJson(document: vscode.TextDocument): {
