@@ -14,9 +14,10 @@
 //! - singular vectors that are not orthonormal.
 //!
 //! The current implementation bounds each check's ratio as LAPACK's SVD
-//! tests do, in the Frobenius norm (`docs/algorithms.md`'s Terms). It
-//! divides by the matrix's largest entry before taking norms, so that they
-//! neither underflow nor overflow. The checks cost three more products,
+//! tests do, in the Frobenius norm (`docs/algorithms.md`'s Terms).
+//! Reconstruction divides by the matrix's largest real or imaginary part
+//! before taking norms, so that they neither underflow nor overflow;
+//! orthonormality divides nothing. The checks cost three more products,
 //! each at most of the matrix's size.
 //!
 //! [`Svd::of`]: crate::Svd::of
@@ -49,15 +50,16 @@ pub(crate) fn checked<K: Kernels>(a: MatrixRef<'_>, answer: Option<Svd>) -> Resu
 /// The bound on the test ratios of an SVD, [`reconstructs`]'s and
 /// [`is_orthonormal`]'s: LAPACK's SVD tests (`zdrvbd`) use it. A
 /// backward-stable SVD's errors grow with the matrix's size, and its
-/// reconstruction error with `A`'s norm, so the ratios divide by both.
+/// reconstruction error with `A`'s norm, so reconstruction's ratio divides
+/// by the size and `‖A‖`, orthonormality's by the size alone.
 const TEST_RATIO: f64 = 50.0;
 
 /// Whether `svd`'s factors give back `a`: `‖A − U·diag(S)·V†‖_F` at most
 /// [`TEST_RATIO`] `· max(m, n) · ε · ‖A‖_F`. Never when a factor is not
 /// finite. Both sides are computed on `A` and `S` divided by `A`'s largest
-/// part, so that `‖A‖_F²` neither underflows nor overflows. The zero
-/// matrix, whose bound is 0, is given back only by an exactly zero
-/// product, as in LAPACK's `zbdt01`.
+/// real or imaginary part, so that `‖A‖_F²` neither underflows nor
+/// overflows. The zero matrix, whose bound is 0, is given back only by an
+/// exactly zero product, as in LAPACK's `zbdt01`.
 fn reconstructs<K: Kernels>(a: MatrixRef<'_>, svd: &Svd) -> bool {
     let scale = largest_part_or_one(a);
     let us = u_times_values(svd, scale);

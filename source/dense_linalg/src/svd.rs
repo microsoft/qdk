@@ -103,11 +103,12 @@ impl Svd {
     /// The thin SVD of `a`, checked: `r` values in nonincreasing order,
     /// `1 ≤ r ≤ min(rows, cols)`. `u·diag(s)·v†` gives back `a`, and `u`
     /// and `v` are orthonormal, up to rounding error that grows modestly
-    /// with the matrix's size; an answer that fails LAPACK's SVD tests is
-    /// an [`SvdError`] instead. Singular values of rounding's size,
-    /// relative to the largest, may be left out; the zero matrix gets one
-    /// value, 0. It answers from subnormal entries up to entries near the
-    /// top of `f64`'s range.
+    /// with the matrix's size; an answer that fails the checks (which test
+    /// as LAPACK's SVD tests do) is an [`SvdError`] instead. Singular
+    /// values of rounding's size, relative to the largest, may be left out;
+    /// the zero matrix gets one value, 0. It answers while the largest
+    /// singular value is in `f64`'s normal range, and beyond it refuses an
+    /// answer rounding has spoiled.
     ///
     /// The module doc gives the current implementation's steps, and the
     /// Terms of `docs/algorithms.md` define the terms.
