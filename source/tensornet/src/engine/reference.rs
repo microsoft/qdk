@@ -39,21 +39,23 @@
 //!   which may change the norm by as much, and such changes add up gate by
 //!   gate. The identity's coefficient of an observable is added
 //!   undivided;
-//! - its projections hold, to rounding, for outcomes of any probability
-//!   that does not round to 0, and its conditional probabilities, on a
-//!   state whose ⟨ψ|ψ⟩ is finite, for conditions of any probability above
-//!   zero, below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) too, where
-//!   squared amplitudes lose precision: when a sum of squares is small
-//!   enough for the rounding of such squares, added up, to pass about a
-//!   unit in the last place of the exact sum, it divides the amplitudes
-//!   by the power of two at most their largest part before squaring them
-//!   (`scaled_squared_norm.rs`),
-//!   so each sum keeps the accuracy of a plain sum of its squares, about
-//!   n units in the last place for n squares. So a projection keeps
-//!   ⟨ψ|ψ⟩ up to the rounding of its sums, and the kept amplitudes their
-//!   relative weights. A probability it returns has the absolute accuracy
-//!   of an `f64`: below `MIN_POSITIVE` it keeps fewer bits, and a
-//!   projection whose probability rounds to 0 is refused, as zero.
+//! - its sums of squared amplitudes keep the accuracy of a plain sum of
+//!   their squares, about n units in the last place for n squares, however
+//!   far below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) the squares fall: a
+//!   sum below 2⁻¹⁰⁰¹ is taken again over the amplitudes divided by a power
+//!   of two (`scaled_squared_norm.rs`, which states the promises). So,
+//!   given a condition or an outcome of any probability above zero,
+//!   P(One), a conditional probability and a projection's probability are
+//!   accurate to about 2n units while they are at least `MIN_POSITIVE`;
+//!   below, they have the absolute accuracy of an `f64`, and a projection
+//!   whose probability rounds to 0 is refused, as zero. A projection keeps
+//!   ⟨ψ|ψ⟩ up to rounding on a state whose ⟨ψ|ψ⟩ is about 1, as every
+//!   state its calls build;
+//! - its expectation's accuracy is absolute: each term's
+//!   ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩ is within about n·ε of its exact value, for n basis
+//!   states and ε = [`f64::EPSILON`], not within n units of its own last
+//!   place. ⟨ψ|P|ψ⟩ is a signed sum bounded by ⟨ψ|ψ⟩, so a small value may
+//!   lose all its bits.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -135,8 +137,10 @@ impl ReferenceState {
     /// conditional's scaled sums rely on. With finite amplitudes, its
     /// ⟨ψ|ψ⟩ is at most 1, up to a few units in the last place: every state
     /// the reference's calls build has a norm of about 1 (`prepare` gives
-    /// 1, gates keep it, `project` restores it), and a smaller norm models
-    /// a state with tiny parts. The reads are not made for norms near
+    /// 1; gates keep it within `apply`'s unitarity tolerance and rounding,
+    /// for as long as `ScaledSquaredNorm::root_of_ratio` says; `project`
+    /// keeps it), and a smaller norm models a state with tiny parts. The
+    /// reads are not made for norms near
     /// `f64::MAX`, where products of amplitudes overflow. A NaN or infinite
     /// amplitude models a broken state, such as an engine's whose
     /// arithmetic failed.
@@ -181,8 +185,9 @@ impl ReferenceState {
     /// ⟨ψ|ψ⟩, the sum of [`probability`](Self::probability) over the basis
     /// states: computed at the first read, and kept until the amplitudes
     /// change. It adds them in increasing index order, as the conditional
-    /// probability's sums do: the conditional relies on that order for a
-    /// finite ⟨ψ|ψ⟩ to bound them.
+    /// probability's sums do. P(One) relies on that order to take it as
+    /// its condition's sum, bit for bit; the conditional, for a finite
+    /// ⟨ψ|ψ⟩ to bound its sums.
     fn norm(&self) -> f64 {
         *self
             .norm
@@ -220,7 +225,7 @@ impl ReferenceState {
     /// [`matching_indices`](Self::matching_indices)`(bit, bit)` as
     /// contiguous slices, so that P(One), which reads half the state, steps
     /// through memory with no index arithmetic or bounds check per basis
-    /// state; that keeps it at its old cost with its zero check added.
+    /// state.
     fn runs_where_one(&self, bit: usize) -> impl Iterator<Item = (&[f64], &[f64])> {
         fn upper_halves(parts: &[f64], bit: usize) -> impl Iterator<Item = &[f64]> {
             parts
@@ -504,6 +509,11 @@ impl MpsEngine for ExactReference {
         Ok(())
     }
 
+    /// Reads P(One) from the sums the conditional reads, given nothing:
+    /// ⟨ψ|ψ⟩ and the squared norm of the basis states where `site` is One,
+    /// each scaled when small, so it has the accuracy the module doc
+    /// states. It answers NaN on a state of no norm, all zero or with a NaN
+    /// amplitude.
     fn probability_of_one(
         &self,
         state: &ReferenceState,
@@ -528,27 +538,17 @@ impl MpsEngine for ExactReference {
     /// as the first sum when `given` is empty; that is computed at the
     /// first read and kept until the amplitudes change, so the
     /// conditionals of a sample do not rescan the whole state. Each sum is
-    /// scaled when small, so the answer holds to
-    /// rounding however small the probability of `given` or the answer. The
-    /// answer is at most 1: where rounding puts the ratio above 1, it is 1.
+    /// scaled when small, so the answer has the accuracy the module doc
+    /// states. It is at most 1: where rounding puts the ratio above 1, it
+    /// is 1.
     ///
     /// It refuses a `given` only when no amplitude that agrees with it is
-    /// nonzero, or when ⟨ψ|ψ⟩ is NaN or infinite, as finite amplitudes may
-    /// make it (two of 1.2·10¹⁵⁴). There some of its sums overflow, so it
-    /// refuses every `given` rather than answer some wrongly. So on a state
-    /// whose amplitudes are all zero, or whose ⟨ψ|ψ⟩ is NaN or infinite, it
-    /// refuses every `given`. On a state whose ⟨ψ|ψ⟩ is finite, it answers
-    /// a `given` of probability above zero however small, even one that
-    /// rounds to 0 as an `f64`.
-    ///
-    /// The trait's default, which projects on one site of `given` at a
-    /// time and then reads `probability_of_one`, differs both ways. It
-    /// refuses where this method answers: when a step's probability rounds
-    /// to 0. And, given nothing to project on, it answers where this method
-    /// refuses: on an infinite ⟨ψ|ψ⟩ where the amplitudes on which `site`
-    /// is One have a finite squared norm, which `probability_of_one` reads
-    /// as that norm over infinity, 0 (two amplitudes of 1.2·10¹⁵⁴, where
-    /// the answer is ½).
+    /// nonzero, or when ⟨ψ|ψ⟩ is NaN or infinite, as a NaN or infinite
+    /// amplitude makes it. Then some of its sums may be NaN or infinite, so
+    /// it refuses every `given` rather than answer some wrongly. On a state
+    /// whose ⟨ψ|ψ⟩ is finite, it answers a `given` of any probability above
+    /// zero, even one that rounds to 0 as an `f64`, where the trait's
+    /// default refuses.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -582,16 +582,14 @@ impl MpsEngine for ExactReference {
     }
 
     /// Computes `p` as the kept amplitudes' weight over the whole state's,
-    /// and divides the kept amplitudes by its root, so ⟨ψ|ψ⟩ is kept up to
-    /// the rounding of the two weights, while the kept amplitudes stay
-    /// normal after the division (a state of subnormal norm, which only
-    /// tests build, may lose up to half its weight). Both are
-    /// scaled by powers of two when small, so each keeps the accuracy of
-    /// a plain sum of its squares, about n units in the last place for n
-    /// squares, and this holds however small `p` is; a `p` that
-    /// rounds to 0 is refused as zero. The `p` it returns is at most 1:
-    /// where rounding puts the ratio above 1, it is 1, while the amplitudes
-    /// are divided by the root of the ratio before that clamp.
+    /// each scaled when small, so `p` has the accuracy the module doc
+    /// states, and refuses a `p` that is NaN or rounds to 0, as zero. It
+    /// divides the kept amplitudes by the root of that ratio, before its
+    /// clamp, so it keeps ⟨ψ|ψ⟩ up to rounding on a state whose ⟨ψ|ψ⟩ is
+    /// about 1, as every state its calls build. A state of subnormal norm,
+    /// which only tests build, gets no such promise: its kept weight may be
+    /// lost or grow. The `p` it returns is at most 1: where rounding puts
+    /// the ratio above 1, it is 1.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -669,6 +667,13 @@ impl MpsEngine for ExactReference {
     /// coefficient and the terms' values (a coefficient times its
     /// ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩).
     ///
+    /// Each value has the absolute accuracy the module doc states, about
+    /// n·ε for n basis states. Where ⟨ψ|ψ⟩ is below `SMALL` (2⁻¹⁰⁰¹), it
+    /// and each ⟨ψ|P|ψ⟩ are read from
+    /// the amplitudes divided by ⟨ψ|ψ⟩'s scale, a power of two: the value
+    /// is then, bit for bit, that of the state times 1/scale, whose ⟨ψ|ψ⟩
+    /// is at least 1.
+    ///
     /// Up to rounding, the answer is infinite only when the expectation's
     /// exact value is past [`f64::MAX`]: large values that cancel give
     /// their finite sum, and the small values beside them are kept, to the
@@ -736,10 +741,9 @@ impl MpsEngine for ExactReference {
     }
 
     /// ⟨ψ|ψ⟩: the reference holds the weight as the norm, since it never
-    /// truncates and its projection keeps the norm up to rounding, for an
-    /// outcome of any probability that does not round to 0. On every state
-    /// its calls reach, that is 1 up to rounding and the drift the
-    /// unitarity tolerance of `apply` allows.
+    /// truncates and its projection keeps a norm of about 1 up to
+    /// rounding. On every state its calls reach, that is 1 up to rounding
+    /// and the drift the unitarity tolerance of `apply` allows.
     fn retained_weight(&self, state: &ReferenceState) -> Result<f64, ReferenceError> {
         Ok(state.norm())
     }

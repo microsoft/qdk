@@ -7,9 +7,9 @@
 
 use super::{ScaledSquaredNorm, power_of_two_at_most};
 
-/// A ratio of a part over its whole can exceed 1 only by rounding, and a
-/// probability is at most 1. Two plain sums one unit in the last place
-/// apart, 1 + 2⁻⁵² over 1, stand for that rounding.
+/// A ratio of a part over its whole can exceed 1 only by rounding, by up
+/// to about 2n units in the last place for n amplitudes, and a probability
+/// is at most 1. The smallest excess, 1 + 2⁻⁵² over 1, stands for any.
 #[test]
 fn a_ratio_past_one_answers_one() {
     let part = ScaledSquaredNorm {
@@ -23,8 +23,8 @@ fn a_ratio_past_one_answers_one() {
     assert_eq!(part.ratio(whole), 1.0);
 }
 
-/// The scale is 2^k with 2^k ≤ x < 2^(k+1), so that dividing by it is
-/// exact and the scaled squares keep their precision. Rows: a value above
+/// The scale is 2^k with 2^k ≤ x < 2^(k+1), so that dividing by it adds
+/// no rounding and the largest scaled part is in [1, 2). Rows: a value above
 /// a power of two, that power itself, one just below the next power,
 /// `MIN_POSITIVE`, a subnormal above a power of two, and the smallest
 /// subnormal.

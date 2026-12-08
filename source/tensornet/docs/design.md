@@ -165,24 +165,34 @@ answers do not depend on a library's version, and it runs wherever the crate
 builds. The module doc of `src/engine/reference.rs` states its rules: why
 its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
 show the drift the unitarity tolerance allows as P(One) $> 1$), and how it
-keeps the precision of small probabilities: a sum of squared amplitudes
-small enough for the rounding of squares below the smallest normal `f64`,
-added up, to pass about a unit in the last place of the exact sum is taken
-again over the amplitudes divided by the power of two at most their largest
-part
-(`src/engine/reference/scaled_squared_norm.rs`). That is safe scaling by a
-power of two, as Reference-LAPACK 3.10's DNRM2 and DLASSQ scale, there with
-Blue's accumulators. Dividing by a power of two is exact, so the sum keeps
-the accuracy of a plain sum of its squares, about n units in the last place
-for n squares. So a projection on an outcome of any
-probability that does not round to 0 keeps the norm up to rounding, and, on
-a state of finite norm, a conditional probability holds to rounding given a
-condition of any probability above zero. Its expectation adds its
-large terms apart, scaled by a power of two, as Blue's algorithm does
+keeps small probabilities accurate. A sum of squared amplitudes below
+$2^{-1001}$ is taken again over the amplitudes divided by the power of two
+at most their largest part (`src/engine/reference/scaled_squared_norm.rs`,
+which states its promises). That is safe scaling by a power of two, as
+Reference-LAPACK 3.10's DNRM2 and DLASSQ scale (Anderson, "Algorithm 978:
+Safe Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017). Dividing by a
+power of two adds no rounding, so every sum keeps the accuracy of a plain
+sum of its squares, about $n$ units in the last place for $n$ squares
+(Higham, "Accuracy and Stability of Numerical Algorithms", §4.2), however
+far below the smallest normal `f64` the squares fall. So P(One), a
+conditional probability and a projection's probability are accurate to
+about $2n$ units while they are normal, given a condition or outcome of any
+probability above zero, and a projection keeps a norm of about 1 up to
+rounding. The answers are not scale-invariant: a state and its multiple by
+a power of two read alike, bit for bit, only where both read scaled sums,
+under the conditions that file states.
+
+Its expectation reads each $\langle\psi\vert P\vert\psi\rangle$ in
+$\langle\psi\vert\psi\rangle$'s scale when that is below $2^{-1001}$.
+Each term's $\langle\psi\vert P\vert\psi\rangle /
+\langle\psi\vert\psi\rangle$ is accurate to about $n$ units in the last
+place of 1, not of its own value, since it is a signed sum. It adds its large
+terms apart, scaled by a power of two, as Blue's algorithm does
 (`src/engine/reference/overflow_safe_sum.rs`): large coefficients that
-cancel give their finite sum rather than an overflow,
-and the small terms beside them are kept. Its bonds count singular values
-found by the one-sided Jacobi method
+cancel give their finite sum rather than an overflow, and the small terms
+beside them are kept.
+
+Its bonds count singular values found by the one-sided Jacobi method
 (`src/engine/reference/singular_values.rs`), which in practice gives each
 to within a small multiple of rounding, far below the bonds' tolerance.
 

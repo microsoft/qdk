@@ -536,8 +536,8 @@ type ConditionRow = (
 /// - site 0 One of probability 10⁻¹⁸, where site 1 follows it (a CNOT);
 /// - site 0 One with the two amplitudes 2⁻⁵⁴⁰, nonzero, one with site 1
 ///   One: its probability, 2·2⁻¹⁰⁸⁰, is below the smallest `f64`, and
-///   the answer is 1/2. The trait's default refuses it, since its
-///   projection on site 0 One reads a probability of 0;
+///   the answer is 1/2. A default over plain sums would refuse it,
+///   reading its projection's probability as 0/0;
 /// - one site with the amplitudes 2⁻⁵⁴⁰ and 2⁻⁵⁴⁰ and no condition: the
 ///   state's norm, a plain sum, reads 0, and the answer is 1/2;
 /// - three sites, each of sites 0 and 1 One with probability 2⁻⁶⁰⁰ and
@@ -758,9 +758,9 @@ fn amplitude_of_subnormal_square() -> f64 {
 }
 
 /// A condition of small probability gives the other site's conditional
-/// probability to rounding, however small the condition or the answer
-/// (site 0 One is the condition; site 1 is One with the probability
-/// answered):
+/// probability to the accuracy of a plain sum of its squares, however far
+/// below [`f64::MIN_POSITIVE`] its squares fall (site 0 One is the
+/// condition; site 1 is One with the probability answered):
 /// - sin²(10⁻¹⁵⁰), about 10⁻³⁰⁰, a normal `f64`;
 /// - about 1.5·2⁻¹⁰⁷⁴, below [`f64::MIN_POSITIVE`]: site 0 One has the
 ///   amplitude s of [`amplitude_of_subnormal_square`] and site 1 One
@@ -838,8 +838,8 @@ type SmallOutcomeRow = (
 
 /// A projection on an outcome of small probability returns that
 /// probability to its absolute accuracy, leaves the kept amplitudes with
-/// their relative weights and keeps the state's weight, however small the
-/// probability or the weight (site 0 One is the outcome):
+/// their relative weights and keeps a weight of 1, for probabilities
+/// below [`f64::MIN_POSITIVE`] too (site 0 One is the outcome):
 /// - sin²(10⁻¹⁵⁰), about 10⁻³⁰⁰, a normal `f64`, beside site 1 One with
 ///   probability sin²(0.35): the kept amplitudes become cos(0.35) and
 ///   sin(0.35);
@@ -856,9 +856,8 @@ type SmallOutcomeRow = (
 ///   would leave less than [`f64::MIN_POSITIVE`] fails), kept because it
 ///   pins a scale taken from both parts (the amplitudes are imaginary) and
 ///   a whole that is scaled too: One has probability 16/25 = 0.64, and its
-///   amplitude becomes 4i·2⁻⁵⁴⁰/0.8 = 5i·2⁻⁵⁴⁰, so the weight stays
-///   25·2⁻¹⁰⁸⁰. Its squares round to 0, so the weight read, a plain sum, is
-///   not checked;
+///   amplitude becomes 4i·2⁻⁵⁴⁰/0.8 = 5i·2⁻⁵⁴⁰. No weight is promised on
+///   a state of subnormal norm, so the weight read is not checked;
 /// - one site with the amplitude √(1 + 3·2⁻¹⁶)·2⁻⁵³⁰ for One: p is about
 ///   (1 + 3·2⁻¹⁶)·2⁻¹⁰⁶⁰, a subnormal of 15 bits, which a plain square
 ///   rounds to (1 + 2⁻¹⁴)·2⁻¹⁰⁶⁰, 1.5·10⁻⁵ too large; the kept amplitude
@@ -954,7 +953,7 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
     }
 }
 
-/// A projection keeps the state's weight, whatever it is: 1 on a state
+/// A projection keeps the state's weight: 1 on a state
 /// that gates and an earlier projection left normalized; and 0.64 on a
 /// state such as a truncation leaves, where One has probability
 /// 0.4096 / 0.64 = 0.64 in the normalized state.
@@ -1000,10 +999,11 @@ const TIE: f64 = f64::from_bits(1 << 51);
 /// a = sin θ cos φ on basis state 1, a² ≈ 1.21·2⁻⁹⁷⁰, and
 /// b = sin θ sin φ / 2⁴ on each of the 2⁸ basis states where site 1 is One
 /// too, after it. φ is chosen so b² rounds onto [`TIE`], half a unit of a²,
-/// where the exact b² is just above it: each plain addition of b² is a
-/// tie, broken to even, which leaves the sum where it was, while on the
-/// state times 2⁵⁰⁰ each rounds up, 2⁸ units in all. The fixture checks
-/// both. It is the public path of a state whose plain sum loses its ties.
+/// where the exact b² is just above it; the fixture checks both, the
+/// second on b·2⁵⁰⁰, whose square is normal. Each plain addition of b² is
+/// a tie, broken to even, which leaves the sum where it was, so the plain
+/// sum ends 2⁸ halves, 2⁷ units of its last place, below the exact one.
+/// It is the public path of a state whose plain sum loses its ties.
 fn gates_that_leave_squares_on_ties() -> ReferenceState {
     let sin_theta = 1.1 * 2f64.powi(-485);
     let mut state = rotated(10, &[(0, sin_theta), (1, 1.532_612_673_123_418_4e-7)]);
@@ -1027,12 +1027,11 @@ fn gates_that_leave_squares_on_ties() -> ReferenceState {
 /// site 0 is One, a = 1.1011457023506927·10⁻¹⁴⁶ first (a² ≈ 1.21·2⁻⁹⁷⁰),
 /// then b = √2·2⁻⁵¹² (√2 rounded up) on each but the last, and
 /// g = √1.5·2⁻⁴⁸⁰ last. b² is 2⁻¹⁰²³·(1 + 2⁻⁵²), less a little: its excess
-/// over [`TIE`] is under half the smallest `f64`, so it rounds onto the
-/// tie, while on the state times 2⁵⁰⁰ it keeps nearly a unit above it. So
-/// the 2¹⁹ − 2 plain additions of b² leave the sum where it was, while on
-/// the state times 2⁵⁰⁰ each rounds up, by 2¹⁹ − 2 units of 2⁻¹⁰²² in all,
-/// about 2⁻¹⁰⁰³. Then g² ≈ 1.5·2⁻⁹⁶⁰ lifts the sum above 2⁻⁹⁶⁰, where those
-/// units are still 2⁹ units of its last place.
+/// over [`TIE`], nearly 2⁻¹⁰⁷⁵, is under half the smallest `f64`, so it
+/// rounds onto the tie. So the 2¹⁹ − 2 plain additions of b² leave the sum
+/// where it was, while the exact sum gains (2¹⁹ − 2)·2⁻¹⁰²³, about
+/// 2⁻¹⁰⁰⁴. Then g² ≈ 1.5·2⁻⁹⁶⁰ lifts the sum above 2⁻⁹⁶⁰, where that loss
+/// is still 2⁸ units of its last place.
 fn largest_state_with_squares_on_ties_under_a_larger_square() -> ReferenceState {
     let mut amplitudes = vec![c(0.0, 0.0); 1 << ExactReference::MAX_SITES];
     amplitudes[0] = c(1.0, 0.0);
@@ -1227,9 +1226,10 @@ fn units_apart(a: f64, b: f64) -> u64 {
 /// kept amplitude below [`f64::MIN_POSITIVE`] is rounded to the subnormal
 /// grid, within its smallest unit; and ⟨X₀⟩ and ⟨Z₀⟩, whose ⟨ψ|P|ψ⟩ is
 /// read from the amplitudes divided by the same power of two as ⟨ψ|ψ⟩.
-/// For the expectation, that holds while no product of two amplitudes is
-/// subnormal in either state, true of these rows; a product more than
-/// about 2⁵¹¹ below the largest part loses bits, as on a state of norm 1.
+/// That holds while no square, nor for the expectation any product of two
+/// amplitudes, is subnormal in the lifted state or in the state divided
+/// by its scale, true of these rows; a product more than about 2⁵¹¹ below
+/// the largest part loses bits, as on a state of norm 1.
 /// Each row is a state whose every sum is below 2⁻¹⁰⁰¹, the plain sum
 /// below which the reference scales a sum, compared with that state
 /// lifted back, exactly: random circuits' states of 6 sites times 2⁻⁶⁰⁰,
