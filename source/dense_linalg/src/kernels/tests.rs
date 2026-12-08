@@ -178,8 +178,9 @@ fn is_permutation_of(forward: &[usize], cols: usize) -> bool {
 }
 
 /// The pivot of each step is the remaining column of largest norm. So, to
-/// within about `√ε/2` of the pivot, `|R_kk|` is at least the norm of
-/// every later column of `R` from row `k` on. The SVD's trim reads the
+/// within about `√ε/2` of the pivot, times a factor that grows with the
+/// number of rows, `|R_kk|` is at least the norm of every later column of
+/// `R` from row `k` on. The SVD's trim reads the
 /// rank from `R`. The cases are [`pivoted_qr_cases`]. How the remaining
 /// norms are kept, and when they are measured again, is tested with
 /// `ColumnNorms`.
@@ -195,9 +196,11 @@ fn pivots_on_the_remaining_column_of_largest_norm() {
             for j in k + 1..cols {
                 let rest = norm_from_row(&qr.r, k, j);
                 // A downdated squared norm errs by rounding on the one last
-                // computed, and the recompute rule keeps it above `√ε` times
-                // that: its relative error stays near `√ε` (1.5e-8), about
-                // 7e-9 on the norm, by which a pivot may lose to a column.
+                // computed, about `rows · ε` of it, and the recompute rule
+                // keeps it above `√ε` times that: its relative error stays
+                // below about `rows · √ε`, half that on the norm, by which a
+                // pivot may lose to a column. These cases, at most 33 rows
+                // and random, stay within `1e-8`.
                 assert!(
                     rest <= pivot * (1.0 + 1e-8) + rounding,
                     "{name}: column {j} of R from row {k} has norm {rest}, above the pivot {pivot}"

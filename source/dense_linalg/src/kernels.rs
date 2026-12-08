@@ -45,8 +45,10 @@ pub(crate) trait Kernels {
     /// of `a`. It holds at the scales the SVD's scaling leaves
     /// ([`PowerOfTwoScaling`]): entries far below the largest may be
     /// rounded to 0. The pivot of each step is the remaining column of
-    /// largest norm. So, to within about `√ε/2` of the pivot (the allowance
-    /// a norm downdate may need), `|R_kk| ≥ ‖R[k.., j]‖` for every `j > k`.
+    /// largest norm. So, to within about `√ε/2` of the pivot times a factor
+    /// that grows with the number of rows (the allowance a norm downdate
+    /// may need, as in LAPACK's `zgeqp3`), `|R_kk| ≥ ‖R[k.., j]‖` for every
+    /// `j > k`.
     /// Columns whose squared norms underflow to 0 or to a subnormal, far
     /// below rounding at those scales, may come in any order among
     /// themselves.
