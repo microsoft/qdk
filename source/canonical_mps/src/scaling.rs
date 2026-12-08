@@ -18,8 +18,9 @@
 //!   on the host, where the plain sum of squares would lose digits or
 //!   overflow (the engine's `host_site` module);
 //! - the CPU algebra's gate split factors a pair far from norm 1, as
-//!   LAPACK's `zgesvd` scales its matrix, since it keeps only the singular
-//!   values' ratios (its `gate_split` module).
+//!   LAPACK's `zgesvd` scales a matrix whose largest entry is out of its
+//!   range, since it keeps only the singular values' ratios (its
+//!   `gate_split` module).
 //!
 //! `dense_linalg` scales its decompositions the same way, by a power of
 //! two near the largest part, but keeps that scaling private to itself.
@@ -36,8 +37,8 @@ pub(crate) fn largest_part(elements: &[Complex64]) -> f64 {
 }
 
 /// 2^k with 2^k ≤ `x` < 2^(k+1), for a positive finite `x`: `x` with the
-/// bits of its significand cleared. An infinite `x` gives itself, which a
-/// caller dividing by it turns into NaN. A subnormal `x` has no exponent
+/// bits of its significand cleared. An infinite `x` gives itself, so an
+/// infinite element divided by it gives NaN. A subnormal `x` has no exponent
 /// of its own, so it is first multiplied by [`TO_NORMAL`], exactly, and the
 /// power found then divided by it, exactly, since every power of two from
 /// 2⁻¹⁰⁷⁴ up is an `f64`.

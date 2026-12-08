@@ -171,12 +171,13 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     /// centre on `end`, its first or last site: the near end.
     ///
     /// The multiplied sites are no longer isometries, while the sites
-    /// outside the span still are, towards it. Exact moves of the centre
-    /// ([`qr_move`](SiteAlgebra::qr_move)) run from the near end to the site
-    /// next to the far end, making every site they leave an isometry. Then
-    /// one split per cut, the identity as gate, runs from the far end back
-    /// to the near end, each truncating its cut as a gate's split does. A
-    /// span of `d` cuts thus takes `d − 1` moves and `d` splits.
+    /// outside the span still are, towards it. Untruncated moves of the
+    /// centre ([`qr_move`](SiteAlgebra::qr_move)) run from the near end to
+    /// the site next to the far end, making every site they leave an
+    /// isometry. Then one split per cut, the identity as gate, runs from the
+    /// far end back to the near end, each truncating its cut as a gate's
+    /// split does. A span of `d` cuts thus takes `d − 1` moves and `d`
+    /// splits.
     fn compress_span(
         &self,
         chain: &mut Chain<A::Tensor>,

@@ -44,11 +44,12 @@ pub(super) struct HostSite<'t> {
 
 /// A weight, `scaled · scale²`, which keeps its digits where the plain sum
 /// of squares would lose them. A square below 2⁻¹⁰²² is subnormal and
-/// keeps fewer bits, down to none: the weight of an element 1.41·2⁻⁵³⁸,
-/// 0.9995·2⁻¹⁰⁷⁴, rounds to 0 from its real and imaginary parts' squares.
-/// A measurement reads a value's probability as a quotient of such
-/// weights, so it needs each to rounding relative to itself, however
-/// small, as LAPACK's `dznrm2` scales a norm.
+/// keeps fewer bits, down to none: the weight of an element
+/// `(1 + i)·0.707·2⁻⁵³⁷`, `0.9997·2⁻¹⁰⁷⁴`, rounds to 0 from its real and
+/// imaginary parts' squares. A measurement reads a value's probability as
+/// a quotient of such weights, so it needs each to rounding relative to
+/// itself, however small, as LAPACK's `zlassq` keeps a sum of squares with
+/// its scale.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ScaledWeight {
     /// The sum of the squares of the elements, each divided by `scale`.
@@ -56,7 +57,7 @@ pub(super) struct ScaledWeight {
     /// 1 when `scaled` is the plain sum, 0 when every element is 0 (below
     /// every other weight's scale), and otherwise 2^k, where 2^k ≤ the
     /// elements' largest real or imaginary part < 2^(k+1). It is infinite
-    /// when an element is, and `scaled` is then NaN.
+    /// when an element is and none is NaN, and `scaled` is then NaN.
     pub(super) scale: f64,
 }
 

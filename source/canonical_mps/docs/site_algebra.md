@@ -154,9 +154,9 @@ applies to the site the centre leaves, $\hat A$ or $\hat B$:
 | right        | $\hat A$ as $(2l) \times \chi$: $\hat A = Q R$, $Q^\dagger Q = I_k$ | $A' = Q$, $\ B' = R B$ | $\min(\chi, 2l)$ |
 | left         | $\hat B$ as $\chi \times (2r)$: $\hat B = L Q$, $Q Q^\dagger = I_k$ | $A' = A L$, $\ B' = Q$ | $\min(\chi, 2r)$ |
 
-Nothing is truncated: $A' B' = \hat A B$ when the centre moves right, and
-$A \hat B$ when it moves left. The site the centre leaves is an isometry,
-as after a split. The centre moved right, with no gate:
+Nothing is truncated: up to rounding, $A' B' = \hat A B$ when the centre
+moves right, and $A \hat B$ when it moves left. The site the centre leaves
+is an isometry, as after a split. The centre moved right, with no gate:
 
 ```text
   a ── A ─ χ ── B ── b      →      a ── Q ─ k ── R·B ── b
