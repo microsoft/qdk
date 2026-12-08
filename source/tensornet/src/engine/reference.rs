@@ -210,30 +210,43 @@ impl ReferenceState {
         site: usize,
     ) -> (ScaledSquaredNorm, f64) {
         let bit = 1 << site;
-        let (mut selected, mut ones, mut every_one_is_zero) = (0.0, 0.0, true);
-        for i in self.matching_indices(mask, want) {
-            let p = self.probability(i);
-            selected += p;
-            if i & bit != 0 {
-                ones += p;
-                every_one_is_zero &= self.amplitude(i) == Complex64::ZERO;
+        let (selected, ones) = if mask == 0 {
+            // With no condition, the condition's sum is ⟨ψ|ψ⟩, which is
+            // kept: only the basis states where `site` is One are visited,
+            // half the state. ⟨ψ|ψ⟩ adds the same squares in the same
+            // order, so the answer is the same, bit for bit.
+            let ones = self.matching_indices(bit, bit).map(|i| self.probability(i));
+            (self.norm(), ones.sum())
+        } else {
+            let (mut selected, mut ones) = (0.0, 0.0);
+            for i in self.matching_indices(mask, want) {
+                let p = self.probability(i);
+                selected += p;
+                if i & bit != 0 {
+                    ones += p;
+                }
             }
-        }
+            (selected, ones)
+        };
         let amplitude = |i| self.amplitude(i);
         let selected_amplitudes = self.matching_indices(mask, want).map(amplitude);
         let selected = ScaledSquaredNorm::new(selected, selected_amplitudes);
+        let ones_amplitudes = self
+            .matching_indices(mask, want)
+            .filter(|i| i & bit != 0)
+            .map(amplitude);
+        let ones = ScaledSquaredNorm::new(ones, ones_amplitudes);
         // A `site` whose One has no amplitude, common when sampling, is
-        // answered 0 with no second pass to look for a scale; that answer
-        // also avoids 0 · ∞ when `selected`'s scale is 2⁻¹⁰²⁴ or less (such
-        // as 2⁻¹⁰⁷⁴), whose inverse overflows.
-        let probability = if every_one_is_zero {
-            0.0
+        // answered 0. `ones` is then not positive: its search for a scale,
+        // run only when its plain sum is below `SMALL`, finds every part 0,
+        // so the common path pays nothing for it. That answer also avoids
+        // 0 · ∞ when `selected`'s scale is 2⁻¹⁰²⁴ or less (such as
+        // 2⁻¹⁰⁷⁴), whose inverse overflows. A NaN `ones` makes `selected`
+        // NaN too, which both callers refuse or answer as NaN.
+        let probability = if ones.is_positive() {
+            ones.ratio(selected)
         } else {
-            let ones_amplitudes = self
-                .matching_indices(mask, want)
-                .filter(|i| i & bit != 0)
-                .map(amplitude);
-            ScaledSquaredNorm::new(ones, ones_amplitudes).ratio(selected)
+            0.0
         };
         (selected, probability)
     }
@@ -469,10 +482,11 @@ impl MpsEngine for ExactReference {
     /// and of those among them where `site` is One, as a marginal with
     /// projected modes contracts them: no copy. It visits only those basis
     /// states, 2ⁿ⁻ᵏ for k sites in `given`, and answers the ratio of the
-    /// two sums. It reads ⟨ψ|ψ⟩ only to refuse one that is NaN or
-    /// infinite; that is computed at the first read and kept until the
-    /// amplitudes change, so the conditionals of a sample do not rescan the
-    /// whole state. Each sum is scaled when small, so the answer holds to
+    /// two sums. It reads ⟨ψ|ψ⟩ to refuse one that is NaN or infinite, and
+    /// as the first sum when `given` is empty; that is computed at the
+    /// first read and kept until the amplitudes change, so the
+    /// conditionals of a sample do not rescan the whole state. Each sum is
+    /// scaled when small, so the answer holds to
     /// rounding however small the probability of `given` or the answer. The
     /// answer is at most 1: where rounding puts the ratio above 1, it is 1.
     ///
