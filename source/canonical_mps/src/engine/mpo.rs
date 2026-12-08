@@ -50,11 +50,7 @@
 //! # Failures
 //!
 //! After a failure the state is unspecified, and the caller drops it
-//! ([`CanonicalMpsEngine`]'s Failures). Still, the span's sites are
-//! replaced only once every multiplied site is uploaded. So a failed read
-//! or upload leaves the span's sites unmultiplied, and neighbours still
-//! share each bond. A failure in the compression may leave the span half
-//! compressed.
+//! ([`CanonicalMpsEngine`]'s Failures).
 //!
 //! # Further reading
 //!
@@ -134,9 +130,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 
     /// The sites of `span`, each read, its pending gate applied, multiplied
     /// on the host by its tensor of `mpo_sites`, and uploaded as a new
-    /// tensor. The chain is left as it was, so a failed read or upload
-    /// leaves its neighbours sharing each bond (the module's Failures).
-    /// [`Chain::commit_span`] stores the span once every upload succeeded.
+    /// tensor. The chain is left as it was: [`Chain::commit_span`] stores
+    /// the span once every upload succeeded.
     fn multiplied_span(
         &self,
         chain: &Chain<A::Tensor>,

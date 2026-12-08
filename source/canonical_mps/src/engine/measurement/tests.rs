@@ -3,16 +3,13 @@
 
 //! A measurement's operations on one site.
 //!
-//! - Reads keep the state, and divide out its norm: a gate's drift on the
-//!   centre's site does not reach them, and a drift elsewhere shifts them
-//!   by at most the unitarity check's tolerance
-//!   (`tensornet::checks::UNITARITY_TOLERANCE`).
+//! - Reads keep the state, and divide out its norm, so a gate's drift from
+//!   norm 1 that the unitarity check accepts barely shifts them.
 //! - A projection makes its value certain and returns its probability
 //!   without recompressing. It keeps the retained weight, accepts a value of
 //!   subnormal probability, and hands the algebra a site of norm one.
 //! - A value's probability is its own weight over the sum of both values'
-//!   weights, so a value of weight zero reads exactly zero, the other
-//!   exactly one, and a value of tiny weight its own ratio.
+//!   weights, accurate at any scale.
 //! - A conditional probability is the probability after its conditions,
 //!   and forks once.
 //! - Samples are drawn from the conditional probabilities by `tensornet`'s
@@ -277,22 +274,14 @@ fn a_projection_keeps_the_retained_weight() {
     }
 }
 
-/// A projection hands the algebra a site of squared norm 1 within 1e-12.
-/// The contract promises every algebra this of the states the engine hands
-/// it; and with the centre on that site, the state's norm is 1 too, so the
-/// next reads keep their precision. Each row: a scene, the site projected
-/// on One, the range of its probability, and the fewest elements the
-/// projection keeps.
-///
-/// - Three sites in cos(0.55)·|000⟩ + sin(0.55)·|101⟩, the middle one's
-///   bonds carrying the ends' correlation, then the middle site turned so
-///   that P(One) is 1e-200. The projection keeps two nonzero elements, so
-///   their norm sets the scale, not the largest alone.
-/// - A lone site turned by 4e-162, so that P(One) rounds to the smallest
-///   subnormal `f64`. Its one kept element, about 2e-162, has a square
-///   that rounds to that subnormal: an unscaled norm, the square root of
-///   that subnormal, would divide it by about 2.22e-162, a squared norm of
-///   0.81.
+/// A projection hands the algebra a site of squared norm 1 within 1e-12,
+/// so that the next reads keep their precision. Each row: a scenario, the
+/// site projected on One, the range of its probability, and the fewest
+/// elements the projection keeps. The rows partition the kept elements of
+/// a tiny probability: several nonzero ones (three sites in
+/// cos(0.55)·|000⟩ + sin(0.55)·|101⟩, the middle one turned so that P(One)
+/// is 1e-200), and a single one whose square is subnormal (a lone site
+/// turned by 4e-162).
 #[test]
 fn a_projection_hands_the_algebra_a_site_of_norm_one() {
     let rows = [
@@ -361,24 +350,15 @@ struct ProjectedScene {
 /// A site whose weights the test writes out, `left` and `right` 2, so that
 /// `T[a, s, b]` is element `a + 2s + 4b`: each value's probability is its
 /// own weight over the sum of both values' weights, exactly. Each row: the
-/// elements, and P(Zero) and P(One).
+/// elements, and P(Zero) and P(One). The rows partition the sites by the
+/// smaller weight, for either value:
 ///
-/// - One holds the weight: `T[0, 1, 0]` is 1, `T[0, 1, 1]` and
-///   `T[1, 1, 1]` are `x`, `3·2⁻²⁸`. P(Zero) reads exactly 0 and P(One)
-///   exactly 1. `x²` is `9·2⁻⁵⁶`, `0.5625 ε` (`ε` being `f64::EPSILON`,
-///   `2⁻⁵²`). Summed by runs of its elements, One's weight is
-///   `1 + 1.125 ε`, which rounds to `1 + ε`, over a sum of `(1 + ε) + 0`.
-///   Summed over the whole site in one pass, each `x²` rounds the weight up
-///   a step, to `1 + 2 ε`: over it, One would read `(1 + ε) / (1 + 2 ε)`,
-///   below 1, and a sample whose uniform is `1 − 2⁻⁵³` would draw Zero, of
-///   weight zero.
-/// - Zero holds the weight: the same elements at `s = 0`. P(Zero) reads
-///   exactly 1 and P(One) exactly 0.
-/// - Zero has weight `y²`, `y` being `2⁻³⁰` at `T[0, 0, 0]`, and One weight
-///   1 at `T[0, 1, 0]`: P(Zero) reads `2⁻⁶⁰` and P(One) 1, the sum
-///   `1 + 2⁻⁶⁰` rounding to 1. One minus P(One) would read 0, and a
-///   condition on Zero would be refused.
-/// - The same, values swapped: P(Zero) reads 1 and P(One) `2⁻⁶⁰`.
+/// - zero: the other value `s` holds 1 at `T[0, s, 0]`, and `x`,
+///   `3·2⁻²⁸`, at `T[0, s, 1]` and `T[1, s, 1]`, its squares each below
+///   one rounding of 1; the value of weight zero reads exactly 0 and the
+///   other exactly 1;
+/// - positive but below one rounding of the other's: `2⁻³⁰` against 1;
+///   the small value reads `2⁻⁶⁰` and the other 1.
 #[test]
 fn each_value_reads_its_own_weight_over_the_sum_of_both() {
     let x = 3.0 * 2f64.powi(-28);
@@ -409,26 +389,15 @@ fn each_value_reads_its_own_weight_over_the_sum_of_both() {
 /// normal `f64`. Each row: the elements of a site whose `right` is 1 and
 /// whose `left` is half their number (`T[a, s, 0]` is element
 /// `a + left·s`), and P(Zero) and P(One), each to [`RELATIVE`] of itself.
+/// The rows partition the scales beyond a plain sum of squares:
 ///
-/// - Zero's element is 2⁻⁷⁰⁰ and One's 2⁻⁷⁰², of weights 2⁻¹⁴⁰⁰ and
-///   2⁻¹⁴⁰⁴, both below the smallest `f64`: they read 16/17 and 1/17, where
-///   their squares would read 0 over 0.
-/// - Zero's element is 2⁻⁷⁰⁰ and One's 0: they read 1 and 0. A weight of
-///   0 sits below every scale, so Zero's tiny weight is not scaled down
-///   to 0 against it.
-/// - Both elements are 2⁶⁰⁰: each reads ½, where the sum of their squares,
-///   2¹²⁰¹, would overflow.
-/// - Both elements are `1.2e154`: each reads ½. Each weight, about
-///   `1.44e308`, is an `f64`, but their sum would overflow.
-/// - One's element is (`f64::MAX`, `f64::MAX`): One reads 1, where its
-///   square would overflow.
-/// - A site whose `left` is 256: Zero's elements are 2⁻⁵¹¹ and 255 zeros,
-///   of weight 2⁻¹⁰²², and One's are 256 of `(1 + 2⁻⁴⁶)·2⁻⁵¹⁵`, of weight
-///   `(1 + 2⁻⁴⁶)²·2⁻¹⁰²²`. P(One) is `½ + 2⁻⁴⁷`, about `½ + 7.1e-15`. Each
-///   of One's squares, `(1 + 2⁻⁴⁵ + 2⁻⁹²)·2⁻¹⁰³⁰`, is subnormal, just above
-///   halfway between two steps of 2⁻¹⁰⁷⁴, so it rounds up by 2⁻¹⁰⁷⁵.
-///   Summed plainly, the 256 of them gain 2⁻¹⁰⁶⁷, 2⁻⁴⁵ of the weight, and
-///   P(One) would read `½ + 2⁻⁴⁶`, off by 2⁻⁴⁷, 1.4e-14 relative to itself.
+/// - weights below the smallest `f64`, both nonzero (2⁻⁷⁰⁰ and 2⁻⁷⁰², read
+///   16/17 and 1/17) or one of them zero;
+/// - squares that overflow (2⁶⁰⁰ each), weights whose sum overflows
+///   (`1.2e154` each), and an element of `f64::MAX` in both parts;
+/// - many subnormal squares, each rounded (`left` 256: Zero's elements
+///   2⁻⁵¹¹ and 255 zeros, One's 256 of `(1 + 2⁻⁴⁶)·2⁻⁵¹⁵`, so P(One) is
+///   `½ + 2⁻⁴⁷`).
 #[test]
 fn a_probability_keeps_its_accuracy_at_any_scale() {
     let complex = |re: f64, im: f64| Complex64::new(re, im);
@@ -467,14 +436,13 @@ fn a_probability_keeps_its_accuracy_at_any_scale() {
 }
 
 /// The accuracy [`a_probability_keeps_its_accuracy_at_any_scale`] asks of
-/// a probability, relative to itself: a few roundings of a sum of squares.
+/// a probability, relative to itself.
 const RELATIVE: f64 = 1e-15;
 
 /// A one-qubit circuit whose gate takes |0⟩ to |0⟩ plus One at an
-/// amplitude `z = (1 + i)·0.707·2⁻⁵³⁷`, of weight `0.9997·2⁻¹⁰⁷⁴`. Each
-/// part's square, `0.4998·2⁻¹⁰⁷⁴`, rounds to 0, so a plain sum of squares
-/// would read 0. P(One) reads a positive subnormal `f64` instead, a
-/// projection on One accepts it and returns it, and One is then certain.
+/// amplitude `z = (1 + i)·0.707·2⁻⁵³⁷`, of weight `0.9997·2⁻¹⁰⁷⁴`, each
+/// part's square rounding to 0. P(One) reads a positive subnormal `f64`,
+/// a projection on One accepts it and returns it, and One is then certain.
 /// The gate, `[[1, −z̄], [z, 1]]`, is unitary within `|z|²`.
 #[test]
 fn a_value_whose_squares_round_to_zero_reads_its_weight() {

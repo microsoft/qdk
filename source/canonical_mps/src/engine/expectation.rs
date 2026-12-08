@@ -51,19 +51,14 @@
 //!   divided by the squared norm at the centre, `‖A₃‖²`.
 //!
 //! The division by the squared norm at the centre makes the value that of
-//! the normalised state. So a gate's drift from norm 1, within the
-//! unitarity check's tolerance
-//! ([`UNITARITY_TOLERANCE`](tensornet::checks::UNITARITY_TOLERANCE)),
-//! divides out on the centre's site.
-//! Elsewhere it shifts the value by at most that order.
+//! the normalised state, so a gate's small drift from norm 1 (within the
+//! unitarity check) divides out.
 //!
-//! The squared norm is an unscaled sum of squares, as BLAS's `zdotc`
-//! computes a conjugated dot product. The contractions are unscaled matrix
-//! products, as `zgemm`'s, closed by an unconjugated trace, as `zdotu`'s.
-//! The engine's splits and projections keep the state's norm near 1, far
-//! from both ends of the `f64` range. A state whose squared norm overflows
-//! or falls to zero is outside this: each term's value is then
-//! unspecified (NaN, for instance).
+//! The current implementation computes the squared norm and the
+//! contractions unscaled, as BLAS's `zdotc`, `zgemm` and `zdotu` do,
+//! because the engine's splits and projections keep the state's norm near
+//! 1, far from both ends of the `f64` range. A state whose squared norm
+//! overflows or falls to zero is outside it.
 //!
 //! # All the terms in one walk
 //!

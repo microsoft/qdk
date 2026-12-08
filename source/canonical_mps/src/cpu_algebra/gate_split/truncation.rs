@@ -29,13 +29,9 @@
 //!  fraction of 0.9
 //! ```
 //!
-//! Dividing by the largest makes the total, and the sum of the kept
-//! values' squares, at least 1. Neither underflows, however small the
-//! values are. A value whose square, against the largest, underflows to
-//! zero counts as zero: a cutoff of 0 drops it ([`Truncation::of`] says
-//! how small). The CPU algebra's splits rarely meet one. Its SVD first
-//! leaves out the rows of rounding's size (`Svd::of`). So only a matrix
-//! whose pivoted QR hides a value that small could bring one.
+//! Dividing by the largest keeps the sums from underflowing, however small
+//! the values are. A value whose square, against the largest, underflows
+//! counts as zero.
 
 /// Which singular values a split keeps, from [`Truncation::of`].
 #[derive(Clone, Debug, PartialEq)]
@@ -54,8 +50,8 @@ impl Truncation {
     /// the longest tail whose squares sum to at most `cutoff` of the
     /// squares of all of them, but never the first value. Then it keeps at
     /// most `max_extent` values. The squares are of the values divided by
-    /// the largest. So a cutoff of 0 drops the zeros, and the values below
-    /// about 1e-162 of the largest, whose squares underflow.
+    /// the largest, so a cutoff of 0 drops the zeros, and the values whose
+    /// squares underflow.
     ///
     /// The values of the zero matrix, all zero, keep one value, zero, and
     /// a retained fraction of 1.

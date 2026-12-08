@@ -166,8 +166,7 @@ fn the_identity_coefficient_stands_outside_the_division_by_the_norm() {
 
 /// One qubit grown by the gate (1 + 1e-10)·I, which the unitarity check
 /// accepts, read with the observable `f64::MAX`·Z: the normalised value is
-/// `f64::MAX`, finite, and the engine returns it, as it divides each term
-/// by the norm before its coefficient multiplies it.
+/// `f64::MAX`, finite, and the engine returns it.
 #[test]
 fn an_expectation_is_finite_whenever_its_normalised_value_is() {
     let s = 1.0 + 1e-10;

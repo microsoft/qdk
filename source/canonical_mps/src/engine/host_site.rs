@@ -43,30 +43,24 @@ pub(super) struct HostSite<'t> {
 }
 
 /// A weight, `scaled · scale²`, which keeps its digits where the plain sum
-/// of squares would lose them. A square below 2⁻¹⁰²² is subnormal and
-/// keeps fewer bits, down to none: the weight of an element
-/// `(1 + i)·0.707·2⁻⁵³⁷`, `0.9997·2⁻¹⁰⁷⁴`, rounds to 0 from its real and
-/// imaginary parts' squares. A measurement reads a value's probability as
-/// a quotient of such weights, so it needs each to rounding relative to
-/// itself, however small, as LAPACK's `zlassq` keeps a sum of squares with
-/// its scale.
+/// of squares would lose them to underflow. A measurement reads a value's
+/// probability as a quotient of such weights, so it needs each to rounding
+/// relative to itself, however small, as LAPACK's `zlassq` keeps a sum of
+/// squares with its scale.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ScaledWeight {
     /// The sum of the squares of the elements, each divided by `scale`.
     pub(super) scaled: f64,
     /// 1 when `scaled` is the plain sum, 0 when every element is 0 (below
-    /// every other weight's scale), and otherwise 2^k, where 2^k ≤ the
-    /// elements' largest real or imaginary part < 2^(k+1). It is infinite
-    /// when an element is and none is NaN, and `scaled` is then NaN.
+    /// every other weight's scale), and otherwise the power of two at or
+    /// below the elements' largest real or imaginary part.
     pub(super) scale: f64,
 }
 
 /// The plain weight at and above which [`HostSite::weight_of`] keeps it:
-/// 2⁻⁹⁶⁰, [`f64::MIN_POSITIVE`] times 2⁶². There, the squares that round
-/// below `MIN_POSITIVE` cost less than one rounding. Each is off by at most
-/// half the smallest `f64`, 2⁻¹⁰⁷⁵, so re² + im² by at most 2⁻¹⁰⁷⁴. A
-/// site's elements, 16 bytes each, number below 2⁶⁰, so they are off by
-/// less than 2⁻¹⁰¹⁴, which is 2⁻⁵⁴ of 2⁻⁹⁶⁰.
+/// [`f64::MIN_POSITIVE`] times 2⁶², far enough above the normal range
+/// that the squares rounding below it cost less than one rounding of the
+/// weight.
 const SMALL_WEIGHT: f64 = f64::MIN_POSITIVE * 4_611_686_018_427_387_904.0;
 
 /// The plain weight at and below which [`HostSite::weight_of`] keeps it:
@@ -77,16 +71,12 @@ impl HostSite<'_> {
     /// The weight of the qubit's `value` (0 or 1): the squared norm of the
     /// elements `T[·, value, ·]`.
     ///
-    /// It is the plain sum of the squares, run by run, while that is from
-    /// [`SMALL_WEIGHT`] to [`LARGE_WEIGHT`], or NaN. Otherwise it is the
-    /// sum of the squares of the elements divided by a power of two, the
-    /// scale, which brings the largest near 1 ([`ScaledWeight`]). Dividing
-    /// by a power of two is exact, unless it takes an element below the
-    /// normal range, whose square is then far below one rounding of the
-    /// weight. The scaled squares neither overflow nor fall below the
-    /// normal range, unless far below the largest. So, for finite
-    /// elements, the weight keeps the accuracy of a plain sum at any
-    /// scale. A read whose weights need no scale costs a comparison more.
+    /// The current implementation sums the squares plainly, run by run,
+    /// while that sum lies from [`SMALL_WEIGHT`] to [`LARGE_WEIGHT`], and
+    /// otherwise sums them divided by the power of two that brings the
+    /// largest near 1 ([`ScaledWeight`]), because a plain sum loses digits
+    /// to underflow or overflows. A read whose weights need no scale costs
+    /// a comparison more.
     pub(super) fn weight_of(&self, value: usize) -> ScaledWeight {
         let plain: f64 = self.runs_of(value).map(squared_norm).sum();
         if (SMALL_WEIGHT..=LARGE_WEIGHT).contains(&plain) || plain.is_nan() {
@@ -158,12 +148,10 @@ impl HostSite<'_> {
         }
     }
 
-    /// Divides the elements, finite and not all zero, by their norm. Each
-    /// is first divided by a power of two, the scale, which brings the
-    /// largest real or imaginary part to [1, 2): exactly, unless that takes
-    /// an element below the normal range, far below the norm. So the norm
-    /// neither overflows nor underflows, as it would from the elements' own
-    /// squares beyond about 2^±511.
+    /// Divides the elements, finite and not all zero, by their norm. The
+    /// current implementation first divides each by the power of two that
+    /// brings the largest real or imaginary part to [1, 2), so that the
+    /// norm neither overflows nor underflows.
     fn normalise(&mut self) {
         let elements = self.elements.to_mut();
         let scale = power_of_two_at_most(largest_part(elements));
