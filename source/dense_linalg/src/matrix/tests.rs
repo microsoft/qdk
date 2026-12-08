@@ -105,7 +105,7 @@ fn a_product_sums_rows_times_columns() {
 
 /// Each entry of a product is within `2n·ε·(Σₖ |a_ik|·|b_kj| +
 /// f64::MIN_POSITIVE)` of the exact one, for `n` terms, even where they
-/// cancel. One row per scene, each a row times a column, with its exact
+/// cancel. One row per scenario, each a row times a column, with its exact
 /// product, exactly stored:
 ///
 /// - `[x, x]·[x, −x]ᵀ` with `x = 2⁵¹¹`, below the limit that
@@ -190,7 +190,7 @@ fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
             5.0 * 2_f64.powi(-537) * 2_f64.powi(-537),
         ),
     ];
-    for (scene, (a, b), exact) in rows {
+    for (scenario, (a, b), exact) in rows {
         let terms = u32::try_from(a.cols()).map(f64::from).expect("few terms");
         let moduli_sum: f64 = (a.view().elements().iter())
             .zip(b.view().elements())
@@ -199,11 +199,11 @@ fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
         let bound = 2.0 * terms * f64::EPSILON * (moduli_sum + f64::MIN_POSITIVE);
         assert!(
             moduli_sum + bound < f64::MAX,
-            "{scene}: precondition, within the product's limit"
+            "{scenario}: precondition, within the product's limit"
         );
         let product = Matrix::product(a.view(), b.view());
         let error = distance(&product, &Matrix::new(1, 1, vec![real(exact)]));
-        assert!(error <= bound, "{scene}: {product:?}, bound {bound:e}");
+        assert!(error <= bound, "{scenario}: {product:?}, bound {bound:e}");
     }
 }
 
@@ -331,9 +331,12 @@ fn multiplying_by_a_value_count_other_than_the_columns_or_rows_panics() {
             "3 values",
         ),
     ];
-    for (scene, multiply, count) in rows {
+    for (scenario, multiply, count) in rows {
         let message = panic_message(multiply);
-        assert!(message.contains("2 × 3"), "{scene}: the shape: {message}");
-        assert!(message.contains(count), "{scene}: the count: {message}");
+        assert!(
+            message.contains("2 × 3"),
+            "{scenario}: the shape: {message}"
+        );
+        assert!(message.contains(count), "{scenario}: the count: {message}");
     }
 }

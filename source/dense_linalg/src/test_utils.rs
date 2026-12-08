@@ -3,7 +3,7 @@
 
 //! The helpers the tests of several modules share: deterministic
 //! matrices, naive products and adjoints written apart from the code they
-//! check, and the SVD's checks and scenes.
+//! check, and the SVD's checks and scenarios.
 
 use crate::{Matrix, MatrixRef, Svd};
 use num_complex::Complex64;
@@ -164,9 +164,9 @@ fn zero_of_each_shape() -> Vec<Matrix> {
         .collect()
 }
 
-/// The scenes, each named, that a QR must decompose to cover the whole
-/// `f64` range, as it scales by the largest entry. Each but the last holds
-/// a matrix of each of [`SHAPES`]:
+/// The scenarios, each named, that a QR must decompose from subnormal
+/// entries to entries about `2¹⁰¹⁹`, as it scales by the largest entry.
+/// Each but the last holds a matrix of each of [`SHAPES`]:
 ///
 /// - random entries;
 /// - the zero matrix, which has no largest entry to scale by, and
@@ -175,12 +175,14 @@ fn zero_of_each_shape() -> Vec<Matrix> {
 ///   no scaling, but whose reflection's `|v₀|²` is subnormal. A reflector
 ///   whose `τ` was the textbook `2/(1 + ‖x‖²/|v₀|²)`, from the unscaled
 ///   tail `x`, gave back neither the matrix nor an orthonormal `Q`;
-/// - entries all subnormal, about `2⁻¹⁰²⁶`;
+/// - entries all subnormal, about `2⁻¹⁰²⁶`, whose `R` is subnormal too:
+///   scaled back, each of its entries is rounded to a subnormal, not
+///   flushed to zero;
 /// - entries about `2¹⁰¹⁹`, whose squares overflow;
 /// - `[t + it, 1]ᵀ`, `t` the smallest subnormal `f64`, which needs no
 ///   scaling. A reflector that took the phase of `t + it` to be `1 + i`
 ///   gave back `4/3` in place of the `1`.
-pub(crate) fn scenes_at_each_scale() -> [(&'static str, Vec<Matrix>); 6] {
+pub(crate) fn scenarios_at_each_scale() -> [(&'static str, Vec<Matrix>); 6] {
     let t = f64::from_bits(1);
     let beside_one = vec![Matrix::new(2, 1, vec![c(t, t), c(1.0, 0.0)])];
     [

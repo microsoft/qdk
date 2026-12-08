@@ -21,7 +21,7 @@ fn one_then_four_halves_of_an_ulp() -> Vec<Complex64> {
 }
 
 /// The squared norm sums the elements' squared moduli from the first to
-/// the last, and the norm is its square root. One row per scene, with the
+/// the last, and the norm is its square root. One row per scenario, with the
 /// squared norm expected, bit for bit: no elements, `+0.0` (not `-0.0`);
 /// `[3, 4i]`, of norm 5; and [`one_then_four_halves_of_an_ulp`], whose sum
 /// is 1 in that order only.
@@ -32,16 +32,24 @@ fn the_norm_sums_the_squared_moduli_from_the_first_element_to_the_last() {
         ("[3, 4i]", vec![c(3.0, 0.0), c(0.0, 4.0)], 25.0),
         ("[1, h, h, h, h]", one_then_four_halves_of_an_ulp(), 1.0),
     ];
-    for (scene, x, expected) in rows {
+    for (scenario, x, expected) in rows {
         let (squared, root) = (squared_norm(&x), norm(&x));
-        assert_eq!(squared.to_bits(), expected.to_bits(), "{scene}: {squared}");
-        assert_eq!(root.to_bits(), expected.sqrt().to_bits(), "{scene}: {root}");
+        assert_eq!(
+            squared.to_bits(),
+            expected.to_bits(),
+            "{scenario}: {squared}"
+        );
+        assert_eq!(
+            root.to_bits(),
+            expected.sqrt().to_bits(),
+            "{scenario}: {root}"
+        );
     }
 }
 
 /// The norm divided by a divisor about the largest modulus is exact where
 /// the squares of the elements themselves would overflow or vanish. One
-/// row per scene, each `‖x‖ / divisor` exact, bit for bit:
+/// row per scenario, each `‖x‖ / divisor` exact, bit for bit:
 ///
 /// - no elements, divided by 1: `+0.0` (not `-0.0`);
 /// - `[3, 4i]` divided by 2: 2.5;
@@ -67,8 +75,12 @@ fn the_norm_divided_by_stays_in_range_at_any_scale() {
             1.0,
         ),
     ];
-    for (scene, x, divisor, expected) in rows {
+    for (scenario, x, divisor, expected) in rows {
         let divided = norm_divided_by(&x, divisor);
-        assert_eq!(divided.to_bits(), expected.to_bits(), "{scene}: {divided}");
+        assert_eq!(
+            divided.to_bits(),
+            expected.to_bits(),
+            "{scenario}: {divided}"
+        );
     }
 }

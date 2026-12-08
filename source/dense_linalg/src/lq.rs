@@ -35,9 +35,10 @@ impl Lq {
     /// ```
     ///
     /// Like [`Qr::of`], it cannot fail and checks nothing. It answers at
-    /// any scale short of an `l` too large to store, and gives empty
-    /// factors for a matrix without elements. When an entry of `a` is not
-    /// finite (NaN or infinite), the factors are unspecified.
+    /// the same scales, `l` in place of `r`: while the largest entry of `l`
+    /// stays in `f64`'s normal range, short of rounding at its top. It
+    /// gives empty factors for a matrix without elements. When an entry of
+    /// `a` is not finite (NaN or infinite), the factors are unspecified.
     #[must_use]
     pub fn of(a: MatrixRef<'_>) -> Self {
         let Qr { q, r } = Qr::of(a.adjoint().view());
