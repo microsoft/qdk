@@ -104,8 +104,9 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
 - [`Lq::of`](src/lq.rs) is the thin LQ decomposition `a = l·q`, with `q`'s
   rows orthonormal: the QR of `a†`, read back. Like `Qr::of`, it answers
   while the largest entry of `l` stays in `f64`'s normal range, short of
-  rounding at its top, keeps each row to rounding of its own norm, cannot
-  fail and does not check its answer.
+  rounding at its top, and keeps each row to rounding of its own norm,
+  down to the limit [its doc](src/lq.rs) states. It cannot fail and does
+  not check its answer.
 - [`norm`, `squared_norm` and `norm_divided_by`](src/norms.rs) give a
   vector's norm, or a matrix's Frobenius norm, from its elements, summed
   from the first to the last. `norm_divided_by` stays in range at any

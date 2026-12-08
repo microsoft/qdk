@@ -2,20 +2,20 @@
 // Licensed under the MIT License.
 
 //! [`PowerOfTwoScaling`]: the power of two that brings a matrix's or a
-//! vector's largest entry near 1. Then the largest squared norms its
-//! decompositions compute neither overflow nor underflow. A far smaller
-//! column's may underflow, far below rounding of the largest.
+//! vector's largest entry near 1. Then the largest squared norms computed
+//! from it neither overflow nor underflow. A far smaller column's may
+//! underflow, far below rounding of the largest.
 //!
 //! The SVD and the thin QR decomposition scale their input by it when its
 //! largest entry is far from 1 ([`PowerOfTwoScaling::of`] says how far).
 //! They scale back the factors that carry the magnitude: the singular
 //! values, `R`. Otherwise they leave the matrix as it is, so their results
 //! are those of the unscaled matrix. A Householder reflector likewise
-//! scales its column when the column's squared norm would underflow or
-//! overflow, and scales back the entry it leaves in `R`. Multiplying by a
-//! power of two is exact, with one exception. It rounds an entry it takes
-//! below the normal range (more than about 2¹⁰²² times smaller than the
-//! largest).
+//! scales its column when squares in the column's squared norm may have
+//! underflowed or overflowed, and scales back the entry it leaves in `R`.
+//! Multiplying by a power of two is exact, with one exception. It rounds
+//! an entry it takes below the normal range (more than about 2¹⁰²² times
+//! smaller than the largest).
 //!
 //! [`largest_part`], the entry the scaling reads, also sets the scale of
 //! the SVD's checks.
@@ -69,7 +69,7 @@ impl PowerOfTwoScaling {
         }
     }
 
-    /// `x` times `2ᵉ`, undoing [`Self::scaled`].
+    /// `x` times `2ᵉ`, undoing [`Self::scaled`] and [`Self::scale`].
     pub(crate) fn scaled_back<T: Div<f64, Output = T>>(&self, x: T) -> T {
         x / self.factors[0] / self.factors[1]
     }
