@@ -568,7 +568,7 @@ class Context:
             callable_name = operation_name
 
         # generated_source is produced by the native visual-circuit compiler.
-        self.eval(eval_source)  # DevSkim: ignore DS189424
+        self.eval(eval_source)
         return getattr(self.code, callable_name)
 
     def eval(
