@@ -30,19 +30,19 @@ use num_complex::Complex64;
 ///
 /// The current implementation triangularizes twice, then sweeps. The first
 /// triangularization drops X's rows of zeros and shortens the others; the
-/// second, on the transpose of its result, leaves a small square whose
-/// columns are nearly orthogonal. So the sweeps rotate few, short columns,
-/// in a few rounds:
+/// second, on the transpose of its result, leaves a small k × k₂ factor
+/// whose columns are nearly orthogonal. So the sweeps rotate few, short
+/// columns, in a few rounds:
 ///
 /// ```text
 /// X, m × n ──▶ L, m′ × k ──▶ L₂, k × k₂ ──sweeps──▶ orthogonal columns,
 ///      P·X = [L 0; 0 0]·Q   P₂·Lᵀ = [L₂ 0]·Q₂     their norms the values
 /// ```
 ///
-/// P and P₂ reorder the rows as the pivoting picks them; P moves the rows
-/// of zeros last. Q and Q₂ are unitary, and so is each rotation of the
-/// sweeps, so no step changes the singular values: once the columns are
-/// orthogonal, their norms are the values.
+/// P and P₂ reorder the remaining rows as the pivoting picks them. Q, Q₂
+/// and each rotation of the sweeps are unitary, so they keep the singular
+/// values; the triangularizations leave out what is at rounding's level.
+/// Once the columns are orthogonal, their norms are the values.
 pub(super) fn singular_values(rows: Vec<Vec<Complex64>>) -> Result<Vec<f64>, ReferenceError> {
     let mut columns = triangularized_columns(triangularized_columns(rows)?)?;
     let mut squared_norms = reserved(columns.len())?;
@@ -57,8 +57,8 @@ pub(super) fn singular_values(rows: Vec<Vec<Complex64>>) -> Result<Vec<f64>, Ref
 }
 
 /// The most sweeps [`singular_values`] makes. On a triangularized matrix a
-/// few sweeps usually make the columns orthogonal; the cap only ends the
-/// sweeps on columns rounding keeps from settling.
+/// few sweeps usually make the columns orthogonal; the cap ends the sweeps
+/// where rounding keeps the columns from settling.
 const MAX_SWEEPS: usize = 64;
 
 /// The columns of a triangular L with X's singular values, for the
@@ -79,12 +79,15 @@ const MAX_SWEEPS: usize = 64;
 /// row j+1  [ l  l  l    | x  x  x  x ]   ───────▶  [ l l l | y  y  y  y ]
 /// ```
 ///
+/// μ is minus the tail's norm, turned by the phase of the pivot's entry
+/// at column j.
+///
 /// It pivots by the largest row because that leaves the result's columns
 /// nearly orthogonal (Drmač and Veselić's preconditioning of the one-sided
 /// Jacobi method), so the sweeps converge in a few rounds. It drops the
 /// rows of zeros first because they add no singular value and each would
 /// cost a pass of every reflection; a cut of a state with few nonzero
-/// amplitudes, such as a product state, is mostly such rows.
+/// amplitudes, such as a computational-basis state, is mostly such rows.
 fn triangularized_columns(
     mut rows: Vec<Vec<Complex64>>,
 ) -> Result<Vec<Vec<Complex64>>, ReferenceError> {
@@ -124,10 +127,11 @@ fn triangularized_columns(
 /// by which [`triangularized_columns`] picks each pivot.
 ///
 /// The current implementation updates them at each step by subtracting
-/// the entry the step leaves behind, as LAPACK's pivoted QR does, because
-/// computing them anew would read the whole matrix once more per step. It
-/// computes a norm anew only where cancellation may have made the
-/// subtraction inexact.
+/// the square of the entry the step leaves behind, a downdate as in
+/// LAPACK's pivoted QR (which writes it as a factor, not a subtraction),
+/// because computing them anew would read the whole matrix once more per
+/// step. It computes a norm anew only where cancellation may have made
+/// the subtraction inexact.
 struct TailNorms {
     /// The squared norm of each row's tail.
     current: Vec<f64>,
@@ -214,8 +218,9 @@ fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize, reflection: &mut Vec<Com
 }
 
 /// One sweep of [`singular_values`]: rotates each pair of `columns` that
-/// is not orthogonal, and returns whether it rotated any. A sweep that
-/// rotates none leaves the columns orthogonal, so the sweeps end there.
+/// is not orthogonal, and returns whether it rotated any. The sweeps end
+/// at a sweep that rotates none, where the columns are orthogonal or hold
+/// a NaN.
 /// `squared_norms` is the columns' norms' room, reused across the sweeps.
 fn orthogonalize_each_pair(columns: &mut [Vec<Complex64>], squared_norms: &mut Vec<f64>) -> bool {
     let length = columns.first().map_or(0, Vec::len);

@@ -38,10 +38,10 @@
 //!   within [`UNITARITY_TOLERANCE`] of unitary, which may move ⟨ψ|ψ⟩.
 //!
 //! The current implementation holds the amplitudes as two vectors, of
-//! their real and of their imaginary parts. Its reads sum squared
-//! amplitudes, scaled when small (`scaled_squared_norm.rs`); its bonds
-//! count singular values it computes itself (`singular_values.rs`); it
-//! samples by the shared sampler, from its conditional probabilities.
+//! their real and of their imaginary parts. Its probability reads sum
+//! squared amplitudes, scaled when small (`scaled_squared_norm.rs`); its
+//! bonds count singular values it computes itself (`singular_values.rs`);
+//! it samples by the shared sampler, from its conditional probabilities.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -184,11 +184,11 @@ impl ReferenceState {
         .map(move |subset| want | subset)
     }
 
-    /// The basis states where the site of `bit` is One, in increasing
-    /// order, as runs of their real and imaginary parts, for P(One)'s pass
-    /// over half the state. Each run is the upper half of a block of
-    /// 2·`bit` basis states, so the pass steps through memory with no index
-    /// arithmetic per basis state.
+    /// The basis states where the site whose mask is `bit` (1 shifted left
+    /// by the site) is One, in increasing order, as runs of their real and
+    /// imaginary parts, for P(One)'s pass over half the state. Each run is
+    /// the upper half of a block of 2·`bit` basis states, so the pass steps
+    /// through memory with no index arithmetic per basis state.
     fn runs_where_one(&self, bit: usize) -> impl Iterator<Item = (&[f64], &[f64])> {
         fn upper_halves(parts: &[f64], bit: usize) -> impl Iterator<Item = &[f64]> {
             parts
@@ -401,7 +401,8 @@ impl MpsEngine for ExactReference {
     /// It sums the squares of the amplitudes that agree with `given`, and of
     /// those among them where `site` is One, visiting only the basis states
     /// that agree. It then divides the two sums, each scaled when small
-    /// (`ScaledSquaredNorm`), so that a small probability keeps its bits.
+    /// (`ScaledSquaredNorm`), because a plain sum of squares below
+    /// `MIN_POSITIVE` keeps fewer bits.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -473,7 +474,8 @@ impl MpsEngine for ExactReference {
     /// amplitudes' squared norm over the whole state's, each scaled when
     /// small, then zeroes the others and divides the kept ones by the root
     /// of that ratio. It takes the root from the scaled sums, not from the
-    /// probability, so that a small outcome still restores ⟨ψ|ψ⟩.
+    /// probability, because the probability's root keeps fewer bits below
+    /// `MIN_POSITIVE`.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -543,7 +545,7 @@ impl MpsEngine for ExactReference {
     /// The current implementation divides each Pauli term's ⟨ψ|P|ψ⟩ by
     /// ⟨ψ|ψ⟩, and adds the identity's coefficient undivided, since
     /// ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. It adds the coefficients times those values as a
-    /// plain sum, as BLAS's `zdotu` does.
+    /// plain sum, with no compensation.
     fn expectation(
         &self,
         state: &ReferenceState,

@@ -174,9 +174,10 @@ impl PrefixTree {
 
     /// Room for one more node, or the bytes the tree failed to grow by.
     ///
-    /// The current implementation doubles a full tree's room, as a `Vec`
-    /// grows, so that adding a node costs amortized constant time; it
-    /// reserves explicitly so that a failure names the bytes asked for.
+    /// The current implementation grows a full tree's room by its length,
+    /// at least 4 slots, as a `Vec` doubles, so that adding a node costs
+    /// amortized constant time; it reserves explicitly so that a failure
+    /// names the bytes asked for.
     fn reserve_node(&mut self) -> Result<(), SampleOutOfMemory> {
         if self.nodes.len() < self.nodes.capacity() {
             return Ok(());

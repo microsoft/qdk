@@ -25,9 +25,9 @@ const LONGEST_LIST_COMPARED_PAIRWISE: usize = 16;
 /// process.
 ///
 /// The current implementation compares each pair in a short list, which
-/// allocates nothing, and collects a longer one in a set, in linear time,
-/// because a sample's lists grow with the chain. `Clone` lets the pairwise
-/// path read `sites` again without copying the caller's list.
+/// allocates nothing, and collects a longer one in a set, because a
+/// sample's lists grow with the chain. `Clone` lets the pairwise path read
+/// `sites` again without copying the caller's list.
 pub(crate) fn first_repeated_site(
     mut sites: impl ExactSizeIterator<Item = usize> + Clone,
 ) -> Option<usize> {

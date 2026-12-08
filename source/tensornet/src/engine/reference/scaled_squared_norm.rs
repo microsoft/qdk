@@ -12,12 +12,12 @@
 //!
 //! The current implementation scales as BLAS's norm routines do. Where the
 //! plain sum is small, it divides the amplitudes by a power of two near
-//! their largest part before squaring them, so the squares stay where an
-//! `f64` keeps all its bits. Dividing by a power of two only shifts the
-//! exponent and adds no rounding, where dividing by the largest part
-//! itself would round each quotient again. The scaled sum takes a second
-//! pass, for the scale, and runs only on small sums, so a read of larger
-//! ones costs a comparison more than the plain sum.
+//! their largest part before squaring them, so the largest squares stay in
+//! the normal range, where an `f64` keeps all its bits. Dividing by a power
+//! of two only shifts the exponent and adds no rounding, where dividing by
+//! the largest part itself would round each quotient again. The scaled sum
+//! takes a second pass, for the scale, and runs only on small sums, so a
+//! read of larger ones costs a comparison more than the plain sum.
 
 use super::ExactReference;
 use num_complex::Complex64;
@@ -25,9 +25,9 @@ use num_complex::Complex64;
 /// The squared norm of some amplitudes, as `scaled · scale²`.
 ///
 /// While the plain sum of their squares is at least [`SMALL`], it is that
-/// sum, with no scale. Below, it is the sum of the squares of the
-/// amplitudes divided by `scale`, the power of two at most their largest
-/// real or imaginary part.
+/// sum, with no scale. Below, and when some amplitude is nonzero, it is the
+/// sum of the squares of the amplitudes divided by `scale`, the power of
+/// two at most their largest real or imaginary part.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ScaledSquaredNorm {
     /// The sum of the squares of the amplitudes, each divided by `scale`.
@@ -120,7 +120,8 @@ fn sum_of_scaled_squares(amplitudes: impl Iterator<Item = Complex64>, scale: f64
 /// 2^k with 2^k ≤ `x` < 2^(k+1), for a positive finite `x`: a scale whose
 /// division adds no rounding.
 ///
-/// The current implementation clears the bits of `x`'s significand. A
+/// The current implementation clears `x`'s significand, its fraction bits,
+/// leaving the power of two. A
 /// subnormal `x` has no exponent of its own, so it is first moved into
 /// the normal range by [`TO_NORMAL`], and the power found moved back; both
 /// steps are exact, since they multiply by a power of two.
