@@ -66,10 +66,11 @@
 //! entry may have its norm underflow, even to 0. The SVD calls the pivoted
 //! QR on the input its scaling leaves, where such columns are far below
 //! rounding of the largest entry, so only their order is at stake. Each
-//! reflector, in turn, keeps its column's squared norm in range
-//! ([`turn_into_reflector`]), so each column is kept to rounding of its own
-//! norm. Its `τ` is computed from its stored vector, so `Q` stays
-//! orthonormal there too.
+//! reflector, in turn, scales its column when the column's squared norm is
+//! out of range ([`turn_into_reflector`]). So the thin QR keeps each
+//! column to rounding of its own norm, down to the limit
+//! [`Qr::of`](crate::Qr::of) states. Its `τ` is computed from its stored
+//! vector, so `Q` stays orthonormal there too.
 //!
 //! # Further reading
 //!
@@ -369,16 +370,19 @@ impl ColumnNorms {
 /// Its sign adds `x[0]` and `‖x‖` in `v[0] = x[0] − β`, rather than
 /// subtract them, which would cancel.
 ///
-/// `‖x‖²` is summed as it is when the sum is finite and far above the
-/// subnormal range. Otherwise squares underflowed or overflowed, and a
-/// column far below the matrix's largest entry would lose its entries
-/// below the diagonal (their squares round to 0). So `x` is then scaled by
-/// a power of two first ([`PowerOfTwoScaling`]), as LAPACK's `zlarfg`
-/// rescales such a column. The scale changes neither `v` nor `τ`; `β` is
-/// scaled back.
+/// `‖x‖²` is summed as it is when the sum is finite and at least `2⁻²⁰⁰`.
+/// Otherwise squares may have underflowed or overflowed, and a column far
+/// below the matrix's largest entry would lose its entries below the
+/// diagonal (their squares round to 0). So `x` is then scaled first, by
+/// the power of two that brings its largest entry near 1
+/// ([`PowerOfTwoScaling`]). The scale changes neither `v` nor `τ`; `β` is
+/// scaled back. LAPACK's `zlarfg` forms no squared norm: it takes `‖x‖`
+/// from `dznrm2` and `dlapy3`, which stay in range, and rescales `x` only
+/// when `|β|` is below `safmin` or above half the largest `f64`.
 fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
-    // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` each square loses to underflow
-    // is far below rounding of `‖x‖²`, at any length of `x`.
+    // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` that each real or imaginary
+    // part's square loses to underflow is far below rounding of `‖x‖²`, at
+    // any length of `x`.
     let summed_as_it_is = 2f64.powi(-200)..=f64::MAX;
     let tail = squared_norm(&x[1..]);
     let squared = x[0].norm_sqr() + tail;
@@ -406,16 +410,16 @@ fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) ->
     let first = x[0];
     let norm = squared.sqrt();
     let phase = phase_of(first);
-    // `v0 = e^{iθ}·(|x[0]| + ‖x‖)`, inverted through its phase, which keeps
-    // `v`'s digits: `1 / v0` as `v0* / |v0|²` loses them once `|v0|²` is
-    // subnormal.
+    // `v0 = e^{iθ}·(|x[0]| + ‖x‖)`, inverted through its phase: `1 / v0` as
+    // `v0* / |v0|²` may overflow, since `|v0|²` is up to `4·‖x‖²`, and
+    // `‖x‖²` summed as it is reaches `f64::MAX`.
     let inverse = phase.conj() / (first.norm() + norm);
     for z in &mut x[1..] {
         *z *= inverse;
     }
     x[0] = -phase * norm;
-    // From the stored `v`, so that `H` is unitary however `v` was rounded:
-    // `tail / |v0|²` loses its digits once `|v0|²` is subnormal.
+    // From the stored `v`, so that `H` is unitary however `v` was rounded,
+    // and without `|v0|²`, which may overflow (above).
     2.0 / (1.0 + squared_norm(&x[1..]))
 }
 

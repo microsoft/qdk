@@ -195,10 +195,9 @@ fn zero_of_each_shape() -> Vec<Matrix> {
 /// - random entries;
 /// - the zero matrix, which has no largest entry to scale by, and
 ///   decomposes with `R = 0`;
-/// - random entries with one column `2⁻⁵³³` times the others, which needs
-///   no scaling, but whose reflection's `|v₀|²` is subnormal. A reflector
-///   whose `τ` was the textbook `2/(1 + ‖x‖²/|v₀|²)`, from the unscaled
-///   tail `x`, gave back neither the matrix nor an orthonormal `Q`;
+/// - random entries with one column `2⁻⁵³³` times the others, which the
+///   QR does not scale. With more than one row, its reflector at step 1
+///   scales that column, whose squared norm, about `2⁻¹⁰⁶⁶`, is subnormal;
 /// - entries all subnormal, about `2⁻¹⁰²⁶`, whose `R` is subnormal too:
 ///   scaled back, each of its entries is rounded to a subnormal, not
 ///   flushed to zero;

@@ -7,7 +7,7 @@
 //! norm loses its entry in row `k`, and is measured again from the rows
 //! below once that leaves it at `√ε` of the norm last measured; a swap of
 //! columns carries both norms; a reflector maps its column to
-//! `(β, 0, …, 0)` where the column's squared norm underflows or overflows.
+//! `(β, 0, …, 0)` where squares it is made from underflow or overflow.
 
 use super::{ColumnNorms, Reflector, turn_into_reflector};
 use crate::norm_divided_by;
