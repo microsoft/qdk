@@ -6,7 +6,8 @@
 //! permutation `forward` and its pivot rule, and the product of `Q`'s
 //! chosen columns, run on the implementation the crate ships. The parts of
 //! that implementation, each called directly, have their tests beside
-//! them: the column norms that pick the pivots (`ColumnNorms`).
+//! them: the column norms that pick the pivots (`ColumnNorms`) and the
+//! reflectors (`turn_into_reflector`).
 
 use crate::test_utils::{SHAPES, adjoint, c, distance, identity, matrix, naive_product};
 use crate::{

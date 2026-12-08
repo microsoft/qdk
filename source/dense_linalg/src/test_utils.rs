@@ -247,8 +247,12 @@ fn with_a_column_apart() -> Vec<Matrix> {
 /// - `[2⁻⁶⁰⁰, 1; 0, 1]`: column 0, already reduced, whose diagonal entry
 ///   `R` keeps;
 /// - `[2⁶⁰⁰, 0; 0, 2⁻⁴⁰⁰; 0, 2⁻⁴⁰⁰]`, which the QR scales by `2⁻⁶⁰⁰`:
-///   column 1's, then `[2⁻¹⁰⁰⁰, 2⁻¹⁰⁰⁰]`.
-pub(crate) fn columns_far_below_the_largest() -> [(&'static str, Matrix); 5] {
+///   column 1's, then `[2⁻¹⁰⁰⁰, 2⁻¹⁰⁰⁰]`;
+/// - `[2¹⁰⁰⁰, 0; 0, y; 0, y]`, `y = 2⁻²⁰/1.5`, whose column 1 has norm
+///   `0.94·2⁻²⁰`, about 3.8 times the limit `f64::MIN_POSITIVE·2¹⁰⁰⁰`
+///   that `Qr::of` states: scaled by `2⁻¹⁰⁰⁰`, its entries stay just
+///   above `f64::MIN_POSITIVE`, with all their bits.
+pub(crate) fn columns_far_below_the_largest() -> [(&'static str, Matrix); 6] {
     let real = |x: f64| c(x, 0.0);
     let p = |exponent| 2_f64.powi(exponent);
     let z = p(-537);
@@ -283,6 +287,16 @@ pub(crate) fn columns_far_below_the_largest() -> [(&'static str, Matrix); 5] {
                 3,
                 2,
                 [p(600), 0.0, 0.0, 0.0, p(-400), p(-400)].map(real).into(),
+            ),
+        ),
+        (
+            "[2¹⁰⁰⁰, 0; 0, 2⁻²⁰/1.5; 0, 2⁻²⁰/1.5]",
+            Matrix::new(
+                3,
+                2,
+                [p(1000), 0.0, 0.0, 0.0, p(-20) / 1.5, p(-20) / 1.5]
+                    .map(real)
+                    .into(),
             ),
         ),
     ]

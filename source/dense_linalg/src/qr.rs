@@ -38,8 +38,8 @@ impl Qr {
     /// of `a`'s largest entry, while `‖a_j‖` is at least
     /// `f64::MIN_POSITIVE` times the larger of 1 and `a`'s largest entry:
     /// `q·r_j = a_j` up to `ε·‖a_j‖` times a factor that grows with the
-    /// matrix's size. So a caller that projects onto a column far smaller
-    /// than the others keeps its digits.
+    /// matrix's size. So a column far smaller than the others keeps its own
+    /// digits in `q·r`.
     ///
     /// For a finite `a` only. When an entry of `a` is not finite (NaN or
     /// infinite), no QR decomposition gives it back. The factors are then
