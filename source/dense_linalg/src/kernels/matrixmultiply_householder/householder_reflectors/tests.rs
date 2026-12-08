@@ -8,6 +8,7 @@
 //! below once that leaves it at `√ε` of the norm last measured; a swap of
 //! columns carries both norms; a reflector maps its column to
 //! `(β, 0, …, 0)` where squares it is made from underflow or overflow,
+//! counts in `β` every entry of a long column whose squares underflow,
 //! keeps each entry of a tail far below rounding, and leaves a zero tail
 //! as it is.
 
@@ -128,6 +129,29 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
             "{x:?}: β is {beta_error:e} from −e^{{iθ}}·‖x‖"
         );
     }
+}
+
+/// A reflector's `β` counts every entry of a long `x`, even where each
+/// entry's square underflows to 0: `β = −‖x‖` to rounding. Here `x[0] = 2⁻⁵¹¹`
+/// sits above 16384 entries `2⁻⁵³⁸`, so `‖x‖²`, just above `2⁻¹⁰²²`, is
+/// normal, while the entries below the first, each squaring to 0, hold
+/// `2⁻⁴⁰` of it together: `‖x‖ = 2⁻⁵¹¹·√(1 + 2⁻⁴⁰)`. A `β` taken from
+/// the squares as they are would be `2⁻⁴¹` (2048 ε) short. `H·x` is not
+/// checked here: applying `H` to so long a column rounds by about its
+/// length times `ε`.
+#[test]
+fn a_reflector_counts_every_entry_of_a_long_column_whose_squares_underflow() {
+    let mut x = vec![real(power_of_two(-538)); 16385];
+    x[0] = real(power_of_two(-511));
+    let norm = power_of_two(-511) * (1.0 + power_of_two(-40)).sqrt();
+    let scale = turn_into_reflector(&mut x);
+    assert_ne!(scale, 0.0, "x[1..] is not zero, but τ is 0");
+    let error = (x[0] + norm).norm() / norm;
+    assert!(
+        error <= 4.0 * f64::EPSILON,
+        "β is {:e} for ‖x‖ = {norm:e}, {error:e} away",
+        x[0]
+    );
 }
 
 /// A reflector keeps an `x[1..]` far below rounding of `‖x‖`, even one
