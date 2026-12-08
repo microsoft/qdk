@@ -102,6 +102,37 @@ fn a_product_sums_rows_times_columns() {
     }
 }
 
+/// While each sum `Σₖ |a_ik|·|b_kj|` is below `f64::MAX`, the product is
+/// `a·b` to rounding, even where its terms cancel. One row per scene, each
+/// a row times a column whose two terms cancel, so that the product is 0:
+///
+/// - `[x, x]·[x, −x]ᵀ` with `x = 2⁵¹¹`, below the limit that
+///   [`squared_norm`](crate::squared_norm) states for a square: the terms
+///   are `±2¹⁰²²`, and their moduli sum to `2¹⁰²³`;
+/// - `[2¹⁰⁰⁰, 2¹⁰⁰⁰]·[2⁻¹⁰⁰⁰, −2⁻¹⁰⁰⁰]ᵀ`, entries far above that limit,
+///   whose terms are `±1`.
+#[test]
+fn cancelling_terms_give_a_finite_product_while_their_moduli_sum_below_f64_max() {
+    let pair = |row: f64, column: f64| {
+        let a = Matrix::new(1, 2, vec![c(row, 0.0), c(row, 0.0)]);
+        let b = Matrix::new(2, 1, vec![c(column, 0.0), c(-column, 0.0)]);
+        (a, b, 2.0 * row * column)
+    };
+    let rows = [
+        ("x = 2⁵¹¹", pair(2_f64.powi(511), 2_f64.powi(511))),
+        ("2¹⁰⁰⁰ by 2⁻¹⁰⁰⁰", pair(2_f64.powi(1000), 2_f64.powi(-1000))),
+    ];
+    for (scene, (a, b, moduli_sum)) in rows {
+        let product = Matrix::product(a.view(), b.view());
+        let zero = Matrix::new(1, 1, vec![c(0.0, 0.0)]);
+        let error = distance(&product, &zero);
+        assert!(
+            error <= 2.0 * f64::EPSILON * moduli_sum,
+            "{scene}: {product:?}"
+        );
+    }
+}
+
 /// A 2 × 3 matrix cannot multiply a 2 × 3 matrix: the product panics
 /// rather than read past the first one's columns, naming both shapes.
 #[test]

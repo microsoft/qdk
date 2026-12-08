@@ -22,8 +22,9 @@ fn one_then_four_halves_of_an_ulp() -> Vec<Complex64> {
 
 /// The squared norm sums the elements' squared moduli from the first to
 /// the last, and the norm is its square root. One row per scene, with the
-/// squared norm expected: no elements; `[3, 4i]`, of norm 5; and
-/// [`one_then_four_halves_of_an_ulp`], whose sum is 1 in that order only.
+/// squared norm expected, bit for bit: no elements, `+0.0` (not `-0.0`);
+/// `[3, 4i]`, of norm 5; and [`one_then_four_halves_of_an_ulp`], whose sum
+/// is 1 in that order only.
 #[test]
 fn the_norm_sums_the_squared_moduli_from_the_first_element_to_the_last() {
     let rows: [(&str, Vec<Complex64>, f64); 3] = [
@@ -32,15 +33,17 @@ fn the_norm_sums_the_squared_moduli_from_the_first_element_to_the_last() {
         ("[1, h, h, h, h]", one_then_four_halves_of_an_ulp(), 1.0),
     ];
     for (scene, x, expected) in rows {
-        assert_eq!(squared_norm(&x), expected, "{scene}: the squared norm");
-        assert_eq!(norm(&x), expected.sqrt(), "{scene}: the norm");
+        let (squared, root) = (squared_norm(&x), norm(&x));
+        assert_eq!(squared.to_bits(), expected.to_bits(), "{scene}: {squared}");
+        assert_eq!(root.to_bits(), expected.sqrt().to_bits(), "{scene}: {root}");
     }
 }
 
 /// The norm divided by a divisor about the largest modulus is exact where
 /// the squares of the elements themselves would overflow or vanish. One
-/// row per scene, each `‖x‖ / divisor` exact:
+/// row per scene, each `‖x‖ / divisor` exact, bit for bit:
 ///
+/// - no elements, divided by 1: `+0.0` (not `-0.0`);
 /// - `[3, 4i]` divided by 2: 2.5;
 /// - `[3, 4i]·2¹⁰⁰⁰` divided by `2¹⁰⁰⁰`: 5, where the squares overflow;
 /// - `[3, 4i]·2⁻¹⁰⁶⁰`, subnormal, divided by `2⁻¹⁰⁶⁰`: 5, where the
@@ -52,7 +55,8 @@ fn the_norm_divided_by_stays_in_range_at_any_scale() {
     let three_four = |scale: f64| vec![c(3.0 * scale, 0.0), c(0.0, 4.0 * scale)];
     // `powi(-1060)` would round its `2¹⁰⁶⁰` to infinity on the way.
     let (large, small) = (2_f64.powi(1000), 2_f64.powi(-530) * 2_f64.powi(-530));
-    let rows: [(&str, Vec<Complex64>, f64, f64); 4] = [
+    let rows: [(&str, Vec<Complex64>, f64, f64); 5] = [
+        ("no elements", Vec::new(), 1.0, 0.0),
         ("[3, 4i] / 2", three_four(1.0), 2.0, 2.5),
         ("squares that overflow", three_four(large), large, 5.0),
         ("squares that vanish", three_four(small), small, 5.0),
@@ -64,6 +68,7 @@ fn the_norm_divided_by_stays_in_range_at_any_scale() {
         ),
     ];
     for (scene, x, divisor, expected) in rows {
-        assert_eq!(norm_divided_by(&x, divisor), expected, "{scene}");
+        let divided = norm_divided_by(&x, divisor);
+        assert_eq!(divided.to_bits(), expected.to_bits(), "{scene}: {divided}");
     }
 }

@@ -63,7 +63,12 @@ impl Matrix {
         Self::new(rows, cols, elements)
     }
 
-    /// The product `a·b`, to rounding.
+    /// The product `a·b`, to rounding, when each sum `Σₖ |a_ik|·|b_kj|` is
+    /// below `f64::MAX`. Otherwise a term `a_ik·b_kj`, or a sum of some,
+    /// can overflow, and the product's entry is then not finite, even where
+    /// the terms cancel. For instance, a term can overflow once both its
+    /// factors are above the limit that [`squared_norm`](crate::squared_norm)
+    /// states for a square.
     ///
     /// # Panics
     ///
