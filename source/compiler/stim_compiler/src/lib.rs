@@ -25,8 +25,11 @@ pub mod semantic;
 ///
 /// A repeat that neither appends results nor restarts a SELECT can become a Q# `for` loop;
 /// a `rec[-k]` read in that loop refers to the same preceding measurement on every iteration.
-/// Other repeats keep each round's measurements and restart checks in place, but can share
-/// gate sequences via a `Unit => Unit` operation capturing individual qubits. The target
+/// A sufficiently large straight-line measured repeat with only round-local feedback can
+/// collect one immutable `Result[]` per iteration and flatten the chunks in order. Later
+/// lookbacks index that flat chunk. Repeats with cross-round feedback, loss peeks, or SELECT
+/// retries keep their scalar record bindings. Both paths can share gate sequences via
+/// a `Unit => Unit` operation capturing individual qubits. The target
 /// profile determines whether loops and calls survive in QIR. `Main` always returns the full
 /// measurement record in order, not just results referenced by detectors or feedback.
 pub fn compile_to_qsharp_ast(

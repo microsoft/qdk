@@ -11,21 +11,24 @@ use qdk_simulators::noise_config::{
 use qsc::ast;
 use qsc::ast::builder::{
     build_binary_expr, build_block, build_break_stmt, build_expr_array_expr,
-    build_if_expr_then_block, build_lit_bool_expr, build_lit_double_expr, build_local_decl,
-    build_path_ident_expr, build_stmt_semi_from_expr, build_top_level_ns_with_items,
-    build_while_stmt, managed_qubit_alloc_array, wrap_expr_in_parens,
+    build_if_expr_then_block, build_implicit_return_stmt, build_lit_bool_expr,
+    build_lit_double_expr, build_local_decl, build_path_ident_expr, build_stmt_semi_from_expr,
+    build_top_level_ns_with_items, build_while_stmt, managed_qubit_alloc_array,
+    wrap_expr_in_parens,
 };
 use qsc_data_structures::span::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeSet;
+use std::ops::Range;
 use thiserror::Error;
 
 use crate::ast_builder::{
     build_any_loss_expr, build_continue_if_stmt, build_controlled_qsharp_op_call_stmt,
-    build_counted_repeat, build_gate_lambda, build_intrinsic_call_expr, build_intrinsic_call_stmt,
-    build_intrinsic_decl, build_main, build_qsharp_op_call_expr, build_qubit_expr,
-    build_record_assign_stmt, build_record_equals_expr, build_record_expr, build_record_let_stmt,
-    build_record_mutable_decl_stmt, build_records_return_stmt, build_within_apply_expr,
+    build_counted_repeat, build_intrinsic_call_expr, build_intrinsic_call_stmt,
+    build_intrinsic_decl, build_main, build_operation_lambda, build_qsharp_op_call_expr,
+    build_qubit_expr, build_record_assign_stmt, build_record_equals_expr, build_record_expr,
+    build_record_let_stmt, build_record_mutable_decl_stmt, build_record_read,
+    build_records_return_stmt, build_round_results, build_scalar_records, build_within_apply_expr,
     build_within_apply_stmts, fold_exprs_with_op,
 };
 use crate::parser::Pauli::{self, X, Y, Z};
@@ -143,6 +146,12 @@ const TWO_QUBIT_PAULIS: [&str; 15] = [
 
 #[derive(Clone, Debug, Error, Diagnostic)]
 pub enum Error {
+    #[error("the compiled circuit exceeds the maximum of 4294967295 measurement records")]
+    #[diagnostic(code("Qdk.Stim.Compiler.TooManyRecords"))]
+    TooManyRecords {
+        #[label]
+        span: Span,
+    },
     #[error("unsupported instruction: {name}")]
     #[diagnostic(code("Qdk.Stim.Compiler.UnsupportedInstruction"))]
     UnsupportedInstruction {
@@ -180,6 +189,8 @@ struct SymbolTable {
     qubit_map: FxHashMap<StimQubitId, QubitId>,
     name_counters: FxHashMap<&'static str, u32>,
     record_count: u32,
+    /// Ordered, disjoint ranges bound as flat `Result[]` chunks instead of individual `r_k`s.
+    record_chunks: Vec<Range<ResultId>>,
     /// The records produced by PEEK_LOSS, which NOTLEAKED may not reference.
     peek_loss_record_ids: FxHashSet<ResultId>,
     hoisted_record_ids: Vec<ResultId>,
@@ -195,6 +206,7 @@ impl SymbolTable {
             qubit_map: FxHashMap::default(),
             name_counters: FxHashMap::default(),
             record_count: 0,
+            record_chunks: Vec::new(),
             peek_loss_record_ids: FxHashSet::default(),
             hoisted_record_ids: Vec::new(),
             hoist_records: false,
@@ -207,12 +219,6 @@ impl SymbolTable {
         let id = *counter;
         *counter += 1;
         format!("{prefix}_{id}")
-    }
-
-    fn allocate_record(&mut self) -> ResultId {
-        let id = self.record_count;
-        self.record_count += 1;
-        id
     }
 
     fn allocate_qubit(&mut self, stim_qubit: StimQubitId) -> QubitId {
@@ -447,6 +453,7 @@ impl<'noise> Compiler<'noise> {
         stmts.extend(body);
         stmts.push(build_records_return_stmt(
             self.symbols.record_count,
+            &self.symbols.record_chunks,
             GENERATED_SPAN,
         ));
 
@@ -534,8 +541,10 @@ impl<'noise> Compiler<'noise> {
     }
 
     /// Emit `for _ in 1..count { body };` when iterations neither append records nor restart
-    /// a SELECT. Otherwise emit the iterations in order, sharing gate runs but keeping
-    /// measurements and `continue` in the enclosing scope. For example, repeating the sequence
+    /// a SELECT. Larger independent measured rounds return `[r_start, ...]` from a local
+    /// operation, collected by `Std.Arrays.ForEach` and flattened. Gate lambdas stay outside
+    /// that operation so their bodies remain shared even when the round is inlined in QIR.
+    /// Other measured repeats keep scalar bindings in the enclosing scope. For example, repeating the sequence
     /// `H 0`, `S 0`, `X 0`, `M 0` twice builds:
     ///
     /// ```qsharp
@@ -573,8 +582,26 @@ impl<'noise> Compiler<'noise> {
             Call(ast::Stmt),
             Inline(&'a [semantic::Item]),
         }
+        let start = self.symbols.record_count;
+        let chunk_end = if !self.symbols.hoist_records
+            && let Some(width) = independent_round_width(body)
+            // Avoid adding a result lambda and two library calls to save just a few bindings.
+            && u64::from(width) * u64::from(count - 1) >= 8
+        {
+            let Some(end) = width
+                .checked_mul(count)
+                .and_then(|len| start.checked_add(len))
+            else {
+                self.push_error(Error::TooManyRecords { span: block_span });
+                return vec![];
+            };
+            Some(end)
+        } else {
+            None
+        };
         let error_count_before_repeat = self.errors.len();
         let mut stmts = Vec::new();
+        let mut definitions = Vec::new();
         let mut parts = Vec::new();
         for items in body.chunk_by(|a, b| is_gate_run_item(a) == is_gate_run_item(b)) {
             if is_gate_run_item(&items[0]) && worth_outlining(items) {
@@ -583,13 +610,18 @@ impl<'noise> Compiler<'noise> {
                 self.capture_qubits = false;
                 if !gates.is_empty() {
                     let name = self.symbols.fresh_name("gates");
-                    stmts.push(build_local_decl(
+                    let decl = build_local_decl(
                         &name,
                         ast::Mutability::Immutable,
-                        build_gate_lambda(gates, GENERATED_SPAN),
+                        build_operation_lambda(gates, GENERATED_SPAN),
                         GENERATED_SPAN,
                         GENERATED_SPAN,
-                    ));
+                    );
+                    if chunk_end.is_some() {
+                        definitions.push(decl);
+                    } else {
+                        stmts.push(decl);
+                    }
                     let call =
                         build_intrinsic_call_stmt(&name, vec![], GENERATED_SPAN, GENERATED_SPAN);
                     stmts.push(call.clone());
@@ -599,6 +631,19 @@ impl<'noise> Compiler<'noise> {
                 stmts.extend(self.compile_block_body(items));
                 parts.push(Part::Inline(items));
             }
+        }
+        if let Some(end) = chunk_end {
+            debug_assert_eq!(end - start, count * (self.symbols.record_count - start));
+            stmts.push(build_implicit_return_stmt(build_scalar_records(
+                start..self.symbols.record_count,
+                GENERATED_SPAN,
+            )));
+            let (round, decl) = self.bind_local("round", build_operation_lambda(stmts, block_span));
+            definitions.push(decl);
+            definitions.push(build_round_results(start, round, count, GENERATED_SPAN));
+            self.symbols.record_chunks.push(start..end);
+            self.symbols.record_count = end;
+            return definitions;
         }
         for _ in 1..count {
             if self.errors.len() > error_count_before_repeat {
@@ -1058,7 +1103,7 @@ impl<'noise> Compiler<'noise> {
             return vec![];
         };
 
-        let record = build_record_expr(result_id, control.span);
+        let record = build_record_read(result_id, &self.symbols.record_chunks, control.span);
         vec![self.conditional_pauli_stmt(pauli, record, target, source_spans)]
     }
 
@@ -1312,8 +1357,11 @@ impl<'noise> Compiler<'noise> {
             build_within_apply_expr(basis_change, flip, measure, source_spans.instruction_span)
         };
 
-        let (result_id, record_stmt) =
-            self.record_result(measurement, source_spans.instruction_span);
+        let Some((result_id, record_stmt)) =
+            self.record_result(measurement, source_spans.instruction_span)
+        else {
+            return stmts;
+        };
         stmts.push(record_stmt);
         stmts.extend(self.readout_noise_stmt(readout_noise, result_id, source_spans));
         stmts
@@ -1326,7 +1374,9 @@ impl<'noise> Compiler<'noise> {
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
         let mut stmts = Vec::new();
-        let (result_id, peek_loss_call) = self.peek_loss(qubit, source_spans);
+        let Some((result_id, peek_loss_call)) = self.peek_loss(qubit, source_spans) else {
+            return stmts;
+        };
         stmts.push(peek_loss_call);
         stmts.extend(self.readout_noise_stmt(readout_noise, result_id, source_spans));
         stmts
@@ -1351,7 +1401,9 @@ impl<'noise> Compiler<'noise> {
         let loss_terms = result_ids
             .iter()
             .zip(records)
-            .map(|(&r, record)| build_record_expr(r, record.record.span))
+            .map(|(&r, record)| {
+                build_record_read(r, &self.symbols.record_chunks, record.record.span)
+            })
             .collect();
         let loss_expr = build_any_loss_expr(
             loss_terms,
@@ -1370,7 +1422,7 @@ impl<'noise> Compiler<'noise> {
                     ast::Result::One
                 };
                 let term = build_record_equals_expr(
-                    build_record_expr(r, record.record.span),
+                    build_record_read(r, &self.symbols.record_chunks, record.record.span),
                     expected,
                     source_spans.instruction_span,
                 );
@@ -1434,7 +1486,7 @@ impl<'noise> Compiler<'noise> {
         let loss_terms = result_ids
             .iter()
             .zip(records)
-            .map(|(&r, record)| build_record_expr(r, record.span))
+            .map(|(&r, record)| build_record_read(r, &self.symbols.record_chunks, record.span))
             .collect();
         let loss_expr = build_any_loss_expr(
             loss_terms,
@@ -1524,7 +1576,11 @@ impl<'noise> Compiler<'noise> {
         });
     }
 
-    fn peek_loss(&mut self, qubit: Qubit, source_spans: InstructionSpans) -> (ResultId, ast::Stmt) {
+    fn peek_loss(
+        &mut self,
+        qubit: Qubit,
+        source_spans: InstructionSpans,
+    ) -> Option<(ResultId, ast::Stmt)> {
         let args = self.qubit_args(&[qubit]);
         self.declare_intrinsic(PEEK_LOSS_INTRINSIC, "Measurement", &["Qubit"], "Result");
         let peek_loss_call = build_intrinsic_call_expr(
@@ -1534,9 +1590,9 @@ impl<'noise> Compiler<'noise> {
             source_spans.instruction_span,
         );
         let (result_id, assignment) =
-            self.record_result(peek_loss_call, source_spans.instruction_span);
+            self.record_result(peek_loss_call, source_spans.instruction_span)?;
         self.symbols.peek_loss_record_ids.insert(result_id);
-        (result_id, assignment)
+        Some((result_id, assignment))
     }
 
     /// `within { <product to Z on its first qubit> } apply { op(q_0); }`
@@ -1734,15 +1790,26 @@ impl<'noise> Compiler<'noise> {
     }
 
     /// `let r_k = value;` for a new record `r_k`, or `r_k = value;` when records are hoisted.
-    fn record_result(&mut self, value: ast::Expr, instruction_span: Span) -> (ResultId, ast::Stmt) {
-        let result_id = self.symbols.allocate_record();
+    fn record_result(
+        &mut self,
+        value: ast::Expr,
+        instruction_span: Span,
+    ) -> Option<(ResultId, ast::Stmt)> {
+        let result_id = self.symbols.record_count;
+        let Some(next) = result_id.checked_add(1) else {
+            self.push_error(Error::TooManyRecords {
+                span: instruction_span,
+            });
+            return None;
+        };
+        self.symbols.record_count = next;
         let stmt = if self.symbols.hoist_records {
             self.symbols.hoisted_record_ids.push(result_id);
             build_record_assign_stmt(result_id, value, instruction_span)
         } else {
             build_record_let_stmt(result_id, value, instruction_span)
         };
-        (result_id, stmt)
+        Some((result_id, stmt))
     }
 
     /// Declares the intrinsic `@{attr}() operation {name}(…: {param_tys}) : {output}`, once.
@@ -1879,6 +1946,33 @@ fn worth_outlining(items: &[semantic::Item]) -> bool {
         })
         .nth(2)
         .is_some()
+}
+
+/// Number of results in one straight-line round with no executable lookback before its start.
+/// Annotations emit no reads. Blocks, SELECT restarts, unsupported producers and PEEK_LOSS
+/// (whose provenance NOTLEAKED checks later) retain scalar lowering.
+fn independent_round_width(body: &[semantic::Item]) -> Option<u32> {
+    use semantic::InstructionKind as I;
+    body.iter().try_fold(0_u32, |width, item| {
+        let semantic::Item::Instruction(inst) = item else {
+            return None;
+        };
+        match &inst.kind {
+            I::SingleQubitMeasurement { .. } | I::TwoQubitMeasurement { .. } => {
+                width.checked_add(1)
+            }
+            I::PauliProductMeasurement { product, .. } if !product.factors.is_empty() => {
+                width.checked_add(1)
+            }
+            I::ClassicallyControlledPauli { control, .. }
+                if (1..=width).contains(&control.offset) =>
+            {
+                Some(width)
+            }
+            _ if is_gate_run_item(item) => Some(width),
+            _ => None,
+        }
+    })
 }
 
 /// Unlike a gate lambda, a counted loop may read an earlier result: if the whole body appends

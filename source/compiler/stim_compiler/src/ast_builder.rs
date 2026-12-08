@@ -6,13 +6,15 @@
 use qsc::ast;
 use qsc::ast::builder::{
     build_arg_pat, build_assignment_statement, build_attr, build_binary_expr, build_block,
-    build_call_args_expr, build_call_expr, build_conjugate_expr, build_continue_stmt,
-    build_expr_array_expr, build_if_expr_then_block, build_implicit_return_stmt, build_index_expr,
-    build_lit_bool_expr, build_lit_int_expr, build_lit_result_expr, build_local_decl,
-    build_operation_with_stmts, build_path_ident_expr, build_path_ident_ty, build_range_expr,
-    build_stmt_semi_from_expr, build_unary_op_expr, wrap_ty_in_array,
+    build_call_args_expr, build_call_expr, build_call_with_params, build_conjugate_expr,
+    build_continue_stmt, build_expr_array_expr, build_if_expr_then_block,
+    build_implicit_return_stmt, build_index_expr, build_lit_bool_expr, build_lit_int_expr,
+    build_lit_result_expr, build_local_decl, build_operation_with_stmts, build_path_ident_expr,
+    build_path_ident_ty, build_range_expr, build_stmt_semi_from_expr, build_unary_op_expr,
+    create_unit_expr, wrap_ty_in_array,
 };
 use qsc_data_structures::span::Span;
+use std::ops::Range;
 
 use crate::compiler::{QSharpOp, QUBIT_REGISTER, QubitId, ResultId};
 
@@ -45,10 +47,9 @@ pub(crate) fn build_counted_repeat(count: u32, stmts: Vec<ast::Stmt>, span: Span
     })
 }
 
-/// `() => { stmts }`: an operation expression of type `Unit => Unit`, not a call.
-/// Its caller supplies gate statements using scalar names such as `q_0` so the lambda
-/// captures a `Qubit`, not the `Qubit[]` register that `qs[0]` would capture.
-pub(crate) fn build_gate_lambda(stmts: Vec<ast::Stmt>, span: Span) -> ast::Expr {
+/// `() => { stmts }`. A gate sequence returns `Unit`; a measurement round ends in `[r_i, ...]`
+/// and returns `Result[]`. The latter intentionally inlines when compiled to QIR.
+pub(crate) fn build_operation_lambda(stmts: Vec<ast::Stmt>, span: Span) -> ast::Expr {
     let body = ast::Expr {
         span,
         kind: Box::new(ast::ExprKind::Block(Box::new(build_block(stmts, span)))),
@@ -181,12 +182,93 @@ pub(crate) fn build_record_assign_stmt(
     build_assignment_statement(build_record_expr(result_id, span), value, span)
 }
 
-/// `[r_0, …, r_{count-1}]` as `Main`'s return value.
-pub(crate) fn build_records_return_stmt(count: u32, span: Span) -> ast::Stmt {
-    let records = (0..count)
-        .map(|result_id| build_record_expr(result_id, span))
-        .collect();
-    build_implicit_return_stmt(build_expr_array_expr(records, span))
+/// `[r_start, ..., r_{end-1}]` for a contiguous run of individually bound results.
+pub(crate) fn build_scalar_records(ids: Range<ResultId>, span: Span) -> ast::Expr {
+    build_expr_array_expr(ids.map(|id| build_record_expr(id, span)).collect(), span)
+}
+
+fn chunk_name(start: ResultId) -> String {
+    format!("records_{start}")
+}
+
+/// `let records_start = Std.Arrays.Flattened(Std.Arrays.ForEach(round, [(), size = count]));`
+pub(crate) fn build_round_results(
+    start: ResultId,
+    round: ast::Expr,
+    count: u32,
+    span: Span,
+) -> ast::Stmt {
+    let iterations = ast::Expr {
+        kind: Box::new(ast::ExprKind::ArrayRepeat(
+            Box::new(create_unit_expr(span)),
+            Box::new(build_lit_int_expr(i64::from(count), span)),
+        )),
+        span,
+        ..Default::default()
+    };
+    let rounds = build_call_with_params(
+        "ForEach",
+        &["Std", "Arrays"],
+        vec![round, iterations],
+        span,
+        span,
+    );
+    build_local_decl(
+        chunk_name(start),
+        ast::Mutability::Immutable,
+        build_flattened(rounds, span),
+        span,
+        span,
+    )
+}
+
+/// `Std.Arrays.Flattened(arrays)`.
+fn build_flattened(arrays: ast::Expr, span: Span) -> ast::Expr {
+    build_call_with_params("Flattened", &["Std", "Arrays"], vec![arrays], span, span)
+}
+
+/// `records_start[id - start]` (literal index) if the record is in a chunk, otherwise `r_id`.
+pub(crate) fn build_record_read(id: ResultId, chunks: &[Range<ResultId>], span: Span) -> ast::Expr {
+    let next = chunks.partition_point(|chunk| chunk.end <= id);
+    if let Some(chunk) = chunks.get(next).filter(|chunk| chunk.start <= id) {
+        build_index_expr(
+            build_path_ident_expr(chunk_name(chunk.start), span, span),
+            build_lit_int_expr(i64::from(id - chunk.start), span),
+            span,
+        )
+    } else {
+        build_record_expr(id, span)
+    }
+}
+
+/// Return the flat chronological record, e.g. `Std.Arrays.Flattened([[r_0], records_1, [r_9]])`.
+/// A single segment is returned directly, including the scalar-only `[r_0, ...]` case.
+pub(crate) fn build_records_return_stmt(
+    count: ResultId,
+    chunks: &[Range<ResultId>],
+    span: Span,
+) -> ast::Stmt {
+    if chunks.is_empty() {
+        return build_implicit_return_stmt(build_scalar_records(0..count, span));
+    }
+    let mut segments = Vec::new();
+    let mut next = 0;
+    for chunk in chunks {
+        if next < chunk.start {
+            segments.push(build_scalar_records(next..chunk.start, span));
+        }
+        segments.push(build_path_ident_expr(chunk_name(chunk.start), span, span));
+        next = chunk.end;
+    }
+    if next < count {
+        segments.push(build_scalar_records(next..count, span));
+    }
+    let value = if segments.len() == 1 {
+        segments.pop().expect("one segment")
+    } else {
+        build_flattened(build_expr_array_expr(segments, span), span)
+    };
+    build_implicit_return_stmt(value)
 }
 
 /// `r_k == value`

@@ -61,13 +61,11 @@ fn adaptive_measured_repeat_shares_noise_and_keeps_all_results() {
     );
 }
 
-#[test]
-fn captured_qubits_preserve_measurement_order_in_simulation() {
-    let src = printed_source("REPEAT 3 {\nX 5\nX 6\nX 5\nM 6\n}\nM 5\nR 6");
+fn simulate_printed_source(stim: &str) -> String {
     let caps = Profile::Unrestricted.into();
     let (std_id, store) = package_store_with_stdlib(caps);
     let mut interpreter = qsc::interpret::Interpreter::new(
-        src,
+        printed_source(stim),
         qsc::PackageType::Exe,
         caps,
         Default::default(),
@@ -76,10 +74,16 @@ fn captured_qubits_preserve_measurement_order_in_simulation() {
         Default::default(),
     )
     .expect("printed Q# should compile");
-    let results = interpreter
+    interpreter
         .eval_entry(&mut qsc::interpret::output::StoringReceiver::default())
-        .expect("repeated circuit should run");
-    assert_eq!(results.to_string(), "[One, Zero, One, Zero]");
+        .expect("repeated circuit should run")
+        .to_string()
+}
+
+#[test]
+fn captured_qubits_preserve_measurement_order_in_simulation() {
+    let results = simulate_printed_source("REPEAT 3 {\nX 5\nX 6\nX 5\nM 6\n}\nM 5\nR 6");
+    assert_eq!(results, "[One, Zero, One, Zero]");
 }
 
 #[test]
@@ -168,16 +172,19 @@ fn counted_feedback_loop_reads_the_same_preceding_measurement() {
 fn cross_round_feedback_rebinds_to_the_previous_round_in_adaptive_ri() {
     let round = "M 5\nCX rec[-2] 7\n";
     assert_eq!(
-        qir_from_printed_source(&format!("M 4\nREPEAT 3 {{\n{round}}}"), Profile::AdaptiveRI),
-        qir_from_printed_source(&format!("M 4\n{}", round.repeat(3)), Profile::AdaptiveRI)
+        qir_from_printed_source(
+            &format!("M 4\nREPEAT 12 {{\n{round}}}"),
+            Profile::AdaptiveRI
+        ),
+        qir_from_printed_source(&format!("M 4\n{}", round.repeat(12)), Profile::AdaptiveRI)
     );
 }
 
 #[test]
 fn outlined_correlated_noise_chain_finishes_before_the_measurement() {
-    let round = "H 5\nE(0.25) X3\nELSE_CORRELATED_ERROR(0.5) Z3\nM 9\n";
-    let repeated = format!("REPEAT 3 {{\n{round}}}");
-    let explicit = round.repeat(3);
+    let round = "H 5\nE(0.25) X3\nELSE_CORRELATED_ERROR(0.5) Z3\nM(0.125) 9\n";
+    let repeated = format!("REPEAT 9 {{\n{round}}}");
+    let explicit = round.repeat(9);
     let noise_for = |stim| {
         let mut noise = NoiseConfig::NOISELESS;
         crate::compile_to_qsharp_ast(stim, &mut noise).expect("valid noise chain");
@@ -188,6 +195,131 @@ fn outlined_correlated_noise_chain_finishes_before_the_measurement() {
         qir_from_printed_source(&repeated, Profile::AdaptiveRIF),
         qir_from_printed_source(&explicit, Profile::AdaptiveRIF)
     );
+    let adaptive = qir_from_printed_source(&repeated, Profile::Adaptive);
+    // The gate helper is shared, but readout noise must still see nine distinct results.
+    assert_eq!(adaptive.matches("call void @noise_intrinsic_0(").count(), 1);
+    assert_eq!(
+        adaptive
+            .matches("call void @__quantum__rt__readout_noise(")
+            .count(),
+        9
+    );
+}
+
+#[test]
+fn independent_measured_rounds_are_collected_once_in_record_order() {
+    check(
+        "REPEAT 5 {\nM 7 3\n}",
+        &expect![[r#"
+            namespace Stim {
+                @EntryPoint()
+                operation Main() : Result[] {
+                    use qs = Qubit[2];
+                    let round_0 = () => {
+                        let r_0 = M(qs[0]);
+                        let r_1 = M(qs[1]);
+                        [r_0, r_1]
+                    };
+                    let records_0 = Std.Arrays.Flattened(Std.Arrays.ForEach(round_0, [(), size = 5]));
+                    records_0
+                }
+            }"#]],
+    );
+}
+
+#[test]
+fn round_local_feedback_reads_the_current_iterations_measurement() {
+    assert_eq!(
+        simulate_printed_source("REPEAT 5 {\nX 0\nM 0\nCX rec[-1] 1\nM 1\n}\nR 0 1"),
+        "[One, One, Zero, One, One, Zero, Zero, Zero, One, One]"
+    );
+}
+
+#[test]
+fn post_repeat_lookbacks_resolve_across_chunks_and_scalar_gaps() {
+    let prefix = "M 4\n";
+    let first = "MR 0\nM 1\n";
+    let gap = "M 5\n";
+    let second = "M 2\n";
+    // At this point records 1..11 and 12..21 are chunks; 0 and 11 are scalars.
+    let after = "CX rec[-1] 3\nCX rec[-9] 3\nCX rec[-10] 3\nCX rec[-11] 3\nCX rec[-20] 3\nCX rec[-21] 3\nM 3";
+    let repeated = format!("{prefix}REPEAT 5 {{\n{first}}}\n{gap}REPEAT 9 {{\n{second}}}\n{after}");
+    let explicit = format!(
+        "{prefix}{}{gap}{}{after}",
+        first.repeat(5),
+        second.repeat(9)
+    );
+    // The collection calls can renumber SSA temporaries, but each read must use exactly the
+    // same physical result operand as in the expanded circuit.
+    let reads = |stim: &str| {
+        qir_from_printed_source(stim, Profile::AdaptiveRI)
+            .lines()
+            .filter(|line| line.contains(" = call "))
+            .filter_map(|line| line.split_once("@__quantum__rt__read_result("))
+            .map(|(_, operand)| operand.to_owned())
+            .collect::<Vec<_>>()
+    };
+    let expected = reads(&explicit);
+    assert_eq!(expected.len(), 6);
+    assert_eq!(reads(&repeated), expected);
+}
+
+#[test]
+fn base_keeps_distinct_outputs_for_each_independent_round() {
+    let round = "X 0\nM 1 2\n";
+    assert_eq!(
+        qir_from_printed_source(&format!("REPEAT 8 {{\n{round}}}"), Profile::Base),
+        qir_from_printed_source(&round.repeat(8), Profile::Base)
+    );
+}
+
+#[test]
+fn select_retry_reads_a_prior_chunk_but_hoists_its_own_repeat() {
+    let stim = indoc! {"
+        X 0 1
+        REPEAT 9 {
+            M 0
+        }
+        SELECT {
+            X 1
+            REPEAT 9 {
+                M 1
+            }
+            NOTLEAKED rec[-1] rec[-18]
+            REQUIRE rec[-1] rec[-10]
+        }
+        R 0 1
+    "};
+    // First attempt measures Zero; retry until it matches the One from the earlier chunk.
+    let results = simulate_printed_source(stim);
+    assert_eq!(results, format!("[{}]", ["One"; 18].join(", ")));
+}
+
+#[test]
+fn peek_loss_in_an_earlier_round_preserves_notleaked_diagnostic() {
+    let mut noise = NoiseConfig::NOISELESS;
+    let errors = crate::compile_to_qsharp(
+        "REPEAT 10 {\nPEEK_LOSS 1\nM 0\n}\nSELECT {\nM 3\nNOTLEAKED rec[-1] rec[-3]\n}",
+        &mut noise,
+    )
+    .expect_err("the out-of-block record was produced by PEEK_LOSS");
+    assert!(crate::format_stim_errors(errors).contains("Qdk.Stim.Compiler.NotLeakedOnPeekLoss"));
+}
+
+#[test]
+fn chunk_record_count_overflow_is_reported_without_expansion() {
+    let mut noise = NoiseConfig::NOISELESS;
+    let errors = crate::compile_to_qsharp("REPEAT 4294967295 {\nM 0 1\n}", &mut noise)
+        .expect_err("the chunk cannot be represented");
+    assert!(crate::format_stim_errors(errors).contains("Qdk.Stim.Compiler.TooManyRecords"));
+}
+
+#[test]
+fn scalar_after_a_maximum_sized_chunk_reports_record_count_overflow() {
+    let mut noise = NoiseConfig::NOISELESS;
+    let errors = crate::compile_to_qsharp("REPEAT 4294967295 {\nM 0\n}\nM 1", &mut noise)
+        .expect_err("the scalar record cannot be represented");
+    assert!(crate::format_stim_errors(errors).contains("Qdk.Stim.Compiler.TooManyRecords"));
 }
 
 #[test]
