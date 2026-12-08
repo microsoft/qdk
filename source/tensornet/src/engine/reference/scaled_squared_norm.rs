@@ -9,9 +9,9 @@
 //! probabilities. Without it, the square of an amplitude below 2⁻⁵¹¹ falls
 //! below `MIN_POSITIVE`, where it keeps fewer bits, down to none:
 //! 1.2247·2⁻⁵³⁷ squares to 1.5·2⁻¹⁰⁷⁴, which rounds to 2⁻¹⁰⁷⁴. A
-//! projection on that amplitude then divided it by the root of a
-//! probability a third too small, and left ⟨ψ|ψ⟩ at 1.5 where it was 1;
-//! repeated, such projections drove the norm to infinity or to 0.
+//! projection on that amplitude would divide it by the root of a
+//! probability a third too small, and leave ⟨ψ|ψ⟩ at 1.5 where it was 1;
+//! repeated, such projections drive the norm to infinity or to 0.
 //!
 //! The reads that need it, each a quotient of such sums:
 //!
@@ -34,13 +34,14 @@
 //!   below `MIN_POSITIVE` add at most one rounding. A quotient of two, a
 //!   probability, is accurate to about 2n units while it is at least
 //!   `MIN_POSITIVE`, and to the absolute accuracy of an `f64` below.
-//! - **Exact scaling.** Below `SMALL`, the scaled sum is, bit for bit, the
-//!   plain sum of the state times 1/scale; the squared norm is that sum
-//!   times the scale's square, a product never formed. Where both sums of
-//!   a quotient are scaled, the quotient is, bit for bit, that of the
-//!   state times any power of two 2^k, while no square of the state times
-//!   2^k or of the state times 1/scale is subnormal, no sum overflows, and
-//!   the quotient is at least `MIN_POSITIVE`. No square of the state times
+//! - **Exact scaling.** Below `SMALL`, each scaled sum is, bit for bit,
+//!   the plain sum of the state times 1/scale, for that sum's own scale;
+//!   the squared norm is that sum times the scale's square, a product
+//!   never formed. Where both sums of a quotient are scaled, the quotient
+//!   is, bit for bit, that of the state times any power of two 2^k, while
+//!   no square of the state times 2^k, or of the state times 1/scale for
+//!   the scale of each sum, is subnormal, no sum overflows, and the
+//!   quotient is at least `MIN_POSITIVE`. No square of the state times
 //!   1/scale is subnormal while the nonzero parts of the amplitudes span
 //!   less than 2⁵¹¹.
 //! - **Straddle.** Where one sum of a quotient is scaled and the other is

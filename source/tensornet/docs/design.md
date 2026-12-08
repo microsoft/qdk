@@ -178,9 +178,10 @@ far below the smallest normal `f64` the squares fall. So P(One), a
 conditional probability and a projection's probability are accurate to
 about $2n$ units while they are normal, given a condition or outcome of any
 probability above zero, and a projection keeps a norm of about 1 up to
-rounding. The answers are not scale-invariant: a state and its multiple by
-a power of two read alike, bit for bit, only where both read scaled sums,
-under the conditions that file states.
+rounding. The answers are not scale-invariant in general.
+`src/engine/reference/scaled_squared_norm.rs` states where a state and its
+multiple by a power of two read alike, bit for bit: where both sums of a
+quotient are scaled, under its conditions.
 
 Its expectation reads each $\langle\psi\vert P\vert\psi\rangle$ in
 $\langle\psi\vert\psi\rangle$'s scale when that is below $2^{-1001}$.

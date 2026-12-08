@@ -536,8 +536,8 @@ type ConditionRow = (
 /// - site 0 One of probability 10⁻¹⁸, where site 1 follows it (a CNOT);
 /// - site 0 One with the two amplitudes 2⁻⁵⁴⁰, nonzero, one with site 1
 ///   One: its probability, 2·2⁻¹⁰⁸⁰, is below the smallest `f64`, and
-///   the answer is 1/2. A default over plain sums would refuse it,
-///   reading its projection's probability as 0/0;
+///   the answer is 1/2. The trait's default refuses it: its projection on
+///   site 0 One reads a probability that rounds to 0;
 /// - one site with the amplitudes 2⁻⁵⁴⁰ and 2⁻⁵⁴⁰ and no condition: the
 ///   state's norm, a plain sum, reads 0, and the answer is 1/2;
 /// - three sites, each of sites 0 and 1 One with probability 2⁻⁶⁰⁰ and
@@ -663,7 +663,7 @@ fn same_amplitudes(a: &ReferenceState, b: &ReferenceState) -> bool {
 
 /// The probability of the value, over the state's norm, decides a
 /// projection: zero (One on |0⟩) or NaN is refused, leaving the state
-/// unchanged; anything above zero is projected on, however small, such as
+/// unchanged; anything that does not round to 0 is projected on, such as
 /// the 1e-18 that `Ry(2·10⁻⁹)` leaves One. A probability that rounds to 0
 /// is zero: One of amplitude 2⁻⁵⁴⁰i, nonzero, has probability 2⁻¹⁰⁸⁰,
 /// below the smallest `f64`. So is One of amplitude 0 beside a Zero of
@@ -953,10 +953,10 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
     }
 }
 
-/// A projection keeps the state's weight: 1 on a state
-/// that gates and an earlier projection left normalized; and 0.64 on a
-/// state such as a truncation leaves, where One has probability
-/// 0.4096 / 0.64 = 0.64 in the normalized state.
+/// A projection keeps the state's weight, as `project`'s doc bounds it: 1
+/// on a state that gates and an earlier projection left normalized; and
+/// 0.64, a normal weight below 1, on a state such as a truncation leaves,
+/// where One has probability 0.4096 / 0.64 = 0.64 in the normalized state.
 #[test]
 fn a_projection_keeps_the_retained_weight() {
     let mut normalized = bell(3);

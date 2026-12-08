@@ -135,15 +135,14 @@ impl ReferenceState {
     /// reference's answers on it are its contract too. Like `prepare`, it
     /// holds at most [`ExactReference::MAX_SITES`] sites, which the
     /// conditional's scaled sums rely on. With finite amplitudes, its
-    /// ⟨ψ|ψ⟩ is at most 1, up to a few units in the last place: every state
-    /// the reference's calls build has a norm of about 1 (`prepare` gives
-    /// 1; gates keep it within `apply`'s unitarity tolerance and rounding,
-    /// for as long as `ScaledSquaredNorm::root_of_ratio` says; `project`
-    /// keeps it), and a smaller norm models a state with tiny parts. The
-    /// reads are not made for norms near
-    /// `f64::MAX`, where products of amplitudes overflow. A NaN or infinite
-    /// amplitude models a broken state, such as an engine's whose
-    /// arithmetic failed.
+    /// ⟨ψ|ψ⟩ is at most 1 + 16·ε, for ε = [`f64::EPSILON`]: every state the
+    /// reference's calls build has a norm of about 1 (`prepare` gives 1;
+    /// gates keep it within `apply`'s unitarity tolerance and rounding, for
+    /// as long as `ScaledSquaredNorm::root_of_ratio` says; `project` keeps
+    /// it), and a smaller norm models a state with tiny parts. The reads
+    /// are not made for norms near `f64::MAX`, where products of amplitudes
+    /// overflow. A NaN or infinite amplitude models a broken state, such as
+    /// an engine's whose arithmetic failed.
     #[cfg(test)]
     pub(super) fn from_amplitudes(amplitudes: &[Complex64]) -> Self {
         let sites = amplitudes.len().trailing_zeros() as usize;
@@ -586,10 +585,11 @@ impl MpsEngine for ExactReference {
     /// states, and refuses a `p` that is NaN or rounds to 0, as zero. It
     /// divides the kept amplitudes by the root of that ratio, before its
     /// clamp, so it keeps ⟨ψ|ψ⟩ up to rounding on a state whose ⟨ψ|ψ⟩ is
-    /// about 1, as every state its calls build. A state of subnormal norm,
-    /// which only tests build, gets no such promise: its kept weight may be
-    /// lost or grow. The `p` it returns is at most 1: where rounding puts
-    /// the ratio above 1, it is 1.
+    /// about 1, as every state its calls build, or a normal weight below 1,
+    /// as a truncated chain leaves. A state of subnormal norm, which only
+    /// tests build, gets no such promise: its kept weight may be lost or
+    /// grow. The `p` it returns is at most 1: where rounding puts the ratio
+    /// above 1, it is 1.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -669,10 +669,9 @@ impl MpsEngine for ExactReference {
     ///
     /// Each value has the absolute accuracy the module doc states, about
     /// n·ε for n basis states. Where ⟨ψ|ψ⟩ is below `SMALL` (2⁻¹⁰⁰¹), it
-    /// and each ⟨ψ|P|ψ⟩ are read from
-    /// the amplitudes divided by ⟨ψ|ψ⟩'s scale, a power of two: the value
-    /// is then, bit for bit, that of the state times 1/scale, whose ⟨ψ|ψ⟩
-    /// is at least 1.
+    /// and each ⟨ψ|P|ψ⟩ are read from the amplitudes divided by ⟨ψ|ψ⟩'s
+    /// scale, a power of two: the value is then, bit for bit, that of the
+    /// state times 1/scale, whose ⟨ψ|ψ⟩ is at least 1.
     ///
     /// Up to rounding, the answer is infinite only when the expectation's
     /// exact value is past [`f64::MAX`]: large values that cancel give
