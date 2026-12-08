@@ -65,18 +65,17 @@ impl Matrix {
 
     /// The product `a·b`. With `n = a.cols()` terms per entry, each entry
     /// is within `2n·ε·(Σₖ |a_ik|·|b_kj| + f64::MIN_POSITIVE)` of the exact
-    /// one, while that sum plus the bound is below `f64::MAX`. Its real and
-    /// imaginary parts each sum `2n` real products, whence the `2n`.
+    /// one, while that sum plus the bound is below `f64::MAX`.
     ///
     /// The bound is relative to the terms' moduli, not to the entry: where
     /// the terms cancel, the entry may be rounding alone. The
     /// `f64::MIN_POSITIVE` covers terms rounded below the normal range.
     /// Near `f64::MAX`, a term `a_ik·b_kj`, or a sum of some, can overflow,
-    /// and the entry is then not finite, even where the terms cancel. For
-    /// instance, a term can overflow once both its factors are above the
-    /// limit that [`squared_norm`](crate::squared_norm) states for a
-    /// square. `docs/algorithms.md`'s Terms define `ε` and the normal
-    /// range.
+    /// and the entry may then be infinite or NaN, even where the terms
+    /// cancel. For instance, a term can overflow once both its factors are
+    /// above the limit that [`squared_norm`](crate::squared_norm) states
+    /// for a square. `docs/algorithms.md`'s Terms define `ε` and the
+    /// normal range.
     ///
     /// # Panics
     ///
