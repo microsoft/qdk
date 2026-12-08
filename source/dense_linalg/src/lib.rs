@@ -9,9 +9,8 @@
 //! without reporting a failure, on rank-deficient matrices with repeated
 //! singular values. A caller that truncates a matrix by its singular values
 //! then truncates it wrongly, silently. [`Svd::of`] either answers factors
-//! checked against the matrix, with the threshold of LAPACK's SVD tests,
-//! or reports a failure ([`SvdError`]). It leaves out only singular values of
-//! rounding's size.
+//! checked against the matrix, as LAPACK's SVD tests check them, or
+//! reports a failure ([`SvdError`]).
 //!
 //! - [`Matrix`], [`MatrixRef`]: a dense complex matrix, owned or borrowed,
 //!   column-major, with its product ([`Matrix::product`]), adjoint

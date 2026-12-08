@@ -55,14 +55,8 @@ pub(super) struct Rotation {
 impl Rotation {
     /// The rotation that makes the columns `w_p` and `w_q` of `pair`
     /// orthogonal. Their squared norms are `α` and `β`. Their inner product
-    /// is not 0.
-    ///
-    /// It makes them orthogonal while `α` and `β` are normal and below half
-    /// of `f64::MAX`, so that `2·|w_p† w_q|` (at most `2·√(αβ)`) and the
-    /// turned squared norms (up to `α + β`) stay finite, and while `ζ`
-    /// (below) is far below `f64::MAX`, as on the columns
-    /// [`super::svd_by_rotations`] takes. Columns far apart in scale
-    /// overflow `ζ`, even at a normal inner product, and get no turn.
+    /// is not 0. The columns are in the range [`super::svd_by_rotations`]
+    /// takes.
     ///
     /// A phase `φ` on `w_q` first makes the product real, `|w_p† w_q|`. The
     /// pair is then a real problem in the plane of the two columns. Rotating
@@ -85,9 +79,8 @@ impl Rotation {
     /// `[x_p, x_q] ← [cos·x_p − sin·φ·x_q, sin·x_p + cos·φ·x_q]` on the
     /// columns `p < q` of `columns` (`rows` long, `[re…, im…]`, column-major).
     ///
-    /// Kept out of line: inlined into the sweep, its loop ran slower (an MPS
-    /// simulation bench took 38% longer), and out of line it compiles on its
-    /// own, as fast as before.
+    /// Kept out of line because, inlined into the sweep, its loop ran
+    /// slower on an MPS simulation bench.
     #[inline(never)]
     pub(super) fn apply(&self, columns: &mut [f64], rows: usize, p: usize, q: usize) {
         let (head, tail) = columns.split_at_mut(2 * rows * q);
@@ -125,12 +118,10 @@ pub(super) struct ColumnPair {
 /// The phase `φ = (w_p† w_q)* / |w_p† w_q|`. On `w_q`, it makes the inner
 /// product of the pair real and positive: `w_p† (φ·w_q) = |w_p† w_q|`.
 ///
-/// It divides by the coupling already computed while that is normal.
-/// Below `f64::MIN_POSITIVE`, the coupling, rounded to a subnormal, keeps
-/// few digits, and the quotient may be far from modulus 1 (`1 − i` for a
-/// product `t + it`, `t` the smallest subnormal): a rotation by it would
-/// not be unitary. An infinite coupling would give 0. In both cases it
-/// takes [`phase_of`], which scales the product first.
+/// The current implementation divides by the coupling already computed
+/// while that is normal. A subnormal coupling keeps too few digits, and an
+/// infinite one gives 0, so then it takes [`phase_of`], which scales the
+/// product first.
 fn phase_making_product_real(pair: &ColumnPair) -> Complex64 {
     let (re, im) = pair.inner_product;
     if pair.coupling.is_normal() {

@@ -203,13 +203,10 @@ fn zero_of_each_shape() -> Vec<Matrix> {
 ///   scaled back, each of its entries is rounded to a subnormal, not
 ///   flushed to zero;
 /// - entries about `2¹⁰¹⁹`, whose squares overflow;
-/// - `[t + it, 1]ᵀ`, `t` the smallest subnormal `f64`, which needs no
-///   scaling. A reflector that took the phase of `t + it` to be `1 + i`
-///   gave back `4/3` in place of the `1`;
+/// - `[t + it, 1]ᵀ`, `t` the smallest subnormal `f64`: a first entry whose
+///   phase is a subnormal's, with no scaling;
 /// - the 2 × 2 of entries `0.9·2¹⁰²³`, whose columns' norm is about
-///   `0.64·f64::MAX`. A QR that did not scale it overflowed in applying
-///   its first reflector to the second column, and gave `R` an infinite
-///   entry.
+///   `0.64·f64::MAX`: entries near the top of the range.
 pub(crate) fn scenarios_at_each_scale() -> [(&'static str, Vec<Matrix>); 7] {
     let t = f64::from_bits(1);
     let beside_one = vec![Matrix::new(2, 1, vec![c(t, t), c(1.0, 0.0)])];
@@ -256,10 +253,9 @@ fn with_a_column_apart() -> Vec<Matrix> {
 ///   `R` keeps;
 /// - `[2⁶⁰⁰, 0; 0, 2⁻⁴⁰⁰; 0, 2⁻⁴⁰⁰]`, which the QR scales by `2⁻⁶⁰⁰`:
 ///   column 1's, then `[2⁻¹⁰⁰⁰, 2⁻¹⁰⁰⁰]`;
-/// - `[2¹⁰⁰⁰, 0; 0, y; 0, y]`, `y = 2⁻²⁰/1.5`, whose column 1 has norm
-///   `0.94·2⁻²⁰`, about 3.8 times the limit `f64::MIN_POSITIVE·2¹⁰⁰⁰`
-///   that `Qr::of` states: scaled by `2⁻¹⁰⁰⁰`, its entries stay just
-///   above `f64::MIN_POSITIVE`, with all their bits.
+/// - `[2¹⁰⁰⁰, 0; 0, y; 0, y]`, `y = 2⁻²⁰/1.5`, whose column 1 is just
+///   above the limit `Qr::of` states: scaled by `2⁻¹⁰⁰⁰`, its entries stay
+///   just above `f64::MIN_POSITIVE`.
 pub(crate) fn columns_far_below_the_largest() -> [(&'static str, Matrix); 6] {
     let real = |x: f64| c(x, 0.0);
     let p = |exponent| 2_f64.powi(exponent);

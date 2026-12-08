@@ -12,18 +12,13 @@
 //! rank-deficient most of the time (they have fewer nonzero singular values
 //! than their smaller side), with repeated values. General SVDs have
 //! returned wrong factors on such matrices without reporting a failure:
+//! nalgebra 0.35's on a matrix from an MPS simulation of H₂, faer 0.24's on
+//! degenerate and rank-deficient matrices, and t4a-faer's divide and
+//! conquer on one from an MPS simulation of a polyene's chain.
 //!
-//! - nalgebra 0.35's: finite and orthonormal factors whose product missed
-//!   a 56 × 72 matrix by about 330 times the checks' bound. The matrix
-//!   came from an MPS simulation of H₂, a chemistry instance the QDK
-//!   simulates;
-//! - faer 0.24's, on degenerate and rank-deficient matrices;
-//! - t4a-faer's default method, divide and conquer, on a 128 × 128 matrix
-//!   from an MPS simulation of a polyene's chain, another such instance.
-//!
-//! So [`Svd::of`] checks every answer, and its doc states what it
-//! guarantees. It runs these steps in order ([`trimmed_thin_svd`], then the
-//! checks, [`checks`]):
+//! So [`Svd::of`] checks every answer. The current implementation runs
+//! these steps in order ([`trimmed_thin_svd`], then the checks,
+//! [`checks`]):
 //!
 //! 1. The zero matrix gets one value, 0, and the first unit vectors
 //!    ([`zero_matrix_svd`]). It has no rank for the trim to keep, and no
@@ -31,20 +26,15 @@
 //! 2. A wide matrix is factored through its adjoint, so that the rotated
 //!    columns have length `min(m, n)` ([`tall_and_in_range`]).
 //! 3. A matrix whose largest entry is far from 1 is scaled by a power of
-//!    two ([`PowerOfTwoScaling`]). Then the largest squared column norms
-//!    neither overflow nor underflow. A far smaller column's may
-//!    underflow, far below rounding of the largest. Its singular values
-//!    are scaled back at the end ([`trimmed_thin_svd`] says when that
-//!    rounds).
+//!    two ([`PowerOfTwoScaling`]), so that its largest squared column
+//!    norms neither overflow nor underflow. Its singular values are scaled
+//!    back at the end.
 //! 4. The trim ([`rows_kept_by_trim`]): a column-pivoted QR of the matrix
-//!    `B` that steps 2 and 3 give, `B·P = Q·R`.
-//!    It drops the rows of `R` of smallest norm, as many as keep the
-//!    dropped rows' Frobenius norm within `max(m, n) · ε` times the largest
-//!    row's norm. So the trim changes the matrix by no more than rounding
-//!    does, whatever its size. The factorization after it sees full rank.
-//!    The rows are chosen by their norms ([`rows_kept_by_trim`] says why).
-//!    Preparing a matrix for the rotations by a pivoted QR is Drmač and
-//!    Veselić's preconditioning (Further reading).
+//!    `B` that steps 2 and 3 give, `B·P = Q·R`. It drops the rows of `R`
+//!    of smallest norm that are jointly of rounding's size, so that the
+//!    factorization after it sees full rank. Preparing a matrix for the
+//!    rotations by a pivoted QR is Drmač and Veselić's preconditioning
+//!    (Further reading).
 //! 5. The rotations: `W`, the adjoint of the kept rows of `R·Pᵀ`
 //!    ([`adjoint_of_kept_rows`]), is factored by the one-sided Jacobi
 //!    rotations ([`jacobi`]).
@@ -111,44 +101,23 @@ pub struct Svd {
 
 impl Svd {
     /// The thin SVD of `a`, checked: `r` values in nonincreasing order,
-    /// `1 ≤ r ≤ min(rows, cols)`. It guarantees:
+    /// `1 ≤ r ≤ min(rows, cols)`. `u·diag(s)·v†` gives back `a`, and `u`
+    /// and `v` are orthonormal, up to rounding error that grows modestly
+    /// with the matrix's size; an answer that fails LAPACK's SVD tests is
+    /// an [`SvdError`] instead. Singular values of rounding's size,
+    /// relative to the largest, may be left out; the zero matrix gets one
+    /// value, 0. It answers from subnormal entries up to entries near the
+    /// top of `f64`'s range.
     ///
-    /// - **Checked factors.** `u·diag(s)·v†` gives back `a`, and `u` and
-    ///   `v` are orthonormal, up to rounding that grows with the matrix's
-    ///   size: each test's ratio is below the threshold of LAPACK's SVD
-    ///   tests (`svd/checks.rs` says how the ratios differ). Otherwise it
-    ///   fails with an [`SvdError`]. So it never answers values that are
-    ///   not finite, nor factors whose product is not the matrix.
-    /// - **Only rounding left out.** It leaves out the singular values of
-    ///   rounding. Those are the values of the rows of the pivoted QR's `R`
-    ///   of smallest norm, as many as keep the dropped rows' Frobenius norm
-    ///   within `max(m, n) · ε` times the largest row's. Rows that are
-    ///   exactly zero are always among them. Take a matrix whose `R` has `r`
-    ///   rows each above that bound, and the others jointly within it. It
-    ///   gets exactly `r` values. For instance, a product of random factors
-    ///   with `r` columns has rank `r`. The zero matrix gets one value, 0.
-    /// - **Any scale.** It answers down to subnormal entries while its
-    ///   largest singular value is in `f64`'s normal range, short of
-    ///   rounding at its top. Beyond the range, the checks judge the stored
-    ///   values as any others. At the top, the SVD's rounding, which grows
-    ///   with the matrix, can carry a value across `f64::MAX` either way:
-    ///   one just below can come back infinite, and is refused; one just
-    ///   above can come back finite, at or just below `f64::MAX`, and is
-    ///   answered when the factors pass. Below `f64::MIN_POSITIVE`, a
-    ///   value keeps fewer bits the smaller it is, and is refused once that
-    ///   loss takes `u·diag(s)·v†` beyond the checks' bound.
-    ///
-    /// The Terms of `docs/algorithms.md` define the terms: singular value,
-    /// orthonormal, Frobenius norm, `ε`, subnormal, normal range, pivoted
-    /// QR, trim.
+    /// The module doc gives the current implementation's steps, and the
+    /// Terms of `docs/algorithms.md` define the terms.
     ///
     /// # Errors
     ///
     /// - [`SvdError::DidNotConverge`] when the rotations still turn after
     ///   their last sweep.
-    /// - [`SvdError::FailedChecks`] when an entry of `a` is not finite
-    ///   (refused before any work), or the factors are not finite, do not
-    ///   give back `a`, or have singular vectors that are not orthonormal.
+    /// - [`SvdError::FailedChecks`] when an entry of `a` is not finite, or
+    ///   the answer fails the checks.
     ///
     /// # Panics
     ///
@@ -235,18 +204,11 @@ pub enum SvdError {
 /// rotations. `None` when their last sweep allowed ([`MAX_SWEEPS`]) still
 /// rotates a pair.
 ///
-/// It returns `r` values, `1 ≤ r ≤ min(m, n)` for a finite matrix, one for
-/// each row the trim keeps. The values left out are rounding's (the zero
-/// matrix gives one value, 0). This function does not check the result;
-/// the caller does ([`checks::checked`]).
-///
-/// The scaling ([`PowerOfTwoScaling`], step 3 of the module doc) rounds
-/// only the entries it takes below the normal range. It rounds them by far
-/// less than the checks allow. Scaled back, a singular value whose
-/// rounded value is above `f64::MAX` is infinite, whether its exact value
-/// is just above or just below `f64::MAX`, and one below
-/// `f64::MIN_POSITIVE` is subnormal or zero: the checks judge both
-/// ([`Svd::of`]'s "Any scale").
+/// It returns one value for each row the trim keeps; the values left out
+/// are rounding's (the zero matrix gives one value, 0). This function does
+/// not check the result; the caller does ([`checks::checked`]). Scaled
+/// back, a value can round to infinity or to a subnormal at the edges of
+/// `f64`'s range; the checks judge it as any other.
 pub(crate) fn trimmed_thin_svd<K: Kernels>(a: MatrixRef<'_>) -> Option<Svd> {
     let (rows, cols) = (a.rows(), a.cols());
     if is_zero_matrix(a) {
@@ -372,21 +334,15 @@ fn factor<K: Kernels>(tall: MatrixRef<'_>) -> Option<ColumnMajorSvd> {
 /// The trim (step 4 of the module doc): the rows of `r` it keeps, in
 /// increasing order. It drops the rows of smallest norm, as many as keep
 /// the dropped rows' Frobenius norm within `larger_side · ε` times the
-/// largest row's norm. So what it drops is no more than rounding could have
-/// put there. `larger_side` is the larger dimension of the matrix `r`
-/// comes from.
+/// largest row's norm, because rounding could have put that much there.
+/// `larger_side` is the larger dimension of the matrix `r` comes from.
 ///
 /// The rows are chosen by their norms, not by their diagonal entries and
-/// not as a prefix, for these reasons:
-///
-/// - The choice then does not rest on `|R_ii|` being nonincreasing.
-///   [`Kernels::pivoted_qr`]'s pivoting keeps it so only to within about
-///   `√ε/2` of the pivot, times a factor that grows with the number of
-///   rows.
-/// - A blocked pivoting need not keep it at all. On a 4 × 4 matrix from an
-///   MPS simulation of H₂, t4a-faer's put a pivot of 1.9e-16 before one of
-///   1.3e-9, as faer 0.24's did.
-/// - A row's norm may exceed its diagonal entry.
+/// not as a prefix, because the pivoting keeps `|R_ii|` nonincreasing only
+/// to within rounding, a blocked pivoting need not keep it at all
+/// (t4a-faer's and faer 0.24's put a tiny pivot before a far larger one on
+/// a matrix from an MPS simulation of H₂), and a row's norm may exceed its
+/// diagonal entry.
 ///
 /// For instance, rows of norms 3.1, 0.8, 3e-16 and 1e-16, with
 /// `larger_side` 4, give a tolerance of `4 · ε · 3.1 ≈ 2.8e-15`:

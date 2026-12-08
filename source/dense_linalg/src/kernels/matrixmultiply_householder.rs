@@ -8,11 +8,10 @@
 //!   already in the QDK's dependency tree, under ndarray's products.
 //! - The thin QR, the column-pivoted QR and the application of its `Q`:
 //!   the crate's own Householder reflections
-//!   ([`mod@householder_reflectors`]). They are the crate's own for two
-//!   rules: the reflector takes the phase of a subnormal entry without
-//!   losing its modulus, and the pivoted QR picks its pivots so that `R`
-//!   reveals the rank the SVD's trim reads
-//!   ([`Kernels::pivoted_qr`] states the bound on `|R_kk|`).
+//!   ([`mod@householder_reflectors`]). They are the crate's own because
+//!   the reflector must take the phase of a subnormal entry without losing
+//!   its modulus, and the pivoted QR must pick its pivots so that `R`
+//!   reveals the rank the SVD's trim reads ([`Kernels::pivoted_qr`]).
 //!
 //! Each step is pure Rust, so the crate builds for WebAssembly too. The
 //! product is tuned for larger matrices than, for instance, an MPS
