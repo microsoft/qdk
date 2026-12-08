@@ -82,3 +82,6 @@ pub(crate) fn largest_part(elements: &[Complex64]) -> f64 {
         largest.max(x.re.abs()).max(x.im.abs())
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -3,11 +3,11 @@
 
 //! The tests of the thin QR (`qr`): it gives back the matrix, with
 //! orthonormal columns in `Q` and `R` upper trapezoidal, at each scale
-//! from subnormal entries to entries about `2¹⁰¹⁹`, and for an empty matrix
-//! of any size. Below the normal range, an entry of `R` is rounded to a
-//! subnormal. It keeps each column to rounding of its own norm, even far
-//! below the largest entry. On an entry that is not finite, it still
-//! answers factors of the thin shapes rather than panic.
+//! from subnormal entries to entries near the top of the normal range, and
+//! for an empty matrix of any size. Below the normal range, an entry of
+//! `R` is rounded to a subnormal. It keeps each column to rounding of its
+//! own norm, even far below the largest entry. On an entry that is not
+//! finite, it still answers factors of the thin shapes rather than panic.
 
 use crate::test_utils::{
     adjoint, c, columns_far_below_the_largest, distance, identity,
@@ -48,7 +48,8 @@ fn check_qr(a: &Matrix, scenario: &str) {
 /// A thin QR gives back its matrix, with orthonormal columns in `Q` and
 /// `R` upper trapezoidal, in each of the [`scenarios_at_each_scale`]: on
 /// tall, wide, square and single-row shapes, from subnormal entries to
-/// entries about `2¹⁰¹⁹`, as it scales by the largest entry.
+/// entries near the top of the normal range, as it scales by the largest
+/// entry.
 #[test]
 fn a_thin_qr_gives_back_the_matrix_with_orthonormal_q_at_each_scale() {
     for (scenario, matrices) in &scenarios_at_each_scale() {

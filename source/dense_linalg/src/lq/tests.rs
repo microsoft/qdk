@@ -3,10 +3,10 @@
 
 //! The tests of the thin LQ (`lq`): it gives back the matrix, with `L`
 //! lower trapezoidal and orthonormal rows in `Q`, at each scale from
-//! subnormal entries to entries about `2¹⁰¹⁹`, and for an empty matrix of
-//! any size. It keeps each row to rounding of its own norm, even far below
-//! the largest entry. On an entry that is not finite, it still answers
-//! factors of the thin shapes rather than panic.
+//! subnormal entries to entries near the top of the normal range, and for
+//! an empty matrix of any size. It keeps each row to rounding of its own
+//! norm, even far below the largest entry. On an entry that is not finite,
+//! it still answers factors of the thin shapes rather than panic.
 
 use crate::test_utils::{
     adjoint, c, columns_far_below_the_largest, distance, identity,
@@ -46,7 +46,8 @@ fn check_lq(a: &Matrix, scenario: &str) {
 
 /// A thin LQ gives back its matrix, with `L` lower trapezoidal and
 /// orthonormal rows in `Q`, in each of the [`scenarios_at_each_scale`]
-/// and in its adjoint: from subnormal entries to entries about `2¹⁰¹⁹`.
+/// and in its adjoint: from subnormal entries to entries near the top of
+/// the normal range.
 /// The LQ of `a` is the QR of `a†`, so a scenario's adjoint (a row
 /// `2⁻⁵³³` times the others, `[t + it, 1]`) meets that QR as the scenario
 /// itself.
