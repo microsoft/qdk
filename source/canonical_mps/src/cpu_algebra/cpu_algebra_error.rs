@@ -21,8 +21,7 @@ use dense_linalg::SvdError;
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CpuAlgebraError {
     /// A gate split's SVD of the gated pair failed ([`SvdError`], its
-    /// source): its rotations did not converge, the pair holds a value
-    /// that is not finite, or the factors failed the SVD's checks.
+    /// source).
     #[error("the SVD of a gated pair failed")]
     Svd(#[from] SvdError),
 

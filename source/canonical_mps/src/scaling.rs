@@ -6,11 +6,9 @@
 //!
 //! It exists so that a computation whose answer does not depend on its
 //! input's scale can run near 1 whatever that scale: dividing by a power
-//! of two is exact, unless it takes an element below the normal range,
-//! and the squares of the scaled elements neither overflow nor fall below
-//! the normal range, unless far below the largest. Without it, a sum of
-//! squares loses its digits below about 2⁻⁵¹¹ and overflows above about
-//! 2⁵¹¹.
+//! of two is exact in the normal range, and the squares of the scaled
+//! elements do not overflow. Without it, a sum of squares of tiny
+//! elements loses its digits, and one of huge elements overflows.
 //!
 //! The cases that need it:
 //!

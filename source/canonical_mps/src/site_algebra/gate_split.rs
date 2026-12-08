@@ -17,9 +17,8 @@ use num_complex::Complex64;
 /// `L` has extents `[left_extent, 2, k]` and `R` extents
 /// `[k, 2, right_extent]`, `k` the outcome's bond.
 ///
-/// `θ` is never zero. Up to rounding, the caller's states have a norm of 1
-/// (a gate may drift from it within the unitarity check's tolerance,
-/// [`UNITARITY_TOLERANCE`](tensornet::checks::UNITARITY_TOLERANCE)).
+/// `θ` is never zero, and up to rounding the caller's states have a norm
+/// of 1.
 #[derive(Debug)]
 pub struct GateSplitCall<'t, T> {
     /// `A`, of extents `[left_extent, 2, bond]`.
@@ -40,10 +39,8 @@ pub struct GateSplitCall<'t, T> {
     pub max_extent: usize,
     /// The largest share of the sum of the squared singular values the
     /// split may drop, in `[0, 1)`. Beyond it, the split may also drop
-    /// values of rounding's size. An SVD may give such values where the
-    /// exact values are zero, within the rounding the conformance kit
-    /// allows (`conformance/gate_split.rs`). So 0 drops the zeros, and may
-    /// drop such values.
+    /// values of rounding's size, so 0 drops the values that are zero up to
+    /// rounding.
     pub cutoff: f64,
     /// The site that absorbs the singular values, and so holds the centre
     /// afterwards.

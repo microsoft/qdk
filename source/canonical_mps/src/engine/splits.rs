@@ -33,14 +33,12 @@
 //! of the two sites, and the rest of the chain is made of isometries. So
 //! the split's singular value decomposition is the state's Schmidt
 //! decomposition across the cut (the crate README's Concepts). Keeping the
-//! largest values gives a closest state, in norm, of that bond. It loses
-//! exactly the weight of the dropped squares. [`CanonicalMpsEngine`]'s
-//! Truncation states the rules a caller relies on. The split multiplies the
-//! retained weight by the fraction the algebra reports. Below the smallest
-//! normal `f64`, floats lose digits. So the split fails with
-//! [`CanonicalMpsError::WeightUnderflow`] instead of storing a weight below
-//! it. A fraction outside (0, 1], against [`GateSplitOutcome`]'s contract,
-//! fails with [`CanonicalMpsError::RetainedFractionOutOfRange`].
+//! largest values gives a closest state, in norm, of that bond, and loses
+//! the weight of the dropped squares. [`CanonicalMpsEngine`]'s Truncation
+//! states the rules a caller relies on. The split multiplies the retained
+//! weight by the fraction the algebra reports, and fails with
+//! [`CanonicalMpsError::WeightUnderflow`] rather than store a weight that
+//! has lost its digits.
 //!
 //! The windows' operators are unitary and the chain's norm about 1. So the
 //! gated pair is never zero, as [`GateSplitCall`] requires. A planned
@@ -104,8 +102,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 
 /// `weight` times `fraction`: the retained weight after a split that kept
 /// `fraction` of the squared singular values. Fails rather than fall below
-/// the smallest normal `f64`, and refuses a `fraction` outside (0, 1] or
-/// NaN, which breaks [`GateSplitOutcome`]'s contract.
+/// the smallest normal `f64`, and refuses a `fraction` that breaks
+/// [`GateSplitOutcome`]'s contract.
 fn retained_weight_after<E>(weight: f64, fraction: f64) -> Result<f64, CanonicalMpsError<E>> {
     // Written so that NaN, failing both comparisons, is refused too.
     if !(fraction > 0.0 && fraction <= 1.0) {

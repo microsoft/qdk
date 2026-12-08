@@ -115,13 +115,10 @@ fn the_engines_cutoff_drops_a_splits_tail_from_the_retained_weight() {
 /// exact state's nor of the weight the state kept. A state that kept 0.6
 /// of its weight through a bond of 1, then a pair whose smaller Schmidt
 /// weight is a tail of what is left, at a cutoff of 1e-3. Each row: the
-/// tail and the bond.
-///
-/// - A tail of 1.2e-3 is kept, a bond of 2. It is above the cutoff as a
-///   fraction of the split's weight, though below it as a fraction of the
-///   exact state's (7.2e-4).
-/// - A tail of 8e-4 is dropped, a bond of 1. A cutoff scaled by the weight
-///   kept, 6e-4, would keep it.
+/// tail and the bond. The rows partition the tails by where they lie
+/// against the cutoff as a fraction of the split's weight: above it (1.2e-3,
+/// kept, a bond of 2, though below the cutoff as a fraction of the exact
+/// state's) and below it (8e-4, dropped, a bond of 1).
 #[test]
 fn the_cutoff_is_a_fraction_of_the_splits_own_weight() {
     let capacity = MpsShape::new(vec![vec![2, 1], vec![1, 2, 2], vec![2, 2]]).expect("a shape");
@@ -263,10 +260,10 @@ fn the_retained_weight_fails_below_the_smallest_normal() {
 
 /// A retained fraction outside (0, 1], or NaN, breaks
 /// [`GateSplitOutcome`](crate::site_algebra::GateSplitOutcome)'s contract:
-/// the split fails with `RetainedFractionOutOfRange`, naming it, rather
-/// than store a weight that is NaN, infinite, above 1, or underflowed for
-/// a reason the message would misstate. Each row: a fraction, the weight
-/// being 1.
+/// the split fails with `RetainedFractionOutOfRange`, naming it. Each row:
+/// a fraction, the weight being 1. The rows partition the fractions
+/// outside (0, 1]: NaN, at or below 0 (0, −0.5), and above 1 (the next
+/// `f64` above 1, infinity).
 #[test]
 fn a_retained_fraction_outside_zero_to_one_fails() {
     let fractions = [f64::NAN, f64::INFINITY, 0.0, -0.5, 1.0f64.next_up()];
