@@ -8,13 +8,19 @@ use crate::test_utils::{SHAPES, c, distance, matrix, naive_product, panic_messag
 use crate::{Matrix, MatrixRef};
 use num_complex::Complex64;
 
-/// A matrix built element by element is stored column by column.
+/// A matrix built element by element calls its function column by column,
+/// and stores the elements in that order.
 #[test]
 fn from_fn_lays_entries_out_column_major() {
     let index = [0.0, 1.0, 2.0];
-    let m = Matrix::from_fn(2, 3, |i, j| c(index[i], index[j]));
-    let expected =
-        [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)].map(|(i, j)| c(index[i], index[j]));
+    let column_major = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)];
+    let mut calls = Vec::new();
+    let m = Matrix::from_fn(2, 3, |i, j| {
+        calls.push((i, j));
+        c(index[i], index[j])
+    });
+    assert_eq!(calls, column_major, "the order of the calls");
+    let expected = column_major.map(|(i, j)| c(index[i], index[j]));
     assert_eq!(m.elements(), expected);
 }
 

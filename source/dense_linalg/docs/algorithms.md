@@ -297,15 +297,15 @@ route (the Further reading of [`svd.rs`](../src/svd.rs)):
 
 Each step, how and why:
 
-| Step                   | How                                                                                     | Why                                                                                                                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Zero matrix         | One value, 0, and the first unit vectors.                                               | It has no rank to keep and no largest entry to scale by.                                                                                                             |
-| 2. Wide matrix         | Factored through its adjoint.                                                           | The rotated columns are then the shorter side.                                                                                                                       |
-| 3. Scaling             | By a power of two when the largest entry is far from 1.                                 | The largest squared norms neither overflow nor underflow. It rounds only entries it takes below the normal range.                                                    |
-| 4. Trim                | Drops the rows of $R$ of smallest norm, chosen by norm, not by pivot.                   | The rest sees full rank. Only to within about $\sqrt{\varepsilon}/2$, times a factor growing with the size, the pivoting keeps $\lvert R_{ii} \rvert$ nonincreasing. |
-| 5. Rotations           | $W$'s columns rotated until orthogonal.                                                 | Orthogonal columns give $W$'s SVD. A pair still rotating at the cap of sweeps is reported as a failure.                                                              |
-| 6. Left vectors        | The kept columns of $Q$, applied by its reflectors, times $W$'s right singular vectors. | Cheaper than forming $Q$. The reflectors act on the answer's $r$ columns alone, and skip those after the last kept row.                                              |
-| Checks, on each answer | Reconstruction and orthonormality, to LAPACK's bounds.                                  | No SVD is trusted. A library's has answered wrong factors without a failure. The rotations' answer also passes through the pivoted QR and the products.              |
+| Step                   | How                                                                                     | Why                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Zero matrix         | One value, 0, and the first unit vectors.                                               | It has no rank to keep and no largest entry to scale by.                                                                                                                                    |
+| 2. Wide matrix         | Factored through its adjoint.                                                           | The rotated columns are then the shorter side.                                                                                                                                              |
+| 3. Scaling             | By a power of two when the largest entry is far from 1.                                 | The largest squared norms neither overflow nor underflow. It rounds only entries it takes below the normal range.                                                                           |
+| 4. Trim                | Drops the rows of $R$ of smallest norm, chosen by norm, not by pivot.                   | The rest sees full rank. Only to within about $\sqrt{\varepsilon}/2$ of the pivot, times a factor growing with the number of rows, the pivoting keeps $\lvert R_{ii} \rvert$ nonincreasing. |
+| 5. Rotations           | $W$'s columns rotated until orthogonal.                                                 | Orthogonal columns give $W$'s SVD. A pair still rotating at the cap of sweeps is reported as a failure.                                                                                     |
+| 6. Left vectors        | The kept columns of $Q$, applied by its reflectors, times $W$'s right singular vectors. | Cheaper than forming $Q$. The reflectors act on the answer's $r$ columns alone, and skip those after the last kept row.                                                                     |
+| Checks, on each answer | Reconstruction and orthonormality, below the threshold of LAPACK's SVD tests.           | No SVD is trusted. A library's has answered wrong factors without a failure. The rotations' answer also passes through the pivoted QR and the products.                                     |
 
 [`svd.rs`](../src/svd.rs)'s header gives the details, as
 steps and as a pipeline.
@@ -331,13 +331,15 @@ make their reflectors by one rule, which takes the phase of a
 subnormal entry without losing its modulus, and scales a column by a
 power of two when squares in its squared norm may have underflowed or
 overflowed. Like LAPACK's `zlarfg`, the rule reflects a column whenever an
-entry below its first is nonzero, even one whose square underflows. Only
-a scaling down, which the QRs never need since they scale their input
-first, rounds to zero entries about $2^{1075}$ times smaller than the
-largest. So the
-thin QR keeps each column to rounding of its own norm,
-not only of the largest entry, down to the limit
-[`Qr::of`](../src/qr.rs) states. As the trim needs, the
+entry below its first is nonzero, even one whose square underflows. An
+entry about $2^{1075}$ times smaller than the column's norm is still lost
+to rounding: in its reflector vector's entry $x_i / (x_0 - \beta)$, and in
+the scaling down of a column whose squared norm overflows. That scaling
+down never happens under [`Qr::of`](../src/qr.rs),
+[`Lq::of`](../src/lq.rs) and [`Svd::of`](../src/svd.rs), which scale
+their input first; the kernels' QRs do not. So the thin QR keeps each
+column to rounding of its own norm, not only of the largest entry, down
+to the limit [`Qr::of`](../src/qr.rs) states. As the trim needs, the
 pivoted QR keeps each pivot's $\lvert R_{kk} \rvert$ at least the norm of
 every later column's remaining rows, to within about
 $\sqrt{\varepsilon}/2$ of the pivot, times a factor that grows with the

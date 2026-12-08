@@ -30,7 +30,7 @@ acts on such factors truncates the wrong state, silently.
 - a trim that reduces the matrix to full rank, leaving out only rounding;
 - one-sided Jacobi rotations, which rotate the columns until orthogonal, or
   report a failure after a cap of sweeps;
-- checks on every answer, to the bounds of LAPACK's SVD tests.
+- checks on every answer, with the threshold of LAPACK's SVD tests.
 
 The steps that set the crate's speed (the products and the QR
 decompositions) sit behind one crate-private trait. So replacing their
@@ -45,10 +45,10 @@ SVD's steps and the kernels.
 `1 ≤ r ≤ min(rows, cols)`, nonincreasing. It guarantees:
 
 - **Checked factors.** `u·diag(s)·v†` gives back `a`, and `u` and `v` are
-  orthonormal, to the bounds of LAPACK's SVD tests
-  ([`svd/checks.rs`](src/svd/checks.rs)). Otherwise it fails with an
-  [`SvdError`](src/svd.rs). A matrix with an entry that is not finite fails
-  before any work.
+  orthonormal, each test's ratio below the threshold of LAPACK's SVD tests
+  ([`svd/checks.rs`](src/svd/checks.rs) says how the ratios differ).
+  Otherwise it fails with an [`SvdError`](src/svd.rs). A matrix with an
+  entry that is not finite fails before any work.
 - **Only rounding left out.** The values left out
   (`r < min(rows, cols)`) are of rounding's size. The zero matrix gives one
   value, 0.
@@ -132,8 +132,9 @@ keeps are called directly, on hand-made `R` matrices. So are the
 rotations' parts on hand-made columns: the threshold, the norms a
 rotation keeps, the pairs skipped, and the step at each pair. So are the
 pivoted QR's column norms, on hand-made norms, and the QRs' Householder
-reflectors, on hand-made columns at the edges of `f64`'s range. The
-scaling, the rest of the kernels' implementation and the rotations'
+reflectors, on hand-made columns at the edges of `f64`'s range, and the
+scaling's choice of when to scale. What the scaling does to the
+factors, the rest of the kernels' implementation and the rotations'
 sweeps are tested through the SVD, the QR, `Kernels` and the rotations'
 entry point. They cover random, rank-deficient, degenerate and graded
 matrices, entries from subnormal to near `f64::MAX`, the pivoted QR's
