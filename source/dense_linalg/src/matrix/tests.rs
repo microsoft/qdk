@@ -105,47 +105,91 @@ fn a_product_sums_rows_times_columns() {
 
 /// Each entry of a product is within `2n·ε·(Σₖ |a_ik|·|b_kj| +
 /// f64::MIN_POSITIVE)` of the exact one, for `n` terms, even where they
-/// cancel. One row per scene, each a row times a column of alternating
-/// signs, so that the terms cancel in pairs and the exact product is 0:
+/// cancel. One row per scene, each a row times a column, with its exact
+/// product, exactly stored:
 ///
 /// - `[x, x]·[x, −x]ᵀ` with `x = 2⁵¹¹`, below the limit that
 ///   [`squared_norm`](crate::squared_norm) states for a square: the terms
-///   are `±2¹⁰²²`, and their moduli sum to `2¹⁰²³`;
+///   are `±2¹⁰²²`, and their moduli sum to `2¹⁰²³`; the product is 0;
+/// - `[2⁵¹², 2⁵¹²]·[y, y]ᵀ` with `y = (1 − 2⁻⁴⁰)·2⁵¹¹`: terms of one sign,
+///   whose sum, the product, is `(1 − 2⁻⁴⁰)·2¹⁰²⁴`, just below `f64::MAX`
+///   with the bound;
 /// - `[2¹⁰⁰⁰, 2¹⁰⁰⁰]·[2⁻¹⁰⁰⁰, −2⁻¹⁰⁰⁰]ᵀ`, entries far above that limit,
-///   whose terms are `±1`;
-/// - 32 terms, each entry `t·(1 + 0.1i)` with `t² = f64::MAX / 128`: the
-///   moduli sum to `1.01 · f64::MAX / 4`, and the entry keeps the rounding
-///   of the products that cancel.
+///   whose terms are `±1`; 0;
+/// - 32 terms, each entry `t·(1 + 0.1i)` with `t² = f64::MAX / 128`, of
+///   alternating signs in the column: the moduli sum to
+///   `1.01 · f64::MAX / 4`, and the entry keeps the rounding of the
+///   products that cancel; 0;
+/// - `[2⁻⁵²⁰]·[2⁻⁵²⁰]`: `2⁻¹⁰⁴⁰`, subnormal;
+/// - `[2⁻⁵²⁰, 2⁻⁵²⁰]·[(1 + 2⁻³⁰)·2⁻⁵²⁰, −2⁻⁵²⁰]ᵀ`: subnormal terms that
+///   cancel to `2⁻¹⁰⁷⁰`, subnormal.
 #[test]
-fn cancelling_terms_give_an_entry_within_the_bound_relative_to_their_moduli() {
-    let cancelling = |n: usize, row: Complex64, column: Complex64| {
-        let a = Matrix::new(1, n, vec![row; n]);
-        let b = Matrix::from_fn(n, 1, |k, _| if k % 2 == 0 { column } else { -column });
-        (a, b)
+fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
+    let row_times_column = |row: Vec<Complex64>, column: Vec<Complex64>| {
+        let n = row.len();
+        (Matrix::new(1, n, row), Matrix::new(n, 1, column))
     };
-    let x = c(2_f64.powi(511), 0.0);
+    let alternating = |n: usize, entry: Complex64| {
+        (0..n)
+            .map(|k| if k % 2 == 0 { entry } else { -entry })
+            .collect()
+    };
+    let real = |x: f64| c(x, 0.0);
+    let x = real(2_f64.powi(511));
+    let y = real((1.0 - 2_f64.powi(-40)) * 2_f64.powi(511));
     let t = (f64::MAX / 128.0).sqrt();
+    let tiny = 2_f64.powi(-520);
     let rows = [
-        ("x = 2⁵¹¹", cancelling(2, x, x)),
+        (
+            "x = 2⁵¹¹",
+            row_times_column(vec![x; 2], alternating(2, x)),
+            0.0,
+        ),
+        (
+            "y near 2⁵¹¹, a sum near f64::MAX",
+            row_times_column(vec![real(2_f64.powi(512)); 2], vec![y; 2]),
+            (1.0 - 2_f64.powi(-40)) * 2_f64.powi(1023) * 2.0,
+        ),
         (
             "2¹⁰⁰⁰ by 2⁻¹⁰⁰⁰",
-            cancelling(2, c(2_f64.powi(1000), 0.0), c(2_f64.powi(-1000), 0.0)),
+            row_times_column(
+                vec![real(2_f64.powi(1000)); 2],
+                alternating(2, real(2_f64.powi(-1000))),
+            ),
+            0.0,
         ),
         (
             "32 terms t·(1 + 0.1i)",
-            cancelling(32, c(t, 0.1 * t), c(t, 0.1 * t)),
+            row_times_column(vec![c(t, 0.1 * t); 32], alternating(32, c(t, 0.1 * t))),
+            0.0,
+        ),
+        (
+            "2⁻⁵²⁰ by 2⁻⁵²⁰",
+            row_times_column(vec![real(tiny)], vec![real(tiny)]),
+            tiny * tiny,
+        ),
+        (
+            "subnormal terms cancelling to 2⁻¹⁰⁷⁰",
+            row_times_column(
+                vec![real(tiny); 2],
+                vec![real((1.0 + 2_f64.powi(-30)) * tiny), real(-tiny)],
+            ),
+            tiny * 2_f64.powi(-550),
         ),
     ];
-    for (scene, (a, b)) in rows {
+    for (scene, (a, b), exact) in rows {
         let terms = u32::try_from(a.cols()).map(f64::from).expect("few terms");
         let moduli_sum: f64 = (a.view().elements().iter())
             .zip(b.view().elements())
             .map(|(x, y)| x.norm() * y.norm())
             .sum();
         let bound = 2.0 * terms * f64::EPSILON * (moduli_sum + f64::MIN_POSITIVE);
+        assert!(
+            moduli_sum + bound < f64::MAX,
+            "{scene}: precondition, within the product's limit"
+        );
         let product = Matrix::product(a.view(), b.view());
-        let zero = Matrix::new(1, 1, vec![c(0.0, 0.0)]);
-        let error = distance(&product, &zero);
+        let error = distance(&product, &Matrix::new(1, 1, vec![real(exact)]));
         assert!(error <= bound, "{scene}: {product:?}, bound {bound:e}");
     }
 }
