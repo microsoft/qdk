@@ -34,6 +34,12 @@ impl Qr {
     /// subnormal, keeping fewer bits the smaller it is, and one within
     /// rounding of `f64::MAX` can come back infinite.
     ///
+    /// Each column `a_j` comes back to rounding of its own norm
+    /// (`q·r_j = a_j` up to a small multiple of `ε·‖a_j‖`), not only of
+    /// `a`'s largest entry, while `‖a_j‖` is at least `f64::MIN_POSITIVE`
+    /// times the larger of 1 and `a`'s largest entry. So a caller that
+    /// projects onto a column far smaller than the others keeps its digits.
+    ///
     /// For a finite `a` only. When an entry of `a` is not finite (NaN or
     /// infinite), no QR decomposition gives it back. The factors are then
     /// unspecified (they may hold NaNs).
