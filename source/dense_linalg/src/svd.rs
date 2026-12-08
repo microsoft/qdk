@@ -129,12 +129,13 @@ impl Svd {
     /// - **Any scale.** It answers down to subnormal entries while its
     ///   largest singular value is in `f64`'s normal range, short of
     ///   rounding at its top. Beyond the range, the checks judge the stored
-    ///   values as any others. At the top, the SVD's rounding can carry a
-    ///   value a few `ε` across `f64::MAX` either way: one just below can
-    ///   come back infinite, and is refused; one just above can come back
-    ///   as `f64::MAX`, and is answered when the factors pass. Below
-    ///   `f64::MIN_POSITIVE`, a value keeps fewer bits the smaller it is,
-    ///   and is refused once its error exceeds the checks' bound.
+    ///   values as any others. At the top, the SVD's rounding, which grows
+    ///   with the matrix, can carry a value across `f64::MAX` either way:
+    ///   one just below can come back infinite, and is refused; one just
+    ///   above can come back as `f64::MAX`, and is answered when the
+    ///   factors pass. Below `f64::MIN_POSITIVE`, a value keeps fewer bits
+    ///   the smaller it is, and is refused once that loss takes
+    ///   `u·diag(s)·v†` beyond the checks' bound.
     ///
     /// The Terms of `docs/algorithms.md` define the terms: singular value,
     /// orthonormal, Frobenius norm, `ε`, subnormal, normal range, pivoted

@@ -122,7 +122,12 @@ fn a_product_sums_rows_times_columns() {
 ///   products that cancel; 0;
 /// - `[2⁻⁵²⁰]·[2⁻⁵²⁰]`: `2⁻¹⁰⁴⁰`, subnormal;
 /// - `[2⁻⁵²⁰, 2⁻⁵²⁰]·[(1 + 2⁻³⁰)·2⁻⁵²⁰, −2⁻⁵²⁰]ᵀ`: subnormal terms that
-///   cancel to `2⁻¹⁰⁷⁰`, subnormal.
+///   cancel to `2⁻¹⁰⁷⁰`, subnormal;
+/// - `[2⁻⁵³⁷, 2⁻⁵³⁷]·[1.5·2⁻⁵³⁷, 3.5·2⁻⁵³⁷]ᵀ`: terms of `1.5` and `3.5`
+///   times `2⁻¹⁰⁷⁴`, the smallest subnormal, each rounded up by half of it
+///   (to even), in any order and with or without fused multiply-adds. The
+///   entry, `6·2⁻¹⁰⁷⁴`, is `2⁻¹⁰⁷⁴` from the exact `5·2⁻¹⁰⁷⁴`: within the
+///   bound only by its `f64::MIN_POSITIVE` term.
 #[test]
 fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
     let row_times_column = |row: Vec<Complex64>, column: Vec<Complex64>| {
@@ -175,6 +180,14 @@ fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
                 vec![real((1.0 + 2_f64.powi(-30)) * tiny), real(-tiny)],
             ),
             tiny * 2_f64.powi(-550),
+        ),
+        (
+            "subnormal terms each rounded by half a step",
+            row_times_column(
+                vec![real(2_f64.powi(-537)); 2],
+                vec![real(1.5 * 2_f64.powi(-537)), real(3.5 * 2_f64.powi(-537))],
+            ),
+            5.0 * 2_f64.powi(-537) * 2_f64.powi(-537),
         ),
     ];
     for (scene, (a, b), exact) in rows {
