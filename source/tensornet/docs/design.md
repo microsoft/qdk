@@ -107,6 +107,14 @@ leaves it unspecified (`MpsEngine` states both), and the caller drops the
 state: the contract does not ask an engine to undo a failed call halfway,
 which would cost every engine.
 
+A state whose ⟨ψ|ψ⟩ is zero or not finite has no normalized form, and every
+read of the normalized state refuses it (`MpsEngine` lists them), so
+implementers have one rule. A NaN answer would surprise a caller later: a
+method compares a uniform draw with P(One), draws Zero against a NaN, and
+fails only at its next projection, or never if it only displays the
+probability. ITensor's `expect` and `sample` also stop on a zero-norm or
+unnormalized MPS.
+
 ## What every library offers, and what one needs
 
 `MpsEngine` was checked against the MPS libraries a simulation method may

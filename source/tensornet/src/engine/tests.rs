@@ -158,11 +158,11 @@ fn the_default_conditional_probability_runs_the_checks() {
 
 /// On a GHZ state, site 0 One and site 1 Zero never happen together: the
 /// projection on the second value refuses it, and the default passes its
-/// refusal on. With no condition nothing is projected, so on a state whose
-/// norm is not a positive finite number, P(One) is NaN and the default
-/// refuses the empty condition itself. The rows partition such norms: NaN
-/// (`[NaN, 1]`), zero (`[0, 0]`), and infinite with One's part finite
-/// (`[∞, 1]`) or zero (`[∞, 0]`).
+/// refusal on. On a state with no normalized form, the default refuses
+/// every condition: an empty one through `probability_of_one`'s refusal,
+/// a nonempty one through the first projection's. The states partition
+/// such norms: NaN, zero, and infinite with site 0's One part finite or
+/// zero; each holds two sites, so that site 1 can be a condition.
 #[test]
 fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_or_nan() {
     let capacity = MpsShape::qubit_chain(3, usize::MAX).expect("three sites form a chain");
@@ -182,20 +182,18 @@ fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_o
     );
     let (zero, one, infinite) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::INFINITY, 0.0));
     for amplitudes in [
-        [c(f64::NAN, 0.0), one],
-        [zero, zero],
-        [infinite, one],
-        [infinite, zero],
+        [c(f64::NAN, 0.0), one, zero, zero],
+        [zero, zero, zero, zero],
+        [infinite, one, zero, zero],
+        [infinite, zero, zero, zero],
     ] {
         let state = ReferenceState::from_amplitudes(&amplitudes);
-        let p1 = REFERENCE
-            .probability_of_one(&state, 0)
-            .expect("P(One) refuses only a site out of range");
-        assert!(p1.is_nan(), "{amplitudes:?}: P(One) is {p1}, not NaN");
-        assert_eq!(
-            conditional(&state, 0, &[]),
-            Err(Some(Refusal::ZeroProbabilityOutcome)),
-            "{amplitudes:?}"
-        );
+        for given in [&[][..], &[(1, false)], &[(1, true)]] {
+            assert_eq!(
+                conditional(&state, 0, given),
+                Err(Some(Refusal::ZeroProbabilityOutcome)),
+                "{amplitudes:?} given {given:?}"
+            );
+        }
     }
 }

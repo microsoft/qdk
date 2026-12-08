@@ -8,7 +8,8 @@
 //! of squares below `MIN_POSITIVE` keeps fewer bits, down to none, and a
 //! projection that divided by the root of such a sum would move ⟨ψ|ψ⟩ far
 //! from 1. Its users are the reads that divide such sums: P(One), the
-//! conditional probability and the projection.
+//! conditional probability and the projection; the expectation uses it
+//! only to tell a zero ⟨ψ|ψ⟩.
 //!
 //! The current implementation scales as BLAS's norm routines do. Where the
 //! plain sum is small, it divides the amplitudes by a power of two near

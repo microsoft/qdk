@@ -51,7 +51,17 @@ use num_complex::Complex64;
 ///   method may fail, because a state may live on a device that runs out
 ///   of memory. After a failure the state is unspecified: no engine undoes
 ///   what a failed call began, and the caller drops the state
-///   (`docs/design.md` says why).
+///   (`docs/design.md` says why);
+/// - a state whose ⟨ψ|ψ⟩ is zero or not finite has no normalized form, so
+///   every read of the normalized state refuses it with
+///   [`Refusal::ZeroProbabilityOutcome`], rather than answer NaN:
+///   [`probability_of_one`](Self::probability_of_one),
+///   [`conditional_probability_of_one`](Self::conditional_probability_of_one),
+///   [`project`](Self::project), [`sample`](Self::sample) when it draws a
+///   value, and [`expectation`](Self::expectation). A NaN would let a method
+///   draw Zero silently (`uniform < NaN` is false) and fail only at a later
+///   `project`, or never for a caller that only displays it. The refusal
+///   costs one check of a value the read computes anyway.
 ///
 /// A method draws a measurement's values in one of three ways, each with
 /// its own promise:
@@ -134,10 +144,16 @@ pub trait MpsEngine {
     /// ⟨ψ|Π₁|ψ⟩ / ⟨ψ|ψ⟩, the probability in the normalized state, where Π₁
     /// projects `site` on One.
     ///
+    /// It refuses a state with no normalized form, rather than answer NaN,
+    /// because it is the same quantity as
+    /// [`conditional_probability_of_one`](Self::conditional_probability_of_one)
+    /// given nothing, and the two must answer alike.
+    ///
     /// # Errors
     ///
-    /// Refused as [`checks::probability_of_one`] states. Fails as any method
-    /// may.
+    /// Refused as [`checks::probability_of_one`] states, and with
+    /// [`Refusal::ZeroProbabilityOutcome`] on a state whose ⟨ψ|ψ⟩ is zero or
+    /// not finite, which has no P(One). Fails as any method may.
     fn probability_of_one(&self, state: &Self::State, site: usize) -> Result<f64, Self::Error>;
 
     /// P(One) for a measurement in Z of `site`, given that each site of
@@ -148,24 +164,26 @@ pub trait MpsEngine {
     /// A method that samples many shots on one state, each with its own
     /// random stream, asks for one such probability per distinct set of
     /// earlier values. So an engine that can contract with projected sites
-    /// should do so rather than copy the state. On a state whose ⟨ψ|ψ⟩ is
-    /// zero or not finite, no condition has a probability, and every engine
-    /// refuses every `given`.
+    /// should do so rather than copy the state. On a state with no
+    /// normalized form, no condition has a probability, and every engine
+    /// refuses every `given`, as it refuses every read of that state.
     ///
     /// The default checks the arguments, with the site count read from
     /// [`shape`](Self::shape). It then forks the state,
     /// [`project`](Self::project)s the fork on each `(site, value)` of
-    /// `given`, in that order, and passes on a projection's refusal. It refuses an
-    /// answer of NaN itself, since an empty `given` projects nothing. It
-    /// reads `shape` only for the site count, so an engine whose `shape`
+    /// `given`, in that order, and passes on a projection's refusal, then
+    /// [`probability_of_one`](Self::probability_of_one)'s answer or refusal.
+    /// So it refuses a state with no normalized form through those two
+    /// methods' contracts, an empty `given` through `probability_of_one`'s.
+    /// It reads `shape` only for the site count, so an engine whose `shape`
     /// costs a synchronization or a contraction should override it.
     ///
     /// # Errors
     ///
     /// Refused as [`checks::conditional_probability_of_one`] states, and
     /// with [`Refusal::ZeroProbabilityOutcome`] when `given` has probability
-    /// zero or NaN, as on a state whose ⟨ψ|ψ⟩ is zero or not finite. Fails
-    /// as any method may.
+    /// zero or NaN, or the state's ⟨ψ|ψ⟩ is zero or not finite, `given`
+    /// empty or not. Fails as any method may.
     fn conditional_probability_of_one(
         &self,
         state: &Self::State,
@@ -178,13 +196,7 @@ pub trait MpsEngine {
         for &(at, one) in given {
             self.project(&mut fork, at, one)?;
         }
-        let probability = self.probability_of_one(&fork, site)?;
-        // An answer of NaN is refused: an empty `given` projects nothing,
-        // so no projection has refused a state whose norm is zero or NaN.
-        if probability.is_nan() {
-            return Err(Refusal::ZeroProbabilityOutcome.into());
-        }
-        Ok(probability)
+        self.probability_of_one(&fork, site)
     }
 
     /// Projects `site` on One when `one` is true, on Zero when it is false.
@@ -206,8 +218,9 @@ pub trait MpsEngine {
     /// # Errors
     ///
     /// Refused as [`checks::project`] states, and with
-    /// [`Refusal::ZeroProbabilityOutcome`] when p is zero or NaN, leaving the
-    /// state unchanged. Fails as any method may.
+    /// [`Refusal::ZeroProbabilityOutcome`] when p is zero or NaN, as on a
+    /// state whose ⟨ψ|ψ⟩ is zero or not finite, leaving the state unchanged.
+    /// Fails as any method may.
     fn project(&self, state: &mut Self::State, site: usize, one: bool) -> Result<f64, Self::Error>;
 
     /// An independent copy of `state`: what one changes, the other does not
@@ -251,9 +264,11 @@ pub trait MpsEngine {
     /// # Errors
     ///
     /// Refused as [`checks::sample`] states, with any number of shots, zero
-    /// included. An engine that draws from its conditional probabilities
-    /// also passes on their [`Refusal::ZeroProbabilityOutcome`]. Fails as
-    /// any method may, for instance when the values do not fit in memory.
+    /// included. Refused with [`Refusal::ZeroProbabilityOutcome`] on a state
+    /// whose ⟨ψ|ψ⟩ is zero or not finite, when it draws a value. An engine
+    /// that draws from its conditional probabilities passes on their
+    /// refusal. Fails as any method may, for instance when the values do not
+    /// fit in memory.
     fn sample(
         &self,
         state: &Self::State,
@@ -263,14 +278,17 @@ pub trait MpsEngine {
     ) -> Result<Vec<bool>, Self::Error>;
 
     /// The expectation of `observable` in the normalized state, without
-    /// changing it: c + Σₜ cₜ⟨ψ|Pₜ|ψ⟩ / ⟨ψ|ψ⟩ for O = c + Σₜ cₜPₜ. The
-    /// identity's coefficient c stands outside the division, so an
-    /// observable with no terms is c on any state. Where ⟨ψ|ψ⟩ is finite and
-    /// nonzero, the value is ⟨ψ|O|ψ⟩ / ⟨ψ|ψ⟩.
+    /// changing it: ⟨ψ|O|ψ⟩ / ⟨ψ|ψ⟩, computed as
+    /// c + Σₜ cₜ⟨ψ|Pₜ|ψ⟩ / ⟨ψ|ψ⟩ for O = c + Σₜ cₜPₜ. The identity's
+    /// coefficient c stands outside the division, so the identity's part is
+    /// c exactly, even where ⟨ψ|ψ⟩ has drifted from 1.
     ///
     /// # Errors
     ///
-    /// Refused as [`checks::expectation`] states. Fails as any method may.
+    /// Refused as [`checks::expectation`] states, and with
+    /// [`Refusal::ZeroProbabilityOutcome`] on a state whose ⟨ψ|ψ⟩ is zero or
+    /// not finite, which has no normalized form, whether the observable has
+    /// terms or not. Fails as any method may.
     fn expectation(
         &self,
         state: &Self::State,

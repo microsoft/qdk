@@ -461,18 +461,16 @@ impl MpsEngine for ExactReference {
         Ok(())
     }
 
-    /// The conditional probability of One given nothing, or NaN on a state
-    /// with no probability (⟨ψ|ψ⟩ zero, NaN or infinite).
+    /// The conditional probability of One given nothing, its answer or its
+    /// refusal as is: so a state with no normalized form (⟨ψ|ψ⟩ zero, NaN
+    /// or infinite) is refused alike by both.
     fn probability_of_one(
         &self,
         state: &ReferenceState,
         site: usize,
     ) -> Result<f64, ReferenceError> {
         checks::probability_of_one(state.sites, site)?;
-        match self.conditional_probability_of_one(state, site, &[]) {
-            Err(ReferenceError::Refused(Refusal::ZeroProbabilityOutcome)) => Ok(f64::NAN),
-            answer => answer,
-        }
+        self.conditional_probability_of_one(state, site, &[])
     }
 
     /// P(One) of `site` given `given`, with the accuracy the module doc
@@ -590,12 +588,14 @@ impl MpsEngine for ExactReference {
     }
 
     /// The observable's value on the normalized state, with the accuracy
-    /// the module doc states.
+    /// the module doc states. It refuses a state whose ⟨ψ|ψ⟩ is zero or not
+    /// finite, terms or no terms, as the trait states.
     ///
-    /// The current implementation divides each Pauli term's ⟨ψ|P|ψ⟩ by
-    /// ⟨ψ|ψ⟩, and adds the identity's coefficient undivided, since
-    /// ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. It adds the coefficients times those values as a
-    /// plain sum, with no compensation.
+    /// The current implementation decides that as the projection does, by
+    /// the state's squared norm, scaled when small. It then divides each
+    /// Pauli term's ⟨ψ|P|ψ⟩ by ⟨ψ|ψ⟩, and adds the identity's coefficient
+    /// undivided, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. It adds the coefficients times
+    /// those values as a plain sum, with no compensation.
     fn expectation(
         &self,
         state: &ReferenceState,
@@ -603,6 +603,10 @@ impl MpsEngine for ExactReference {
     ) -> Result<Complex64, ReferenceError> {
         checks::expectation(state.sites, observable)?;
         let norm = state.norm();
+        let whole = ScaledSquaredNorm::new(norm, state.amplitudes_where(Condition::NONE));
+        if !whole.is_positive() || !norm.is_finite() {
+            return Err(Refusal::ZeroProbabilityOutcome.into());
+        }
         Ok(observable
             .terms()
             .iter()

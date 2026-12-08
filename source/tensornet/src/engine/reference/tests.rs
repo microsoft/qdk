@@ -273,7 +273,8 @@ fn a_projection_returns_the_probability_of_its_value() {
 /// the norm NaN wherever it is, so it is refused on a state the condition
 /// selects (site 1 Zero selects basis states 0 and 1) and on one it does
 /// not. An infinite amplitude makes the norm infinite, and is refused
-/// too.
+/// too, with no condition and with one it does not select (basis state 2
+/// has site 1 One).
 #[test]
 fn a_condition_is_refused_when_no_amplitude_agrees_with_it_or_the_norm_is_not_finite() {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
@@ -301,6 +302,12 @@ fn a_condition_is_refused_when_no_amplitude_agrees_with_it_or_the_norm_is_not_fi
             0,
             &[],
         ),
+        (
+            "an infinite amplitude, with a condition",
+            from(&[one, zero, c(f64::INFINITY, 0.0), zero]),
+            0,
+            site_1_zero,
+        ),
     ];
     for (scenario, state, site, given) in rows {
         assert_eq!(
@@ -308,6 +315,66 @@ fn a_condition_is_refused_when_no_amplitude_agrees_with_it_or_the_norm_is_not_fi
             Err(ReferenceError::Refused(Refusal::ZeroProbabilityOutcome)),
             "{scenario}"
         );
+    }
+}
+
+/// Every read of the normalized state refuses a state with no normalized
+/// form, rather than answer NaN: a NaN P(One) would let a method draw Zero
+/// silently. The states partition such norms: NaN, zero, and infinite with
+/// site 0's One part finite or infinite (P(One) would be 0 or NaN). The
+/// reads: P(One), which is the condition given nothing and answers alike;
+/// a projection on each value; a sample that draws a value; an expectation
+/// with terms, and one with none, whose c alone would need no division.
+#[test]
+fn every_read_of_a_state_with_no_normalized_form_is_refused() {
+    type Read<'a> = (
+        &'a str,
+        Box<dyn Fn(&ReferenceState) -> Result<(), ReferenceError> + 'a>,
+    );
+    let (zero, one, infinite) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::INFINITY, 0.0));
+    let states = [
+        ("a NaN", [c(f64::NAN, 0.0), one]),
+        ("zero", [zero, zero]),
+        ("infinite, One finite", [infinite, one]),
+        ("infinite, One infinite", [one, infinite]),
+    ];
+    let with_terms = observable(one, &[(one, &[(0, Pauli::Z)])]);
+    let identity_only = observable(one, &[]);
+    let reads: [Read; 6] = [
+        (
+            "probability_of_one",
+            Box::new(|state| ENGINE.probability_of_one(state, 0).map(drop)),
+        ),
+        (
+            "project on One",
+            Box::new(|state| ENGINE.project(&mut state.clone(), 0, true).map(drop)),
+        ),
+        (
+            "project on Zero",
+            Box::new(|state| ENGINE.project(&mut state.clone(), 0, false).map(drop)),
+        ),
+        (
+            "sample",
+            Box::new(|state| ENGINE.sample(state, &[0], 1, 7).map(drop)),
+        ),
+        (
+            "expectation with a term",
+            Box::new(|state| ENGINE.expectation(state, &with_terms).map(drop)),
+        ),
+        (
+            "expectation with no term",
+            Box::new(|state| ENGINE.expectation(state, &identity_only).map(drop)),
+        ),
+    ];
+    for (norm, amplitudes) in states {
+        let state = ReferenceState::from_amplitudes(&amplitudes);
+        for (read, call) in &reads {
+            assert_eq!(
+                call(&state),
+                Err(ReferenceError::Refused(Refusal::ZeroProbabilityOutcome)),
+                "{read} on a norm {norm}"
+            );
+        }
     }
 }
 

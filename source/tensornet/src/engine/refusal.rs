@@ -5,7 +5,8 @@
 
 /// Why an engine refused a call: its arguments break the contract of
 /// [`MpsEngine`](crate::MpsEngine), or name an outcome of probability zero
-/// or NaN. Each variant names the methods that make it.
+/// or NaN, or read a state with no normalized form. Each variant names the
+/// methods that make it.
 ///
 /// A refusal leaves the state unchanged. A refusal of the arguments is a
 /// bug in the caller. An engine's error exposes a refusal through
@@ -83,14 +84,16 @@ pub enum Refusal {
 
     /// An outcome whose probability the engine computes as zero, or NaN, in
     /// the normalized state: the value `project` projects a site on, or the
-    /// values a condition names jointly. Made by `project` and
-    /// `conditional_probability_of_one`, which read the state, once the
-    /// checks of their arguments pass. Passed on by `sample` in an engine
-    /// that draws from its conditional probabilities.
+    /// values a condition names jointly. Also a read of a state with no
+    /// normalized form, one whose ⟨ψ|ψ⟩ is zero or not finite, which no
+    /// outcome has a probability in. Made by `probability_of_one`,
+    /// `conditional_probability_of_one`, `project`, `sample` and
+    /// `expectation`, which read the state, once the checks of their
+    /// arguments pass.
     ///
     /// Rounding may leave an impossible outcome a tiny probability, which
     /// is then not refused. A method that must refuse it does so by its own
     /// threshold, before it calls the engine.
-    #[error("the outcome has probability zero or NaN")]
+    #[error("the outcome has probability zero or NaN, or the state has no normalized form")]
     ZeroProbabilityOutcome,
 }

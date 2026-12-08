@@ -44,7 +44,8 @@ Today the crate holds:
     own failure;
   - [`Refusal`](src/engine/refusal.rs) is why an engine refused a call, the
     same on every engine: its arguments break the contract, or name an
-    outcome of probability zero or NaN;
+    outcome of probability zero or NaN, or read a state with no normalized
+    form;
   - [`checks`](src/engine/checks.rs) holds one function per method that can
     refuse a call, which makes the refusals of its arguments;
   - [`sampling`](src/engine/sampling.rs) is a `sample` an engine may share.
