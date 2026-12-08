@@ -65,27 +65,40 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 }
 
 /// A reflector maps its column `x` to `(β, 0, …, 0)`, `|β| = ‖x‖`, to
-/// rounding of `‖x‖`, where `‖x‖²` would underflow or overflow. `H·x` is
-/// the reflector applied to a copy of `x`, as a QR step applies it. Each
-/// column:
+/// rounding of `‖x‖`, where a square in `‖x‖²` or in `|v₀|²` would
+/// underflow or overflow. `H·x` is the reflector applied to a copy of `x`,
+/// as a QR step applies it. Each column:
 ///
 /// - `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`: `‖x‖²` underflows to 0;
 /// - `[(0.3 + 0.4i)·z, (0.8 − 0.6i)·z]`, `z = 2⁻⁵³⁷`: `‖x‖²` is subnormal,
 ///   with few bits;
-/// - `[2⁻⁵⁰⁰, 2⁻⁵³⁸]`: `‖x‖²` is normal, but the entry below the first,
-///   `2⁻³⁸` of `‖x‖`, squares to 0;
+/// - `[2⁻⁴⁹⁵, 2⁻⁵³⁸]`: `‖x‖² = 2⁻⁹⁹⁰` is normal, but the entry below the
+///   first, `2⁻⁴³` (1.1e-13) of `‖x‖`, squares to 0;
+/// - `[0, 2⁻⁶⁰⁰]`: `x[0]` is zero, so the scaling must read the tail;
+/// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]` and `[2⁻¹⁰²⁰, 2⁻⁵⁰⁰]`: entries more than `2⁵¹²`
+///   apart, so a scaling read from the smaller one alone overflows the
+///   larger's square;
 /// - `[2⁶⁰⁰, −2⁶⁰⁰·i]`: `‖x‖²` overflows, a column the QR never meets,
 ///   since it scales such a matrix first;
+/// - `[0.7·2⁵¹², 0.8·2⁵¹²]`: `‖x‖²` overflows, though neither square
+///   does;
+/// - `[2⁵¹¹, 2⁵¹¹]`: `‖x‖² = 2¹⁰²³` is summed as it is, but
+///   `|v₀|² = (|x[0]| + ‖x‖)²` overflows;
 /// - `[2⁻⁶⁰⁰, 0]`: no reflection is needed, so `β` is `x[0]`.
 #[test]
-fn a_reflector_maps_its_column_to_beta_e0_where_its_squared_norm_is_out_of_range() {
+fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
     let p = |exponent| 2_f64.powi(exponent);
     let z = p(-537);
     let columns = [
         [c(p(-540), 0.0), c(p(-540), 0.0)],
         [c(0.3, 0.4) * z, c(0.8, -0.6) * z],
-        [c(p(-500), 0.0), c(p(-538), 0.0)],
+        [c(p(-495), 0.0), c(p(-538), 0.0)],
+        [c(0.0, 0.0), c(p(-600), 0.0)],
+        [c(p(-500), 0.0), c(p(-1020), 0.0)],
+        [c(p(-1020), 0.0), c(p(-500), 0.0)],
         [c(p(600), 0.0), c(0.0, -p(600))],
+        [c(0.7 * p(512), 0.0), c(0.8 * p(512), 0.0)],
+        [c(p(511), 0.0), c(p(511), 0.0)],
         [c(p(-600), 0.0), c(0.0, 0.0)],
     ];
     for x in columns {
