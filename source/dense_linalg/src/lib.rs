@@ -77,7 +77,7 @@
 //!                      the pairs found orthogonal since either column
 //!                      last turned, which a sweep skips
 //!   scaling.rs         PowerOfTwoScaling: the power of two that brings a
-//!                      matrix's largest entry near 1
+//!                      matrix's or a vector's largest entry near 1
 //!   kernels.rs         Kernels: the product and the QRs, behind one trait
 //!     matrixmultiply_householder.rs
 //!                      the Kernels on matrixmultiply's product and the
