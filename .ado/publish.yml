@@ -736,13 +736,17 @@ extends:
                           mkdir -p target/symbols/mac-$(arch) target/wheel-sign target/mac-sign target/wheel-pre-sign
 
                           echo "=== dSYM bundles under target/release ==="
-                          find target/release -maxdepth 3 -name "*.dSYM" -print0 | while IFS= read -r -d '' dsym; do
-                            du -sh "$dsym"
-                            dwarfdump --uuid "$dsym"
-                            cp -R "$dsym" "target/symbols/mac-$(arch)/"
-                          done
+                          find target/release -maxdepth 3 -name "*.dSYM" -ls
+                          if [ -e target/release/libqdk.dylib.dSYM ]; then
+                            du -shL target/release/libqdk.dylib.dSYM
+                            dwarfdump --uuid target/release/libqdk.dylib.dSYM
+                            cp -RL target/release/libqdk.dylib.dSYM "target/symbols/mac-$(arch)/"
+                          else
+                            echo "ERROR: target/release/libqdk.dylib.dSYM not found" >&2
+                            exit 1
+                          fi
                           echo "=== Staged macOS symbols ==="
-                          ls -la "target/symbols/mac-$(arch)"
+                          du -sh "target/symbols/mac-$(arch)/libqdk.dylib.dSYM"
 
                           python -m wheel unpack "$WHEEL_PATH" -d target/wheel-sign
                           UNPACKED_DIR=$(find target/wheel-sign -mindepth 1 -maxdepth 1 -type d)
