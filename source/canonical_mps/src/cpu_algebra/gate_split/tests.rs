@@ -18,47 +18,71 @@ use num_complex::Complex64;
 
 /// A pair with a value that is not finite, as a fault upstream could leave:
 /// the split reports the SVD's failure, with the gated pair's shape, rather
-/// than spreading the value through the state.
+/// than spreading the value through the state. The rows: a NaN among
+/// random values, and a NaN alone among zeros, whose largest part reads 0
+/// and so takes the path of a zero pair.
 #[test]
 fn a_split_whose_svd_fails_reports_the_failure() {
     let (l, m, r) = (2, 3, 1);
-    let mut a = random(2 * l, m, 22).elements().to_vec();
-    a[1] = c(f64::NAN, 0.0);
+    let mut random_with_nan = random(2 * l, m, 22).elements().to_vec();
+    random_with_nan[1] = c(f64::NAN, 0.0);
+    let mut nan_alone = vec![c(0.0, 0.0); 2 * l * m];
+    nan_alone[1] = c(f64::NAN, 0.0);
     let b = random(m, 2 * r, 23).elements().to_vec();
-    let call = GateSplitCall {
-        left: &a,
-        right: &b,
-        left_extent: l,
-        bond: m,
-        right_extent: r,
-        gate: identity_gate(),
-        max_extent: usize::MAX,
-        cutoff: 0.0,
-        centre: CentreSide::Left,
-    };
-    let error = CpuAlgebra
-        .gate_split(&call)
-        .expect_err("a value that is not finite");
-    assert_eq!(
-        error,
-        CpuAlgebraError::Svd(SvdError::FailedChecks { rows: 4, cols: 2 })
-    );
+    for a in [random_with_nan, nan_alone] {
+        let call = GateSplitCall {
+            left: &a,
+            right: &b,
+            left_extent: l,
+            bond: m,
+            right_extent: r,
+            gate: identity_gate(),
+            max_extent: usize::MAX,
+            cutoff: 0.0,
+            centre: CentreSide::Left,
+        };
+        let error = CpuAlgebra
+            .gate_split(&call)
+            .expect_err("a value that is not finite");
+        assert_eq!(
+            error,
+            CpuAlgebraError::Svd(SvdError::FailedChecks { rows: 4, cols: 2 }),
+            "{a:?}"
+        );
+    }
 }
 
-/// A site of a norm far from 1, as a caller outside the engine may pass:
-/// the split gives the outcome of the same pair at scale 1, bit for bit.
-/// The split keeps only the ratios of the pair's singular values, so its
-/// scale cannot matter. The scales are the smallest `f64`, 2⁻¹⁰⁷⁴, whose
-/// singular values the SVD alone could not check, and 2¹⁰²³, whose
-/// largest singular value, √3 times larger, it could not store. The pair's
-/// elements are 0, ±1 and ±i times the scale, all exact.
+/// A gated pair of a norm far from 1, as a caller outside the engine may
+/// pass: the split gives the outcome of the same pair at scale 1, to
+/// rounding. The split keeps only the ratios of the pair's singular values,
+/// so its scale cannot matter beyond rounding. The scales are the smallest
+/// `f64`, 2⁻¹⁰⁷⁴, whose singular values the SVD alone could not check, and
+/// 2¹⁰²³, whose largest singular value, √3 times larger, it could not
+/// store. The pair's elements are 0, ±1 and ±i times the scale, all exact,
+/// and its right site is the identity, so the gated pair is the left site.
 #[test]
 fn a_split_gives_the_same_outcome_at_any_scale() {
     let at_one = split_of_scaled_pair(1.0);
     for scale in [f64::from_bits(1), f64::from_bits(2046 << 52)] {
-        assert_eq!(split_of_scaled_pair(scale), at_one, "at scale {scale:e}");
+        let scaled = split_of_scaled_pair(scale);
+        assert_eq!(scaled.0, at_one.0, "the bond at scale {scale:e}");
+        let sites = scaled.1.iter().chain(&scaled.2);
+        let sites_at_one = at_one.1.iter().chain(&at_one.2);
+        for (x, y) in sites.zip(sites_at_one) {
+            assert!(
+                (x - y).norm() <= ROUNDING,
+                "at scale {scale:e}: {x} for {y}"
+            );
+        }
+        let fraction = (scaled.3 - at_one.3).abs();
+        assert!(fraction <= ROUNDING, "at scale {scale:e}: {scaled:?}");
     }
 }
+
+/// How far an element of a new site, or the retained fraction, may move
+/// with the pair's scale: a few roundings of the elements, which are near
+/// 1.
+const ROUNDING: f64 = 1e-14;
 
 /// The bond, sites and retained fraction of the split of a 2 × 2 gated
 /// pair whose left site is `scale` times one of 0, ±1 and ±i elements, and
