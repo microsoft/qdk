@@ -55,7 +55,8 @@ pub(super) struct ScaledWeight {
     pub(super) scaled: f64,
     /// 1 when `scaled` is the plain sum, 0 when every element is 0 (below
     /// every other weight's scale), and otherwise 2^k, where 2^k ≤ the
-    /// elements' largest real or imaginary part < 2^(k+1).
+    /// elements' largest real or imaginary part < 2^(k+1). It is infinite
+    /// when an element is, and `scaled` is then NaN.
     pub(super) scale: f64,
 }
 
@@ -79,9 +80,11 @@ impl HostSite<'_> {
     /// [`SMALL_WEIGHT`] to [`LARGE_WEIGHT`], or NaN. Otherwise it is the
     /// sum of the squares of the elements divided by a power of two, the
     /// scale, which brings the largest near 1 ([`ScaledWeight`]). Dividing
-    /// by a power of two adds no rounding, and the scaled squares neither
-    /// overflow nor fall below the normal range, unless far below the
-    /// largest. So the weight keeps the accuracy of a plain sum at any
+    /// by a power of two is exact, unless it takes an element below the
+    /// normal range, whose square is then far below one rounding of the
+    /// weight. The scaled squares neither overflow nor fall below the
+    /// normal range, unless far below the largest. So, for finite
+    /// elements, the weight keeps the accuracy of a plain sum at any
     /// scale. A read whose weights need no scale costs a comparison more.
     pub(super) fn weight_of(&self, value: usize) -> ScaledWeight {
         let plain: f64 = self.runs_of(value).map(squared_norm).sum();
@@ -154,11 +157,12 @@ impl HostSite<'_> {
         }
     }
 
-    /// Divides the elements, not all zero, by their norm. Each is first
-    /// divided by a power of two, the scale, which brings the largest real
-    /// or imaginary part to [1, 2): exactly, as the scale is a power of
-    /// two. So the norm neither overflows nor underflows, as it would from
-    /// the elements' own squares beyond about 2^±511.
+    /// Divides the elements, finite and not all zero, by their norm. Each
+    /// is first divided by a power of two, the scale, which brings the
+    /// largest real or imaginary part to [1, 2): exactly, unless that takes
+    /// an element below the normal range, far below the norm. So the norm
+    /// neither overflows nor underflows, as it would from the elements' own
+    /// squares beyond about 2^±511.
     fn normalise(&mut self) {
         let elements = self.elements.to_mut();
         let scale = power_of_two_at_most(largest_part(elements));

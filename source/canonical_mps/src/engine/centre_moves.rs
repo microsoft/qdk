@@ -1,8 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! Moving the orthogonality centre, by one exact
-//! [`qr_move`](SiteAlgebra::qr_move) per site crossed.
+//! Moving the orthogonality centre, by one
+//! [`qr_move`](SiteAlgebra::qr_move), which truncates nothing, per site
+//! crossed.
 //!
 //! A read of a site and a split of two neighbours need the centre on their
 //! sites. There, the rest of the chain drops out of the read, and the split

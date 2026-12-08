@@ -8,10 +8,11 @@
 //! remainder (the decomposition's other factor), by `dense_linalg`'s thin
 //! QR to the right and its thin LQ to the left. The isometry stays on that
 //! site; the remainder is multiplied into the other site, which becomes the
-//! centre.
-//! The pair's product is unchanged, so nothing is lost. For a left site `A`
-//! of extents `[l, 2, m]`, a right site `B` of extents `[m, 2, r]`, and `k`
-//! the new bond:
+//! centre. The pair's product is unchanged up to rounding; nothing is
+//! truncated.
+//!
+//! For a left site `A` of extents `[l, 2, m]`, a right site `B` of extents
+//! `[m, 2, r]`, and `k` the new bond:
 //!
 //! ```text
 //!  to the right:   A (2l × m) = Q (2l × k) · R (k × m)

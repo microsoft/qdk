@@ -288,7 +288,8 @@ order.
 It zeroes the other value's elements, and divides the site by the norm
 of what it kept. It computes that norm as
 $m \sqrt{\sum_x \lvert x / m \rvert^2}$ over the kept elements $x$,
-with $m$ their largest modulus, not as $\sqrt{p}$. So, up to rounding,
+with $m$ the power of two at most their largest real or imaginary part,
+not as $\sqrt{p}$. So, up to rounding,
 the site it hands the algebra, and with it the state, has a norm of 1,
 even when $p$ is subnormal. Later projections then stay possible. It
 truncates nothing, so $W$ is unchanged. It does not compress the chain

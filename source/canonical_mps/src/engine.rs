@@ -265,7 +265,9 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// own weight, not as one minus the other's. So a rare value whose
     /// complement rounds to one is not refused. Refuses an answer of NaN,
     /// which a state whose norm is zero or NaN gives even when `given` is
-    /// empty.
+    /// empty. Fails as [`fork`](Self::fork) does when the fork's copy does
+    /// not fit in memory; its other allocations abort, as
+    /// [`sample`](Self::sample)'s do.
     fn conditional_probability_of_one(
         &self,
         state: &Self::State,
@@ -307,8 +309,8 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// Fails, rather than aborts, when the memory cannot hold the copy:
     /// with [`CanonicalMpsError::OutOfMemory`] for the chain's own lists,
     /// and with the algebra's error for a site tensor's copy. The window's
-    /// application may fail as any application does (Failures on
-    /// [`CanonicalMpsEngine`]).
+    /// application fails, or aborts on memory, as any application does
+    /// (Failures on [`CanonicalMpsEngine`]).
     fn fork(&self, state: &Self::State) -> Result<Self::State, Self::Error> {
         let mut chain = state.chain.borrow_mut();
         self.flush_window_toward_centre(&mut chain)?;
@@ -333,9 +335,10 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// values or prefixes do not fit in memory, before or during the draw,
     /// and as [`fork`](Self::fork) fails when a fork's copy does not. The
     /// draw's other allocations abort the process when the memory cannot
-    /// hold them, as Rust's do: the engine's on the host (a projected
-    /// site's values), and, on the [`CpuAlgebra`](crate::CpuAlgebra), an
-    /// upload's copy and a move's working memory.
+    /// hold them, as Rust's do. Among them: the engine's on the host (a
+    /// pending gate's copy, a pending window's operator and MPO, a
+    /// projected site's values), and, on the [`CpuAlgebra`](crate::CpuAlgebra),
+    /// an upload's copy and a split's or a move's working memory.
     fn sample(
         &self,
         state: &Self::State,
