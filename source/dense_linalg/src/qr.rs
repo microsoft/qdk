@@ -26,10 +26,13 @@ impl Qr {
     /// and checks nothing. A matrix without elements, of any shape, has
     /// empty factors.
     ///
-    /// It answers at any scale, down to subnormal entries, short of a
-    /// matrix whose `r` is too large to store. A matrix whose largest entry
-    /// is far from 1 is decomposed scaled by a power of two, as the SVD's
-    /// is. Then `r` is scaled back.
+    /// It answers down to subnormal entries while the largest entry of `r`
+    /// stays in `f64`'s normal range, short of rounding at its top. A
+    /// matrix whose largest entry is far from 1 is decomposed scaled by a
+    /// power of two, as the SVD's is. Then `r` is scaled back. Beyond the
+    /// range, an entry of `r` below `f64::MIN_POSITIVE` is rounded to a
+    /// subnormal, keeping fewer bits the smaller it is, and one within
+    /// rounding of `f64::MAX` can come back infinite.
     ///
     /// For a finite `a` only. When an entry of `a` is not finite (NaN or
     /// infinite), no QR decomposition gives it back. The factors are then

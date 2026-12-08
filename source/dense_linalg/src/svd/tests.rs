@@ -3,10 +3,10 @@
 
 //! The tests of `svd`. The SVD's guarantees, through
 //! [`Svd::of`](crate::Svd::of): accuracy on the matrices an MPS simulation
-//! meets, leaving out only rounding, every scale, the errors, and the
-//! truncation. The steps it is built of, each called directly: the trim's
-//! choice of rows of `R`, and the factoring of the rows kept. The checks
-//! and the rotations have their tests beside them.
+//! meets, leaving out only rounding, the scales it answers at, the errors,
+//! and the truncation. The steps it is built of, each called directly: the
+//! trim's choice of rows of `R`, and the factoring of the rows kept. The
+//! checks and the rotations have their tests beside them.
 
 /// The SVD gives back the matrix with orthonormal factors and
 /// nonincreasing values, on random matrices of every shape and on the
@@ -601,7 +601,7 @@ mod scale {
     /// normal range, from `f64::MIN_POSITIVE` (`2⁻¹⁰²²`) to `f64::MAX`
     /// (just below `2¹⁰²⁴`), short of rounding at its top, and beyond it
     /// fails rather than answer values whose rounding takes `u·diag(s)·v†`
-    /// beyond the checks' bound. One row per scene, each with finite
+    /// beyond the checks' bound. One row per scenario, each with finite
     /// entries, and the outcomes it may have: the one value answered (to
     /// `1e-13`, relative) or the error:
     ///
@@ -611,22 +611,23 @@ mod scale {
     ///   `√2·2⁻¹⁰³⁹`, subnormal, of about 36 significant bits: it gives
     ///   back the matrix only to about `2⁻³⁶`, beyond the checks' `2⁻⁴⁵`;
     /// - outside, at the bottom: the random 6 × 4 matrix scaled down by
-    ///   `2¹⁰⁶⁰` (entries near 1e-319, of about 14 significant bits);
+    ///   `2¹⁰⁶⁰` (entries' parts up to about 4e-320, of at most 13
+    ///   significant bits; its largest value about 9.6e-320);
     /// - inside, at the top: the column `[2¹⁰²³, 2¹⁰²³]` has one value,
     ///   `√2·2¹⁰²³`;
     /// - at the edge: `u·v†·2¹⁰²³` with `u = [0.6+0.8i, −0.8+0.6i, 0]` and
     ///   `v = [1, i]`, each of norm `√2`, has one value, `2¹⁰²⁴` to within
     ///   `ε` (`0.6` and `0.8` are stored rounded), just above `f64::MAX`.
-    ///   The SVD's rounding decides whether it comes back as `f64::MAX`,
-    ///   answered, or as infinity, refused; that rounding depends on the
-    ///   platform's `hypot`, so either passes;
+    ///   The SVD's rounding decides whether it comes back finite, at or
+    ///   just below `f64::MAX`, answered, or as infinity, refused; that
+    ///   rounding depends on the platform's `hypot`, so either passes;
     /// - outside, at the top: the random 6 × 4 matrix scaled up by `2¹⁰²⁴`
     ///   (entries up to about 9e307), whose largest value, about
     ///   `1.19·2¹⁰²⁴`, is infinite once stored, far beyond the SVD's
     ///   rounding.
     #[test]
     fn answers_while_the_largest_value_is_normal_and_refuses_values_beyond_the_checks_bound() {
-        // The outcomes a scene may have: its one value, or the error.
+        // The outcomes a scenario may have: its one value, or the error.
         type Outcomes = Vec<Result<f64, SvdError>>;
         let at_one = matrix(6, 4, 1);
         assert!(
@@ -669,10 +670,10 @@ mod scale {
                 vec![refused(6, 4)],
             ),
         ];
-        for (scene, a, outcomes) in rows {
+        for (scenario, a, outcomes) in rows {
             assert!(
                 a.view().elements().iter().all(|x| x.is_finite()),
-                "{scene}: precondition, finite entries"
+                "{scenario}: precondition, finite entries"
             );
             let answer = Svd::of(a.view()).map(|svd| svd.singular_values);
             let is = |outcome: &Result<f64, SvdError>| match (&answer, outcome) {
@@ -682,7 +683,7 @@ mod scale {
                 (Err(error), Err(expected)) => error == expected,
                 _ => false,
             };
-            assert!(outcomes.iter().any(is), "{scene}: {answer:?}");
+            assert!(outcomes.iter().any(is), "{scenario}: {answer:?}");
         }
     }
 }

@@ -2,54 +2,56 @@
 // Licensed under the MIT License.
 
 //! The tests of the thin QR (`qr`): it gives back the matrix, with
-//! orthonormal columns in `Q` and `R` upper trapezoidal, at any scale and
-//! for an empty matrix of any size. On an entry that is not finite, it
-//! still answers factors of the thin shapes rather than panic.
+//! orthonormal columns in `Q` and `R` upper trapezoidal, at each scale
+//! from subnormal entries to entries about `2¹⁰¹⁹`, and for an empty matrix
+//! of any size. Below the normal range, an entry of `R` is rounded to a
+//! subnormal. On an entry that is not finite, it still answers factors of
+//! the thin shapes rather than panic.
 
 use crate::test_utils::{
-    adjoint, c, distance, identity, matrix, naive_product, scenes_at_each_scale,
+    adjoint, c, distance, identity, matrix, naive_product, scenarios_at_each_scale,
 };
 use crate::{Matrix, Qr};
 
 /// Checks that `Qr::of(a)` gives back `a` to rounding of its largest entry,
 /// with orthonormal columns in `Q` and `R` upper trapezoidal.
-fn check_qr(a: &Matrix, scene: &str) {
+fn check_qr(a: &Matrix, scenario: &str) {
     let (rows, cols) = (a.rows(), a.cols());
     let Qr { q, r } = Qr::of(a.view());
     let k = rows.min(cols);
     let shape = (q.rows(), q.cols(), r.rows(), r.cols());
-    assert_eq!(shape, (rows, k, k, cols), "{scene}");
+    assert_eq!(shape, (rows, k, k, cols), "{scenario}");
     let largest = a.elements().iter().map(|x| x.norm()).fold(0.0, f64::max);
     let error = distance(&naive_product(q.view(), r.view()), a);
     assert!(
         error <= 1e-13 * largest,
-        "{scene}, {rows} × {cols}: {error:e} of {largest:e}"
+        "{scenario}, {rows} × {cols}: {error:e} of {largest:e}"
     );
     let gram = naive_product(adjoint(&q).view(), q.view());
     assert!(
         distance(&gram, &identity(k)) < 1e-13,
-        "{scene}, {rows} × {cols}: Q's columns"
+        "{scenario}, {rows} × {cols}: Q's columns"
     );
     for j in 0..cols {
         for i in j + 1..k {
             assert_eq!(
                 r.elements()[i + k * j],
                 c(0.0, 0.0),
-                "{scene}, {rows} × {cols}: R[{i}, {j}]"
+                "{scenario}, {rows} × {cols}: R[{i}, {j}]"
             );
         }
     }
 }
 
 /// A thin QR gives back its matrix, with orthonormal columns in `Q` and
-/// `R` upper trapezoidal, in each of the [`scenes_at_each_scale`]: on
-/// tall, wide, square and single-row shapes, at every scale of the `f64`
-/// range, as it scales by the largest entry.
+/// `R` upper trapezoidal, in each of the [`scenarios_at_each_scale`]: on
+/// tall, wide, square and single-row shapes, from subnormal entries to
+/// entries about `2¹⁰¹⁹`, as it scales by the largest entry.
 #[test]
-fn a_thin_qr_gives_back_the_matrix_with_orthonormal_q_at_any_scale() {
-    for (scene, matrices) in &scenes_at_each_scale() {
+fn a_thin_qr_gives_back_the_matrix_with_orthonormal_q_at_each_scale() {
+    for (scenario, matrices) in &scenarios_at_each_scale() {
         for a in matrices {
-            check_qr(a, scene);
+            check_qr(a, scenario);
         }
     }
 }

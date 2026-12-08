@@ -132,10 +132,10 @@ impl Svd {
     ///   values as any others. At the top, the SVD's rounding, which grows
     ///   with the matrix, can carry a value across `f64::MAX` either way:
     ///   one just below can come back infinite, and is refused; one just
-    ///   above can come back as `f64::MAX`, and is answered when the
-    ///   factors pass. Below `f64::MIN_POSITIVE`, a value keeps fewer bits
-    ///   the smaller it is, and is refused once that loss takes
-    ///   `u·diag(s)·v†` beyond the checks' bound.
+    ///   above can come back finite, at or just below `f64::MAX`, and is
+    ///   answered when the factors pass. Below `f64::MIN_POSITIVE`, a
+    ///   value keeps fewer bits the smaller it is, and is refused once that
+    ///   loss takes `u·diag(s)·v†` beyond the checks' bound.
     ///
     /// The Terms of `docs/algorithms.md` define the terms: singular value,
     /// orthonormal, Frobenius norm, `ε`, subnormal, normal range, pivoted
@@ -244,8 +244,8 @@ pub enum SvdError {
 /// less than the checks allow. Scaled back, a singular value whose
 /// rounded value is above `f64::MAX` is infinite, whether its exact value
 /// is just above or just below `f64::MAX`, and one below
-/// `f64::MIN_POSITIVE` is subnormal: the checks judge both ([`Svd::of`]'s
-/// "Any scale").
+/// `f64::MIN_POSITIVE` is subnormal or zero: the checks judge both
+/// ([`Svd::of`]'s "Any scale").
 pub(crate) fn trimmed_thin_svd<K: Kernels>(a: MatrixRef<'_>) -> Option<Svd> {
     let (rows, cols) = (a.rows(), a.cols());
     if is_zero_matrix(a) {
