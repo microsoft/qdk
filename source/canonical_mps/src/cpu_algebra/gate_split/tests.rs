@@ -4,10 +4,6 @@
 //! What the CPU algebra's gate split promises beyond `SiteAlgebra`'s
 //! contract: it reports a failed SVD, and its outcome does not depend on
 //! the pair's scale.
-#![expect(
-    clippy::many_single_char_names,
-    reason = "the contract's extents l, m, r and sites a, b"
-)]
 
 use crate::cpu_algebra::tests::c;
 use crate::site_algebra::conformance::inputs::{identity_gate, random};
