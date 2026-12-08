@@ -17,18 +17,22 @@
 //! feature `conformance`.
 //!
 //! It holds all 2ⁿ amplitudes of a state, for up to
-//! [`ExactReference::MAX_SITES`] sites, so its answers are exact up to
-//! floating-point rounding. It reports the exact chain: the bond at each
-//! cut is the state's numerical Schmidt rank there (the count of its
-//! singular values above a small absolute tolerance, found by the
-//! one-sided Jacobi method), or 1 when that rank is 0.
+//! [`ExactReference::MAX_SITES`] sites, and never truncates, so its answers
+//! differ from the exact ones only by rounding, as the rules below state.
+//! It reports the exact chain: the bond at each cut is the state's numerical
+//! Schmidt rank there (the count of its singular values above a small absolute
+//! tolerance, found by the one-sided Jacobi method), or 1 when that rank is 0.
 //!
 //! It accepts a capacity whatever its bonds. Since it never truncates,
 //! [`shape`](MpsEngine::shape) reports a state whose exact chain outgrows
 //! its capacity; the caller checks.
 //!
 //! Its calls never abort the process when an allocation fails: each fails
-//! instead, as [`ReferenceError::OutOfMemory`] states.
+//! instead, as [`ReferenceError::OutOfMemory`] states. Every vector they
+//! allocate is reserved first with `try_reserve`, which returns an error
+//! where a `vec!`, a `clone` or a `collect` would abort (`reserved`, and the
+//! sampler's own reservations); `tests/failed_allocation.rs` denies each
+//! allocation of every call in turn and checks that the call fails so.
 //!
 //! Its arithmetic is its own, with no library beneath it. Its rules:
 //!
@@ -42,13 +46,15 @@
 //! - its sums of squared amplitudes keep the accuracy of a plain sum of
 //!   their squares, about n units in the last place for n squares, however
 //!   far below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) the squares fall: a
-//!   sum below 2⁻¹⁰⁰¹ is taken again over the amplitudes divided by a power
-//!   of two (`scaled_squared_norm.rs`, which states the promise). So,
-//!   given a condition or an outcome of any probability above zero,
-//!   P(One), a conditional probability and a projection's probability are
-//!   accurate to about 2n units while they are at least `MIN_POSITIVE`;
-//!   below, they have the absolute accuracy of an `f64`, and a projection
-//!   whose probability rounds to 0 is refused, as zero. A projection keeps
+//!   sum below 2⁻¹⁰⁰¹ is taken again over the amplitudes scaled by a power
+//!   of two, as BLAS's DNRM2 scales a norm (E. Anderson, "Algorithm 978:
+//!   Safe Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017;
+//!   `scaled_squared_norm.rs` states the promise). So, given a condition or
+//!   an outcome of any probability above zero, P(One), a conditional
+//!   probability and a projection's probability are accurate to about 2n
+//!   units while they are at least `MIN_POSITIVE`; below, they have the
+//!   absolute accuracy of an `f64`, and a projection whose probability
+//!   rounds to 0 is refused, as zero. A projection keeps
 //!   ⟨ψ|ψ⟩ up to rounding on a state whose ⟨ψ|ψ⟩ is about 1, as every
 //!   state its calls build;
 //! - its expectation's accuracy is absolute: on a state whose ⟨ψ|ψ⟩ is
