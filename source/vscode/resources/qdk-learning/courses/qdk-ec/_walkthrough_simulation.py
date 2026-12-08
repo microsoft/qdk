@@ -108,8 +108,8 @@ def _render_stim_timeline_svg(source: str) -> str:
                 svg.append(f'<circle class="ctrl-dot" cx="{x}" cy="{y0}" r="4.5"/>')
                 if gate in ("CX", "CNOT"):
                     svg.append(f'<circle class="tgt-ring" cx="{x}" cy="{y1}" r="10"/>')
-                    svg.append(f'<line class="ctrl-line" x1="{x - 6}" y1="{y1}" x2="{x + 6}" y2="{y1}"/>')
-                    svg.append(f'<line class="ctrl-line" x1="{x}" y1="{y1 - 6}" x2="{x}" y2="{y1 + 6}"/>')
+                    svg.append(f'<line class="ctrl-line" x1="{x - 10}" y1="{y1}" x2="{x + 10}" y2="{y1}"/>')
+                    svg.append(f'<line class="ctrl-line" x1="{x}" y1="{y1 - 10}" x2="{x}" y2="{y1 + 10}"/>')
                 else:
                     svg.append(f'<circle class="ctrl-dot" cx="{x}" cy="{y1}" r="4.5"/>')
             elif len(targets) == 1:
