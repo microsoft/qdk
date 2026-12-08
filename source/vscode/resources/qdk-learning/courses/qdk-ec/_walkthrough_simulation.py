@@ -34,7 +34,7 @@ _SHOTS_PER_CHUNK = 1_000
 _codec: qodec.Qodec | None = None
 _Sweep = dict[str, list[tuple[float, Counter[str]]]]
 _Pooled = dict[str, dict[float, Counter[str]]]
-_HAS_DEQ = importlib.util.find_spec("deq") is not None
+HAS_DEQ = importlib.util.find_spec("deq") is not None
 
 
 def _render_stim_timeline_svg(source: str) -> str:
@@ -406,7 +406,7 @@ def sample_sweep(
     ]
     sweep: _Sweep = {name: [] for name in benchmarks}
     main_file = getattr(sys.modules.get("__main__"), "__file__", None)
-    if _HAS_DEQ and workers > 1 and main_file != "<stdin>":
+    if HAS_DEQ and workers > 1 and main_file != "<stdin>":
         with ProcessPoolExecutor(
             max_workers=workers,
             mp_context=multiprocessing.get_context("spawn"),
@@ -488,7 +488,7 @@ def _plot_rates(axis: Axes, pooled: _Pooled, ratio: tuple[str, str]) -> None:
 
 
 def _prepare_postselect_syndrome_decoder(layer: qodec.Layer):
-    """Fallback post-selecting syndrome decoder when optional deq-runtime wheels are absent (e.g., Arm64)."""
+    """Reject ambiguous or nonzero syndromes without computing a deq confidence score."""
     from qdk.simulation._qodec.decoding import SyndromeModel, SyndromeSession, _sign
     from qdk.simulation._qodec.readout_equations import Parity
 
@@ -498,7 +498,7 @@ def _prepare_postselect_syndrome_decoder(layer: qodec.Layer):
             try:
                 while True:
                     next(gen)
-                    raise ExecutionRejected("Ambiguous syndrome rejected by readout score threshold")
+                    raise ExecutionRejected("Ambiguous syndrome rejected")
             except StopIteration as stop:
                 decoded = stop.value
                 gadget = invocation.gadget
@@ -522,8 +522,8 @@ def _prepare_postselect_syndrome_decoder(layer: qodec.Layer):
 
 
 def make_decoder(max_readout_score: float | None = None):
-    """Return a circuit-level `deq` decoder when installed, or QDK's syndrome decoder fallback on Arm64."""
-    if _HAS_DEQ:
+    """Use deq when installed; otherwise use syndrome decoding without confidence scores."""
+    if HAS_DEQ:
         return partial(
             prepare_deq_decoder,
             runtime_factory=partial(_runtime, forced_gap=max_readout_score is not None),

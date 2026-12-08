@@ -17,6 +17,7 @@ from _course_lib import (  # noqa: E402, F401
 register_value_exercise('is_postselected_below_physical', expected=True)
 
 _SIM_EXPORTS = {
+    "HAS_DEQ",
     "compile_c4_benchmarks",
     "make_baseline_protocol",
     "make_c4",

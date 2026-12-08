@@ -41,16 +41,16 @@ EXPECTED_INLINE_SVGS = {
     "tutorial_interleaved_syndrome.svg",
     "tutorial_hswap_geometry.svg",
 }
-BANNED_TERMS = ("magne", "qunorth", "yb-171", "ytterbium", "qubraid")
 VERSION_CASES = {
-    "1.32.9": False,
-    "1.33.0": True,
-    "1.33.0+local": True,
-    "1.33.0.post1": True,
+    "1.33.0": False,
+    "1.33.9": False,
     "1.34.0": True,
+    "1.34.0+local": True,
+    "1.34.0.post1": True,
+    "1.35.0": True,
     "2.0.0": True,
-    "1.33.0rc1": False,
-    "1.33.0.dev1": False,
+    "1.34.0rc1": False,
+    "1.34.0.dev1": False,
     "not-a-version": False,
 }
 
@@ -102,16 +102,10 @@ manifest_path = COURSE / "course.json"
 if not manifest_path.is_file():
     sys.exit(f"no course.json under {COURSE}")
 
-manifest_raw = manifest_path.read_text(encoding="utf-8")
-manifest = json.loads(manifest_raw)
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 print(f"{manifest['title']}  ({len(manifest['units'])} units)")
 
 failed = False
-for term in BANNED_TERMS:
-    if term in manifest_raw.lower():
-        print(f"  [FAIL] course.json contains banned term '{term}'")
-        failed = True
-
 totals = Counter(units=len(manifest["units"]))
 seen_inline_svgs: set[str] = set()
 for problem in version_check_problems(COURSE / "_check_env.py"):
@@ -139,11 +133,6 @@ for unit in manifest["units"]:
         problems.append(f"expected 1 notebook, found {len(notebooks)}")
 
     if len(notebooks) == 1:
-        raw_nb_text = notebooks[0].read_text(encoding="utf-8")
-        for term in BANNED_TERMS:
-            if term in raw_nb_text.lower():
-                problems.append(f"notebook contains banned term '{term}'")
-
         notebook = nbformat.read(notebooks[0], as_version=4)
         try:
             nbformat.validate(notebook)

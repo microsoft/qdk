@@ -17,6 +17,7 @@ from _course_lib import (  # noqa: E402, F401
 register_value_exercise('hadamard_swap_gadget_distance', expected=2)
 
 _SIM_EXPORTS = {
+    "HAS_DEQ",
     "compile_c4_benchmarks",
     "make_baseline_protocol",
     "make_c4",
