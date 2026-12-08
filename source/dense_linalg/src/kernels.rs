@@ -30,7 +30,7 @@ pub(crate) trait Kernels {
     /// its `Q` (for instance, its reflectors).
     type Q;
 
-    /// The product `a·b`, within [`Matrix::product`]'s range. `a.cols()`
+    /// The product `a·b`, within [`Matrix::product`]'s bound. `a.cols()`
     /// equals `b.rows()`, and the product's element count fits `usize`.
     fn product(a: MatrixRef<'_>, b: MatrixRef<'_>) -> Matrix;
 

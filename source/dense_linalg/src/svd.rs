@@ -130,9 +130,12 @@ impl Svd {
     ///   largest singular value is in `f64`'s normal range, from
     ///   `f64::MIN_POSITIVE` to `f64::MAX`. Beyond it, a value is stored
     ///   with a larger error, and the checks refuse the answer once that
-    ///   error exceeds their bound. Above `f64::MAX`, a value is infinite,
-    ///   unless within rounding of `f64::MAX`. Below `f64::MIN_POSITIVE`,
-    ///   it keeps fewer significant bits the smaller it is.
+    ///   error exceeds their bound. Above `f64::MAX`, a value is stored as
+    ///   infinity, which the checks refuse, unless the SVD's own rounding
+    ///   left it finite. The checks then accept it while `u·diag(s)·v†`
+    ///   gives back `a` within their bound: a value of `2¹⁰²⁴` can come
+    ///   back as `f64::MAX`. Below `f64::MIN_POSITIVE`, a value keeps fewer
+    ///   significant bits the smaller it is.
     ///
     /// The Terms of `docs/algorithms.md` define the terms: singular value,
     /// orthonormal, Frobenius norm, `ε`, subnormal, normal range, pivoted
@@ -239,9 +242,9 @@ pub enum SvdError {
 /// The scaling ([`PowerOfTwoScaling`], step 3 of the module doc) rounds
 /// only the entries it takes below the normal range. It rounds them by far
 /// less than the checks allow. Scaled back, a singular value above
-/// `f64::MAX` is infinite, unless within rounding of `f64::MAX`, and one
-/// below `f64::MIN_POSITIVE` is subnormal: the checks judge both
-/// ([`Svd::of`]'s "Any scale").
+/// `f64::MAX` is infinite, unless the rounding of the steps left it
+/// finite, and one below `f64::MIN_POSITIVE` is subnormal: the checks
+/// judge both ([`Svd::of`]'s "Any scale").
 pub(crate) fn trimmed_thin_svd<K: Kernels>(a: MatrixRef<'_>) -> Option<Svd> {
     let (rows, cols) = (a.rows(), a.cols());
     if is_zero_matrix(a) {

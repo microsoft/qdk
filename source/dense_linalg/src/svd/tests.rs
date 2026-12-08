@@ -99,13 +99,13 @@ mod decomposition {
     }
 
     /// The SVD leaves out only the values of rounding: those within
-    /// `max(m, n) · ε` times the largest, at any scale. On a diagonal
-    /// 6 × 5 matrix of values 1 and one small value, the tolerance is `6ε`:
-    /// a small value of 0.9 times it is left out, and one of 1.1 times is
-    /// kept. The same at a scale of 1e-100 or 1e100, which the SVD scales
-    /// near 1 before its trim. At scale 1, the factors are checked too.
-    /// How the trim counts several small values against the tolerance is
-    /// its own rule (`trim`).
+    /// `max(m, n) · ε` times the largest, at any scale it answers at. On a
+    /// diagonal 6 × 5 matrix of values 1 and one small value, the tolerance
+    /// is `6ε`: a small value of 0.9 times it is left out, and one of 1.1
+    /// times is kept. The same at a scale of 1e-100 or 1e100, which the SVD
+    /// scales near 1 before its trim. At scale 1, the factors are checked
+    /// too. How the trim counts several small values against the tolerance
+    /// is its own rule (`trim`).
     #[test]
     fn leaves_out_small_values_only_within_the_tolerance() {
         let tolerance = 6.0 * f64::EPSILON;
@@ -612,8 +612,10 @@ mod scale {
     /// - inside, at the top: the column `[2¹⁰²³, 2¹⁰²³]` has one value,
     ///   `√2·2¹⁰²³`;
     /// - at the edge: `u·v†·2¹⁰²³` with `u = [0.6+0.8i, −0.8+0.6i, 0]` and
-    ///   `v = [1, i]`, each of norm `√2`, has one value, `2¹⁰²⁴`, which the
-    ///   SVD stores, within rounding, as `f64::MAX`;
+    ///   `v = [1, i]`, each of norm `√2`, has one value, `2¹⁰²⁴`, above
+    ///   `f64::MAX`. The SVD's rounding leaves it finite, as `f64::MAX`,
+    ///   and the checks accept it, since the factors give back the matrix
+    ///   within their bound;
     /// - outside, at the top: the random 6 × 4 matrix scaled up by `2¹⁰²⁴`
     ///   (entries up to about 9e307), whose largest value, at least
     ///   `2¹⁰²⁴`, is infinite once stored.
