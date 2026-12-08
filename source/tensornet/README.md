@@ -25,12 +25,10 @@ every other one against.
 One trait, `MpsEngine`, states what a library does for a simulation method,
 in terms every MPS library shares; what one library alone needs stays in its
 engine. So a method is written once, against the trait. A new library is a
-new engine, with no change to the method or to the other engines. Each
-promise is stated once, in the rustdoc of the item that keeps it, where an
-implementer reads it. The functions of `checks` make the refusals of the
-arguments; every engine calls them, so engines agree on them. An exact
-engine, `ExactReference`, gives the answer every engine with enough bond
-must give, to check an engine's answers against.
+new engine, with no change to the method or to the other engines. The
+functions of `checks` make the refusals of the arguments; every engine calls
+them, so engines agree on them. An exact engine, `ExactReference`, does not
+truncate; an engine's tests compare its answers with it.
 
 ## The model
 
@@ -49,16 +47,15 @@ Today the crate holds:
     outcome of probability zero or NaN;
   - [`checks`](src/engine/checks.rs) holds one function per method that can
     refuse a call, which makes the refusals of its arguments;
-  - [`sampling`](src/engine/sampling.rs) is what every engine's `sample`
-    shares. `sample_by_conditionals` draws the values from the engine's
+  - [`sampling`](src/engine/sampling.rs) is a `sample` an engine may share.
+    `sample_by_conditionals` draws the values from the engine's
     conditional probabilities, so an engine that draws them itself writes
     only its probability call. `SampleOutOfMemory`, naming the bytes asked
     for, is its failure when the sample does not fit in memory, and each
     engine converts it into its own out-of-memory error;
   - [`ExactReference`](src/engine/reference.rs) is the exact engine: a dense
     state vector of at most `ExactReference::MAX_SITES` sites that does not
-    truncate, so its answers carry rounding error alone. It is for tests,
-    not for simulation (feature `conformance`).
+    truncate. It is for tests, not for simulation (feature `conformance`).
 - **The chain's shape.** [`MpsShape`](src/mps_shape.rs) is the shape of a
   chain, by the extents of its sites alone. It describes both the capacity a
   caller asks for and the chain an engine holds. `MpsShape::qubit_chain(n, χ)`
@@ -71,7 +68,7 @@ Today the crate holds:
   why a term or a sum was not built.
 
 A Bell pair on the reference, read four ways (the crate's doctest in
-[`src/lib.rs`](src/lib.rs), which every `cargo test` runs):
+[`src/lib.rs`](src/lib.rs)):
 
 ```rust
 use num_complex::Complex64;
@@ -103,11 +100,10 @@ assert!(values.chunks_exact(2).all(|shot| shot[0] == shot[1]));
 assert_eq!(engine.shape(&state)?.largest_bond_dimension(), 2);
 ```
 
-The crate depends only on `thiserror`, `num-complex` and `rustc-hash`, so it
-builds for every target the QDK supports, WebAssembly included. The API
-reference is the rustdoc (`cargo doc -p tensornet --open`), which states the
-contract; [`docs/design.md`](docs/design.md) says why the crate is shaped as
-it is.
+The crate depends on no native library, only on `thiserror`, `num-complex`
+and `rustc-hash`, and builds for WebAssembly too. The API reference is the
+rustdoc (`cargo doc -p tensornet --open`), which states the contract;
+[`docs/design.md`](docs/design.md) says why the crate is shaped as it is.
 
 ## The engine
 
@@ -188,20 +184,14 @@ sampler and a default `conditional_probability_of_one`:
 
 Each module with run-time behaviour has its tests beside it, in its
 folder's `tests.rs` (for instance
-[`src/engine/sampling/tests.rs`](src/engine/sampling/tests.rs)). They check that each check refuses each fault and
-accepts its edges, and that `SplitMix64` gives the published SplitMix64
-stream. They check that the shared sampler draws its values from that
-stream, that the reference's singular values are those of matrices built
-with known ones, and that its chain has the Schmidt ranks an independent
-singular value decomposition gives on random circuits.
+[`src/engine/sampling/tests.rs`](src/engine/sampling/tests.rs)). The
+reference's chain is also checked against an independent singular value
+decomposition on random circuits.
 
 [`tests/failed_allocation.rs`](tests/failed_allocation.rs) denies each
-allocation of a call in turn, and checks that the call then fails with the
-error its contract names rather than aborting: the shared sampler's
-`SampleOutOfMemory`; every call of the reference, which gives its unfailed
-answer or fails with `ReferenceError::OutOfMemory`; and
-`MpsShape::qubit_chain`'s `OutOfMemory`. It replaces the global
-allocator, so it is a test binary of its own.
+allocation of a call in turn, and checks that the call then gives its answer
+or fails with its out-of-memory error rather than aborting. It replaces the
+global allocator, so it is a test binary of its own.
 
 ## Files
 
@@ -215,7 +205,7 @@ allocator, so it is a test binary of its own.
 | `src/engine/reference/singular_values.rs`     | `singular_values`, by the one-sided Jacobi method: the values the reference's Schmidt ranks count                                         |
 | `src/engine/reference/scaled_squared_norm.rs` | `ScaledSquaredNorm`, the reference's sum of squared amplitudes, scaled when small                                                         |
 | `src/engine/refusal.rs`                       | `Refusal`, why a call was refused                                                                                                         |
-| `src/engine/sampling.rs`                      | `sample_by_conditionals` and `SampleOutOfMemory`: the sampling every engine shares                                                        |
+| `src/engine/sampling.rs`                      | `sample_by_conditionals` and `SampleOutOfMemory`: the sampling an engine may share                                                        |
 | `src/engine/sampling/splitmix64.rs`           | `SplitMix64`, the seeded generator the shared sampler draws its uniforms from, for tests that need random circuits too                    |
 | `src/mps_shape.rs`                            | `MpsShape`, the shape of a chain, and `MpsShapeError`                                                                                     |
 | `src/pauli_sum.rs`                            | `PauliSum`, `PauliTerm`, `Pauli` and `PauliSumError`: the observables of `expectation`                                                    |

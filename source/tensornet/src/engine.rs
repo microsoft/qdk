@@ -2,8 +2,8 @@
 // Licensed under the MIT License.
 
 //! [`MpsEngine`], the contract a matrix product state engine keeps, and
-//! what every engine shares: its checks, refusals, errors, sampling and
-//! exact reference.
+//! what engines share: checks, refusals, errors, sampling and an exact
+//! reference.
 
 pub mod checks;
 mod mps_engine_error;
@@ -22,31 +22,53 @@ use num_complex::Complex64;
 /// states does for a simulation method, in tensor terms only.
 ///
 /// It exists so that a simulation method is written once over any such
-/// library. The method turns its gates into matrices and draws its own
-/// randomness; the engine evolves, reads and samples the state. The
+/// library. The engine knows sites, matrices, probabilities and seeds,
+/// never instructions, shot identities, random number generators or
+/// instruction sets. The method turns its gates into matrices and draws its own
+/// randomness; the engine evolves, reads and samples the state. Each
+/// method's documentation is its specification: what it computes, what an
+/// engine must keep and why, and what an engine is free to choose. The
 /// crate's `README.md` ("The engine") shows the order of the calls.
 ///
 /// Its conventions:
 ///
-/// - each site holds one qubit, and every call and answer is in the
-///   caller's sites, whatever routing the engine does;
+/// - each site holds one qubit, and the caller chooses which qubit sits on
+///   which site. Every call and answer is in the caller's sites. An engine
+///   may move sites to bring a gate's sites together (its routing); it
+///   hides that from every read, [`shape`](Self::shape) included, and how
+///   it routes is its own choice;
 /// - every method takes `&self`, so one engine serves many states, and
 ///   only [`apply`](Self::apply) and [`project`](Self::project) change a
-///   state;
+///   state. The reads take it by shared reference: an engine that
+///   evaluates lazily keeps its pending operators behind interior
+///   mutability, and a read may first apply them. Neither the engine nor
+///   its state need be `Send`; an engine whose state is says so;
 /// - a call whose arguments break the contract is refused with a
-///   [`Refusal`] and leaves the state unchanged; any other error is the
-///   engine's failure ([`MpsEngineError::refusal`] tells them apart), after
-///   which the caller drops the state (`docs/design.md` says why).
+///   [`Refusal`], before the engine changes anything, so the state is
+///   unchanged. [`Refusal::ZeroProbabilityOutcome`], the one refusal that
+///   reads the state, also leaves it unchanged. Any other error is the
+///   engine's failure ([`MpsEngineError::refusal`] tells them apart). Every
+///   method may fail, because a state may live on a device that runs out
+///   of memory. After a failure the state is unspecified: no engine undoes
+///   what a failed call began, and the caller drops the state
+///   (`docs/design.md` says why).
 ///
-/// A method draws a measurement's values per shot, with
-/// [`probability_of_one`](Self::probability_of_one) then
-/// [`project`](Self::project); per shot on an unchanged state, with
-/// [`conditional_probability_of_one`](Self::conditional_probability_of_one);
-/// or for all shots at once, with [`sample`](Self::sample), whose values
-/// reproduce as a whole, not shot by shot.
+/// A method draws a measurement's values in one of three ways, each with
+/// its own promise:
 ///
-/// `tensornet::reference::ExactReference` (feature `conformance`) gives, up
-/// to rounding, the answer an engine with enough bond must give.
+/// - per shot, with [`probability_of_one`](Self::probability_of_one) then
+///   [`project`](Self::project): the method draws each value from the
+///   shot's own random stream, so a shot replays whatever other shots ran;
+/// - per shot on an unchanged state, with
+///   [`conditional_probability_of_one`](Self::conditional_probability_of_one):
+///   the same promise, for many shots on one state; each shot asks for
+///   P(One) given its own earlier values;
+/// - for all shots at once, with [`sample`](Self::sample): the values
+///   reproduce as a whole, not shot by shot, and agree with another
+///   engine's only in distribution.
+///
+/// `tensornet::reference::ExactReference` (feature `conformance`) does not
+/// truncate; an engine's tests compare its reads with it.
 pub trait MpsEngine {
     /// One matrix product state the engine holds. Dropping it releases it.
     type State;
@@ -55,8 +77,14 @@ pub trait MpsEngine {
     /// the engine.
     type Error: MpsEngineError;
 
-    /// The state |0…0⟩ on `capacity.site_count()` sites, whose chain an
-    /// engine that truncates then keeps within `capacity`.
+    /// The state |0…0⟩ on `capacity.site_count()` sites, one qubit each. Its
+    /// bonds, all 1, fit `capacity`.
+    ///
+    /// From then on, an engine that truncates keeps the state's chain within
+    /// `capacity`. The capacity does not bound the bonds of an engine that
+    /// does not truncate (the reference): its [`shape`](Self::shape) may
+    /// outgrow `capacity`, and a caller that needs the bound checks it with
+    /// [`MpsShape::fits_within`].
     ///
     /// # Errors
     ///
@@ -64,16 +92,33 @@ pub trait MpsEngine {
     /// hold the state.
     fn prepare(&self, capacity: &MpsShape) -> Result<Self::State, Self::Error>;
 
-    /// Applies the unitary `matrix` to one or two `sites`: ψ ← (M ⊗ I)ψ. The
-    /// matrix is row-major, `M[out][in]`, over the sites' joint index with
-    /// `sites[0]` the most significant bit, so `CX(control, target)` on
-    /// `[control, target]` is the matrix textbooks print.
+    /// Applies the unitary `matrix` to one or two `sites`: ψ ← (M ⊗ I)ψ, with
+    /// I on every other site. The matrix is row-major, `M[out][in]`, over the
+    /// sites' joint index 2·b₀ + b₁, where bⱼ is the value of `sites[j]` (b₀
+    /// alone for one site). So `CX(control, target)` on `[control, target]`
+    /// is the matrix textbooks print, and a method writes its gates as they
+    /// are written down.
     ///
-    /// Where the result fits the capacity, the gate drops only what the
-    /// engine's cutoff discards, so a capacity with the largest bonds any
-    /// state needs ([`MpsShape::qubit_chain`] with an unbounded max bond
-    /// dimension) forces no other truncation. Where it does not fit, an
-    /// engine that truncates keeps a state that fits, losing weight.
+    /// On every engine, an operator acts on one or two sites. A method
+    /// decomposes a larger gate (a Toffoli, for instance) before it calls
+    /// `apply`. Every engine refuses an operator on more sites, so a caller
+    /// learns the limit from the contract, not from an engine's failure.
+    ///
+    /// The matrix must be unitary, within
+    /// [`UNITARITY_TOLERANCE`](checks::UNITARITY_TOLERANCE), because an
+    /// engine relies on it: a unitary keeps the state's norm, and the
+    /// canonical form of an engine that keeps one, which later reads assume.
+    /// A matrix that is not unitary would make every later read wrong, with
+    /// no error.
+    ///
+    /// Where the state the gate leaves fits the capacity in the caller's
+    /// sites, the gate drops only what the engine's cutoff discards at each
+    /// split it makes, its routing's splits included; otherwise a result
+    /// would depend on where the routing left the sites. So a capacity with
+    /// the largest bonds any state needs ([`MpsShape::qubit_chain`] with an
+    /// unbounded max bond dimension) forces no other truncation. Where the
+    /// state does not fit, an engine that truncates keeps a state that fits,
+    /// losing weight; which state it keeps may depend on its routing.
     ///
     /// # Errors
     ///
@@ -85,8 +130,9 @@ pub trait MpsEngine {
         matrix: &[Complex64],
     ) -> Result<(), Self::Error>;
 
-    /// P(One) for a measurement in Z of `site` in the normalized state,
-    /// without changing the state.
+    /// P(One) for a measurement in Z of `site`, without changing the state:
+    /// ⟨ψ|Π₁|ψ⟩ / ⟨ψ|ψ⟩, the probability in the normalized state, where Π₁
+    /// projects `site` on One.
     ///
     /// # Errors
     ///
@@ -94,20 +140,32 @@ pub trait MpsEngine {
     /// may.
     fn probability_of_one(&self, state: &Self::State, site: usize) -> Result<f64, Self::Error>;
 
-    /// P(One) for a measurement in Z of `site` in the normalized state,
-    /// given that each site of `given` was measured with the value beside
-    /// it, without changing the state. A method that samples many shots on
-    /// one state asks for one per distinct set of earlier values.
+    /// P(One) for a measurement in Z of `site`, given that each site of
+    /// `given` was measured with the value beside it, without changing the
+    /// state: ⟨ψ|Π Π₁|ψ⟩ / ⟨ψ|Π|ψ⟩, where Π projects each site of `given` on
+    /// its value and Π₁ projects `site` on One.
     ///
-    /// The default projects a fork of the state on each condition. An
-    /// engine that can read with projected sites, or whose
-    /// [`shape`](Self::shape) is costly, should override it.
+    /// A method that samples many shots on one state, each with its own
+    /// random stream, asks for one such probability per distinct set of
+    /// earlier values. So an engine that can contract with projected sites
+    /// should do so rather than copy the state. On a state whose ⟨ψ|ψ⟩ is
+    /// zero or not finite, no condition has a probability, and every engine
+    /// refuses every `given`.
+    ///
+    /// The default checks the arguments, with the site count read from
+    /// [`shape`](Self::shape). It then forks the state,
+    /// [`project`](Self::project)s the fork on each `(site, value)` of
+    /// `given`, in that order, and passes on a projection's refusal. It refuses an
+    /// answer of NaN itself, since an empty `given` projects nothing. It
+    /// reads `shape` only for the site count, so an engine whose `shape`
+    /// costs a synchronization or a contraction should override it.
     ///
     /// # Errors
     ///
     /// Refused as [`checks::conditional_probability_of_one`] states, and
     /// with [`Refusal::ZeroProbabilityOutcome`] when `given` has probability
-    /// zero or NaN. Fails as any method may.
+    /// zero or NaN, as on a state whose ⟨ψ|ψ⟩ is zero or not finite. Fails
+    /// as any method may.
     fn conditional_probability_of_one(
         &self,
         state: &Self::State,
@@ -129,38 +187,65 @@ pub trait MpsEngine {
         Ok(probability)
     }
 
-    /// Projects `site` on One when `one` is true, on Zero when it is false,
-    /// keeping the norm, and returns that value's probability in the
-    /// normalized state. A projection is no truncation: it leaves the
-    /// [`retained_weight`](Self::retained_weight) unchanged. The engine
-    /// computes the probability itself, so the state a projection leaves
-    /// does not depend on a caller's value.
+    /// Projects `site` on One when `one` is true, on Zero when it is false.
+    /// Returns p = ⟨ψ|Π|ψ⟩ / ⟨ψ|ψ⟩, the probability of that value in the
+    /// normalized state, where Π projects `site` on that value. The
+    /// normalized state becomes Π|ψ⟩ / √p, renormalized; how the engine
+    /// divides the chain it holds is its choice. A projection is no
+    /// truncation: up to rounding, on a state of moderate scale, it leaves
+    /// the [`retained_weight`](Self::retained_weight) unchanged. Below
+    /// [`f64::MIN_POSITIVE`] the weight is not promised.
+    ///
+    /// The engine computes p itself, so the state a projection leaves never
+    /// depends on a caller's value: a wrong p would scale ⟨ψ|ψ⟩ by its ratio
+    /// to the right one. A library whose call takes p, to spare a second
+    /// contraction, keeps that saving inside its engine: it reuses the
+    /// probability it last read for that site, or defers the division to its
+    /// next contraction.
     ///
     /// # Errors
     ///
     /// Refused as [`checks::project`] states, and with
-    /// [`Refusal::ZeroProbabilityOutcome`] when the probability is zero or
-    /// NaN, leaving the state unchanged. Fails as any method may.
+    /// [`Refusal::ZeroProbabilityOutcome`] when p is zero or NaN, leaving the
+    /// state unchanged. Fails as any method may.
     fn project(&self, state: &mut Self::State, site: usize, one: bool) -> Result<f64, Self::Error>;
 
-    /// An independent copy of `state`, holding its chain, truncated or not:
-    /// what one changes, the other does not see. Grouped shots share one
-    /// state until a measurement splits them into forks.
+    /// An independent copy of `state`: what one changes, the other does not
+    /// see. The default
+    /// [`conditional_probability_of_one`](Self::conditional_probability_of_one)
+    /// projects a fork, and grouped shots share one state until a
+    /// measurement splits them into forks.
+    ///
+    /// The copy holds the chain `state` holds, truncated or not: up to
+    /// rounding, it reads what `state` reads and has its retained weight.
+    /// Recomputing it from |0…0⟩ by the same operators would not do: that
+    /// truncates along another path, to another approximation with another
+    /// retained weight, so grouped shots would depend on how the shots are
+    /// grouped.
     ///
     /// # Errors
     ///
     /// Fails when the engine cannot hold the copy.
     fn fork(&self, state: &Self::State) -> Result<Self::State, Self::Error>;
 
-    /// Draws `shots` shots of the values of the distinct `sites`, without
-    /// changing the state: `values[s * sites.len() + t]` is shot `s`'s value
-    /// of `sites[t]`. Each shot is an independent draw from the normalized
-    /// state's distribution; one call draws them all, so an engine may share
-    /// work among them.
+    /// Draws `shots` shots of the values of the distinct `sites`, from one
+    /// seed, without changing the state: `values[s * sites.len() + t]` is
+    /// shot `s`'s value of `sites[t]`. Each shot is a draw from the
+    /// normalized state's distribution of those sites' values, independent
+    /// of the other shots drawn with it. One call draws every shot, so an
+    /// engine may share work among them (the conditional probabilities of a
+    /// common prefix of values, or one sweep of the chain).
     ///
-    /// On the same engine, the same seed and number of shots give the same
-    /// values, and each bit of the seed selects them. An engine that draws
-    /// from its conditional probabilities may use
+    /// The values reproduce as a whole: on the same engine, the same seed and
+    /// number of shots give the same values. The contract promises no more:
+    /// a shot is not a draw of its own, so a method that must replay a shot
+    /// alone draws it per shot (see the trait's documentation). Any `u64`
+    /// is a seed, and every bit of it feeds the draw. Engines
+    /// agree with one another only in distribution, not value for value. An
+    /// empty list of sites, or zero shots, gives no values; the sites are
+    /// checked all the same.
+    ///
+    /// An engine that draws from its conditional probabilities may use
     /// [`sample_by_conditionals`](crate::sampling::sample_by_conditionals).
     ///
     /// # Errors
@@ -168,7 +253,7 @@ pub trait MpsEngine {
     /// Refused as [`checks::sample`] states, with any number of shots, zero
     /// included. An engine that draws from its conditional probabilities
     /// also passes on their [`Refusal::ZeroProbabilityOutcome`]. Fails as
-    /// any method may.
+    /// any method may, for instance when the values do not fit in memory.
     fn sample(
         &self,
         state: &Self::State,
@@ -178,7 +263,10 @@ pub trait MpsEngine {
     ) -> Result<Vec<bool>, Self::Error>;
 
     /// The expectation of `observable` in the normalized state, without
-    /// changing it.
+    /// changing it: c + Σₜ cₜ⟨ψ|Pₜ|ψ⟩ / ⟨ψ|ψ⟩ for O = c + Σₜ cₜPₜ. The
+    /// identity's coefficient c stands outside the division, so an
+    /// observable with no terms is c on any state. Where ⟨ψ|ψ⟩ is finite and
+    /// nonzero, the value is ⟨ψ|O|ψ⟩ / ⟨ψ|ψ⟩.
     ///
     /// # Errors
     ///
@@ -189,13 +277,18 @@ pub trait MpsEngine {
         observable: &PauliSum,
     ) -> Result<Complex64, Self::Error>;
 
-    /// The chain the engine holds now, in the caller's sites: its bonds are
-    /// what the engine's memory and time per gate grow with. An engine that
-    /// truncates holds at most the capacity's bonds.
+    /// The chain the engine holds now, in the caller's sites: one site per
+    /// qubit, in order, with the bond the engine holds at each cut. The
+    /// engine's memory and time per gate grow with these bonds, and the
+    /// largest ([`MpsShape::largest_bond_dimension`]) is the cost a method
+    /// reports. An engine that truncates holds at most the capacity's bonds,
+    /// even after a gate whose result does not fit them.
     ///
     /// It says how the engine behaves, not how entangled the state is: a
     /// bond need not be the state's Schmidt rank at its cut, and two engines
-    /// may report different chains for one program.
+    /// may report different chains for one program. For instance, after a
+    /// measurement an engine may keep a larger bond rather than compress
+    /// again (its choice, for speed).
     ///
     /// # Errors
     ///
@@ -203,12 +296,26 @@ pub trait MpsEngine {
     fn shape(&self, state: &Self::State) -> Result<MpsShape, Self::Error>;
 
     /// The weight the engine's truncations have kept: the product of the
-    /// fractions of the squared norm each kept. It is 1 after
-    /// [`prepare`](Self::prepare) and, up to rounding and the unitarity
-    /// tolerance of [`apply`](Self::apply), does not increase. A truncation
-    /// that would take it below [`f64::MIN_POSITIVE`] fails instead.
-    /// `docs/design.md` ("What the retained weight bounds") says what it
-    /// bounds.
+    /// fractions of the squared norm each truncation kept. A bond's size does
+    /// not say whether its cut truncated; this weight says what the
+    /// truncations cost in total. `docs/design.md` ("What the retained
+    /// weight bounds") says what it bounds.
+    ///
+    /// It is 1 after [`prepare`](Self::prepare). Up to rounding and the
+    /// unitarity tolerance of [`apply`](Self::apply), which adds up over
+    /// gates, only a truncation changes it, and lowers it: gates that
+    /// truncate nothing, and projections ([`project`](Self::project) says
+    /// on which states), keep it. So on an engine that never truncates (the
+    /// reference) it stays 1, up to that rounding and drift. A truncation
+    /// that would
+    /// take it below [`f64::MIN_POSITIVE`] fails instead.
+    ///
+    /// An engine may keep it as the norm ⟨ψ|ψ⟩ of a state it never
+    /// renormalizes, or renormalize after each truncation and track it
+    /// apart; either way every read is of the normalized state. Like the
+    /// other reads, it may first apply the operators pending since the last
+    /// read, so on an engine that truncates when it computes, reading it may
+    /// truncate.
     ///
     /// # Errors
     ///

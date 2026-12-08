@@ -1,18 +1,18 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The exact reference's promises, each pinned by a test: its layout of
-//! basis states and operators, its refusals and failures, its reads
-//! (probabilities, conditionals, expectations, projections) to the
-//! rounding its module doc states, and its chain, whose bonds are the
-//! Schmidt ranks above its threshold.
+//! The exact reference's promises: its layout of basis states and
+//! operators, its refusals and failures, its reads (probabilities,
+//! conditionals, expectations, projections) to the rounding its module doc
+//! states, and its chain, whose bonds are the Schmidt ranks above its
+//! threshold.
 //!
-//! Every other engine is checked against the reference, so a fault here
+//! Engines are checked against the reference, so a fault here
 //! would pass a wrong engine or fail a right one. Hence its Schmidt ranks
 //! are also checked against an independent singular value decomposition,
 //! nalgebra's, on random circuits.
 
-use crate::reference::{ExactReference, ReferenceError, ReferenceState};
+use crate::reference::{Condition, ExactReference, ReferenceError, ReferenceState};
 use crate::sampling::SplitMix64;
 use crate::test_utils::{c, cx, hadamard};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, PauliTerm, Refusal};
@@ -195,7 +195,7 @@ fn a_condition_visits_exactly_the_basis_states_that_agree_with_it() {
         (0b1001, 0b1000),
         (0b0100, 0b0100),
     ] {
-        let visited: Vec<usize> = state.matching_indices(mask, want).collect();
+        let visited: Vec<usize> = state.matching_indices(Condition { mask, want }).collect();
         let agreeing: Vec<usize> = (0..16).filter(|i| i & mask == want).collect();
         assert_eq!(visited, agreeing, "mask {mask:04b}, want {want:04b}");
     }
@@ -231,9 +231,9 @@ fn an_expectation_adds_the_identity_and_each_terms_weighted_value() {
         ("σ⁺", phased_ghz(1), raising, c(0.0, 0.5)),
         ("YYY", phased_ghz(3), yyy, c(-1.0, 0.0)),
     ];
-    for (scene, state, sum, expected) in rows {
+    for (scenario, state, sum, expected) in rows {
         let value = expectation(&state, &sum);
-        assert!((value - expected).norm() < 1e-12, "{scene}: {value}");
+        assert!((value - expected).norm() < 1e-12, "{scenario}: {value}");
     }
 }
 
@@ -273,15 +273,13 @@ fn a_projection_returns_the_probability_of_its_value() {
 /// the norm NaN wherever it is, so it is refused on a state the condition
 /// selects (site 1 Zero selects basis states 0 and 1) and on one it does
 /// not. An infinite amplitude makes the norm infinite, and is refused
-/// too. (Finite amplitudes whose squares overflow their sum have a norm
-/// far above 1, which no state reaches: `from_amplitudes` refuses to build
-/// them.)
+/// too.
 #[test]
 fn a_condition_is_refused_when_no_amplitude_agrees_with_it_or_the_norm_is_not_finite() {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
     let from = ReferenceState::from_amplitudes;
     let site_1_zero: &[(usize, bool)] = &[(1, false)];
-    // (scene, state, site, condition)
+    // (scenario, state, site, condition)
     let rows = [
         ("probability zero", bell(3), 0, &[(2, true)][..]),
         ("a NaN, no condition", from(&[nan, one]), 0, &[]),
@@ -304,11 +302,11 @@ fn a_condition_is_refused_when_no_amplitude_agrees_with_it_or_the_norm_is_not_fi
             &[],
         ),
     ];
-    for (scene, state, site, given) in rows {
+    for (scenario, state, site, given) in rows {
         assert_eq!(
             ENGINE.conditional_probability_of_one(&state, site, given),
             Err(ReferenceError::Refused(Refusal::ZeroProbabilityOutcome)),
-            "{scene}"
+            "{scenario}"
         );
     }
 }
@@ -331,7 +329,7 @@ fn same_amplitudes(a: &ReferenceState, b: &ReferenceState) -> bool {
 #[test]
 fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
     let from = ReferenceState::from_amplitudes;
-    // (scene, state, site), each projected on One
+    // (scenario, state, site), each projected on One
     let rows = [
         ("probability zero", prepared(2), 1),
         ("a NaN", from(&[c(f64::NAN, 0.0), c(1.0, 0.0)]), 0),
@@ -346,16 +344,16 @@ fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
             0,
         ),
     ];
-    for (scene, mut state, site) in rows {
+    for (scenario, mut state, site) in rows {
         let before = state.clone();
         assert_eq!(
             ENGINE.project(&mut state, site, true),
             Err(ReferenceError::Refused(Refusal::ZeroProbabilityOutcome)),
-            "{scene}"
+            "{scenario}"
         );
         assert!(
             same_amplitudes(&state, &before),
-            "{scene}: the state changed"
+            "{scenario}: the state changed"
         );
     }
 }
@@ -422,7 +420,7 @@ fn a_condition_of_small_probability_is_answered_to_rounding() {
         ],
     );
     let site_0_one: &[(usize, bool)] = &[(0, true)];
-    // (scene, state, site, condition, the answer)
+    // (scenario, state, site, condition, the answer)
     let rows = [
         (
             "about 1e-300",
@@ -482,13 +480,13 @@ fn a_condition_of_small_probability_is_answered_to_rounding() {
             0.5,
         ),
     ];
-    for (scene, state, site, given, expected) in rows {
+    for (scenario, state, site, given, expected) in rows {
         let p1 = ENGINE
             .conditional_probability_of_one(&state, site, given)
-            .unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
+            .unwrap_or_else(|e| panic!("{scenario}: refused, {e:?}"));
         assert!(
             (p1 - expected).abs() <= 1e-12 * expected,
-            "{scene}: {p1}, not {expected}"
+            "{scenario}: {p1}, not {expected}"
         );
     }
 }
@@ -510,7 +508,7 @@ fn many_subnormal_squares_beside_a_normal_one() -> (ReferenceState, f64) {
     (ReferenceState::from_amplitudes(&amplitudes), small_count)
 }
 
-/// A row of the next test: its scene, the state, the probability of site
+/// A row of the next test: its scenario, the state, the probability of site
 /// 0 One, the amplitudes that projecting on it leaves, by basis state,
 /// and the weight read then, if it is to be checked.
 type OutcomeRow = (
@@ -606,26 +604,26 @@ fn a_projection_returns_its_probability_and_keeps_the_weight() {
             Some(1.0),
         ),
     ];
-    for (scene, mut state, expected, kept, weight) in rows {
+    for (scenario, mut state, expected, kept, weight) in rows {
         let p = ENGINE
             .project(&mut state, 0, true)
-            .unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
+            .unwrap_or_else(|e| panic!("{scenario}: refused, {e:?}"));
         assert!(
             (p - expected).abs() <= 1e-12 * expected + 2.0 * SMALLEST_POSITIVE,
-            "{scene}: the probability returned is {p}, not {expected}"
+            "{scenario}: the probability returned is {p}, not {expected}"
         );
         for (i, amplitude) in kept {
             let after = state.amplitude(i);
             assert!(
                 (after - amplitude).norm() <= 1e-12 * amplitude.norm(),
-                "{scene}: basis state {i} is {after}, not {amplitude}"
+                "{scenario}: basis state {i} is {after}, not {amplitude}"
             );
         }
         if let Some(weight) = weight {
             let kept = ENGINE.retained_weight(&state).expect("a read");
             assert!(
                 (kept - weight).abs() <= 1e-12 * weight,
-                "{scene}: the weight kept is {kept}, not {weight}"
+                "{scenario}: the weight kept is {kept}, not {weight}"
             );
         }
     }
@@ -637,8 +635,8 @@ fn a_projection_returns_its_probability_and_keeps_the_weight() {
 /// from 1 to 10, and a Hadamard site 0. The condition's plain sum is about
 /// 1.5·2⁻¹⁰⁰¹, at least 2⁻¹⁰⁰¹, the plain sum below which the reference
 /// scales a sum, and the half of it where site 0 is One about
-/// 0.75·2⁻¹⁰⁰¹, below: margins far wider than any rounding. Every square
-/// is normal. The fixture checks both plain sums.
+/// 0.75·2⁻¹⁰⁰¹, below: margins far wider than any rounding. The fixture
+/// checks both plain sums.
 fn gates_whose_condition_is_plain_and_outcome_scaled() -> ReferenceState {
     let mut state = rotated(12, &[(11, 3f64.sqrt() * 2f64.powi(-501))]);
     for site in 1..=10u32 {
@@ -680,7 +678,7 @@ struct Reads {
 /// The [`Reads`] of `state`: P(One) and the conditional of `site` given
 /// `given`, and the projection of a fork of `state` on `projected` One.
 fn reads_of(
-    scene: &str,
+    scenario: &str,
     state: &ReferenceState,
     site: usize,
     given: &[(usize, bool)],
@@ -690,13 +688,13 @@ fn reads_of(
     Reads {
         probability_of_one: ENGINE
             .probability_of_one(state, site)
-            .unwrap_or_else(|e| panic!("{scene}: P(One) refused, {e:?}")),
+            .unwrap_or_else(|e| panic!("{scenario}: P(One) refused, {e:?}")),
         conditional: ENGINE
             .conditional_probability_of_one(state, site, given)
-            .unwrap_or_else(|e| panic!("{scene}: the conditional refused, {e:?}")),
+            .unwrap_or_else(|e| panic!("{scenario}: the conditional refused, {e:?}")),
         projection: ENGINE
             .project(&mut kept, projected, true)
-            .unwrap_or_else(|e| panic!("{scene}: the projection refused, {e:?}")),
+            .unwrap_or_else(|e| panic!("{scenario}: the projection refused, {e:?}")),
         kept,
     }
 }
@@ -709,8 +707,7 @@ fn units_apart(a: f64, b: f64) -> u64 {
 /// Σ |a|² over `amplitudes`, as an unevaluated sum `hi + lo` of about
 /// twice an `f64`'s precision: each square split exactly into its rounded
 /// value and its error by a fused multiply-add, and each addition's error
-/// kept by Knuth's two-sum. Exact to a relative 2⁻¹⁰⁰ or so for the sums
-/// the tests take, whose squares are all normal.
+/// kept by Knuth's two-sum.
 fn double_double_squared_norm(amplitudes: impl Iterator<Item = Complex64>) -> (f64, f64) {
     let (mut hi, mut lo) = (0.0f64, 0.0f64);
     for a in amplitudes {
@@ -726,17 +723,15 @@ fn double_double_squared_norm(amplitudes: impl Iterator<Item = Complex64>) -> (f
     (hi, lo)
 }
 
-/// `part / whole` of two [`double_double_squared_norm`]s: their exact
-/// ratio to about three roundings.
+/// `part / whole` of two [`double_double_squared_norm`]s.
 fn double_double_ratio(part: (f64, f64), whole: (f64, f64)) -> f64 {
     (part.0 + part.1) / (whole.0 + whole.1)
 }
 
 /// Each answer is within (2n + 8)·u, relative, of the ratio of sums of
-/// twice the precision, for n amplitudes and u = 2⁻⁵³: a bound on the
-/// rounding of a plain sum of n squares, a part's sum, their ratio and a
-/// projection's root. The rows, each of probability at least
-/// `MIN_POSITIVE`, read by P(One), the conditional and the projection:
+/// twice the precision, for n amplitudes and u = 2⁻⁵³. The rows, each of
+/// probability at least `MIN_POSITIVE`, read by P(One), the conditional
+/// and the projection:
 /// - a part scaled under a plain whole, `[2⁻⁵⁰¹, 2⁻⁵⁰¹]`;
 /// - two subnormal squares, `[√1.5·2⁻⁵³⁷, √1.4·2⁻⁵³⁷]`;
 /// - [`gates_whose_condition_is_plain_and_outcome_scaled`]: an outcome
@@ -744,7 +739,7 @@ fn double_double_ratio(part: (f64, f64), whole: (f64, f64)) -> f64 {
 #[test]
 fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
     struct Row {
-        scene: &'static str,
+        scenario: &'static str,
         state: ReferenceState,
         /// The conditional's site and `given`.
         site: usize,
@@ -753,8 +748,8 @@ fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
         projected: usize,
     }
     // Site 0 alone, given nothing and projected on One.
-    let site_0 = |scene, state| Row {
-        scene,
+    let site_0 = |scenario, state| Row {
+        scenario,
         state,
         site: 0,
         given: &[],
@@ -774,7 +769,7 @@ fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
             ]),
         ),
         Row {
-            scene: "gates with a plain condition and a scaled outcome",
+            scenario: "gates with a plain condition and a scaled outcome",
             state: gates_whose_condition_is_plain_and_outcome_scaled(),
             site: 0,
             given: &[(11, true)],
@@ -783,7 +778,7 @@ fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
     ];
     let lift = 2f64.powi(500);
     for Row {
-        scene,
+        scenario,
         state,
         site,
         given,
@@ -802,7 +797,7 @@ fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
         let within = |what: &str, answer: f64, exact: f64| {
             assert!(
                 (answer - exact).abs() <= tolerance * exact,
-                "{scene}: {what}, {answer:e} against {exact:e}, {} units apart",
+                "{scenario}: {what}, {answer:e} against {exact:e}, {} units apart",
                 units_apart(answer, exact)
             );
         };
@@ -817,7 +812,7 @@ fn conditionals_and_projections_are_accurate_to_the_rounding_of_their_sums() {
         let exact_one = double_double_ratio(lifted_sum(&state, 1 << site, 1 << site), whole);
         let exact_p =
             double_double_ratio(lifted_sum(&state, 1 << projected, 1 << projected), whole);
-        let reads = reads_of(scene, &state, site, given, projected);
+        let reads = reads_of(scenario, &state, site, given, projected);
         within("P(One)", reads.probability_of_one, exact_one);
         within("the conditional", reads.conditional, exact_conditional);
         within("the projection's probability", reads.projection, exact_p);
@@ -913,10 +908,8 @@ fn samples_follow_the_probabilities() {
     assert!((400..=600).contains(&ones), "{ones} of 1000");
 }
 
-/// `sample` asks that every bit of a seed select the values: seeds that
-/// differ in their lowest bit, or in their highest, give other values. An
-/// engine that keeps only some bits of the seed (its low 32, or all but
-/// the lowest) fails one of the pairs.
+/// Seeds that differ in one bit give other values. The rows: seeds that
+/// differ in their lowest bit, and seeds that differ in their highest.
 #[test]
 fn seeds_that_differ_in_one_bit_give_other_samples() {
     let state = bell(2);
@@ -1001,14 +994,14 @@ fn the_exact_chain_has_the_schmidt_rank_at_each_cut() {
         ("past its capacity", pairs, &[2, 4, 2]),
         ("all zero", all_zero, &[1]),
     ];
-    for (scene, state, ranks) in rows {
+    for (scenario, state, ranks) in rows {
         let shape = ENGINE
             .shape(&state)
             .expect("the reference reports its chain");
         let cuts = 0..state.site_count() - 1;
         let bonds: Vec<Option<usize>> = cuts.map(|cut| shape.bond_dimension(cut)).collect();
         let expected: Vec<Option<usize>> = ranks.iter().copied().map(Some).collect();
-        assert_eq!(bonds, expected, "{scene}");
+        assert_eq!(bonds, expected, "{scenario}");
     }
 }
 
@@ -1018,11 +1011,10 @@ fn the_exact_chain_has_the_schmidt_rank_at_each_cut() {
 /// matrix (site 0's value the row, site 1's the column) it is
 /// [[0.48, 0.36], [0.64, 0.48 + delta]]. The product of its singular
 /// values is its determinant, 0.48 `delta`, and the larger is
-/// 1 + O(`delta`), so the smaller is 0.48 `delta` to a relative 1e-9 for
-/// the `delta` used here: `delta` = `second` / 0.48. Its amplitudes are
-/// then divided by the root of their squared norm, 1 + O(`delta`), as a
-/// state's must be (at most about 1), which moves the singular values by
-/// a relative O(`delta`) only.
+/// 1 + O(`delta`), so the smaller is about 0.48 `delta`:
+/// `delta` = `second` / 0.48. Its amplitudes are then divided by the root
+/// of their squared norm, 1 + O(`delta`), as a state's must be (at most
+/// about 1).
 fn state_with_second_singular_value(second: f64) -> ReferenceState {
     let delta = second / 0.48;
     let (a, b) = ([0.6, 0.8], [0.8, 0.6]);

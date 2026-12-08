@@ -58,9 +58,9 @@ fn a_term_needs_a_factor() {
     );
 }
 
-/// The first site named a second time is the one reported, and every
-/// earlier factor is compared, not only the previous one (site 1 named
-/// again after another site).
+/// The first site named a second time is the one reported. The rows: site
+/// 2 named again right after itself, before site 1 is named again; and
+/// site 1 named again after another site.
 #[test]
 fn a_term_refuses_the_first_site_named_a_second_time() {
     let cases = [

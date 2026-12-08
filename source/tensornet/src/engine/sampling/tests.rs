@@ -2,9 +2,8 @@
 // Licensed under the MIT License.
 
 //! The shared sampler, through its public function, on conditional
-//! probabilities a test chooses; and the growth of its prefix tree, whose
-//! failure no allocation in a test can cause, through the step that takes
-//! the reservation's outcome.
+//! probabilities a test chooses; and the growth of its prefix tree,
+//! through the step that takes the reservation's outcome.
 
 use super::{Position, PrefixTree};
 use crate::sampling::{SampleOutOfMemory, SplitMix64, sample_by_conditionals};
@@ -194,7 +193,7 @@ fn an_error_of_the_probability_call_stops_the_draw() {
 /// A prefix tree given no room for a new prefix's node fails with
 /// `SampleOutOfMemory` before it asks the prefix's probability, which the tree
 /// could not keep, and keeps no node for the prefix: so the draw fails
-/// rather than aborts, and the next shot to reach the prefix asks its
+/// rather than aborts, and a later look-up of the prefix asks its
 /// probability anew and reads that answer.
 #[test]
 fn a_prefix_without_room_is_not_asked_nor_kept() {

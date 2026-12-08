@@ -1,8 +1,8 @@
 # The design of `tensornet`
 
-Why the crate is shaped as it is. Each rule is stated in the rustdoc of the
-item that keeps it, which this page cites rather than restates; the
-[README](../README.md) gives an overview.
+Why the crate is shaped as it is. The rules are in the rustdoc of the items
+that keep them, which this page cites; the [README](../README.md) gives an
+overview.
 
 ## The shape of a chain
 
@@ -37,7 +37,7 @@ no more than any state needs, and a capacity at the bound, when it can be
 built, holds every state: it never forces a truncation, though an engine's
 cutoff may still drop Schmidt values.
 `MpsShape::new` accepts a larger bond all the same, because a shape is a
-description: any line of positive extents whose neighbours agree is a chain.
+description of a chain, which need not be minimal.
 
 ### Capacity and realized chain
 
@@ -55,9 +55,7 @@ flowchart LR
 
 - **Before:** the capacity is what the method asks for. An engine that
   allocates up front sizes its site buffers from `element_counts`, plus the
-  transit bonds its routing needs, which the capacity does not bound. While
-  a site moves across a cut, that cut may need up to twice the bond of a cut
-  beside it: four at a cut capped at one between cuts of two.
+  transit bonds its routing needs, which the capacity does not bound.
 - **After:** the realized chain is what `MpsEngine::shape` reports: the
   bonds the engine holds now, read back as the same type. So one
   comparison, `MpsShape::fits_within`, tells an engine that kept its bound
@@ -67,10 +65,10 @@ flowchart LR
 ## Why a chain is a description of its own
 
 A general tensor network can express a chain's topology (a line of nodes
-sharing one index each) but not the invariants that make it a matrix product
-state: the sites form a line, neighbours agree on the bond between them, and
-the two ends carry no outer bond. A general network has nowhere to put
-those; `MpsShape` holds them. Conversely, a chain cannot express an
+sharing one index each), but a general network type alone would not enforce
+the invariants that make it a matrix product state: the sites form a line,
+neighbours agree on the bond between them, and the two ends carry no outer
+bond. `MpsShape` enforces them. Conversely, a chain cannot express an
 arbitrary topology. So a general network, if described here, is a peer of
 `MpsShape`, not its supertype, and neither loses its invariants.
 
@@ -86,12 +84,10 @@ offsets that walk a tensor laid out in a flat buffer) belong to a buffer,
 not to a state. `MpsShape` carries no elements, so it has no buffer to lay
 out.
 
-This matters in practice. An engine that truncates writes a tensor smaller
-than the allocation it was handed, and reports the strides it actually used.
-Those strides belong to that one readout, in the code that fetched it; the
-shape belongs to the state. Keeping them apart lets one type describe both a
-capacity a caller requests and a shape an engine produced: two values of one
-type, related by `fits_within`, not two types that hold the same numbers.
+Keeping the shape apart from a buffer's layout lets one type describe both
+a capacity a caller requests and a shape an engine produced: two values of
+one type, related by `fits_within`, not two types that hold the same
+numbers.
 
 ## Refusals are the contract's, failures the engine's
 
@@ -107,10 +103,9 @@ where [`checks`](../src/engine/checks.rs) states an order: for `apply`,
 `sample` and `conditional_probability_of_one`.
 
 A refusal leaves the state unchanged, since the caller may go on. A failure
-leaves it unspecified (`MpsEngine` states both), because no use case
-continues after a device error: the simulation method fails the shot. Asking
-an engine to undo a failed call halfway would cost every engine for no
-caller.
+leaves it unspecified (`MpsEngine` states both), and the caller drops the
+state: the contract does not ask an engine to undo a failed call halfway,
+which would cost every engine.
 
 ## What every library offers, and what one needs
 
@@ -157,14 +152,14 @@ $w = \prod_t (1 - \varepsilon_t)$.
 
 ## The reference's arithmetic
 
-`ExactReference` does its own arithmetic, with no library beneath it. So its
-answers do not depend on a library's version, and it runs wherever the crate
-builds. Its module doc states its accuracy. Two choices keep it:
+`ExactReference` does its own arithmetic, with no linear-algebra library
+beneath it, so it runs wherever the crate builds. Its module doc states its
+accuracy. Two choices keep it:
 
 - Its reads divide by $\langle\psi\vert\psi\rangle$, so the drift the
   unitarity tolerance allows does not show as P(One) $> 1$.
-- Its sums of squared amplitudes are scaled when small, so small
-  probabilities keep the accuracy of large ones.
+- Its sums of squared amplitudes are scaled when small, where a plain sum
+  of squares keeps fewer bits.
 
 Its bonds count singular values, not the pivots of a cheaper decomposition
 such as elimination, which would count a wrong rank on ill-conditioned
@@ -178,16 +173,16 @@ states.
 
 - **Reads for a debugger.** The amplitude of a basis state, the reduced
   density matrix of a few sites, and the Schmidt values at a cut (or the
-  entanglement entropy they give). Every library offers them, but no
-  simulation method needs them yet. They join the trait with the first
-  case that does, such as a debugger that shows a state.
+  entanglement entropy they give). No simulation method needs them, so
+  the trait leaves them out until a case does, such as a debugger that
+  shows a state.
 
 - **A shared algorithm.** `MpsShape` is a description, and `MpsEngine`
   states what an engine answers, not how it builds or truncates a chain.
   Engines differ too widely there for a shared implementation to be
-  discovered rather than invented. Sampling is the exception: every engine
-  that draws its values from its conditional probabilities draws them the
-  same way, so `sampling` holds that code.
+  discovered rather than invented. Sampling is the exception: each engine
+  chooses how it samples, and one that draws its values from its
+  conditional probabilities may reuse `sampling`.
 
 - **Truncation settings.** Libraries express approximation in incompatible
   ways (a max bond dimension and a discarded weight; an SVD algorithm with

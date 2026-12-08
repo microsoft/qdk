@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 //! [`MpsShape`]: the shape of a matrix product state, the extents of its
-//! sites, and [`MpsShapeError`], why a list of extents is not one.
+//! sites, and [`MpsShapeError`], why a shape could not be made.
 
 use std::collections::TryReserveError;
 
@@ -39,10 +39,9 @@ impl MpsShape {
     /// - the last site is `[bond_left, physical]`.
     ///
     /// Each bond is named twice: `bond_right` of one site must equal
-    /// `bond_left` of the next. Any positive extent is accepted, a bond
-    /// larger than any state needs or a physical extent other than 2
-    /// included; an engine refuses a site that is not a qubit when it
-    /// prepares a state.
+    /// `bond_left` of the next. A bond larger than any state needs, or a
+    /// physical extent other than 2, is accepted; an engine refuses a site
+    /// that is not a qubit when it prepares a state.
     ///
     /// # Errors
     ///
@@ -93,8 +92,8 @@ impl MpsShape {
     ///
     /// # Errors
     ///
-    /// As [`MpsShape::new`], for instance a χ of zero, or a χ so large that
-    /// a site's element count overflows; or
+    /// As [`MpsShape::new`], for instance a χ of zero on two sites or more,
+    /// or a χ so large that a site's element count overflows; or
     /// [`MpsShapeError::OutOfMemory`] when the machine cannot hold the
     /// shape.
     pub fn qubit_chain(sites: usize, max_bond_dimension: usize) -> Result<Self, MpsShapeError> {
@@ -186,16 +185,15 @@ impl MpsShape {
     }
 }
 
-/// Why a list of site extents is not the shape of a matrix product state.
+/// Why a shape could not be made: a list of site extents that is not the
+/// shape of a matrix product state, or memory the machine could not give.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MpsShapeError {
-    /// A chain with no sites. A matrix product state factorizes something,
-    /// and there is nothing to factorize here.
+    /// A chain with no sites.
     #[error("the chain has no site")]
     Empty,
 
-    /// A site with the wrong number of axes. The ends of a chain carry one
-    /// bond and the interior carries two, so rank is fixed by position.
+    /// A site with the wrong number of axes for its position in the chain.
     #[error("site {site} has {actual} axes but its position in the chain gives it {expected}")]
     Rank {
         /// The site.

@@ -4,11 +4,11 @@
 //! [`ScaledSquaredNorm`]: the squared norm Σ |a|² of some of a state's
 //! amplitudes, scaled when small.
 //!
-//! It exists so that the reference's reads stay accurate on small
-//! probabilities. A plain sum of squares below `MIN_POSITIVE` keeps fewer
-//! bits, down to none, and a projection that divided by the root of such a
-//! sum would move ⟨ψ|ψ⟩ far from 1. Its users are the reads that divide
-//! such sums: P(One), the conditional probability and the projection.
+//! It exists for the reference's reads of small probabilities. A plain sum
+//! of squares below `MIN_POSITIVE` keeps fewer bits, down to none, and a
+//! projection that divided by the root of such a sum would move ⟨ψ|ψ⟩ far
+//! from 1. Its users are the reads that divide such sums: P(One), the
+//! conditional probability and the projection.
 //!
 //! The current implementation scales as BLAS's norm routines do. Where the
 //! plain sum is small, it divides the amplitudes by a power of two near
@@ -36,10 +36,12 @@ pub(super) struct ScaledSquaredNorm {
     scale: Option<f64>,
 }
 
-/// The plain sum at and above which [`ScaledSquaredNorm`] keeps it: high
-/// enough that the squares losing bits below [`f64::MIN_POSITIVE`] hardly
-/// change the plain sum, even over the largest state's amplitudes.
-/// [`ratio`](ScaledSquaredNorm::ratio) and
+/// The plain sum at and above which [`ScaledSquaredNorm`] keeps it:
+/// [`f64::MIN_POSITIVE`] times twice the amplitude count of the largest
+/// state, 2ⁿ for n = [`ExactReference::MAX_SITES`]. That is high enough
+/// that what the squares and their sum lose below `MIN_POSITIVE` stays at
+/// rounding's level beside the plain sum, even over all of that state's
+/// amplitudes. [`ratio`](ScaledSquaredNorm::ratio) and
 /// [`root_of_ratio`](ScaledSquaredNorm::root_of_ratio) rely on its value,
 /// so it may not be lowered.
 const SMALL: f64 = f64::MIN_POSITIVE * (1u32 << (ExactReference::MAX_SITES + 1)) as f64;
@@ -77,8 +79,8 @@ impl ScaledSquaredNorm {
     }
 
     /// `self / whole`, where `self`'s amplitudes are among `whole`'s: a
-    /// probability, at most 1. A zero `self` over a `whole` of tiny scale
-    /// is NaN (0 · ∞), which its callers handle.
+    /// probability, at most 1. A zero `self` gives NaN (0 · ∞) where the
+    /// scales' ratio overflows, which its callers handle.
     ///
     /// The current implementation divides the scaled sums and multiplies
     /// by the square of the scales' ratio. A quotient above 1 comes from
@@ -94,7 +96,8 @@ impl ScaledSquaredNorm {
     /// `whole`'s squared norm: the root of [`ratio`](Self::ratio)`(whole)`
     /// before its clamp, accurate where that ratio is below
     /// [`f64::MIN_POSITIVE`]. It needs a positive `self` and a `whole`
-    /// below 2²¹, which a debug build asserts.
+    /// below 2²¹; a debug build asserts that the scaled sums' quotient is
+    /// then normal.
     ///
     /// The current implementation takes the root of the scaled sums'
     /// quotient and multiplies it by the scales' ratio, not the root of
@@ -117,14 +120,13 @@ fn sum_of_scaled_squares(amplitudes: impl Iterator<Item = Complex64>, scale: f64
     amplitudes.map(|a| (a / scale).norm_sqr()).sum()
 }
 
-/// 2^k with 2^k ≤ `x` < 2^(k+1), for a positive finite `x`: a scale whose
-/// division adds no rounding.
+/// 2^k with 2^k ≤ `x` < 2^(k+1), for a positive finite `x`.
 ///
 /// The current implementation clears `x`'s significand, its fraction bits,
-/// leaving the power of two. A
-/// subnormal `x` has no exponent of its own, so it is first moved into
-/// the normal range by [`TO_NORMAL`], and the power found moved back; both
-/// steps are exact, since they multiply by a power of two.
+/// leaving the power of two. A subnormal `x` has no exponent of its own,
+/// so it is first moved into the normal range by [`TO_NORMAL`], and the
+/// power found moved back; both steps are exact, since they multiply by a
+/// power of two.
 fn power_of_two_at_most(x: f64) -> f64 {
     if x >= f64::MIN_POSITIVE {
         f64::from_bits(x.to_bits() & EXPONENT_BITS)
@@ -136,8 +138,9 @@ fn power_of_two_at_most(x: f64) -> f64 {
 /// The bits of an `f64`'s biased exponent; its sign bit is clear.
 const EXPONENT_BITS: u64 = 0x7ff0_0000_0000_0000;
 
-/// 2⁵², which takes every subnormal into the normal range.
-const TO_NORMAL: f64 = 4_503_599_627_370_496.0;
+/// 2⁵², the reciprocal of [`f64::EPSILON`], which takes every subnormal,
+/// down to the least, 2⁻¹⁰⁷⁴, into the normal range.
+const TO_NORMAL: f64 = 1.0 / f64::EPSILON;
 
 #[cfg(test)]
 mod tests;

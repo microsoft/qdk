@@ -1,8 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`singular_values`]: the singular values of a dense complex matrix, by
-//! the one-sided Jacobi method, preconditioned by a triangularization.
+//! [`singular_values`]: the singular values of a state's matrix at a cut,
+//! by the one-sided Jacobi method, preconditioned by a triangularization.
 //!
 //! It exists so that the reference's bonds are Schmidt ranks: the count of
 //! a state's singular values at a cut above a threshold. A cheaper
@@ -10,9 +10,10 @@
 //! would count a wrong rank on ill-conditioned states. Its user is
 //! [`ExactReference`](super::ExactReference)'s `shape`.
 //!
-//! It is our own because the reference has no library beneath it, and
-//! nalgebra's decomposition gives wrong values on rank-deficient matrices
-//! (nalgebra issue 1172), as the reference's states often are.
+//! It is our own so that the reference depends on no linear-algebra
+//! library. nalgebra's decomposition, which the tests compare it with,
+//! can lose accuracy on rank-deficient matrices (nalgebra issue 1172), as
+//! the reference's states often give.
 //!
 //! The rest of the file, the method's steps in order:
 //!
@@ -25,8 +26,9 @@ use super::{ReferenceError, reserved};
 use num_complex::Complex64;
 
 /// The singular values of the matrix whose rows are `rows`, all of one
-/// length, in no particular order; values at rounding's level may be left
-/// out. A NaN entry gives values that mean nothing, but the call ends.
+/// length and of moderate scale, in no particular order; values at
+/// rounding's level may be left out. A NaN entry gives values that mean
+/// nothing, but the call ends.
 ///
 /// The current implementation triangularizes twice, then sweeps. The first
 /// triangularization drops X's rows of zeros and shortens the others; the
@@ -312,7 +314,9 @@ fn squared_norm(x: &[Complex64]) -> f64 {
 /// The unit complex number pointing as `z` does, and 1 for zero, even
 /// where `z`'s parts are subnormal or near [`f64::MAX`]: the reflections
 /// and rotations turn by it, so it must have modulus 1 for them to keep
-/// the singular values.
+/// the singular values. A subnormal number, in IEEE 754, is one below
+/// [`f64::MIN_POSITIVE`]: it keeps fewer significant bits the smaller it
+/// is, down to one.
 ///
 /// The current implementation divides `z` by its larger part's magnitude
 /// before taking the modulus, because the modulus of a subnormal `z`

@@ -92,9 +92,11 @@ fn apply_accepts_a_unitary_on_distinct_sites_in_range() {
 /// Each fault alone, then several at once, each call refused for the
 /// fault checked first: the number of sites, then the sites, then the
 /// matrix's length, then its unitarity. Alone: the one-element identity
-/// on no site; the identity on three sites, as a method would pass a
-/// Toffoli it did not decompose; a one-site matrix for two sites, and a
-/// two-site one for one. Together: three sites, one out of range and one
+/// on no site; the identity on three sites, unitary and of the right
+/// length, as a method would pass a Toffoli it did not decompose; a
+/// one-site matrix for two sites, and a two-site one for one, which an
+/// engine reading `4^k` entries would read past or mostly ignore.
+/// Together: three sites, one out of range and one
 /// repeated, with an empty matrix; 32 sites, for which `4^32` would not
 /// fit a `usize`; no site with an empty matrix; a site out of range with
 /// a one-site matrix; and diag(1, 0) on two sites, whose four entries,
@@ -174,15 +176,19 @@ fn apply_refuses_the_first_fault_in_the_order_it_checks() {
 
 /// A matrix of the right length that is not unitary is refused with its
 /// deviation, the sum of the magnitudes of the entries of `M·M† − I`. The
-/// rows: a projector; the identity on two sites with its last diagonal
-/// entry zero, a unitary but for its last row; and M = [[1, 2], [0, 0]],
-/// whose `M·M† − I` = [[4, 0], [0, −1]] sums to 5.
+/// rows: a measurement's projector passed as a gate, which only its
+/// deviation tells apart; the identity on two sites with its last diagonal
+/// entry zero, a unitary but for its last row, which a check reading only
+/// the first rows, or one site's worth of them, would take; and
+/// M = [[1, 2], [0, 0]], whose `M·M† − I` = [[4, 0], [0, −1]] sums to 5,
+/// while `M†·M − I` = [[0, 2], [2, 3]] sums to 7, so the row tells the two
+/// products apart.
 #[test]
 fn apply_refuses_a_non_unitary_matrix_with_the_deviation_of_m_times_its_adjoint() {
     let last_diagonal_zero: Vec<Complex64> = (0..16)
         .map(|at| c(if at % 5 == 0 && at < 15 { 1.0 } else { 0.0 }, 0.0))
         .collect();
-    // (scene, site count, sites, matrix, deviation)
+    // (scenario, site count, sites, matrix, deviation)
     let rows = [
         ("a projector", 1, vec![0], diagonal(1.0, 0.0).to_vec(), 1.0),
         (
@@ -203,11 +209,11 @@ fn apply_refuses_a_non_unitary_matrix_with_the_deviation_of_m_times_its_adjoint(
             5.0,
         ),
     ];
-    for (scene, site_count, sites, matrix, deviation) in rows {
+    for (scenario, site_count, sites, matrix, deviation) in rows {
         assert_eq!(
             checks::apply(site_count, &sites, &matrix),
             Err(Refusal::NotUnitary { deviation }),
-            "{scene}"
+            "{scenario}"
         );
     }
 }
@@ -227,7 +233,8 @@ fn apply_takes_a_matrix_within_the_tolerance_as_unitary() {
 }
 
 /// A NaN entry and an infinite entry are refused, the NaN with a NaN
-/// deviation.
+/// deviation. A NaN compares false with every bound, so a check written
+/// as "refuse above the tolerance" would let it through.
 #[test]
 fn apply_refuses_a_matrix_with_a_non_finite_entry() {
     assert!(matches!(

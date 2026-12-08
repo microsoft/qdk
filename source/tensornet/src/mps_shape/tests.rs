@@ -17,8 +17,7 @@ fn bonds(shape: &MpsShape) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// A chain of three sites whose extents all differ, so that an axis read
-/// from the wrong position shows.
+/// A chain of three sites whose extents all differ.
 #[test]
 fn the_physical_axis_is_the_first_of_the_first_site_and_the_second_of_the_others() {
     let shape = shape(vec![vec![3, 4], vec![4, 5, 6], vec![6, 7]]);
@@ -80,8 +79,8 @@ fn the_largest_bond_dimension_is_reported_wherever_it_is() {
         ),
         ("a lone site", shape(vec![vec![2]]), 1),
     ];
-    for (scene, shape, largest) in rows {
-        assert_eq!(shape.largest_bond_dimension(), largest, "{scene}");
+    for (scenario, shape, largest) in rows {
+        assert_eq!(shape.largest_bond_dimension(), largest, "{scenario}");
     }
 }
 
@@ -167,7 +166,7 @@ fn a_bond_mismatch_names_its_cut_at_any_index() {
     }
 }
 
-/// A site whose element count does not fit a `usize` is never allocated.
+/// A site whose element count does not fit a `usize` is refused.
 #[test]
 fn a_site_too_large_to_count_is_refused() {
     assert_eq!(
@@ -203,15 +202,13 @@ fn a_qubit_chain_has_the_largest_schmidt_rank_at_each_cut_up_to_its_max_bond_dim
 /// A qubit chain is the chain `MpsShape::new` makes of its extents, of a
 /// qubit at every site, or is refused where `new` refuses them, with the
 /// same error, at any length. A chain longer than 200 sites is compared
-/// with the chain of 200 sites, whose sites agree with it up to site 99:
-/// it is refused at the site the shorter one is, before any list is
-/// built. The rows:
+/// with the chain of 200 sites, whose sites agree with it up to site 99.
+/// The rows:
 /// - four sites, and a one-qubit program's lone qubit, whatever its χ;
 /// - no qubit, and a χ of 0, refused at site 0 on `usize::MAX` sites too,
 ///   not by a list of sites the allocator cannot give;
 /// - `usize::MAX` sites with a χ whose site overflows its element count
-///   (from 3 037 000 500, √2·2³¹ rounded up, on, 2χ² passes 2⁶⁴), at site
-///   31 (χ ≥ 2³²) or 32 (below 2³²);
+///   (3 037 000 500 is the least χ whose 2χ² passes 2⁶⁴);
 /// - the largest unbounded chain a 64-bit machine counts, 63 sites, whose
 ///   middle site holds 2⁶³ elements, and one more site, which makes it
 ///   2⁶⁴.
@@ -240,10 +237,9 @@ fn a_qubit_chain_is_what_new_makes_of_its_extents() {
 
 /// A qubit chain whose extents `MpsShape::new` accepts, but whose list of
 /// `usize::MAX` sites the allocator cannot give, fails as out of memory,
-/// naming its sites. Each χ below is under 3 037 000 500, so no site's
-/// element count, at most 2χ², passes 2⁶⁴: `MpsShape::new` accepts the
-/// chain of 200 sites, whose sites agree with the long chain's up to
-/// site 99.
+/// naming its sites. Each χ below is small enough that `MpsShape::new`
+/// accepts the chain of 200 sites, whose sites agree with the long
+/// chain's up to site 99.
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn a_qubit_chain_too_long_to_list_is_out_of_memory() {
@@ -334,7 +330,7 @@ fn a_chain_fits_a_capacity_when_it_differs_from_it_by_smaller_bonds_only() {
             false,
         ),
     ];
-    for (scene, chain, capacity, fits) in rows {
-        assert_eq!(chain.fits_within(&capacity), fits, "{scene}");
+    for (scenario, chain, capacity, fits) in rows {
+        assert_eq!(chain.fits_within(&capacity), fits, "{scenario}");
     }
 }

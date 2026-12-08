@@ -14,11 +14,15 @@ fn squared_norm(amplitudes: &[f64]) -> ScaledSquaredNorm {
     ScaledSquaredNorm::new(amplitudes.clone().map(|a| a.norm_sqr()).sum(), amplitudes)
 }
 
-/// A ratio is the part's squared norm over its whole's, at most 1. The
-/// rows: a part of zeros over a plain whole and over a scaled one; a ratio
-/// that rounds past 1 (1 + 2⁻⁵² over 1); and a scaled part of eight
-/// amplitudes 1.9·2⁻⁵¹⁴ over a whole that adds 2⁻⁵¹⁰, just above 2⁻¹⁰²⁰,
-/// whose share is 8·1.9² / (8·1.9² + 2⁸).
+/// A ratio is the probability the reads need: the part's squared norm over
+/// its whole's, at most 1. The rows:
+/// - an all-zero part over a plain whole: exactly 0;
+/// - an all-zero part over a whole whose plain sum underflows to 0
+///   (2⁻⁶⁰⁰ squared): exactly 0, where the plain sums' 0/0 is NaN;
+/// - a part that rounding puts past its whole (1 + 2⁻⁵² over 1): 1;
+/// - a part and a whole scaled by different powers of two (2⁻⁵¹⁴ and
+///   2⁻⁵¹⁰): the scaled sums' quotient times the scales' ratio squared,
+///   2⁻⁸, gives the share 8·1.9² / (8·1.9² + 2⁸).
 #[test]
 fn a_ratio_is_the_parts_share_of_the_whole_at_most_one() {
     let past_one = ScaledSquaredNorm {
@@ -34,37 +38,36 @@ fn a_ratio_is_the_parts_share_of_the_whole_at_most_one() {
     let share = 8.0 * 1.9f64.powi(2) / (8.0 * 1.9f64.powi(2) + 256.0);
     let rows = [
         (
-            "0 over 1",
+            "zero part over a plain whole",
             squared_norm(&[0.0, 0.0]),
             squared_norm(&[1.0]),
             0.0,
         ),
         (
-            "0 over 2⁻¹²⁰⁰",
+            "zero part over an underflowed whole",
             squared_norm(&[0.0]),
             squared_norm(&[2f64.powi(-600)]),
             0.0,
         ),
-        ("past 1", past_one, one, 1.0),
+        ("part rounded past its whole", past_one, one, 1.0),
         (
-            "many small over 2⁻¹⁰²⁰",
+            "part and whole at different scales",
             squared_norm(&many),
             squared_norm(&[&many[..], &[w]].concat()),
             share,
         ),
     ];
-    for (scene, part, whole, expected) in rows {
+    for (scenario, part, whole, expected) in rows {
         let ratio = part.ratio(whole);
         assert!(
             ratio <= 1.0 && (ratio - expected).abs() <= 1e-14 * expected,
-            "{scene}: {ratio}, not {expected}"
+            "{scenario}: {ratio}, not {expected}"
         );
     }
 }
 
-/// The scale is 2^k with 2^k ≤ x < 2^(k+1), so that dividing by it adds
-/// no rounding and the largest scaled part is in [1, 2). Rows: a value above
-/// a power of two, that power itself, one just below the next power,
+/// The scale is 2^k with 2^k ≤ x < 2^(k+1). Rows: a value above a power
+/// of two, that power itself, one just below the next power,
 /// `MIN_POSITIVE`, a subnormal above a power of two, and the smallest
 /// subnormal.
 #[test]
@@ -78,7 +81,7 @@ fn the_scale_is_the_power_of_two_at_most_the_largest_part() {
         ("3·2⁻¹⁰⁷⁴", 3.0 * smallest, 2.0 * smallest),
         ("2⁻¹⁰⁷⁴", smallest, smallest),
     ];
-    for (scene, x, power) in rows {
-        assert_eq!(power_of_two_at_most(x), power, "{scene}");
+    for (scenario, x, power) in rows {
+        assert_eq!(power_of_two_at_most(x), power, "{scenario}");
     }
 }

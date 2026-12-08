@@ -1,12 +1,11 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The promise of [`singular_values`]: the values of the matrix, each to a
-//! small multiple of ε‖X‖ on the small matrices here, whatever their shape
-//! and however their values are spread; and a NaN value, not a hang, for a
-//! matrix with a NaN. Then the two rules its steps rely on: the phase
-//! factor they turn by is a unit, and so a pair rotation keeps the pair's
-//! norm, even where the numbers are subnormal or near overflow.
+//! The promise of [`singular_values`]: the values of the matrix, on the
+//! small matrices here, and a NaN value for a matrix with a NaN. Then the
+//! two rules its steps rely on: the phase factor they turn by is a unit,
+//! for subnormal and near-overflow numbers too, and a pair rotation keeps
+//! the pair's norm when the pair's overlap is subnormal.
 
 use super::{PairRotation, phase_factor, singular_values};
 use num_complex::Complex64;
@@ -73,10 +72,8 @@ fn product(left: &[Vec<Complex64>], right: &[Vec<Complex64>]) -> Vec<Vec<Complex
         .collect()
 }
 
-/// [`matrix_with_values`], mixed on both sides by one more unitary each,
-/// so that its singular vectors have no structure the triangularization
-/// can align with: the sweeps, not the triangularization, then separate
-/// the close values.
+/// [`matrix_with_values`], mixed on both sides by one more unitary each:
+/// the same singular values, with other singular vectors.
 fn mixed_matrix_with_values(values: &[f64], width: usize) -> Vec<Vec<Complex64>> {
     let matrix = matrix_with_values(values, width);
     product(

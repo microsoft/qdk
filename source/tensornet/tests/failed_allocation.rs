@@ -1,16 +1,23 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! Calls whose allocation fails fail with the error their contract names,
-//! never by aborting: each allocation of the call is denied in turn. A
-//! sample of [`sample_by_conditionals`] fails with [`SampleOutOfMemory`],
-//! and every call of the reference gives its unfailed answer or fails
-//! with [`ReferenceError::OutOfMemory`], each naming the bytes denied; the
-//! calls whose docs name no memory failure make no allocation; and
-//! [`MpsShape::qubit_chain`] fails with [`MpsShapeError::OutOfMemory`].
+//! A call one of whose allocations is denied gives its answer or fails
+//! with its out-of-memory error, rather than abort. Each test denies each
+//! allocation of its calls in turn:
+//!
+//! - [`sample_by_conditionals`], the sampler engines share, fails with
+//!   [`SampleOutOfMemory`], naming the bytes denied. An engine converts
+//!   it into its own error.
+//! - Each call of the reference fails with [`ReferenceError::OutOfMemory`],
+//!   naming the bytes denied; its `sample` gets it by converting the
+//!   sampler's error. Or the call gives its unfailed answer, where a
+//!   denied reservation gives way to a path that allocates nothing (the
+//!   repeated-site check compares pairwise without its set).
+//! - [`MpsShape::qubit_chain`] fails with [`MpsShapeError::OutOfMemory`],
+//!   naming its sites.
 //!
 //! It exists so that the fallible reservations are checked where they
-//! fail: no input makes a small allocation fail.
+//! fail, which a test's input alone does not reach.
 //!
 //! The case that needs it: a caller asking an engine for more shots, or a
 //! larger state, than the allocator can give gets an error it can handle
@@ -23,9 +30,9 @@
 //!
 //! How Rust shapes it:
 //!
-//! - `#[global_allocator]`: Rust offers no other way to make an
-//!   allocation fail, and a binary has one global allocator. So this test
-//!   is a binary of its own; the library keeps the system's allocator.
+//! - `#[global_allocator]`: it sees each allocation the library makes,
+//!   and a binary has one global allocator. So this test is a binary of
+//!   its own; the library keeps the system's allocator.
 //! - A thread-local [`Mode`]: libtest runs the test beside threads that
 //!   allocate too (its output). Only the test's thread counts or denies.
 //! - `try_with`: a thread allocates while its thread-locals are torn
@@ -44,10 +51,8 @@ use tensornet::{MpsEngine, MpsEngineError, MpsShape, MpsShapeError, Pauli, Pauli
 /// Sixteen shots of eight sites, each P(One) ½, from seed 7, fail with
 /// `SampleOutOfMemory` naming the bytes denied, whichever allocation fails.
 ///
-/// Eight sites grow the sampler's prefix tree past its first 4 nodes, so
-/// some denials land after probabilities were asked, on a reservation that
-/// grows the tree. The test assumes only that the same call makes the same
-/// allocations.
+/// Some denials land after probabilities were asked. The test assumes only
+/// that the same call makes the same allocations.
 #[test]
 fn every_failed_allocation_of_a_sample_names_its_bytes() {
     let (sample, allocations) = counting_allocations(fair_sample);
@@ -70,11 +75,11 @@ fn fair_sample() -> Result<Vec<bool>, SampleOutOfMemory> {
     sample_by_conditionals(&[0, 1, 2, 3, 4, 5, 6, 7], 16, 7, |_, _| Ok(0.5))
 }
 
-/// Every call of the reference, whichever of its allocations fails, gives
-/// the unfailed call's answer and state, or fails for memory, a sample's
+/// A reference call, whichever of its allocations is denied, gives the
+/// unfailed call's answer and state, or fails for memory, a sample's
 /// shared sampler included: with [`ReferenceError::OutOfMemory`] naming
-/// the bytes of the allocation denied, which is no refusal. The calls whose
-/// docs name no memory failure make no allocation. The rows are
+/// the bytes of the allocation denied, which is no refusal. The calls
+/// marked `Allocations::Nothing` make no allocation. The rows are
 /// [`reference_calls`].
 #[test]
 fn a_reference_call_allocates_and_fails_for_memory_only_as_its_doc_lists() {
@@ -133,9 +138,12 @@ fn reference_calls() -> Vec<Row> {
     calls
 }
 
-/// Each public call on the cat state, a two-site gate besides a one-site
-/// one. Its arguments are built here, before any allocation is counted,
-/// and moved into its call.
+/// Each public call on the cat state, |0000⟩ + |1111⟩ (see [`cat_state`]),
+/// a two-site gate besides a one-site one. On it, every outcome a call
+/// names (a projection's, a condition's) has probability ½, so no call is
+/// refused, and every cut is entangled, so `shape` sweeps. Its arguments
+/// are built here, before any allocation is counted, and moved into its
+/// call.
 fn calls_on_the_cat_state() -> Vec<Row> {
     let capacity = MpsShape::qubit_chain(4, 2).expect("a chain of 4 qubits");
     let cat = cat_state(&capacity);
@@ -207,7 +215,7 @@ fn calls_on_the_cat_state() -> Vec<Row> {
 /// The calls on |0…0⟩ of 18 sites: a condition and a sample of 17 sites,
 /// more than the repeated-site check compares pairwise, so that it builds
 /// its set. The samples take zero shots (the set alone), two shots, and
-/// site 0 twice (whose refusal the pairwise fallback finds too). Their
+/// site 0 twice. Their
 /// lists of sites are arrays, copied into the call without an allocation.
 fn calls_on_18_sites() -> Vec<Row> {
     let capacity = MpsShape::qubit_chain(18, 1).expect("a chain of 18 qubits");
@@ -245,7 +253,7 @@ fn calls_on_18_sites() -> Vec<Row> {
 }
 
 /// |0000⟩ + |1111⟩, normalized, prepared on `capacity`: every cut has
-/// rank 2, so that `shape` sweeps.
+/// rank 2.
 fn cat_state(capacity: &MpsShape) -> ReferenceState {
     let mut cat = ENGINE.prepare(capacity).expect("4 sites fit");
     ENGINE

@@ -2,14 +2,18 @@
 // Licensed under the MIT License.
 
 //! The argument checks of the [`MpsEngine`](crate::MpsEngine) methods that
-//! can refuse a call, one function per method.
+//! can refuse a call, one function per method: all but `fork`, `shape` and
+//! `retained_weight`, which take no argument to check.
 //!
 //! They exist so that every engine refuses a faulty call with the same
 //! [`Refusal`]: an engine calls the method's check before it changes the
 //! state. They make every refusal but [`Refusal::ZeroProbabilityOutcome`],
-//! which reads the state. Each takes the method's arguments, with the
-//! state's site count in place of the state, and an engine passes its
-//! refusal on with `?`:
+//! which reads the state. Which refusal a call with several faults gets is
+//! unspecified, except where a function states the order it checks in
+//! (`apply`, `sample` and `conditional_probability_of_one`): for a list of
+//! sites, a site out of range first, then one named twice. Each function
+//! takes the method's arguments, with the state's site count in place of
+//! the state, and an engine passes its refusal on with `?`:
 //!
 //! ```
 //! use num_complex::Complex64;
@@ -30,10 +34,12 @@ use num_complex::Complex64;
 // COMPATIBILITY NOTE: this tolerance and rule are those of Q#'s `Apply` in
 // the evaluator's backend, hence a matrix one accepts, the other accepts too.
 /// How far the entries of `M·M† − I` may sum, in magnitude, for `apply` to
-/// take `M` as unitary: loose enough for a gate computed in `f64` (a
-/// rotation by any angle), tight enough to refuse a matrix that is not
-/// unitary.
+/// take `M` as unitary: loose enough for a gate computed in `f64`.
 pub const UNITARITY_TOLERANCE: f64 = 1e-9;
+
+/// The most sites an operator given to `apply` may act on. It refuses a
+/// larger one with [`Refusal::TooManySites`].
+pub(crate) const MAX_GATE_SITES: usize = 2;
 
 /// The refusal of [`MpsEngine::prepare`](crate::MpsEngine::prepare): a
 /// site of `capacity` that is not two-level.
@@ -60,7 +66,9 @@ pub fn prepare(capacity: &MpsShape) -> Result<(), Refusal> {
 /// of `site_count` sites: no site or more than two, a site out of range or
 /// named twice, a matrix whose length is not `4^sites.len()`, or a matrix
 /// not unitary within [`UNITARITY_TOLERANCE`], a NaN or infinite entry
-/// included. It refuses the first fault in that order.
+/// included. It refuses the first fault in that order, so an operator on
+/// more than two sites is refused as such, whatever its sites and its
+/// matrix.
 ///
 /// # Errors
 ///
@@ -71,7 +79,7 @@ pub fn apply(site_count: usize, sites: &[usize], matrix: &[Complex64]) -> Result
     if sites.is_empty() {
         return Err(Refusal::NoSites);
     }
-    if sites.len() > 2 {
+    if sites.len() > MAX_GATE_SITES {
         return Err(Refusal::TooManySites { sites: sites.len() });
     }
     distinct_sites(site_count, sites, |&site| site)?;
@@ -100,7 +108,7 @@ fn unitarity_deviation(matrix: &[Complex64], dim: usize) -> f64 {
             let identity = if i == j { 1.0 } else { 0.0 };
             // `norm_sqr().sqrt()`, not `norm()`: `hypot` avoids an overflow
             // only an entry far from unitary reaches (refused either way, as
-            // infinity or NaN), and costs twice as much.
+            // infinity or NaN), and costs more.
             deviation += (product - identity).norm_sqr().sqrt();
         }
     }

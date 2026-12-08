@@ -16,19 +16,18 @@
 //!
 //! It holds all 2ⁿ amplitudes of a state, for up to
 //! [`ExactReference::MAX_SITES`] sites. Its answers carry rounding error
-//! alone, which grows modestly with the number of sites, on states of
-//! moderate scale (⟨ψ|ψ⟩ near 1). Small probabilities keep that accuracy.
-//! An expectation's error is relative to ⟨ψ|ψ⟩, not to its value, since it
-//! is a signed sum.
+//! alone, which grows with the number of sites, on states of moderate
+//! scale (⟨ψ|ψ⟩ near 1). An expectation is a signed sum, so its error is
+//! not relative to its value.
 //!
-//! Its chain is the exact one: the bond at each cut is the state's
+//! Its chain is the state's own: the bond at each cut is the state's
 //! numerical Schmidt rank there (its singular values above a small absolute
 //! tolerance), or 1 when that rank is 0. The capacity does not bound its
 //! bonds, so [`shape`](MpsEngine::shape) may report a chain larger than
 //! the capacity; the caller checks.
 //!
-//! Its calls report a failed allocation as [`ReferenceError::OutOfMemory`]
-//! rather than abort the process.
+//! A call that cannot get the memory it needs fails with
+//! [`ReferenceError::OutOfMemory`] rather than abort the process.
 //!
 //! Its conventions:
 //!
@@ -55,9 +54,9 @@ use std::sync::OnceLock;
 mod scaled_squared_norm;
 mod singular_values;
 
-/// The dimension of a two-site gate, the largest [`checks::apply`]
-/// accepts.
-const LARGEST_GATE_DIMENSION: usize = 4;
+/// The dimension of the largest gate [`checks::apply`] accepts, one on
+/// [`checks::MAX_GATE_SITES`] sites.
+const LARGEST_GATE_DIMENSION: usize = 1 << checks::MAX_GATE_SITES;
 
 /// The exact reference engine. It holds no state of its own, so one value
 /// serves any number of states.
@@ -112,9 +111,17 @@ impl ReferenceState {
         )
     }
 
+    /// The largest ⟨ψ|ψ⟩, as computed, of a test state of finite amplitudes.
+    /// The reads are written for states of norm about 1, as every state the
+    /// engine builds is; 16·ε allows for the rounding of hand-written
+    /// amplitudes such as 1/√2.
+    #[cfg(test)]
+    const LARGEST_TEST_NORM: f64 = 1.0 + 16.0 * f64::EPSILON;
+
     /// The state with these amplitudes, for tests that need a state the
     /// reference's calls do not build, such as a truncated chain or a broken
-    /// one.
+    /// one. Finite amplitudes must have ⟨ψ|ψ⟩ at most
+    /// [`LARGEST_TEST_NORM`](Self::LARGEST_TEST_NORM).
     #[cfg(test)]
     pub(super) fn from_amplitudes(amplitudes: &[Complex64]) -> Self {
         let sites = amplitudes.len().trailing_zeros() as usize;
@@ -138,7 +145,7 @@ impl ReferenceState {
             .iter()
             .all(|a| a.re.is_finite() && a.im.is_finite());
         assert!(
-            !finite || norm <= 1.0 + 16.0 * f64::EPSILON,
+            !finite || norm <= Self::LARGEST_TEST_NORM,
             "a test state of finite amplitudes has ⟨ψ|ψ⟩ at most about 1, not {norm}"
         );
         state
@@ -168,12 +175,12 @@ impl ReferenceState {
         (&mut self.re, &mut self.im)
     }
 
-    /// The basis states that agree with `want` on the bits of `mask`, in
-    /// increasing order, for the conditional's sums, so that a condition
-    /// visits only the basis states that agree with it. The walk counts
-    /// through the subsets of the bits outside `mask`, each added to
-    /// `want`.
-    fn matching_indices(&self, mask: usize, want: usize) -> impl Iterator<Item = usize> + Clone {
+    /// The basis states that agree with `condition`, in increasing order,
+    /// so that a read under a condition visits only those. The walk counts
+    /// through the subsets of the bits outside the condition's mask, each
+    /// added to its wanted bits.
+    fn matching_indices(&self, condition: Condition) -> impl Iterator<Item = usize> + Clone {
+        let Condition { mask, want } = condition;
         debug_assert_eq!(want & !mask, 0, "`want` has a bit outside `mask`");
         let free = (self.re.len() - 1) & !mask;
         // `(subset − free) & free` counts up in the free bits alone.
@@ -184,18 +191,93 @@ impl ReferenceState {
         .map(move |subset| want | subset)
     }
 
+    /// The amplitudes of the basis states that agree with `condition`, in
+    /// increasing order, for [`ScaledSquaredNorm::new`]'s scaled pass.
+    fn amplitudes_where(&self, condition: Condition) -> impl Iterator<Item = Complex64> + Clone {
+        self.matching_indices(condition).map(|i| self.amplitude(i))
+    }
+
     /// The basis states where the site whose mask is `bit` (1 shifted left
     /// by the site) is One, in increasing order, as runs of their real and
-    /// imaginary parts, for P(One)'s pass over half the state. Each run is
-    /// the upper half of a block of 2·`bit` basis states, so the pass steps
-    /// through memory with no index arithmetic per basis state.
+    /// imaginary parts, for P(One)'s pass over half the state.
+    ///
+    /// Since site k is bit k of a basis state's index, the indices fall
+    /// into blocks of 2·`bit` consecutive basis states: in each block, the
+    /// site is Zero in the lower half and One in the upper half. Each run
+    /// is a block's upper half, so the pass steps through memory with no
+    /// index arithmetic per basis state. For site 1 of three (`bit` = 2):
+    ///
+    /// ```text
+    /// index:  0 1 2 3 | 4 5 6 7    two blocks of 2·bit = 4
+    /// site 1: 0 0 1 1 | 0 0 1 1
+    ///             ^^^       ^^^    the runs
+    /// ```
     fn runs_where_one(&self, bit: usize) -> impl Iterator<Item = (&[f64], &[f64])> {
-        fn upper_halves(parts: &[f64], bit: usize) -> impl Iterator<Item = &[f64]> {
+        fn halves_where_one(parts: &[f64], bit: usize) -> impl Iterator<Item = &[f64]> {
             parts
                 .chunks_exact(2 * bit)
                 .map(move |block| block.split_at(bit).1)
         }
-        upper_halves(&self.re, bit).zip(upper_halves(&self.im, bit))
+        halves_where_one(&self.re, bit).zip(halves_where_one(&self.im, bit))
+    }
+
+    /// The two plain sums of squares whose ratio is P(One of `site` |
+    /// `condition`), in index order: over the basis states that agree with
+    /// `condition`, and over those among them where `site` is One. The
+    /// caller scales each when small, then divides.
+    ///
+    /// Under no condition (an empty `given`, as `probability_of_one`
+    /// passes), the first is the kept ⟨ψ|ψ⟩, and the second takes one pass
+    /// over half the state: the runs where `site` is One. Under a
+    /// condition, one pass over the agreeing basis states takes both.
+    fn sums_of_squares(&self, condition: Condition, site: usize) -> SumsOfSquares {
+        if condition == Condition::NONE {
+            self.sums_without_condition(site)
+        } else {
+            self.sums_under_condition(condition, site)
+        }
+    }
+
+    /// [`sums_of_squares`](Self::sums_of_squares) under no condition: it
+    /// reads half the state, since every basis state agrees and ⟨ψ|ψ⟩ is
+    /// kept.
+    fn sums_without_condition(&self, site: usize) -> SumsOfSquares {
+        let (mut one, mut every_one_is_zero) = (0.0, true);
+        for (re, im) in self.runs_where_one(1 << site) {
+            for (&re, &im) in re.iter().zip(im) {
+                let amplitude = Complex64::new(re, im);
+                one += amplitude.norm_sqr();
+                every_one_is_zero &= amplitude == Complex64::ZERO;
+            }
+        }
+        // ⟨ψ|ψ⟩ adds the same squares, in the same order, as
+        // `sums_under_condition` would, so both paths give the same sums.
+        SumsOfSquares {
+            condition: self.norm(),
+            one,
+            every_one_is_zero,
+        }
+    }
+
+    /// [`sums_of_squares`](Self::sums_of_squares) under a condition: one
+    /// pass over the agreeing basis states takes both sums, since no kept
+    /// sum covers them.
+    fn sums_under_condition(&self, condition: Condition, site: usize) -> SumsOfSquares {
+        let bit = 1 << site;
+        let mut sums = SumsOfSquares {
+            condition: 0.0,
+            one: 0.0,
+            every_one_is_zero: true,
+        };
+        for i in self.matching_indices(condition) {
+            let p = self.probability(i);
+            sums.condition += p;
+            if i & bit != 0 {
+                sums.one += p;
+                sums.every_one_is_zero &= self.amplitude(i) == Complex64::ZERO;
+            }
+        }
+        sums
     }
 
     /// ⟨ψ|P|ψ⟩, real since P is Hermitian, for the Pauli string with X on
@@ -221,8 +303,8 @@ impl ReferenceState {
         }
     }
 
-    /// The bond an exact chain needs at `cut`: the state's numerical
-    /// Schmidt rank there, or 1 when it is 0.
+    /// The bond at `cut`: the state's numerical Schmidt rank there, or 1
+    /// when it is 0.
     fn schmidt_rank(&self, cut: usize) -> Result<usize, ReferenceError> {
         const ZERO: f64 = 1e-10;
         let rank = singular_values(self.cut_vectors(cut)?)?
@@ -273,10 +355,10 @@ pub enum ReferenceError {
         max: usize,
     },
     /// An allocation failed: a failure of the machine, not a refusal, since
-    /// the same call may succeed with more memory free. The engine's calls
-    /// report it rather than abort the process. [`ReferenceState`]'s
-    /// `Clone` does abort, as any `Vec`'s; [`fork`](MpsEngine::fork) is its
-    /// fallible copy.
+    /// the same call may succeed with more memory free. A call that cannot
+    /// get the memory it needs returns it rather than abort the process.
+    /// [`ReferenceState`]'s `Clone` does abort, as any `Vec`'s;
+    /// [`fork`](MpsEngine::fork) is its fallible copy.
     #[error("the memory could not hold a reservation of {bytes} bytes")]
     OutOfMemory {
         /// The size of the reservation that failed; `usize::MAX` when it is
@@ -394,15 +476,16 @@ impl MpsEngine for ExactReference {
     }
 
     /// P(One) of `site` given `given`, with the accuracy the module doc
-    /// states. Unlike the trait's default, it answers a condition whose
-    /// probability rounds to 0.
+    /// states. It answers a condition whose probability rounds to 0 but is
+    /// not zero.
     ///
     /// The current implementation reads the state in place, with no copy.
     /// It sums the squares of the amplitudes that agree with `given`, and of
-    /// those among them where `site` is One, visiting only the basis states
-    /// that agree. It then divides the two sums, each scaled when small
-    /// (`ScaledSquaredNorm`), because a plain sum of squares below
-    /// `MIN_POSITIVE` keeps fewer bits.
+    /// those among them where `site` is One
+    /// ([`sums_of_squares`](ReferenceState::sums_of_squares)). It answers 0
+    /// when every One amplitude is zero; otherwise it divides the two sums,
+    /// each scaled when small (`ScaledSquaredNorm`), because a plain sum of
+    /// squares below [`f64::MIN_POSITIVE`] keeps fewer bits.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -410,56 +493,25 @@ impl MpsEngine for ExactReference {
         given: &[(usize, bool)],
     ) -> Result<f64, ReferenceError> {
         checks::conditional_probability_of_one(state.sites, site, given)?;
-        let (mut mask, mut want) = (0usize, 0usize);
-        for &(at, one) in given {
-            let b = 1 << at;
-            mask |= b;
-            if one {
-                want |= b;
-            }
-        }
-        let bit = 1 << site;
-        let (selected, ones, every_one_is_zero) = if mask == 0 {
-            // The condition's sum is the kept ⟨ψ|ψ⟩, which adds the same
-            // squares in the same order as the path below.
-            let (mut ones, mut every_one_is_zero) = (0.0, true);
-            for (re, im) in state.runs_where_one(bit) {
-                for (&re, &im) in re.iter().zip(im) {
-                    let amplitude = Complex64::new(re, im);
-                    ones += amplitude.norm_sqr();
-                    every_one_is_zero &= amplitude == Complex64::ZERO;
-                }
-            }
-            (state.norm(), ones, every_one_is_zero)
-        } else {
-            let (mut selected, mut ones, mut every_one_is_zero) = (0.0, 0.0, true);
-            for i in state.matching_indices(mask, want) {
-                let p = state.probability(i);
-                selected += p;
-                if i & bit != 0 {
-                    ones += p;
-                    every_one_is_zero &= state.amplitude(i) == Complex64::ZERO;
-                }
-            }
-            (selected, ones, every_one_is_zero)
-        };
-        let amplitude = |i| state.amplitude(i);
-        let selected_amplitudes = state.matching_indices(mask, want).map(amplitude);
-        let selected = ScaledSquaredNorm::new(selected, selected_amplitudes);
-        if !selected.is_positive() || !state.norm().is_finite() {
+        let condition = Condition::new(given);
+        let sums = state.sums_of_squares(condition, site);
+        let condition_weight =
+            ScaledSquaredNorm::new(sums.condition, state.amplitudes_where(condition));
+        if !condition_weight.is_positive() || !state.norm().is_finite() {
             return Err(Refusal::ZeroProbabilityOutcome.into());
         }
         // Answering 0 here avoids `ratio`'s 0 · ∞ under a tiny scale, and a
         // second pass over the One amplitudes, common when sampling.
-        if every_one_is_zero {
+        if sums.every_one_is_zero {
             return Ok(0.0);
         }
-        // `site` is free in the condition or wanted One.
-        let ones_amplitudes = state
-            .matching_indices(mask | bit, want | bit)
-            .map(amplitude);
-        let probability = ScaledSquaredNorm::new(ones, ones_amplitudes).ratio(selected);
-        // A finite ⟨ψ|ψ⟩ bounds `selected` and `ones`, so it is no NaN.
+        // Past the shortcut, `site` is not in the condition or is wanted
+        // One, as `and` requires: wanted Zero, no agreeing basis state has
+        // `site` One, and the shortcut has returned.
+        let one = condition.and(site, true);
+        let one_weight = ScaledSquaredNorm::new(sums.one, state.amplitudes_where(one));
+        let probability = one_weight.ratio(condition_weight);
+        // A finite ⟨ψ|ψ⟩ bounds both sums, so the ratio is finite.
         debug_assert!(
             probability.is_finite(),
             "a finite norm gives a finite answer"
@@ -473,9 +525,10 @@ impl MpsEngine for ExactReference {
     /// The current implementation computes the probability as the kept
     /// amplitudes' squared norm over the whole state's, each scaled when
     /// small, then zeroes the others and divides the kept ones by the root
-    /// of that ratio. It takes the root from the scaled sums, not from the
-    /// probability, because the probability's root keeps fewer bits below
-    /// `MIN_POSITIVE`.
+    /// of the scaled sums' unclamped ratio
+    /// ([`root_of_ratio`](ScaledSquaredNorm::root_of_ratio)), not by the
+    /// root of the clamped probability, which keeps fewer bits below
+    /// [`f64::MIN_POSITIVE`].
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -483,16 +536,13 @@ impl MpsEngine for ExactReference {
         one: bool,
     ) -> Result<f64, ReferenceError> {
         checks::project(state.sites, site)?;
-        let bit = 1 << site;
-        let kept = |i: &usize| (i & bit != 0) == one;
-        let amplitude = |i| state.amplitude(i);
-        let kept_plain: f64 = (0..state.re.len())
-            .filter(kept)
+        let kept = Condition::NONE.and(site, one);
+        let kept_plain: f64 = state
+            .matching_indices(kept)
             .map(|i| state.probability(i))
             .sum();
-        let kept_weight =
-            ScaledSquaredNorm::new(kept_plain, (0..state.re.len()).filter(kept).map(amplitude));
-        let total = ScaledSquaredNorm::new(state.norm(), (0..state.re.len()).map(amplitude));
+        let kept_weight = ScaledSquaredNorm::new(kept_plain, state.amplitudes_where(kept));
+        let total = ScaledSquaredNorm::new(state.norm(), state.amplitudes_where(Condition::NONE));
         let p = kept_weight.ratio(total);
         if p.is_nan() || p <= 0.0 {
             return Err(Refusal::ZeroProbabilityOutcome.into());
@@ -500,7 +550,7 @@ impl MpsEngine for ExactReference {
         let root = kept_weight.root_of_ratio(total);
         let (re, im) = state.amplitudes_mut();
         for (i, (re, im)) in re.iter_mut().zip(im.iter_mut()).enumerate() {
-            if kept(&i) {
+            if kept.holds_for(i) {
                 *re /= root;
                 *im /= root;
             } else {
@@ -570,7 +620,7 @@ impl MpsEngine for ExactReference {
             }))
     }
 
-    /// The exact chain, as the module doc states.
+    /// The state's chain, as the module doc states.
     ///
     /// The current implementation counts each cut's Schmidt rank from the
     /// singular values of the state's matrix at that cut.
@@ -611,6 +661,65 @@ fn reserved<T>(len: usize) -> Result<Vec<T>, ReferenceError> {
             bytes: len.saturating_mul(size_of::<T>()),
         })?;
     Ok(items)
+}
+
+/// A condition on some sites' outcomes, as bits of a basis state's index:
+/// a basis state agrees with it when its bits under `mask` equal `want`.
+/// The conditional probability reads under a condition, and a projection
+/// keeps the basis states that agree with its outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Condition {
+    /// The bits of the conditioned sites.
+    mask: usize,
+    /// The bits, among `mask`'s, of the sites wanted One.
+    want: usize,
+}
+
+impl Condition {
+    /// No condition: every basis state agrees.
+    const NONE: Self = Self { mask: 0, want: 0 };
+
+    /// The condition that each `(site, one)` of `given` sets.
+    fn new(given: &[(usize, bool)]) -> Self {
+        given.iter().fold(Self::NONE, |condition, &(site, one)| {
+            condition.and(site, one)
+        })
+    }
+
+    /// This condition, with `site` also wanted One when `one`, Zero
+    /// otherwise. `site` must not be in the condition yet, or be already
+    /// wanted as `one`, which leaves the condition unchanged: `and` never
+    /// changes a site's wanted outcome.
+    fn and(self, site: usize, one: bool) -> Self {
+        let bit = 1 << site;
+        debug_assert!(
+            self.mask & bit == 0 || (self.want & bit != 0) == one,
+            "`and` would change site {site}'s wanted outcome"
+        );
+        Self {
+            mask: self.mask | bit,
+            want: if one { self.want | bit } else { self.want },
+        }
+    }
+
+    /// Whether basis state `index` agrees with this condition.
+    fn holds_for(self, index: usize) -> bool {
+        index & self.mask == self.want
+    }
+}
+
+/// The two plain sums of squares whose ratio is P(One | a condition), from
+/// [`ReferenceState::sums_of_squares`].
+struct SumsOfSquares {
+    /// Over the basis states that agree with the condition.
+    condition: f64,
+    /// Over those among them where the site is One.
+    one: f64,
+    /// Whether every amplitude in `one`'s sum is zero, for the
+    /// conditional's shortcut to 0. It compares the
+    /// amplitudes, not their squares, because a nonzero amplitude's square
+    /// may round to 0, and P(One) is then small but not zero.
+    every_one_is_zero: bool,
 }
 
 #[cfg(test)]

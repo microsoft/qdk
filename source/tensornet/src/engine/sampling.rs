@@ -1,13 +1,13 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The sampling every engine shares: an engine's
+//! Sampling that engines may share: an engine's
 //! [`sample`](crate::MpsEngine::sample) built from its conditional
 //! probabilities.
 //!
-//! It exists so that an engine writes only its probability call:
+//! It exists so that an engine may write only its probability call:
 //! [`sample_by_conditionals`] draws the values from it, the same way in
-//! every engine. The reference engine samples so.
+//! each engine that uses it. The reference engine samples so.
 //!
 //! The rest of the file: [`SampleOutOfMemory`], the draw's failure. The
 //! uniforms come from [`SplitMix64`], which tests that need random circuits
@@ -38,8 +38,9 @@ pub struct SampleOutOfMemory {
 /// Draws `shots` shots of the values of `sites`, as
 /// [`MpsEngine::sample`](crate::MpsEngine::sample) asks, each value from
 /// P(One) of its site given the shot's earlier values, `(site, value)` in
-/// the order of `sites`. The draw is reproducible from `seed`, and
-/// `values[s * sites.len() + t]` is shot `s`'s value of `sites[t]`.
+/// the order of `sites`. The same `seed` and the same probabilities give
+/// the same values, and a value of probability exactly zero is never
+/// drawn. `values[s * sites.len() + t]` is shot `s`'s value of `sites[t]`.
 ///
 /// The sites are not checked: an engine checks them first
 /// ([`checks::sample`](crate::checks::sample)).
@@ -124,9 +125,9 @@ fn reserve_exact<T>(items: &mut Vec<T>, additional: usize) -> Result<(), SampleO
 ///
 /// ```text
 ///            (empty)            P(One) of the first site
-///           Zero/  \One
-///        (0)        (1)         P(One) of the second, given the first
-///     Zero/ \One      \One
+///         Zero/  \One
+///         (0)      (1)          P(One) of the second, given the first
+///     Zero/ \One     \One
 ///   (0,0)  (0,1)     (1,1)      added when a shot first drew them
 /// ```
 #[derive(Default)]
@@ -172,7 +173,7 @@ impl PrefixTree {
         self.add(position, room, ask)
     }
 
-    /// Room for one more node, or the bytes the tree failed to grow by.
+    /// Room for one more node, or the bytes of the room the tree asked for.
     ///
     /// The current implementation grows a full tree's room by its length,
     /// at least 4 slots, as a `Vec` doubles, so that adding a node costs
