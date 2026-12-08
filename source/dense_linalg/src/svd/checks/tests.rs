@@ -276,6 +276,40 @@ fn fails_when_the_svd_reports_a_failure() {
     assert_eq!(error, SvdError::DidNotConverge { rows: 5, cols: 3 });
 }
 
+/// The zero matrix, whose bound is 0, is given back only by a product
+/// that is exactly zero, as LAPACK's SVD tests (`zbdt01`) require. A
+/// singular value of 2⁻⁵³⁸ or 2⁻¹⁰⁷⁴, the smallest subnormal, gives a
+/// nonzero product whose squares underflow to 0: the SVD fails rather
+/// than take it. The value 0 is taken.
+#[test]
+fn takes_only_an_exactly_zero_product_for_the_zero_matrix() {
+    let zero = Matrix::new(3, 3, vec![Complex64::new(0.0, 0.0); 9]);
+    let unit = |n: usize| {
+        let mut elements = vec![Complex64::new(0.0, 0.0); n];
+        elements[0] = Complex64::new(1.0, 0.0);
+        elements
+    };
+    let answer = |value: f64| {
+        Some(Svd {
+            u: Matrix::new(3, 1, unit(3)),
+            singular_values: vec![value],
+            v_adjoint: Matrix::new(1, 3, unit(3)),
+        })
+    };
+    let taken = checked::<DefaultKernels>(zero.view(), answer(0.0)).expect("0, taken");
+    assert_eq!(taken.singular_values, [0.0]);
+    let smallest_subnormal = f64::from_bits(1);
+    for value in [2_f64.powi(-538), smallest_subnormal] {
+        let error = checked::<DefaultKernels>(zero.view(), answer(value))
+            .expect_err(&format!("{value:e}: refused"));
+        assert_eq!(
+            error,
+            SvdError::FailedChecks { rows: 3, cols: 3 },
+            "{value:e}"
+        );
+    }
+}
+
 /// A largest singular value stored as `f64::MAX`, as the SVD's rounding
 /// may store a value at the top of the `f64` range, is taken when the
 /// factors give back the matrix; stored as infinity, it is refused. Two
