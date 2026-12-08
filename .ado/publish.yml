@@ -49,7 +49,7 @@ parameters:
   - name: qdkBuildTag
     displayName: Tag for the qdk-build container image
     type: string
-    default: "latest"
+    default: "200981"
   - name: matrix
     type: object
     default:
@@ -100,6 +100,8 @@ parameters:
 extends:
   template: v1/1ES.Official.PipelineTemplate.yml@1ESPipelineTemplates
   parameters:
+    settings:
+      networkIsolationPolicy: DefaultDeny
     sdl:
       sourceAnalysisPool:
         name: "Azure-Pipelines-DevTools-EO"
@@ -150,9 +152,11 @@ extends:
 
               - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
+              - template: /.ado/templates/install-wasm-tools.yml@self
+
               - script: |
-                  python ./prereqs.py --install && python ./version.py
-                displayName: Install Prereqs and set version
+                  python ./prereqs.py && python ./version.py
+                displayName: Check prereqs and set version
 
               # build steps
 
@@ -205,9 +209,11 @@ extends:
 
               - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
+              - template: /.ado/templates/install-wasm-tools.yml@self
+
               - script: |
-                  python ./prereqs.py --install && python ./version.py
-                displayName: Install Prereqs and set version
+                  python ./prereqs.py && python ./version.py
+                displayName: Check prereqs and set version
 
               # Below VS Code extension build only needs to run on one platform (Linux x86_64 for now)
               - script: |
