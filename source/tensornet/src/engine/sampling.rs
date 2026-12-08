@@ -18,22 +18,23 @@
 mod splitmix64;
 
 pub use splitmix64::SplitMix64;
-use std::collections::TryReserveError;
 use std::num::NonZeroUsize;
 
-/// A sample that does not fit in memory: `shots × sites` overflows a
-/// `usize`, or an allocation fails, of the values or of what the draw
-/// keeps to make them (a shot's earlier values, P(One) of each distinct
-/// prefix of values, at most one per value). It is a failure, not a
-/// refusal, since the arguments break no rule. An engine's error converts
-/// it into its own (`From`).
+/// A sample that does not fit in memory: a reservation of the draw failed,
+/// of the values or of what the draw keeps to make them (a shot's earlier
+/// values, P(One) of each distinct prefix of values). It is a failure, not
+/// a refusal, since the arguments break no rule. Each engine converts it
+/// into its own out-of-memory error (`From`).
+///
+/// It names only the bytes: the caller knows the shots and sites of its
+/// own call, and the error adds what the caller cannot know.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{shots} shots of {sites} sites are more values than memory holds")]
+#[error("the memory could not hold a sample's reservation of {bytes} bytes")]
 pub struct SampleOutOfMemory {
-    /// The shots asked for.
-    pub shots: usize,
-    /// How many sites each shot draws.
-    pub sites: usize,
+    /// The size of the reservation that failed, its item count times its
+    /// item's size; `usize::MAX` when it is more than a `usize` can count,
+    /// as when `shots × sites` overflows.
+    pub bytes: usize,
 }
 
 /// Draws `shots` shots of the values of `sites`, as
@@ -85,29 +86,24 @@ pub fn sample_by_conditionals<E: From<SampleOutOfMemory>>(
     seed: u64,
     mut conditional_probability_of_one: impl FnMut(usize, &[(usize, bool)]) -> Result<f64, E>,
 ) -> Result<Vec<bool>, E> {
-    let out_of_memory = SampleOutOfMemory {
-        shots,
-        sites: sites.len(),
-    };
-    let count = shots.checked_mul(sites.len()).ok_or(out_of_memory)?;
+    let count = shots
+        .checked_mul(sites.len())
+        .ok_or(SampleOutOfMemory { bytes: usize::MAX })?;
     if count == 0 {
         return Ok(Vec::new());
     }
     let mut values = Vec::new();
-    values.try_reserve_exact(count).map_err(|_| out_of_memory)?;
+    reserve_exact(&mut values, count)?;
     let mut given = Vec::new();
-    given
-        .try_reserve_exact(sites.len())
-        .map_err(|_| out_of_memory)?;
+    reserve_exact(&mut given, sites.len())?;
     let mut uniforms = SplitMix64::new(seed);
     let mut prefixes = PrefixTree::default();
     for _ in 0..shots {
         given.clear();
         let mut position = Position::Start;
         for &site in sites {
-            let (node, p1) = prefixes.p1_at(position, out_of_memory, || {
-                conditional_probability_of_one(site, &given)
-            })?;
+            let (node, p1) =
+                prefixes.p1_at(position, || conditional_probability_of_one(site, &given))?;
             let one = uniforms.next_uniform() < p1;
             values.push(one);
             given.push((site, one));
@@ -115,6 +111,20 @@ pub fn sample_by_conditionals<E: From<SampleOutOfMemory>>(
         }
     }
     Ok(values)
+}
+
+/// Reserves room for exactly `additional` more items in `items`, or fails
+/// naming the bytes the allocator was asked for: room for `items.len()`
+/// and `additional` more.
+fn reserve_exact<T>(items: &mut Vec<T>, additional: usize) -> Result<(), SampleOutOfMemory> {
+    items
+        .try_reserve_exact(additional)
+        .map_err(|_| SampleOutOfMemory {
+            bytes: items
+                .len()
+                .saturating_add(additional)
+                .saturating_mul(size_of::<T>()),
+        })
 }
 
 /// P(One) of the next value given each distinct prefix of values that a
@@ -147,11 +157,11 @@ enum Position {
 impl PrefixTree {
     /// The node of the prefix at `position`, and P(One) of the next value
     /// given it: kept, or asked of `ask` the first time a shot reaches it.
-    /// Fails with `out_of_memory` when the tree cannot grow to keep it.
+    /// Fails with [`SampleOutOfMemory`] when the tree cannot grow to keep
+    /// it.
     fn p1_at<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,
-        out_of_memory: SampleOutOfMemory,
         ask: impl FnOnce() -> Result<f64, E>,
     ) -> Result<(usize, f64), E> {
         let known = match position {
@@ -163,23 +173,34 @@ impl PrefixTree {
         if let Some(node) = known {
             return Ok((node, self.nodes[node].p1));
         }
-        let room = self.nodes.try_reserve(1);
-        self.add(position, room, out_of_memory, ask)
+        let room = self.reserve_node();
+        self.add(position, room, ask)
+    }
+
+    /// Room for one more node. A full tree doubles its room (to 4 nodes at
+    /// first), as a `Vec` grows, so that adding a node costs amortized
+    /// constant time; the reservation is explicit so that its failure names
+    /// the bytes asked for.
+    fn reserve_node(&mut self) -> Result<(), SampleOutOfMemory> {
+        if self.nodes.len() < self.nodes.capacity() {
+            return Ok(());
+        }
+        let additional = self.nodes.len().max(4);
+        reserve_exact(&mut self.nodes, additional)
     }
 
     /// Adds the node of the prefix at `position`, with P(One) asked of
     /// `ask`, and returns its index and P(One). `room`, the outcome of
     /// reserving the node's slot, is an argument so that a test can fail
-    /// it. When it failed, fails with `out_of_memory` before `ask` is
-    /// called, and leaves the tree as it was.
+    /// it. When it failed, returns its error before `ask` is called, and
+    /// leaves the tree as it was.
     fn add<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,
-        room: Result<(), TryReserveError>,
-        out_of_memory: SampleOutOfMemory,
+        room: Result<(), SampleOutOfMemory>,
         ask: impl FnOnce() -> Result<f64, E>,
     ) -> Result<(usize, f64), E> {
-        room.map_err(|_| out_of_memory)?;
+        room?;
         let p1 = ask()?;
         self.nodes.push(PrefixNode {
             p1,

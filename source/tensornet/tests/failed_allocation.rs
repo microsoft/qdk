@@ -3,11 +3,10 @@
 
 //! Calls whose allocation fails fail with the error their contract names,
 //! never by aborting: each allocation of the call is denied in turn. A
-//! sample of [`sample_by_conditionals`] fails with [`SampleOutOfMemory`];
-//! every call of the reference gives its unfailed answer or fails for
-//! memory ([`ReferenceError::OutOfMemory`], or `SampleOutOfMemory` for a
-//! sample whose shared sampler's allocation failed), and the calls whose
-//! docs name no memory failure make no allocation; and
+//! sample of [`sample_by_conditionals`] fails with [`SampleOutOfMemory`],
+//! and every call of the reference gives its unfailed answer or fails
+//! with [`ReferenceError::OutOfMemory`], each naming the bytes denied; the
+//! calls whose docs name no memory failure make no allocation; and
 //! [`MpsShape::qubit_chain`] fails with [`MpsShapeError::OutOfMemory`].
 //!
 //! It exists so that the fallible reservations are checked where they
@@ -45,28 +44,24 @@ use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
 use tensornet::{MpsEngine, MpsEngineError, MpsShape, MpsShapeError, Pauli, PauliSum, PauliTerm};
 
 /// Sixteen shots of eight sites, each P(One) ½, from seed 7, fail with
-/// `SampleOutOfMemory { shots: 16, sites: 8 }` whichever allocation fails.
+/// `SampleOutOfMemory` naming the bytes denied, whichever allocation fails.
 ///
-/// Eight sites grow the sampler's prefix tree past the 4 nodes a vector
-/// first reserves, so some denials land after probabilities were asked.
-/// The test assumes only that the same call makes the same allocations.
+/// Eight sites grow the sampler's prefix tree past its first 4 nodes, so
+/// some denials land after probabilities were asked, on a reservation that
+/// grows the tree. The test assumes only that the same call makes the same
+/// allocations.
 #[test]
-fn every_failed_allocation_of_a_sample_is_a_sample_out_of_memory() {
+fn every_failed_allocation_of_a_sample_names_its_bytes() {
     let (sample, allocations) = counting_allocations(fair_sample);
     sample.expect("the unfailed sample fits in memory");
     assert!(allocations > 0, "the unfailed sample allocates");
     for denied in 0..allocations {
         let (sample, denied_bytes) = denying_allocation(denied, fair_sample);
-        assert!(
-            denied_bytes.is_some(),
-            "allocation {denied} of {allocations} is made"
-        );
+        let bytes =
+            denied_bytes.unwrap_or_else(|| panic!("allocation {denied} of {allocations} is made"));
         assert_eq!(
             sample,
-            Err(SampleOutOfMemory {
-                shots: 16,
-                sites: 8
-            }),
+            Err(SampleOutOfMemory { bytes }),
             "allocation {denied} of {allocations} denied"
         );
     }
@@ -78,12 +73,11 @@ fn fair_sample() -> Result<Vec<bool>, SampleOutOfMemory> {
 }
 
 /// Every call of the reference, whichever of its allocations fails, gives
-/// the unfailed call's answer and state, or fails for memory: with
-/// [`ReferenceError::OutOfMemory`] naming the bytes of the allocation
-/// denied, or, for a sample whose shared sampler's allocation failed, with
-/// [`ReferenceError::SampleOutOfMemory`]. Either failure is no refusal, and
-/// no other call fails with `SampleOutOfMemory`. The calls whose docs name
-/// no memory failure make no allocation. The rows are [`reference_calls`].
+/// the unfailed call's answer and state, or fails for memory, a sample's
+/// shared sampler included: with [`ReferenceError::OutOfMemory`] naming
+/// the bytes of the allocation denied, which is no refusal. The calls whose
+/// docs name no memory failure make no allocation. The rows are
+/// [`reference_calls`].
 #[test]
 fn a_reference_call_allocates_and_fails_for_memory_only_as_its_doc_lists() {
     for (call, input, allocates, run) in reference_calls() {
@@ -102,11 +96,6 @@ fn a_reference_call_allocates_and_fails_for_memory_only_as_its_doc_lists() {
             match answer {
                 Err(error @ ReferenceError::OutOfMemory { bytes: named }) => {
                     assert_eq!(named, bytes, "{context}: the bytes named");
-                    assert_eq!(error.refusal(), None, "{context}: {error}");
-                }
-                Err(error @ ReferenceError::SampleOutOfMemory(_))
-                    if allocates == Allocations::Samples =>
-                {
                     assert_eq!(error.refusal(), None, "{context}: {error}");
                 }
                 answer => assert!((answer, state) == unfailed, "{context}"),
@@ -241,17 +230,17 @@ fn calls_on_18_sites() -> Vec<Row> {
         ),
         row(
             "sample, 17 sites, zero shots",
-            Allocations::Samples,
+            Allocations::Reserves,
             Box::new(move |state| ENGINE.sample(state, &distinct, 0, 7).map(Answer::Values)),
         ),
         row(
             "sample, 17 sites, two shots",
-            Allocations::Samples,
+            Allocations::Reserves,
             Box::new(move |state| ENGINE.sample(state, &distinct, 2, 7).map(Answer::Values)),
         ),
         row(
             "sample, site 0 twice",
-            Allocations::Samples,
+            Allocations::Reserves,
             Box::new(move |state| ENGINE.sample(state, &repeated, 2, 7).map(Answer::Values)),
         ),
     ]
@@ -301,9 +290,6 @@ enum Allocations {
     /// Reservations whose failure fails the call with `OutOfMemory`, or
     /// that give way to a path that allocates nothing.
     Reserves,
-    /// As `Reserves`, and the shared sampler's, whose failure fails the
-    /// call with `SampleOutOfMemory`.
-    Samples,
 }
 
 /// A call of the reference on its own copy of a state, its answer

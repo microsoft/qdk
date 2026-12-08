@@ -152,26 +152,27 @@ fn no_values_ask_nothing() {
 }
 
 /// More values than can be held fail with `SampleOutOfMemory`, not a panic,
-/// before any probability is asked: `2^(bits − 1)` shots of two sites, a
+/// before any probability is asked, naming the bytes of the values' room
+/// in its field and its message: `2^(bits − 1)` shots of two sites, a
 /// count that wraps to zero and would otherwise give no values and no
-/// error; and of one site, a count a `usize` holds but no allocation does
-/// (more bytes than an `isize`).
+/// error, name `usize::MAX`, more than a `usize` can count; of one site, a
+/// count a `usize` holds but no allocation does (more bytes than an
+/// `isize`), name that count, one byte per value.
 #[test]
 fn values_that_cannot_be_held_fail_before_any_probability_is_asked() {
     let shots = usize::MAX / 2 + 1;
-    for sites in [&[0, 1][..], &[4]] {
+    for (sites, bytes) in [(&[0, 1][..], usize::MAX), (&[4], shots)] {
         let result = sample_by_conditionals(sites, shots, 1, |_, _| {
             panic!("no probability is asked of a sample that cannot be held")
         });
+        let error = SampleOutOfMemory { bytes };
         assert_eq!(
             result,
-            Err::<Vec<bool>, _>(Error::OutOfMemory(SampleOutOfMemory {
-                shots,
-                sites: sites.len()
-            })),
+            Err::<Vec<bool>, _>(Error::OutOfMemory(error)),
             "{} sites",
             sites.len()
         );
+        assert!(error.to_string().contains(&bytes.to_string()), "{error}");
     }
 }
 
@@ -199,27 +200,21 @@ fn an_error_of_the_probability_call_stops_the_draw() {
 /// probability anew and reads that answer.
 #[test]
 fn a_prefix_without_room_is_not_asked_nor_kept() {
-    let out_of_memory = SampleOutOfMemory { shots: 2, sites: 2 };
+    let out_of_memory = SampleOutOfMemory { bytes: 96 };
     let mut tree = PrefixTree::default();
     let (start, _) = tree
-        .p1_at(Position::Start, out_of_memory, || Ok::<_, Error>(0.5))
+        .p1_at(Position::Start, || Ok::<_, Error>(0.5))
         .expect("the empty prefix's node fits");
     let after_one = Position::After {
         node: start,
         one: true,
     };
-    let no_room = Vec::<u8>::new()
-        .try_reserve(usize::MAX)
-        .expect_err("no allocation holds usize::MAX bytes");
-    let refused = tree.add(
-        after_one,
-        Err(no_room),
-        out_of_memory,
-        || -> Result<f64, Error> { panic!("the probability of a prefix without room was asked") },
-    );
+    let refused = tree.add(after_one, Err(out_of_memory), || -> Result<f64, Error> {
+        panic!("the probability of a prefix without room was asked")
+    });
     assert_eq!(refused, Err(Error::OutOfMemory(out_of_memory)));
     let (_, p1) = tree
-        .p1_at(after_one, out_of_memory, || Ok::<_, Error>(0.75))
+        .p1_at(after_one, || Ok::<_, Error>(0.75))
         .expect("the prefix's node fits now");
     assert!(
         p1.total_cmp(&0.75).is_eq(),

@@ -331,24 +331,23 @@ pub enum ReferenceError {
     /// fallible copy.
     #[error("the memory could not hold a reservation of {bytes} bytes")]
     OutOfMemory {
-        /// The size of the reservation that failed.
+        /// The size of the reservation that failed; `usize::MAX` when it is
+        /// more than a `usize` can count.
         bytes: usize,
     },
-    /// A sample that does not fit in memory: the shared sampler's
-    /// out-of-memory failure, [`SampleOutOfMemory`], which names the shots
-    /// and sites since `shots × sites` may overflow before any byte count
-    /// exists.
-    #[error(transparent)]
-    SampleOutOfMemory(#[from] SampleOutOfMemory),
+}
+
+impl From<SampleOutOfMemory> for ReferenceError {
+    fn from(SampleOutOfMemory { bytes }: SampleOutOfMemory) -> Self {
+        Self::OutOfMemory { bytes }
+    }
 }
 
 impl MpsEngineError for ReferenceError {
     fn refusal(&self) -> Option<&Refusal> {
         match self {
             Self::Refused(refusal) => Some(refusal),
-            Self::ChainTooLong { .. } | Self::OutOfMemory { .. } | Self::SampleOutOfMemory(_) => {
-                None
-            }
+            Self::ChainTooLong { .. } | Self::OutOfMemory { .. } => None,
         }
     }
 }
@@ -597,7 +596,7 @@ impl MpsEngine for ExactReference {
 
     /// Draws by [`sampling::sample_by_conditionals`] from this engine's
     /// conditional probabilities; fails with
-    /// [`ReferenceError::SampleOutOfMemory`] when the sample does not fit in
+    /// [`ReferenceError::OutOfMemory`] when the sample does not fit in
     /// memory. It passes on the conditionals' refusals, of a state whose
     /// amplitudes are all zero or whose ⟨ψ|ψ⟩ is NaN or infinite. On a
     /// state whose ⟨ψ|ψ⟩ is finite and whose amplitudes are not all zero it

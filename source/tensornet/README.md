@@ -52,8 +52,9 @@ Today the crate holds:
   - [`sampling`](src/engine/sampling.rs) is what every engine's `sample`
     shares. `sample_by_conditionals` draws the values from the engine's
     conditional probabilities, so an engine that draws them itself writes
-    only its probability call. `SampleOutOfMemory` is its failure when the
-    sample does not fit in memory;
+    only its probability call. `SampleOutOfMemory`, naming the bytes asked
+    for, is its failure when the sample does not fit in memory, and each
+    engine converts it into its own out-of-memory error;
   - [`ExactReference`](src/engine/reference.rs) is the exact engine: a dense
     state vector of at most `ExactReference::MAX_SITES` sites that never
     truncates, so its answers differ from the exact ones only by rounding,
