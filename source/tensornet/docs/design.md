@@ -167,10 +167,13 @@ its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
 show the drift the unitarity tolerance allows as P(One) $> 1$), and how it
 keeps the precision of small probabilities: a sum of squared amplitudes
 near or below the smallest normal `f64` is taken again over the amplitudes
-divided by their largest part, as LAPACK's DLASSQ did before 3.10
-(`src/engine/reference/scaled_squared_norm.rs`), so a projection on an
-outcome of any probability that does not round to 0 keeps the norm, and,
-on a state of finite norm, a conditional probability holds to rounding
+divided by the power of two at most their largest part, as
+Reference-LAPACK 3.10's DNRM2 and DLASSQ scale
+(`src/engine/reference/scaled_squared_norm.rs`). Dividing by a power of two
+is exact, so the sum rounds as it would on the state times a power of two
+that needs no scale. So a projection on an outcome of any probability that
+does not round to 0 keeps the norm up to rounding, and, on a state of
+finite norm, a conditional probability holds to rounding
 given a condition of any probability above zero. Its expectation adds its
 large terms apart, scaled by a power of two, as Blue's algorithm does
 (`src/engine/reference/overflow_safe_sum.rs`): large coefficients that

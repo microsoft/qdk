@@ -23,19 +23,31 @@
 //!   is the ratio of two such squared norms, each in its own scale, which
 //!   must keep their precision for the ratio to keep its own.
 //!
-//! The method is the classic scaled sum of squares, as LAPACK's DLASSQ
-//! computed it before Reference-LAPACK 3.10 (whose DLASSQ uses Blue's
-//! accumulators instead, as the expectation's sum does): the amplitudes
-//! are divided by the largest of their real and imaginary parts before
-//! they are squared, so each square lies in [0, 1] and keeps its
-//! precision, and the squared norm is that sum times the scale squared, a
-//! product never formed. Here it takes two passes, one for the scale and
-//! one for the sum. It runs only when the plain sum is below [`SMALL`],
-//! where the plain sum may have lost precision: a read of an outcome of
-//! larger probability costs a comparison more than the plain sum.
+//! The method is safe scaling by a power of two, as Reference-LAPACK
+//! 3.10's DNRM2 and DLASSQ scale (E. Anderson, "Algorithm 978: Safe
+//! Scaling in the Level 1 BLAS", ACM TOMS 43(3), 2017; there with Blue's
+//! accumulators, as the expectation's sum does). The amplitudes are
+//! divided by 2^k, the power of two at most their largest real or
+//! imaginary part, before they are squared, so each square lies in
+//! [0, 8) and keeps its precision, and the squared norm is that sum times
+//! 2^(2k), a product never formed. Dividing by a power of two is exact, so
+//! wherever the plain square is normal the scaled one is that square
+//! times 2^(−2k), exactly: the scaled sum is the plain sum times an exact
+//! factor, but for the squares the plain sum rounds below
+//! [`f64::MIN_POSITIVE`]. So a scaled sum and a plain one round alike, and
+//! the ratio of the two is the ratio of their plain sums on the state
+//! times a power of two that needs no scale. Dividing by the largest part
+//! itself, as DLASSQ did before 3.10, rounds each scaled square apart from
+//! its plain square: a ratio of a scaled sum over a plain one then carried
+//! their independent rounding, 65 535 units in the last place over 2¹⁸ − 1
+//! amplitudes. Here it takes two passes, one for the scale and one for the
+//! sum. It runs only when the plain sum is below [`SMALL`], where the
+//! plain sum may have lost precision: a read of an outcome of larger
+//! probability costs a comparison more than the plain sum.
 //!
-//! Beside it: [`SMALL`], that threshold, with its derivation; and
-//! [`sum_of_scaled_squares`], the constructor's scaled sum.
+//! Beside it: [`SMALL`], that threshold, with its derivation;
+//! [`sum_of_scaled_squares`], the constructor's scaled sum; and
+//! [`power_of_two_at_most`], its scale.
 
 use super::ExactReference;
 use num_complex::Complex64;
@@ -44,14 +56,15 @@ use num_complex::Complex64;
 ///
 /// While the plain sum of their squares is at least [`SMALL`] (or NaN, or
 /// infinite), it is that sum, with no scale. Otherwise it is the sum of the
-/// squares of the amplitudes divided by `scale`, the largest of their real
-/// and imaginary parts.
+/// squares of the amplitudes divided by `scale`, the power of two at most
+/// the largest of their real and imaginary parts.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ScaledSquaredNorm {
     /// The sum of the squares of the amplitudes, each divided by `scale`.
     scaled: f64,
-    /// The largest real or imaginary part of the amplitudes, or `None`
-    /// when the plain sum is kept (also for amplitudes that are all 0).
+    /// 2^k, where 2^k ≤ the largest real or imaginary part of the
+    /// amplitudes < 2^(k+1), or `None` when the plain sum is kept (also for
+    /// amplitudes that are all 0).
     scale: Option<f64>,
 }
 
@@ -83,9 +96,10 @@ impl ScaledSquaredNorm {
                 scale: None,
             };
         }
+        let scale = power_of_two_at_most(largest);
         Self {
-            scaled: sum_of_scaled_squares(amplitudes, largest),
-            scale: Some(largest),
+            scaled: sum_of_scaled_squares(amplitudes, scale),
+            scale: Some(scale),
         }
     }
 
@@ -104,10 +118,14 @@ impl ScaledSquaredNorm {
     /// (0 · ∞): a projection refuses it as it refuses 0, and a conditional
     /// answers 0 without asking.
     ///
-    /// A ratio above 1 is rounding, and is answered 1. It happens when
-    /// `self` is scaled and `whole`, just above [`SMALL`], is not: `self`
-    /// keeps the precision that `whole`'s plain sum lost, so the ratio may
-    /// exceed 1 by a few units in the last place.
+    /// A ratio above 1 is rounding, and is answered 1. With power-of-two
+    /// scales, a part's sum and its whole's round alike but for the squares
+    /// that a plain sum rounds below [`f64::MIN_POSITIVE`], each by at most
+    /// 2⁻¹⁰⁷⁴; over the 2^[`MAX_SITES`](ExactReference::MAX_SITES)
+    /// amplitudes of the largest state that is at most 2⁻¹⁰⁵⁴, one rounding
+    /// of a whole that is plain only from [`SMALL`], 2⁻¹⁰⁰¹, up. So a part
+    /// scaled over a whole that is not may exceed 1 by about a unit in the
+    /// last place.
     pub(super) fn ratio(self, whole: Self) -> f64 {
         let scales = self.scale.unwrap_or(1.0) / whole.scale.unwrap_or(1.0);
         let ratio = self.scaled / whole.scaled * scales * scales;
@@ -118,11 +136,13 @@ impl ScaledSquaredNorm {
     /// The root of [`ratio`](Self::ratio)`(whole)`, by which the
     /// amplitudes of `self` are divided so that they alone then hold
     /// `whole`'s squared norm. It is formed from the scaled sums and the
-    /// ratio of the scales, never from `ratio`'s answer, which may have
-    /// lost its precision below [`f64::MIN_POSITIVE`]. When the ratio of
-    /// the scaled sums is itself below `MIN_POSITIVE` (a whole far above
-    /// 1), it is the ratio of their roots instead. Otherwise, without
-    /// scales, it is the root of the plain ratio, bit for bit.
+    /// ratio of the scales, a power of two and so exact, never from
+    /// `ratio`'s answer, which may have lost its precision below
+    /// [`f64::MIN_POSITIVE`]. When the ratio of the scaled sums is itself
+    /// below `MIN_POSITIVE` (a whole far above 1), it is the ratio of their
+    /// roots instead. Otherwise it is the root of the plain sums' ratio, bit
+    /// for bit, as on the state times a power of two that needs no scale:
+    /// the root of a power of two's square is exact.
     pub(super) fn root_of_ratio(self, whole: Self) -> f64 {
         let scales = self.scale.unwrap_or(1.0) / whole.scale.unwrap_or(1.0);
         let sums = self.scaled / whole.scaled;
@@ -135,7 +155,32 @@ impl ScaledSquaredNorm {
     }
 }
 
-/// Σ |a / scale|² over `amplitudes`.
+/// Σ |a / scale|² over `amplitudes`, in their order. `scale` is a power of
+/// two no larger than any part, so each division is exact.
 fn sum_of_scaled_squares(amplitudes: impl Iterator<Item = Complex64>, scale: f64) -> f64 {
     amplitudes.map(|a| (a / scale).norm_sqr()).sum()
 }
+
+/// 2^k with 2^k ≤ `x` < 2^(k+1), for a positive finite `x`: `x` with the
+/// bits of its significand cleared. A subnormal `x` has no exponent of its
+/// own, so it is first multiplied by [`TO_NORMAL`], exactly, and the power
+/// found then divided by it, exactly, since every power of two from 2⁻¹⁰⁷⁴
+/// up is an `f64`.
+fn power_of_two_at_most(x: f64) -> f64 {
+    if x >= f64::MIN_POSITIVE {
+        f64::from_bits(x.to_bits() & EXPONENT_BITS)
+    } else {
+        f64::from_bits((x * TO_NORMAL).to_bits() & EXPONENT_BITS) / TO_NORMAL
+    }
+}
+
+/// The bits of an `f64`'s biased exponent; its sign bit is clear.
+const EXPONENT_BITS: u64 = 0x7ff0_0000_0000_0000;
+
+/// 2⁵², which takes the smallest subnormal, 2⁻¹⁰⁷⁴, to the smallest normal
+/// `f64`, [`f64::MIN_POSITIVE`], and so every subnormal into the normal
+/// range.
+const TO_NORMAL: f64 = 4_503_599_627_370_496.0;
+
+#[cfg(test)]
+mod tests;

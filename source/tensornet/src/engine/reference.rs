@@ -44,12 +44,14 @@
 //!   state whose ⟨ψ|ψ⟩ is finite, for conditions of any probability above
 //!   zero, below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) too, where
 //!   squared amplitudes lose precision: when a sum of squares is near or
-//!   below it, it divides the amplitudes by their largest part before
-//!   squaring them (`scaled_squared_norm.rs`).
-//!   So a projection keeps ⟨ψ|ψ⟩, and the kept amplitudes their relative
-//!   weights. A probability it returns has the absolute accuracy of an
-//!   `f64`: below `MIN_POSITIVE` it keeps fewer bits, and a projection
-//!   whose probability rounds to 0 is refused, as zero.
+//!   below it, it divides the amplitudes by the power of two at most their
+//!   largest part before squaring them (`scaled_squared_norm.rs`), which
+//!   rounds the sum as on the state times a power of two that needs no
+//!   scale. So a projection keeps ⟨ψ|ψ⟩ up to the rounding of its sums, and
+//!   the kept amplitudes their relative weights. A probability it returns
+//!   has the absolute accuracy of an `f64`: below `MIN_POSITIVE` it keeps
+//!   fewer bits, and a projection whose probability rounds to 0 is refused,
+//!   as zero.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -507,11 +509,14 @@ impl MpsEngine for ExactReference {
     }
 
     /// Computes `p` as the kept amplitudes' weight over the whole state's,
-    /// so it keeps ⟨ψ|ψ⟩ whatever that is. Both weights are scaled when
-    /// small, so it keeps it however small `p` is; a `p` that rounds to 0
-    /// is refused as zero. The `p` it returns is at most 1: where rounding
-    /// puts the ratio above 1, it is 1, while the amplitudes are divided by
-    /// the root of the ratio before that clamp, which keeps ⟨ψ|ψ⟩.
+    /// and divides the kept amplitudes by its root, so ⟨ψ|ψ⟩ is kept,
+    /// whatever it is, up to the rounding of the two weights. Both are
+    /// scaled by powers of two when small, which rounds them as on the
+    /// state times a power of two that needs no scale, so this holds
+    /// however small `p` is; a `p` that rounds to 0 is refused as zero. The
+    /// `p` it returns is at most 1: where rounding puts the ratio above 1,
+    /// it is 1, while the amplitudes are divided by the root of the ratio
+    /// before that clamp.
     fn project(
         &self,
         state: &mut ReferenceState,

@@ -1062,40 +1062,132 @@ fn amplitudes_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
     ReferenceState::from_amplitudes(&amplitudes)
 }
 
-/// A probability the reference returns is at most 1. Rounding may put the
-/// ratio of a part's squared norm over its whole's above 1 where the
-/// whole's plain sum is just above the threshold below which a sum is
-/// scaled and the part's just below: the part, scaled, keeps the precision
-/// the whole's plain sum lost. In each row the ratio was 1 plus a few units
-/// in the last place, and the answer is 1 up to its true distance below 1:
-/// - [`gates_that_straddle_the_scaled_sums_threshold`], reached through
-///   gates, the conditional of site 0 given site 11 One (6 units over);
-/// - [`amplitudes_that_straddle_the_scaled_sums_threshold`], the
-///   conditional of site 0 given nothing, and the probability a projection
-///   of site 0 on One returns (15 units over each).
+/// 20 sites, the largest state: x = 4.2190826932144805·10⁻¹⁵⁴ on each of
+/// the first 2¹⁸ − 1 odd basis states, where site 0 is One, and
+/// z = 5.826828696250162·10⁻¹⁵⁷ on basis state 2²⁰ − 2, where it is Zero.
+/// x is the largest `f64` whose 2¹⁸ − 1 squares have a plain sum below
+/// 2⁻¹⁰⁰¹, the plain sum below which the reference scales a sum, and z²,
+/// a subnormal, lifts the whole's plain sum to 2⁻¹⁰⁰¹. Site 0 One has
+/// probability 1 but for about 7.3·10⁻¹¹.
+fn largest_state_that_straddles_the_scaled_sums_threshold() -> ReferenceState {
+    let mut amplitudes = vec![c(0.0, 0.0); 1 << ExactReference::MAX_SITES];
+    for k in 0..(1 << 18) - 1 {
+        amplitudes[2 * k + 1] = c(4.219_082_693_214_480_5e-154, 0.0);
+    }
+    let last_zero = amplitudes.len() - 2;
+    amplitudes[last_zero] = c(5.826_828_696_250_162e-157, 0.0);
+    ReferenceState::from_amplitudes(&amplitudes)
+}
+
+/// `state` with every amplitude times `factor`.
+fn times(state: &ReferenceState, factor: f64) -> ReferenceState {
+    let amplitudes: Vec<_> = (0..state.re.len())
+        .map(|i| state.amplitude(i) * factor)
+        .collect();
+    ReferenceState::from_amplitudes(&amplitudes)
+}
+
+/// How many `f64`s apart two answers of the same sign are.
+fn units_apart(a: f64, b: f64) -> u64 {
+    a.to_bits().abs_diff(b.to_bits())
+}
+
+/// Scaling a state by a power of two changes none of its probabilities,
+/// and a projection scales the state's ⟨ψ|ψ⟩ alike: so the reference's
+/// answers on a state whose sums of squares are small, and scaled, are those
+/// on the same state times 2⁵⁰⁰, whose sums are all plain. Each row has one
+/// sum below 2⁻¹⁰⁰¹, the plain sum below which the reference scales a sum,
+/// and its whole just above it; a sum scaled by anything but a power of two
+/// rounds apart from its whole's: scaled by the largest part itself, the
+/// 2¹⁸ − 1 row's conditional was 1, 65 535 units in the last place above
+/// 1 − 7.3·10⁻¹¹, so a sample never drew Zero. The rows:
+/// - [`gates_that_straddle_the_scaled_sums_threshold`]: the conditional of
+///   site 0 given site 11 One, and a projection of site 11 on One, of
+///   probability about 2⁻¹⁰⁰¹;
+/// - [`amplitudes_that_straddle_the_scaled_sums_threshold`]: site 0, given
+///   nothing, and projected on One. Its Zero's square, about 8·10⁻³¹⁷, is
+///   below [`f64::MIN_POSITIVE`], where the plain sum rounds it and the
+///   lifted one does not: the answers may be a unit in the last place apart;
+/// - [`largest_state_that_straddles_the_scaled_sums_threshold`]: site 0,
+///   given nothing, and projected on One. Its Zero's square is below
+///   `MIN_POSITIVE` too, but the answers agree bit for bit.
 #[test]
-fn a_returned_probability_is_at_most_one() {
-    let through_gates = gates_that_straddle_the_scaled_sums_threshold();
-    let built = amplitudes_that_straddle_the_scaled_sums_threshold();
-    let mut projected = built.clone();
-    // (scene, the probability returned)
+fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
+    struct Row {
+        scene: &'static str,
+        state: ReferenceState,
+        /// The conditional's site and `given`.
+        site: usize,
+        given: &'static [(usize, bool)],
+        /// The site projected on One.
+        projected: usize,
+        /// The units in the last place the answers may be apart.
+        allowed: u64,
+    }
+    let lift = 2f64.powi(500);
     let rows = [
-        (
-            "a conditional reached through gates",
-            ENGINE.conditional_probability_of_one(&through_gates, 0, &[(11, true)]),
-        ),
-        (
-            "a conditional on built amplitudes",
-            ENGINE.conditional_probability_of_one(&built, 0, &[]),
-        ),
-        (
-            "a projection on built amplitudes",
-            ENGINE.project(&mut projected, 0, true),
-        ),
+        Row {
+            scene: "gates",
+            state: gates_that_straddle_the_scaled_sums_threshold(),
+            site: 0,
+            given: &[(11, true)],
+            projected: 11,
+            allowed: 0,
+        },
+        Row {
+            scene: "255 amplitudes on One",
+            state: amplitudes_that_straddle_the_scaled_sums_threshold(),
+            site: 0,
+            given: &[],
+            projected: 0,
+            allowed: 1,
+        },
+        Row {
+            scene: "2¹⁸ − 1 amplitudes on One",
+            state: largest_state_that_straddles_the_scaled_sums_threshold(),
+            site: 0,
+            given: &[],
+            projected: 0,
+            allowed: 0,
+        },
     ];
-    for (scene, p) in rows {
-        let p = p.unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
-        assert!(p <= 1.0 && p > 1.0 - 1e-14, "{scene}: {p}");
+    for Row {
+        scene,
+        state,
+        site,
+        given,
+        projected,
+        allowed,
+    } in rows
+    {
+        let lifted = times(&state, lift);
+        let conditional = |state: &ReferenceState| {
+            ENGINE
+                .conditional_probability_of_one(state, site, given)
+                .unwrap_or_else(|e| panic!("{scene}: the conditional refused, {e:?}"))
+        };
+        let (answer, lifted_answer) = (conditional(&state), conditional(&lifted));
+        assert!(
+            units_apart(answer, lifted_answer) <= allowed,
+            "{scene}: the conditional, {answer:e} against {lifted_answer:e}"
+        );
+        let (mut kept, mut lifted_kept) = (state, lifted);
+        let project = |state: &mut ReferenceState| {
+            ENGINE
+                .project(state, projected, true)
+                .unwrap_or_else(|e| panic!("{scene}: the projection refused, {e:?}"))
+        };
+        let (p, lifted_p) = (project(&mut kept), project(&mut lifted_kept));
+        assert!(
+            units_apart(p, lifted_p) <= allowed,
+            "{scene}: the projection's probability, {p:e} against {lifted_p:e}"
+        );
+        let weight = ENGINE.retained_weight(&kept).expect("a read") * lift * lift;
+        let lifted_weight = ENGINE.retained_weight(&lifted_kept).expect("a read");
+        assert!(
+            units_apart(weight, lifted_weight) <= allowed,
+            "{scene}: ⟨ψ|ψ⟩ after the projection, {weight:e} against {lifted_weight:e}"
+        );
     }
 }
 
