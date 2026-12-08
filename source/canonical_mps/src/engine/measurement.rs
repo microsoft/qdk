@@ -27,7 +27,7 @@
 //!   other exactly 1. A rare value whose complement rounds to one is not
 //!   refused. Each weight is a sum of squares, scaled where the plain sum
 //!   would lose digits or overflow, so it is accurate to rounding relative
-//!   to itself for finite elements at any scale, as LAPACK's `dznrm2`
+//!   to itself for finite elements at any scale, as BLAS's `dznrm2`
 //!   computes a norm ([`ScaledWeight`](super::host_site::ScaledWeight)).
 //! - **Projections.** A projection refuses a value of probability exactly
 //!   zero, or NaN, before it projects. It divides the site by the norm of
@@ -131,12 +131,13 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 /// P(Zero) and P(One) read from the centre site `centre`: each value's own
 /// weight over the sum of both weights. Each weight comes at its own scale
 /// ([`ScaledWeight`]). Both are brought to the larger scale. There the
-/// larger weight is from 2⁻⁹⁶⁰ to `f64::MAX`/2 when unscaled, and at least
-/// 1 when scaled. So, unless every element is zero, their sum neither
-/// overflows nor underflows. Each quotient is scaled back last. So a
-/// probability is accurate to rounding relative to itself, wherever it is
-/// a normal `f64`; one below the normal range keeps the bits it has there.
-/// Where neither weight needed a scale, it is the plain quotient.
+/// weight at the larger scale is from 2⁻⁹⁶⁰ to `f64::MAX`/2 when unscaled,
+/// and at least 1 when scaled. So, for finite elements not all zero, their
+/// sum neither overflows nor underflows. Each quotient is scaled back last.
+/// So, for finite elements, a probability is accurate to rounding relative
+/// to itself, wherever it is a normal `f64`; one below the normal range
+/// keeps the bits it has there. Where neither weight needed a scale, it is
+/// the plain quotient.
 ///
 /// [`ScaledWeight`]: super::host_site::ScaledWeight
 #[inline]

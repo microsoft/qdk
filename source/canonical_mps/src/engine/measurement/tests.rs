@@ -290,9 +290,9 @@ fn a_projection_keeps_the_retained_weight() {
 ///   their norm sets the scale, not the largest alone.
 /// - A lone site turned by 4e-162, so that P(One) rounds to the smallest
 ///   subnormal `f64`. Its one kept element, about 2e-162, has a square
-///   that rounds to that subnormal: a norm not scaled by a power of two
-///   near the largest real or imaginary part would divide it by about
-///   2.22e-162, a squared norm of 0.81.
+///   that rounds to that subnormal: an unscaled norm, the square root of
+///   that subnormal, would divide it by about 2.22e-162, a squared norm of
+///   0.81.
 #[test]
 fn a_projection_hands_the_algebra_a_site_of_norm_one() {
     let rows = [
