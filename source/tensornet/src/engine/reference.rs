@@ -43,15 +43,16 @@
 //!   that does not round to 0, and its conditional probabilities, on a
 //!   state whose ⟨ψ|ψ⟩ is finite, for conditions of any probability above
 //!   zero, below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) too, where
-//!   squared amplitudes lose precision: when a sum of squares is near or
-//!   below it, it divides the amplitudes by the power of two at most their
-//!   largest part before squaring them (`scaled_squared_norm.rs`), which
-//!   rounds the sum as on the state times a power of two that needs no
-//!   scale. So a projection keeps ⟨ψ|ψ⟩ up to the rounding of its sums, and
-//!   the kept amplitudes their relative weights. A probability it returns
-//!   has the absolute accuracy of an `f64`: below `MIN_POSITIVE` it keeps
-//!   fewer bits, and a projection whose probability rounds to 0 is refused,
-//!   as zero.
+//!   squared amplitudes lose precision: when a sum of squares is small
+//!   enough for such squares to move it by more than about a unit in its
+//!   last place, it divides the amplitudes by the power of two at most
+//!   their largest part before squaring them (`scaled_squared_norm.rs`),
+//!   which rounds the sum as on the state times a power of two that needs
+//!   no scale, up to about a unit in the last place. So a projection keeps
+//!   ⟨ψ|ψ⟩ up to the rounding of its sums, and the kept amplitudes their
+//!   relative weights. A probability it returns has the absolute accuracy
+//!   of an `f64`: below `MIN_POSITIVE` it keeps fewer bits, and a
+//!   projection whose probability rounds to 0 is refused, as zero.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -512,11 +513,11 @@ impl MpsEngine for ExactReference {
     /// and divides the kept amplitudes by its root, so ⟨ψ|ψ⟩ is kept,
     /// whatever it is, up to the rounding of the two weights. Both are
     /// scaled by powers of two when small, which rounds them as on the
-    /// state times a power of two that needs no scale, so this holds
-    /// however small `p` is; a `p` that rounds to 0 is refused as zero. The
-    /// `p` it returns is at most 1: where rounding puts the ratio above 1,
-    /// it is 1, while the amplitudes are divided by the root of the ratio
-    /// before that clamp.
+    /// state times a power of two that needs no scale, up to about a unit
+    /// in the last place, so this holds however small `p` is; a `p` that
+    /// rounds to 0 is refused as zero. The `p` it returns is at most 1:
+    /// where rounding puts the ratio above 1, it is 1, while the amplitudes
+    /// are divided by the root of the ratio before that clamp.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -652,9 +653,10 @@ impl MpsEngine for ExactReference {
     }
 
     /// ⟨ψ|ψ⟩: the reference holds the weight as the norm, since it never
-    /// truncates and its projection keeps the norm, for an outcome of any
-    /// probability. On every state its calls reach, that is 1 up to the
-    /// drift the unitarity tolerance of `apply` allows.
+    /// truncates and its projection keeps the norm up to rounding, for an
+    /// outcome of any probability that does not round to 0. On every state
+    /// its calls reach, that is 1 up to rounding and the drift the
+    /// unitarity tolerance of `apply` allows.
     fn retained_weight(&self, state: &ReferenceState) -> Result<f64, ReferenceError> {
         Ok(state.norm())
     }

@@ -1019,15 +1019,15 @@ fn a_projection_keeps_the_retained_weight() {
     }
 }
 
-/// 12 sites where gates alone put site 11 One at about 2⁻¹⁰⁰¹, the plain
+/// 12 sites where gates alone put site 11 One at about 2⁻⁹⁴⁷, the plain
 /// sum below which the reference scales a sum, and site 0 One but for
-/// about 1.6·10⁻¹⁵: `Ry(θ)` on site 11, θ = 2·2⁻⁵⁰⁰·⁵ plus 8 units in the
+/// about 1.6·10⁻¹⁵: `Ry(θ)` on site 11, θ = 2·2⁻⁴⁷³·⁵ plus 8 units in the
 /// last place; `Ry(0.4 + 0.13·k + 0.14)` on each site k from 1 to 10,
 /// which spreads site 11 One over 2¹⁰ basis states of unequal amplitudes;
 /// and `Ry(π − 8·10⁻⁸)` on site 0. Given site 11 One, the plain sum of the
-/// condition is just above 2⁻¹⁰⁰¹, and that of site 0 One within it,
-/// drifted by the rounding of its additions, just below. That depends on
-/// the amplitudes' last bits: on the angles' order of addition (0.54 +
+/// condition is 2⁻⁹⁴⁷ itself, kept plain, and that of site 0 One within
+/// it, drifted by the rounding of its additions, just below. That depends
+/// on the amplitudes' last bits: on the angles' order of addition (0.54 +
 /// 0.13·k does not straddle), and so on the platform's sine and cosine.
 /// [`amplitudes_that_straddle_the_scaled_sums_threshold`] straddles on
 /// every platform.
@@ -1036,7 +1036,7 @@ fn gates_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
         let (sin, cos) = (angle / 2.0).sin_cos();
         [c(cos, 0.0), c(-sin, 0.0), c(sin, 0.0), c(cos, 0.0)]
     };
-    let theta = f64::from_bits((2.0 * 2f64.powi(-1001).sqrt()).to_bits() + 8);
+    let theta = f64::from_bits((2.0 * 2f64.powi(-947).sqrt()).to_bits() + 8);
     let mut state = prepared(12);
     apply(&mut state, &[11], &ry(theta));
     for site in 1..=10u32 {
@@ -1047,35 +1047,100 @@ fn gates_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
     state
 }
 
-/// 9 sites: r = 1.352748558946491·10⁻¹⁵² on each of the 255 odd basis
-/// states below 510, where site 0 is One, and c = 8.961034048645534·10⁻¹⁵⁹
-/// on basis state 510. 255·r² is just above 2⁻¹⁰⁰¹, the plain sum below
-/// which the reference scales a sum, but the rounding of the 255 additions
-/// leaves their plain sum just below it; c² lifts the whole's plain sum to
-/// 2⁻¹⁰⁰¹. Site 0 One has probability 1 but for about 1.7·10⁻¹⁵.
+/// 9 sites: r = 1.815628381370721·10⁻¹⁴⁴ on each of the 255 odd basis
+/// states below 510, where site 0 is One, and c = 1.5·10⁻¹⁵⁰ on basis
+/// state 510. 255·r² is just above 2⁻⁹⁴⁷, the plain sum below which the
+/// reference scales a sum, but the rounding of the 255 additions leaves
+/// their plain sum 8 units in the last place below it; c² lifts the
+/// whole's plain sum 4 units above. Every square is normal. Site 0 One has
+/// probability 1 but for about 2.7·10⁻¹⁵.
 fn amplitudes_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
     let mut amplitudes = [c(0.0, 0.0); 512];
     for k in 0..255 {
-        amplitudes[2 * k + 1] = c(1.352_748_558_946_491e-152, 0.0);
+        amplitudes[2 * k + 1] = c(1.815_628_381_370_721e-144, 0.0);
     }
-    amplitudes[510] = c(8.961_034_048_645_534e-159, 0.0);
+    amplitudes[510] = c(1.5e-150, 0.0);
     ReferenceState::from_amplitudes(&amplitudes)
 }
 
-/// 20 sites, the largest state: x = 4.2190826932144805·10⁻¹⁵⁴ on each of
+/// 20 sites, the largest state: x = 5.662756933273686·10⁻¹⁴⁶ on each of
 /// the first 2¹⁸ − 1 odd basis states, where site 0 is One, and
-/// z = 5.826828696250162·10⁻¹⁵⁷ on basis state 2²⁰ − 2, where it is Zero.
+/// z = 7.820637090558988·10⁻¹⁴⁹ on basis state 2²⁰ − 2, where it is Zero.
 /// x is the largest `f64` whose 2¹⁸ − 1 squares have a plain sum below
-/// 2⁻¹⁰⁰¹, the plain sum below which the reference scales a sum, and z²,
-/// a subnormal, lifts the whole's plain sum to 2⁻¹⁰⁰¹. Site 0 One has
-/// probability 1 but for about 7.3·10⁻¹¹.
+/// 2⁻⁹⁴⁷, the plain sum below which the reference scales a sum, and z²
+/// lifts the whole's plain sum to 2⁻⁹⁴⁷. Every square is normal. Site 0
+/// One has probability 1 but for about 7.3·10⁻¹².
 fn largest_state_that_straddles_the_scaled_sums_threshold() -> ReferenceState {
     let mut amplitudes = vec![c(0.0, 0.0); 1 << ExactReference::MAX_SITES];
     for k in 0..(1 << 18) - 1 {
-        amplitudes[2 * k + 1] = c(4.219_082_693_214_480_5e-154, 0.0);
+        amplitudes[2 * k + 1] = c(5.662_756_933_273_686e-146, 0.0);
     }
     let last_zero = amplitudes.len() - 2;
-    amplitudes[last_zero] = c(5.826_828_696_250_162e-157, 0.0);
+    amplitudes[last_zero] = c(7.820_637_090_558_988e-149, 0.0);
+    ReferenceState::from_amplitudes(&amplitudes)
+}
+
+/// The controlled Hadamard, its first site the control.
+fn controlled_hadamard() -> [Complex64; 16] {
+    let (o, l, h) = (c(0.0, 0.0), c(1.0, 0.0), c(FRAC_1_SQRT_2, 0.0));
+    let m = c(-FRAC_1_SQRT_2, 0.0);
+    [l, o, o, o, o, l, o, o, o, o, h, h, o, o, h, m]
+}
+
+/// 2⁻¹⁰²³, half a unit in the last place of a sum in [2⁻⁹⁷⁰, 2⁻⁹⁶⁹),
+/// itself below [`f64::MIN_POSITIVE`]: a square rounded onto it is a tie
+/// when added to such a sum.
+const TIE: f64 = f64::from_bits(1 << 51);
+
+/// 10 sites, by gates alone: site 0 turned by [`rotated`] with
+/// sin θ = 1.1·2⁻⁴⁸⁵, site 1 with sin φ ≈ 1.53·10⁻⁷, then a controlled
+/// Hadamard from site 1 to each of sites 2 to 9. Site 0 One then holds
+/// a = sin θ cos φ on basis state 1, a² ≈ 1.21·2⁻⁹⁷⁰, and
+/// b = sin θ sin φ / 2⁴ on each of the 2⁸ basis states where site 1 is One
+/// too, after it. φ is chosen so b² rounds onto [`TIE`], half a unit of a²,
+/// where the exact b² is just above it: each plain addition of b² is a
+/// tie, broken to even, which leaves the sum where it was, while on the
+/// state times 2⁵⁰⁰ each rounds up, 2⁸ units in all. The fixture checks
+/// both. It is the public path of a state whose plain sum loses its ties.
+fn gates_that_leave_squares_on_ties() -> ReferenceState {
+    let sin_theta = 1.1 * 2f64.powi(-485);
+    let mut state = rotated(10, &[(0, sin_theta), (1, 1.532_612_673_123_418_4e-7)]);
+    for target in 2..10 {
+        apply(&mut state, &[1, target], &controlled_hadamard());
+    }
+    let (a, b) = (state.amplitude(0b01).re, state.amplitude(0b11).re);
+    assert!(
+        (2f64.powi(-970)..2f64.powi(-969)).contains(&(a * a)),
+        "a² is in [2^-970, 2^-969), not {a:e}²"
+    );
+    let lifted_b = b * 2f64.powi(500);
+    assert!(
+        b * b == TIE && lifted_b * lifted_b > TIE * 2f64.powi(1000),
+        "b² rounds onto the tie from above, not {b:e}²"
+    );
+    state
+}
+
+/// 20 sites, the largest state: 1 on |0…0⟩; on the odd basis states, where
+/// site 0 is One, a = 1.1011457023506927·10⁻¹⁴⁶ first (a² ≈ 1.21·2⁻⁹⁷⁰),
+/// then b = √2·2⁻⁵¹² (√2 rounded up) on each but the last, and
+/// g = √1.5·2⁻⁴⁸⁰ last. b² is 2⁻¹⁰²³·(1 + 2⁻⁵²), less a little: its excess
+/// over [`TIE`] is under half the smallest `f64`, so it rounds onto the
+/// tie, while on the state times 2⁵⁰⁰ it keeps nearly a unit above it. So
+/// the 2¹⁹ − 2 plain additions of b² leave the sum where it was, while on
+/// the state times 2⁵⁰⁰ each rounds up, by 2¹⁹ − 2 units of 2⁻¹⁰²² in all,
+/// about 2⁻¹⁰⁰³. Then g² ≈ 1.5·2⁻⁹⁶⁰ lifts the sum above 2⁻⁹⁶⁰, where those
+/// units are still 2⁹ units of its last place.
+fn largest_state_with_squares_on_ties_under_a_larger_square() -> ReferenceState {
+    let mut amplitudes = vec![c(0.0, 0.0); 1 << ExactReference::MAX_SITES];
+    amplitudes[0] = c(1.0, 0.0);
+    amplitudes[1] = c(1.101_145_702_350_692_7e-146, 0.0);
+    let last = amplitudes.len() - 1;
+    let tie = c(std::f64::consts::SQRT_2 * 2f64.powi(-512), 0.0);
+    for amplitude in amplitudes.iter_mut().take(last).skip(3).step_by(2) {
+        *amplitude = tie;
+    }
+    amplitudes[last] = c(1.5f64.sqrt() * 2f64.powi(-480), 0.0);
     ReferenceState::from_amplitudes(&amplitudes)
 }
 
@@ -1093,26 +1158,33 @@ fn units_apart(a: f64, b: f64) -> u64 {
 }
 
 /// Scaling a state by a power of two changes none of its probabilities,
-/// and a projection scales the state's ⟨ψ|ψ⟩ alike: so the reference's
-/// answers on a state whose sums of squares are small, and scaled, are those
-/// on the same state times 2⁵⁰⁰, whose sums are all plain. Each row has one
-/// sum below 2⁻¹⁰⁰¹, the plain sum below which the reference scales a sum,
-/// and its whole just above it; a sum scaled by anything but a power of two
-/// rounds apart from its whole's: scaled by the largest part itself, the
-/// 2¹⁸ − 1 row's conditional was 1, 65 535 units in the last place above
-/// 1 − 7.3·10⁻¹¹, so a sample never drew Zero. The rows:
+/// and a projection scales the state's ⟨ψ|ψ⟩ alike. So, for outcomes of
+/// probability at least [`f64::MIN_POSITIVE`], the reference's answers on
+/// a state whose sums of squares are small, and scaled, are those on the
+/// same state times 2⁵⁰⁰, whose sums are all plain: on these rows, bit for
+/// bit. (Below `MIN_POSITIVE`, the root a projection divides by may be a
+/// unit in the last place apart.) The rows:
 /// - [`gates_that_straddle_the_scaled_sums_threshold`]: the conditional of
 ///   site 0 given site 11 One, and a projection of site 11 on One, of
-///   probability about 2⁻¹⁰⁰¹;
-/// - [`amplitudes_that_straddle_the_scaled_sums_threshold`]: site 0, given
-///   nothing, and projected on One. Its Zero's square, about 8·10⁻³¹⁷, is
-///   below [`f64::MIN_POSITIVE`], where the plain sum rounds it and the
-///   lifted one does not: the answers may be a unit in the last place apart;
-/// - [`largest_state_that_straddles_the_scaled_sums_threshold`]: site 0,
-///   given nothing, and projected on One. Its Zero's square is below
-///   `MIN_POSITIVE` too, but the answers agree bit for bit.
+///   probability about 2⁻⁹⁴⁷;
+/// - [`amplitudes_that_straddle_the_scaled_sums_threshold`] and
+///   [`largest_state_that_straddles_the_scaled_sums_threshold`]: site 0,
+///   given nothing, and projected on One;
+/// - [`gates_that_leave_squares_on_ties`] and
+///   [`largest_state_with_squares_on_ties_under_a_larger_square`]: site 0,
+///   given nothing, and projected on One, of probability about 2⁻⁹⁷⁰ and
+///   2⁻⁹⁶⁰.
+///
+/// The first three each have one sum just below 2⁻⁹⁴⁷, the plain sum below
+/// which the reference scales a sum, and its whole at or just above it: a
+/// sum scaled by anything but a power of two rounds apart from its whole's.
+/// Scaled by the largest part itself, the 2¹⁸ − 1 row's conditional was 1,
+/// above 1 − 7.3·10⁻¹², so a sample never drew Zero. The last two have a
+/// plain sum that loses its ties: kept plain, it is 255 and 512 units in
+/// the last place off, so they pin the threshold above 2⁻¹⁰⁰¹ and above
+/// 2⁻⁹⁶⁰.
 #[test]
-fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
+fn scaling_a_state_by_a_power_of_two_changes_no_answer_of_probability_at_least_min_positive() {
     struct Row {
         scene: &'static str,
         state: ReferenceState,
@@ -1121,8 +1193,6 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
         given: &'static [(usize, bool)],
         /// The site projected on One.
         projected: usize,
-        /// The units in the last place the answers may be apart.
-        allowed: u64,
     }
     let lift = 2f64.powi(500);
     let rows = [
@@ -1132,7 +1202,6 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
             site: 0,
             given: &[(11, true)],
             projected: 11,
-            allowed: 0,
         },
         Row {
             scene: "255 amplitudes on One",
@@ -1140,7 +1209,6 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
             site: 0,
             given: &[],
             projected: 0,
-            allowed: 1,
         },
         Row {
             scene: "2¹⁸ − 1 amplitudes on One",
@@ -1148,7 +1216,20 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
             site: 0,
             given: &[],
             projected: 0,
-            allowed: 0,
+        },
+        Row {
+            scene: "2⁸ squares on ties, by gates",
+            state: gates_that_leave_squares_on_ties(),
+            site: 0,
+            given: &[],
+            projected: 0,
+        },
+        Row {
+            scene: "2¹⁹ − 2 squares on ties under a larger square",
+            state: largest_state_with_squares_on_ties_under_a_larger_square(),
+            site: 0,
+            given: &[],
+            projected: 0,
         },
     ];
     for Row {
@@ -1157,7 +1238,6 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
         site,
         given,
         projected,
-        allowed,
     } in rows
     {
         let lifted = times(&state, lift);
@@ -1167,9 +1247,11 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
                 .unwrap_or_else(|e| panic!("{scene}: the conditional refused, {e:?}"))
         };
         let (answer, lifted_answer) = (conditional(&state), conditional(&lifted));
-        assert!(
-            units_apart(answer, lifted_answer) <= allowed,
-            "{scene}: the conditional, {answer:e} against {lifted_answer:e}"
+        assert_eq!(
+            answer.to_bits(),
+            lifted_answer.to_bits(),
+            "{scene}: the conditional, {answer:e} against {lifted_answer:e}, {} units apart",
+            units_apart(answer, lifted_answer)
         );
         let (mut kept, mut lifted_kept) = (state, lifted);
         let project = |state: &mut ReferenceState| {
@@ -1178,15 +1260,19 @@ fn scaling_a_state_by_a_power_of_two_changes_no_answer() {
                 .unwrap_or_else(|e| panic!("{scene}: the projection refused, {e:?}"))
         };
         let (p, lifted_p) = (project(&mut kept), project(&mut lifted_kept));
-        assert!(
-            units_apart(p, lifted_p) <= allowed,
-            "{scene}: the projection's probability, {p:e} against {lifted_p:e}"
+        assert_eq!(
+            p.to_bits(),
+            lifted_p.to_bits(),
+            "{scene}: the projection's probability, {p:e} against {lifted_p:e}, {} units apart",
+            units_apart(p, lifted_p)
         );
         let weight = ENGINE.retained_weight(&kept).expect("a read") * lift * lift;
         let lifted_weight = ENGINE.retained_weight(&lifted_kept).expect("a read");
-        assert!(
-            units_apart(weight, lifted_weight) <= allowed,
-            "{scene}: ⟨ψ|ψ⟩ after the projection, {weight:e} against {lifted_weight:e}"
+        assert_eq!(
+            weight.to_bits(),
+            lifted_weight.to_bits(),
+            "{scene}: ⟨ψ|ψ⟩ after the projection, {weight:e} against {lifted_weight:e}, {} units apart",
+            units_apart(weight, lifted_weight)
         );
     }
 }

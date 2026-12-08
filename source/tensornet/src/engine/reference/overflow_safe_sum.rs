@@ -17,7 +17,7 @@
 //!
 //! The method is the safe scaling of Blue's algorithm, as Reference-LAPACK
 //! 3.10's DNRM2 and DLASSQ use it (E. Anderson, "Algorithm 978: Safe
-//! Scaling in the Level 1 BLAS", ACM TOMS 43(3), 2017): the terms are
+//! Scaling in the Level 1 BLAS", ACM TOMS 44(1), 2017): the terms are
 //! added in two sums by magnitude, the large ones scaled down by an exact
 //! power of two, and the two sums are joined once, at the end. A norm
 //! needs three sums, since squares of small values underflow. A signed sum
