@@ -40,15 +40,16 @@
 //!   gate. The identity's coefficient of an observable is added
 //!   undivided;
 //! - its projections hold, to rounding, for outcomes of any probability
-//!   that does not round to 0, and its conditional probabilities for
-//!   conditions of any probability above zero, below [`f64::MIN_POSITIVE`]
-//!   (about 2.2·10⁻³⁰⁸) too, where squared amplitudes lose precision: when
-//!   a sum of squares is near or below it, it divides the amplitudes by
-//!   their largest part before squaring them (`scaled_squared_norm.rs`).
+//!   that does not round to 0, and its conditional probabilities, on a
+//!   state whose ⟨ψ|ψ⟩ is finite, for conditions of any probability above
+//!   zero, below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) too, where
+//!   squared amplitudes lose precision: when a sum of squares is near or
+//!   below it, it divides the amplitudes by their largest part before
+//!   squaring them (`scaled_squared_norm.rs`).
 //!   So a projection keeps ⟨ψ|ψ⟩, and the kept amplitudes their relative
 //!   weights. A probability it returns has the absolute accuracy of an
-//!   `f64`: below `MIN_POSITIVE` it keeps fewer bits, and a projection's
-//!   that rounds to 0 is refused as zero.
+//!   `f64`: below `MIN_POSITIVE` it keeps fewer bits, and a projection
+//!   whose probability rounds to 0 is refused, as zero.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -413,19 +414,23 @@ impl MpsEngine for ExactReference {
     /// and of those among them where `site` is One, as a marginal with
     /// projected modes contracts them: no copy. It visits only those basis
     /// states, 2ⁿ⁻ᵏ for k sites in `given`, and answers the ratio of the
-    /// two sums. It reads ⟨ψ|ψ⟩ only to refuse a NaN; that is computed at
-    /// the first read and kept until the amplitudes change, so the
-    /// conditionals of a sample do not rescan the whole state. Each sum is
-    /// scaled when small, so the answer holds to rounding however small the
-    /// probability of `given` or the answer.
+    /// two sums. It reads ⟨ψ|ψ⟩ only to refuse one that is NaN or
+    /// infinite; that is computed at the first read and kept until the
+    /// amplitudes change, so the conditionals of a sample do not rescan the
+    /// whole state. Each sum is scaled when small, so the answer holds to
+    /// rounding however small the probability of `given` or the answer.
     ///
     /// It refuses a `given` only when no amplitude that agrees with it is
-    /// nonzero, or when ⟨ψ|ψ⟩ is NaN, and it refuses an answer of NaN. So
-    /// it answers a `given` of probability above zero however small, even
-    /// one that rounds to 0 as an `f64`; the trait's default, which
-    /// projects on one site of `given` at a time, refuses also when a
-    /// step's probability rounds to 0. On a state whose amplitudes are all
-    /// zero, or whose norm is NaN, it refuses every `given`.
+    /// nonzero, or when ⟨ψ|ψ⟩ is NaN or overflows an `f64` (finite
+    /// amplitudes may: two of 1.2·10¹⁵⁴), where the sums cannot be
+    /// trusted. So, on a state whose ⟨ψ|ψ⟩ is finite, it answers a `given`
+    /// of probability above zero however small, even one that rounds to 0
+    /// as an `f64`. The trait's default, which projects on one site of
+    /// `given` at a time and then reads `probability_of_one`, refuses also
+    /// when a step's probability rounds to 0, or when ⟨ψ|ψ⟩ rounds to 0
+    /// (two amplitudes of 2⁻⁵⁴⁰), which `probability_of_one` reads plainly,
+    /// as 0/0. On a state whose amplitudes are all zero, or whose ⟨ψ|ψ⟩ is
+    /// NaN or infinite, it refuses every `given`.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -454,10 +459,11 @@ impl MpsEngine for ExactReference {
         let amplitude = |i| state.amplitude(i);
         let selected_amplitudes = state.matching_indices(mask, want).map(amplitude);
         let selected = ScaledSquaredNorm::new(selected, selected_amplitudes);
-        let given_is_possible = selected.is_positive() && !state.norm().is_nan();
+        let given_is_possible = selected.is_positive() && state.norm().is_finite();
         // A `site` whose One has no amplitude, common when sampling, is
         // answered 0 with no second pass to look for a scale; that answer
-        // also avoids 0 · ∞ when `selected`'s scale is 2⁻¹⁰⁷⁴.
+        // also avoids 0 · ∞ when `selected`'s scale is 2⁻¹⁰²⁴ or less (such
+        // as 2⁻¹⁰⁷⁴), whose inverse overflows.
         let probability = if every_one_is_zero {
             0.0
         } else {
@@ -467,7 +473,9 @@ impl MpsEngine for ExactReference {
                 .map(amplitude);
             ScaledSquaredNorm::new(ones, ones_amplitudes).ratio(selected)
         };
-        if given_is_possible && !probability.is_nan() {
+        if given_is_possible {
+            // A finite ⟨ψ|ψ⟩ bounds `selected`, and `ones` is a part of it.
+            debug_assert!(!probability.is_nan(), "a finite norm gives no NaN");
             Ok(probability)
         } else {
             Err(Refusal::ZeroProbabilityOutcome.into())
@@ -530,13 +538,12 @@ impl MpsEngine for ExactReference {
     /// Draws by [`sampling::sample_by_conditionals`] from this engine's
     /// conditional probabilities; fails with
     /// [`ReferenceError::TooManyValues`] when the sample does not fit in
-    /// memory. It passes on the conditionals' refusals: of a state whose
-    /// amplitudes are all zero or whose norm is NaN, and of an answer of
-    /// NaN, such as ∞/∞ from infinite amplitudes. On a state whose
-    /// amplitudes are finite and not all zero it refuses nothing: the
-    /// sampler never draws a value of probability zero, so each condition
-    /// it asks for agrees with a nonzero amplitude, and a condition of
-    /// probability that rounds to 0 is answered.
+    /// memory. It passes on the conditionals' refusals, of a state whose
+    /// amplitudes are all zero or whose ⟨ψ|ψ⟩ is NaN or infinite. On a
+    /// state whose ⟨ψ|ψ⟩ is finite and whose amplitudes are not all zero it
+    /// refuses nothing: the sampler never draws a value of probability
+    /// zero, so each condition it asks for agrees with a nonzero amplitude,
+    /// and a condition of probability that rounds to 0 is answered.
     fn sample(
         &self,
         state: &ReferenceState,

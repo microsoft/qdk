@@ -5,14 +5,14 @@
 //! amplitudes, kept to rounding however small it is.
 //!
 //! It exists so that the reference's projections hold for outcomes of any
-//! probability that does not round to 0, and its conditional probabilities
-//! for conditions of any probability above zero. Without it, the square
-//! of an amplitude below 2⁻⁵¹¹ falls below [`f64::MIN_POSITIVE`], where
-//! it keeps fewer bits, down to none: 1.2247·2⁻⁵³⁷ squares to
-//! 1.5·2⁻¹⁰⁷⁴, which rounds to 2⁻¹⁰⁷⁴. A projection on that amplitude
-//! then divided it by the root of a probability a third too small, and
-//! left ⟨ψ|ψ⟩ at 1.5 where it was 1; repeated, such projections drove the
-//! norm to infinity or to 0.
+//! probability that does not round to 0, and its conditional probabilities,
+//! on a state whose ⟨ψ|ψ⟩ is finite, for conditions of any probability
+//! above zero. Without it, the square of an amplitude below 2⁻⁵¹¹ falls
+//! below [`f64::MIN_POSITIVE`], where it keeps fewer bits, down to none:
+//! 1.2247·2⁻⁵³⁷ squares to 1.5·2⁻¹⁰⁷⁴, which rounds to 2⁻¹⁰⁷⁴. A
+//! projection on that amplitude then divided it by the root of a
+//! probability a third too small, and left ⟨ψ|ψ⟩ at 1.5 where it was 1;
+//! repeated, such projections drove the norm to infinity or to 0.
 //!
 //! The cases that need it:
 //!
@@ -99,8 +99,9 @@ impl ScaledSquaredNorm {
     /// `self / whole`, two squared norms in their own scales: a
     /// probability, whose absolute accuracy is what matters, so it may
     /// round to a subnormal or to 0. A `self` of 0 over a `whole` whose
-    /// scale is 2⁻¹⁰⁷⁴ is NaN (0 · ∞): a projection refuses it as it
-    /// refuses 0, and a conditional answers 0 without asking.
+    /// scale is 2⁻¹⁰²⁴ or less (such as 2⁻¹⁰⁷⁴), whose inverse overflows,
+    /// is NaN (0 · ∞): a projection refuses it as it refuses 0, and a
+    /// conditional answers 0 without asking.
     pub(super) fn ratio(self, whole: Self) -> f64 {
         let scales = self.scale.unwrap_or(1.0) / whole.scale.unwrap_or(1.0);
         self.scaled / whole.scaled * scales * scales

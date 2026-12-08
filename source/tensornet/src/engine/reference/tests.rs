@@ -513,8 +513,8 @@ fn a_projection_returns_the_probability_of_its_value() {
     }
 }
 
-/// A row of the next test: its scene, the state, the site, the condition,
-/// and the answer, or `None` for a refusal.
+/// A row of the next test's table: its scene, the state, the site, the
+/// condition, and the answer, or `None` for a refusal.
 type ConditionRow = (
     &'static str,
     ReferenceState,
@@ -524,12 +524,19 @@ type ConditionRow = (
 );
 
 /// A condition is refused when no nonzero amplitude agrees with it
-/// (probability zero), or when a NaN arises, and answered otherwise,
-/// however small its probability, even one that rounds to 0 as an `f64`.
-/// A NaN makes the norm NaN wherever it is, so it is refused on a state the
-/// condition selects and on one it does not; with no condition, the answer
-/// itself is NaN. An infinite amplitude leaves the norm infinite, not NaN,
-/// but the answer ∞/∞ is NaN. The rows answered:
+/// (probability zero), or when the state's norm is NaN or infinite, and
+/// answered otherwise, however small its probability, even one that rounds
+/// to 0 as an `f64`. A NaN makes the norm NaN wherever it is, so it is
+/// refused on a state the condition selects and on one it does not. An
+/// infinite norm is refused whether an amplitude is infinite or the finite
+/// amplitudes' squares overflow their sum:
+/// - [0, b, 0, b] with b = 1.2·10¹⁵⁴, site 0 with no condition: each
+///   square, 1.44·10³⁰⁸, is below `f64::MAX`, about 1.8·10³⁰⁸, but their
+///   sum overflows; the answer would be ∞/∞;
+/// - [b, b], site 0 with no condition: the answer would be 1.44·10³⁰⁸/∞,
+///   0, where it is 1/2.
+///
+/// The rows answered:
 /// - site 0 One of probability 10⁻¹⁸, where site 1 follows it (a CNOT);
 /// - site 0 One with the two amplitudes 2⁻⁵⁴⁰, nonzero, one with site 1
 ///   One: its probability, 2·2⁻¹⁰⁸⁰, is below the smallest `f64`, and
@@ -544,9 +551,27 @@ type ConditionRow = (
 ///   as the trait's default, projecting on one site at a time, answers;
 /// - site 0 One of amplitude 2⁻¹⁰⁷⁴ with site 1 Zero: the answer is 0,
 ///   though the condition's sum is scaled by 2⁻¹⁰⁷⁴, whose inverse
-///   squared overflows (0 times it would be NaN).
+///   overflows (0 times it would be NaN).
 #[test]
-fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_a_nan_arises() {
+fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_the_norm_is_not_finite() {
+    for (scene, state, site, given, answer) in condition_rows() {
+        let result = ENGINE.conditional_probability_of_one(&state, site, given);
+        match answer {
+            None => assert_eq!(
+                result,
+                Err(ReferenceError::Refused(Refusal::ZeroProbabilityOutcome)),
+                "{scene}"
+            ),
+            Some(expected) => {
+                let p1 = result.unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
+                assert!((p1 - expected).abs() < 1e-9, "{scene}: {p1}");
+            }
+        }
+    }
+}
+
+/// The rows of the test above, derived in its doc.
+fn condition_rows() -> [ConditionRow; 12] {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
     let infinite = c(f64::INFINITY, 0.0);
     let (s, k) = 1e-9f64.sin_cos();
@@ -568,8 +593,9 @@ fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_a_nan_aris
         ],
     );
     let smallest = c(SMALLEST_POSITIVE, 0.0);
+    let big = c(1.2e154, 0.0);
     // Site 1 Zero selects basis states 0 and 1.
-    let rows: [ConditionRow; 10] = [
+    [
         ("probability zero", bell(3), 0, &[(2, true)], None),
         ("a NaN, no condition", from(&[nan, one]), 0, &[], None),
         (
@@ -589,6 +615,20 @@ fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_a_nan_aris
         (
             "an infinite amplitude",
             from(&[one, infinite]),
+            0,
+            &[],
+            None,
+        ),
+        (
+            "finite amplitudes whose norm overflows, answer ∞/∞",
+            from(&[zero, big, zero, big]),
+            0,
+            &[],
+            None,
+        ),
+        (
+            "finite amplitudes whose norm overflows, answer 0",
+            from(&[big, big]),
             0,
             &[],
             None,
@@ -622,21 +662,7 @@ fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_a_nan_aris
             &[(0, true)],
             Some(0.0),
         ),
-    ];
-    for (scene, state, site, given, answer) in rows {
-        let result = ENGINE.conditional_probability_of_one(&state, site, given);
-        match answer {
-            None => assert_eq!(
-                result,
-                Err(ReferenceError::Refused(Refusal::ZeroProbabilityOutcome)),
-                "{scene}"
-            ),
-            Some(expected) => {
-                let p1 = result.expect("a condition of probability above zero is answered");
-                assert!((p1 - expected).abs() < 1e-9, "{scene}: {p1}");
-            }
-        }
-    }
+    ]
 }
 
 /// Whether two states hold the same amplitudes, bit for bit, NaN included.
@@ -704,7 +730,7 @@ fn a_projection_is_refused_exactly_when_its_probability_is_zero_or_nan() {
                 );
             }
             Some((expected, kept)) => {
-                let p = result.expect("a probability above zero is projected on");
+                let p = result.unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
                 assert!((p - expected).abs() < 1e-30, "{scene}: {p}");
                 assert!(
                     (state.amplitude(kept) - c(1.0, 0.0)).norm() < 1e-12,
@@ -785,7 +811,7 @@ fn a_condition_of_small_probability_is_answered_to_rounding() {
     for (scene, state, expected) in rows {
         let p1 = ENGINE
             .conditional_probability_of_one(&state, 1, &[(0, true)])
-            .expect("a condition of probability above zero is answered");
+            .unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
         assert!(
             (p1 - expected).abs() <= 1e-12 * expected,
             "{scene}: {p1}, not {expected}"
@@ -932,7 +958,7 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
     for (scene, mut state, expected, kept, weight) in rows {
         let p = ENGINE
             .project(&mut state, 0, true)
-            .expect("an outcome of probability above zero is projected on");
+            .unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
         assert!(
             (p - expected).abs() <= 1e-12 * expected + 2.0 * SMALLEST_POSITIVE,
             "{scene}: the probability returned is {p}, not {expected}"

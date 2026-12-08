@@ -168,8 +168,11 @@ pub trait MpsEngine {
     /// probability zero or NaN, so it refuses also a `given` of probability
     /// above zero when a step's probability rounds to 0. It refuses an
     /// answer of NaN itself, since an empty `given` projects nothing. So on
-    /// a state whose norm is zero or NaN it refuses every `given`, as every
-    /// engine must. It reads
+    /// a state whose amplitudes are all zero, or whose norm is NaN, it
+    /// refuses every `given`, as every engine must. On a state whose norm
+    /// only rounds to 0 as an `f64`, what it answers depends on how the
+    /// engine's projections and `probability_of_one` read that state; an
+    /// engine that keeps small sums to rounding may answer it. It reads
     /// [`shape`](Self::shape) only for the site count: an engine whose
     /// `shape` costs a synchronization or a contraction should override
     /// this method.
