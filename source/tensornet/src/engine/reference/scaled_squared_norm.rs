@@ -104,6 +104,21 @@ impl ScaledSquaredNorm {
         }
     }
 
+    /// The sum of the squares of the amplitudes, each divided by
+    /// [`scale`](Self::scale) when there is one: the squared norm itself
+    /// when there is not, else that norm divided by the scale's square.
+    pub(super) fn scaled(self) -> f64 {
+        self.scaled
+    }
+
+    /// The power of two the amplitudes are divided by before squaring, or
+    /// `None` when the plain sum is kept. A read that divides another sum
+    /// of their products by this squared norm, as the expectation does,
+    /// divides the amplitudes by it too, so that the quotient is unscaled.
+    pub(super) fn scale(self) -> Option<f64> {
+        self.scale
+    }
+
     /// Whether this squared norm is above 0: an amplitude is not 0, and
     /// none is NaN. It is, however small the plain sum of their squares,
     /// since a scaled sum is at least 1.

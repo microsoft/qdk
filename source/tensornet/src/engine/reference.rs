@@ -44,9 +44,10 @@
 //!   state whose ⟨ψ|ψ⟩ is finite, for conditions of any probability above
 //!   zero, below [`f64::MIN_POSITIVE`] (about 2.2·10⁻³⁰⁸) too, where
 //!   squared amplitudes lose precision: when a sum of squares is small
-//!   enough for such squares to move it by more than about a unit in its
-//!   last place, it divides the amplitudes by the power of two at most
-//!   their largest part before squaring them (`scaled_squared_norm.rs`),
+//!   enough for the rounding of such squares, added up, to pass about a
+//!   unit in the last place of the exact sum, it divides the amplitudes
+//!   by the power of two at most their largest part before squaring them
+//!   (`scaled_squared_norm.rs`),
 //!   so each sum keeps the accuracy of a plain sum of its squares, about
 //!   n units in the last place for n squares. So a projection keeps
 //!   ⟨ψ|ψ⟩ up to the rounding of its sums, and the kept amplitudes their
@@ -131,7 +132,14 @@ impl ReferenceState {
     /// do not reach but other engines do, such as a truncated chain; the
     /// reference's answers on it are its contract too. Like `prepare`, it
     /// holds at most [`ExactReference::MAX_SITES`] sites, which the
-    /// conditional's scaled sums rely on.
+    /// conditional's scaled sums rely on. With finite amplitudes, its
+    /// ⟨ψ|ψ⟩ is at most 1, up to a few units in the last place: every state
+    /// the reference's calls build has a norm of about 1 (`prepare` gives
+    /// 1, gates keep it, `project` restores it), and a smaller norm models
+    /// a state with tiny parts. The reads are not made for norms near
+    /// `f64::MAX`, where products of amplitudes overflow. A NaN or infinite
+    /// amplitude models a broken state, such as an engine's whose
+    /// arithmetic failed.
     #[cfg(test)]
     pub(super) fn from_amplitudes(amplitudes: &[Complex64]) -> Self {
         let sites = amplitudes.len().trailing_zeros() as usize;
@@ -144,12 +152,21 @@ impl ReferenceState {
             "the reference holds at most {} sites, not {sites}",
             ExactReference::MAX_SITES
         );
-        Self {
+        let state = Self {
             re: amplitudes.iter().map(|a| a.re).collect(),
             im: amplitudes.iter().map(|a| a.im).collect(),
             sites,
             norm: OnceLock::new(),
-        }
+        };
+        let norm = state.norm();
+        let finite = amplitudes
+            .iter()
+            .all(|a| a.re.is_finite() && a.im.is_finite());
+        assert!(
+            !finite || norm <= 1.0 + 16.0 * f64::EPSILON,
+            "a test state of finite amplitudes has ⟨ψ|ψ⟩ at most about 1, not {norm}"
+        );
+        state
     }
 
     /// The probability of basis state `i`, `re² + im²`.
@@ -197,6 +214,22 @@ impl ReferenceState {
         .map(move |subset| want | subset)
     }
 
+    /// The basis states where the site of `bit` is One, in increasing
+    /// order, as runs of their real and imaginary parts: each run is the
+    /// upper half of a block of 2·`bit` basis states. It is
+    /// [`matching_indices`](Self::matching_indices)`(bit, bit)` as
+    /// contiguous slices, so that P(One), which reads half the state, steps
+    /// through memory with no index arithmetic or bounds check per basis
+    /// state; that keeps it at its old cost with its zero check added.
+    fn runs_where_one(&self, bit: usize) -> impl Iterator<Item = (&[f64], &[f64])> {
+        fn upper_halves(parts: &[f64], bit: usize) -> impl Iterator<Item = &[f64]> {
+            parts
+                .chunks_exact(2 * bit)
+                .map(move |block| block.split_at(bit).1)
+        }
+        upper_halves(&self.re, bit).zip(upper_halves(&self.im, bit))
+    }
+
     /// The squared norm of the basis states that agree with `want` on the
     /// bits of `mask`, the condition, and the probability that `site` is
     /// One among them: the ratio of their two sums of squares, each scaled
@@ -210,55 +243,64 @@ impl ReferenceState {
         site: usize,
     ) -> (ScaledSquaredNorm, f64) {
         let bit = 1 << site;
-        let (selected, ones) = if mask == 0 {
+        let (selected, ones, every_one_is_zero) = if mask == 0 {
             // With no condition, the condition's sum is ⟨ψ|ψ⟩, which is
             // kept: only the basis states where `site` is One are visited,
             // half the state. ⟨ψ|ψ⟩ adds the same squares in the same
             // order, so the answer is the same, bit for bit.
-            let ones = self.matching_indices(bit, bit).map(|i| self.probability(i));
-            (self.norm(), ones.sum())
+            let (mut ones, mut every_one_is_zero) = (0.0, true);
+            for (re, im) in self.runs_where_one(bit) {
+                for (&re, &im) in re.iter().zip(im) {
+                    let amplitude = Complex64::new(re, im);
+                    ones += amplitude.norm_sqr();
+                    every_one_is_zero &= amplitude == Complex64::ZERO;
+                }
+            }
+            (self.norm(), ones, every_one_is_zero)
         } else {
-            let (mut selected, mut ones) = (0.0, 0.0);
+            let (mut selected, mut ones, mut every_one_is_zero) = (0.0, 0.0, true);
             for i in self.matching_indices(mask, want) {
                 let p = self.probability(i);
                 selected += p;
                 if i & bit != 0 {
                     ones += p;
+                    every_one_is_zero &= self.amplitude(i) == Complex64::ZERO;
                 }
             }
-            (selected, ones)
+            (selected, ones, every_one_is_zero)
         };
         let amplitude = |i| self.amplitude(i);
         let selected_amplitudes = self.matching_indices(mask, want).map(amplitude);
         let selected = ScaledSquaredNorm::new(selected, selected_amplitudes);
-        let ones_amplitudes = self
-            .matching_indices(mask, want)
-            .filter(|i| i & bit != 0)
-            .map(amplitude);
-        let ones = ScaledSquaredNorm::new(ones, ones_amplitudes);
         // A `site` whose One has no amplitude, common when sampling, is
-        // answered 0. `ones` is then not positive: its search for a scale,
-        // run only when its plain sum is below `SMALL`, finds every part 0,
-        // so the common path pays nothing for it. That answer also avoids
-        // 0 · ∞ when `selected`'s scale is 2⁻¹⁰²⁴ or less (such as
-        // 2⁻¹⁰⁷⁴), whose inverse overflows. A NaN `ones` makes `selected`
-        // NaN too, which both callers refuse or answer as NaN.
-        let probability = if ones.is_positive() {
-            ones.ratio(selected)
-        } else {
-            0.0
-        };
+        // answered 0 from the flag, with no second pass over the One
+        // amplitudes to look for a scale. That answer also avoids 0 · ∞
+        // when `selected`'s scale is 2⁻¹⁰²⁴ or less (such as 2⁻¹⁰⁷⁴), whose
+        // inverse overflows. A NaN amplitude makes `selected` NaN, which
+        // both callers refuse or answer as NaN, whatever the flag.
+        if every_one_is_zero {
+            return (selected, 0.0);
+        }
+        // Past the flag, `site` is free in the condition or wanted One, so
+        // the basis states where it is One are those that agree with
+        // `want | bit` on `mask | bit`.
+        let ones_amplitudes = self.matching_indices(mask | bit, want | bit).map(amplitude);
+        let ones = ScaledSquaredNorm::new(ones, ones_amplitudes);
+        let probability = ones.ratio(selected);
         (selected, probability)
     }
 
     /// ⟨ψ|P|ψ⟩ for the Pauli string with X on the sites of `x` and Z on
     /// those of `z` (Y on both): P|i⟩ = i^#Y · (−1)^|i ∧ z| · |i ⊕ x⟩, from
     /// Y|b⟩ = i(−1)^b|1−b⟩. Only the real part is returned: P is
-    /// Hermitian, so the imaginary part is rounding.
-    fn pauli_expectation(&self, x: usize, z: usize) -> f64 {
+    /// Hermitian, so the imaginary part is rounding. It reads the
+    /// amplitudes through `amplitude`, so that the expectation can read
+    /// them divided by the scale of a small ⟨ψ|ψ⟩, with the plain read's
+    /// loop unchanged.
+    fn pauli_expectation(&self, x: usize, z: usize, amplitude: impl Fn(usize) -> Complex64) -> f64 {
         let (mut re, mut im) = (0.0, 0.0);
         for i in 0..self.re.len() {
-            let (a, b) = (self.amplitude(i), self.amplitude(i ^ x));
+            let (a, b) = (amplitude(i), amplitude(i ^ x));
             // conj(ψ_{i⊕x})·ψ_i, signed by the Z part.
             let sign = if (i & z).count_ones().is_multiple_of(2) {
                 1.0
@@ -540,8 +582,10 @@ impl MpsEngine for ExactReference {
     }
 
     /// Computes `p` as the kept amplitudes' weight over the whole state's,
-    /// and divides the kept amplitudes by its root, so ⟨ψ|ψ⟩ is kept,
-    /// whatever it is, up to the rounding of the two weights. Both are
+    /// and divides the kept amplitudes by its root, so ⟨ψ|ψ⟩ is kept up to
+    /// the rounding of the two weights, while the kept amplitudes stay
+    /// normal after the division (a state of subnormal norm, which only
+    /// tests build, may lose up to half its weight). Both are
     /// scaled by powers of two when small, so each keeps the accuracy of
     /// a plain sum of its squares, about n units in the last place for n
     /// squares, and this holds however small `p` is; a `p` that
@@ -638,7 +682,12 @@ impl MpsEngine for ExactReference {
         observable: &PauliSum,
     ) -> Result<Complex64, ReferenceError> {
         checks::expectation(state.sites, observable)?;
-        let norm = state.norm();
+        // Each ⟨ψ|P|ψ⟩ and ⟨ψ|ψ⟩ are read in the same scale: plain, or, for
+        // a ⟨ψ|ψ⟩ below `SMALL`, from the amplitudes divided by its scale, a
+        // power of two, exactly, so that their quotient is unscaled.
+        let amplitudes = (0..state.re.len()).map(|i| state.amplitude(i));
+        let whole = ScaledSquaredNorm::new(state.norm(), amplitudes);
+        let norm = whole.scaled();
         let identity = observable.identity_coefficient();
         let (mut re, mut im) = (OverflowSafeSum::new(), OverflowSafeSum::new());
         re.add(identity.re);
@@ -653,7 +702,11 @@ impl MpsEngine for ExactReference {
                     Pauli::Z => z |= bit,
                 }
             }
-            let value = state.pauli_expectation(x, z) / norm;
+            let pauli = match whole.scale() {
+                None => state.pauli_expectation(x, z, |i| state.amplitude(i)),
+                Some(scale) => state.pauli_expectation(x, z, |i| state.amplitude(i) / scale),
+            };
+            let value = pauli / norm;
             re.add_product(term.coefficient().re, value);
             im.add_product(term.coefficient().im, value);
         }

@@ -166,9 +166,10 @@ builds. The module doc of `src/engine/reference.rs` states its rules: why
 its reads divide by $\langle\psi\vert\psi\rangle$ (a read that did not would
 show the drift the unitarity tolerance allows as P(One) $> 1$), and how it
 keeps the precision of small probabilities: a sum of squared amplitudes
-small enough for squares below the smallest normal `f64` to move it by
-more than about a unit in its last place is taken again over the
-amplitudes divided by the power of two at most their largest part
+small enough for the rounding of squares below the smallest normal `f64`,
+added up, to pass about a unit in the last place of the exact sum is taken
+again over the amplitudes divided by the power of two at most their largest
+part
 (`src/engine/reference/scaled_squared_norm.rs`). That is safe scaling by a
 power of two, as Reference-LAPACK 3.10's DNRM2 and DLASSQ scale, there with
 Blue's accumulators. Dividing by a power of two is exact, so the sum keeps

@@ -528,13 +528,9 @@ type ConditionRow = (
 /// answered otherwise, however small its probability, even one that rounds
 /// to 0 as an `f64`. A NaN makes the norm NaN wherever it is, so it is
 /// refused on a state the condition selects and on one it does not. An
-/// infinite norm is refused whether an amplitude is infinite or the finite
-/// amplitudes' squares overflow their sum:
-/// - [0, b, 0, b] with b = 1.2·10¹⁵⁴, site 0 with no condition: each
-///   square, 1.44·10³⁰⁸, is below `f64::MAX`, about 1.8·10³⁰⁸, but their
-///   sum overflows; the answer would be ∞/∞;
-/// - [b, b], site 0 with no condition: the answer would be 1.44·10³⁰⁸/∞,
-///   0, where it is 1/2.
+/// infinite amplitude makes the norm infinite, and is refused too. (Finite
+/// amplitudes whose squares overflow their sum have a norm far above 1,
+/// which no state reaches: `from_amplitudes` refuses to build them.)
 ///
 /// The rows answered:
 /// - site 0 One of probability 10⁻¹⁸, where site 1 follows it (a CNOT);
@@ -551,10 +547,7 @@ type ConditionRow = (
 ///   as the trait's default, projecting on one site at a time, answers;
 /// - site 0 One of amplitude 2⁻¹⁰⁷⁴ with site 1 Zero: the answer is 0,
 ///   though the condition's sum is scaled by 2⁻¹⁰⁷⁴, whose inverse
-///   overflows (0 times it would be NaN);
-/// - one site with the amplitudes a and a, a = √(0.49 · `f64::MAX`), and no
-///   condition: ⟨ψ|ψ⟩ = 0.98 · `f64::MAX` is finite, just below the
-///   largest `f64`, and the answer is 1/2.
+///   overflows (0 times it would be NaN).
 #[test]
 fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_the_norm_is_not_finite() {
     for (scene, state, site, given, answer) in condition_rows() {
@@ -574,7 +567,7 @@ fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_the_norm_i
 }
 
 /// The rows of the test above, derived in its doc.
-fn condition_rows() -> [ConditionRow; 13] {
+fn condition_rows() -> [ConditionRow; 10] {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
     let infinite = c(f64::INFINITY, 0.0);
     let (s, k) = 1e-9f64.sin_cos();
@@ -596,8 +589,6 @@ fn condition_rows() -> [ConditionRow; 13] {
         ],
     );
     let smallest = c(SMALLEST_POSITIVE, 0.0);
-    let big = c(1.2e154, 0.0);
-    let near_max = c((0.49 * f64::MAX).sqrt(), 0.0);
     // Site 1 Zero selects basis states 0 and 1.
     [
         ("probability zero", bell(3), 0, &[(2, true)], None),
@@ -619,20 +610,6 @@ fn condition_rows() -> [ConditionRow; 13] {
         (
             "an infinite amplitude",
             from(&[one, infinite]),
-            0,
-            &[],
-            None,
-        ),
-        (
-            "finite amplitudes whose norm overflows, answer ∞/∞",
-            from(&[zero, big, zero, big]),
-            0,
-            &[],
-            None,
-        ),
-        (
-            "finite amplitudes whose norm overflows, answer 0",
-            from(&[big, big]),
             0,
             &[],
             None,
@@ -665,13 +642,6 @@ fn condition_rows() -> [ConditionRow; 13] {
             1,
             &[(0, true)],
             Some(0.0),
-        ),
-        (
-            "a norm just below the largest f64",
-            from(&[near_max, near_max]),
-            0,
-            &[],
-            Some(0.5),
         ),
     ]
 }
@@ -894,13 +864,7 @@ type SmallOutcomeRow = (
 ///   about 6·10⁻¹¹. So the threshold of scaling counts every amplitude of
 ///   the state, not one alone (a threshold of `MIN_POSITIVE` fails it).
 ///   The kept 2⁻⁵¹¹ becomes 1/√(1 + e). It comes last, so the scaled sum
-///   adds the small squares first and rounds below 10⁻¹⁵;
-/// - a weight of 10³⁰⁸, far above the 1 that `prepare` gives and gates
-///   keep, with amplitudes 10¹⁵⁴ for Zero and t = 2.7223…·10⁻⁸ for One,
-///   t² = 1.5·2⁻¹⁰⁷⁴·10³⁰⁸: neither sum is small, but p = t²/10³⁰⁸, about
-///   1.5·2⁻¹⁰⁷⁴, rounds to a whole multiple of 2⁻¹⁰⁷⁴. So the root that
-///   divides t is t/10¹⁵⁴, the ratio of the roots, and t becomes 10¹⁵⁴;
-///   the root of the rounded p left the weight 25% off.
+///   adds the small squares first and rounds below 10⁻¹⁵.
 #[test]
 fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weight() {
     let (sin, cos) = 0.35f64.sin_cos();
@@ -910,9 +874,7 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
     let near_2_pow_minus_1060 = (1.0 + 3.0 * 2f64.powi(-16)).sqrt() * 2f64.powi(-530);
     let (many, many_small) = many_subnormal_squares_beside_a_normal_one();
     let many_excess = many_small * 1.49 * 2f64.powi(-52);
-    let large = 1e154;
-    let small_ratio = 2.722_312_378_772_630_5e-8;
-    let rows: [SmallOutcomeRow; 7] = [
+    let rows: [SmallOutcomeRow; 6] = [
         (
             "about 1e-300",
             rotated(2, &[(0, 1e-150), (1, sin)]),
@@ -957,13 +919,6 @@ fn a_projection_on_an_outcome_of_small_probability_returns_it_and_keeps_the_weig
                 c(1.0 / (1.0 + many_excess).sqrt(), 0.0),
             )],
             Some(1.0),
-        ),
-        (
-            "a probability below MIN_POSITIVE of a weight of 1e308",
-            ReferenceState::from_amplitudes(&[c(large, 0.0), c(small_ratio, 0.0)]),
-            small_ratio * small_ratio / (large * large),
-            vec![(0b1, c(large, 0.0))],
-            Some(large * large),
         ),
     ];
     for (scene, mut state, expected, kept, weight) in rows {
@@ -1197,17 +1152,36 @@ fn times(state: &ReferenceState, factor: f64) -> ReferenceState {
 }
 
 /// The reads of a state that the accuracy tests compare: P(One) of a
-/// site, its probability given other sites' values, and the projection of
-/// a site on One, with the probability it returns and the state it keeps.
+/// site, its probability given other sites' values, the projection of a
+/// site on One, with the probability it returns and the state it keeps,
+/// and ⟨X₀⟩ and ⟨Z₀⟩.
 struct Reads {
     probability_of_one: f64,
     conditional: f64,
     projection: f64,
     kept: ReferenceState,
+    x0: Complex64,
+    z0: Complex64,
+}
+
+impl Reads {
+    /// The reads that are numbers, each named for a failure's message.
+    fn answers(&self) -> [(&'static str, f64); 7] {
+        [
+            ("P(One)", self.probability_of_one),
+            ("the conditional", self.conditional),
+            ("the projection's probability", self.projection),
+            ("⟨X₀⟩", self.x0.re),
+            ("⟨X₀⟩'s imaginary part", self.x0.im),
+            ("⟨Z₀⟩", self.z0.re),
+            ("⟨Z₀⟩'s imaginary part", self.z0.im),
+        ]
+    }
 }
 
 /// The [`Reads`] of `state`: P(One) and the conditional of `site` given
-/// `given`, and the projection of a fork of `state` on `projected` One.
+/// `given`, the projection of a fork of `state` on `projected` One, and
+/// ⟨X₀⟩ and ⟨Z₀⟩.
 fn reads_of(
     scene: &str,
     state: &ReferenceState,
@@ -1227,6 +1201,8 @@ fn reads_of(
             .project(&mut kept, projected, true)
             .unwrap_or_else(|e| panic!("{scene}: the projection refused, {e:?}")),
         kept,
+        x0: expectation(state, &observable(c(0.0, 0.0), &[x0(1.0)])),
+        z0: expectation(state, &observable(c(0.0, 0.0), &[z0(1.0)])),
     }
 }
 
@@ -1241,14 +1217,25 @@ fn units_apart(a: f64, b: f64) -> u64 {
 /// are plain: P(One), the conditional, a projection's probability, and
 /// the amplitudes it keeps, divided back by that power, except that a
 /// kept amplitude below [`f64::MIN_POSITIVE`] is rounded to the subnormal
-/// grid, within its smallest unit. Each row is a state whose every sum is
-/// below 2⁻¹⁰⁰¹, the plain sum below which the reference scales a sum,
-/// compared with that state lifted back, exactly: random circuits' states
-/// of 6 sites times 2⁻⁶⁰⁰, and of 10 sites times 2⁻¹⁰²⁰, where all but at
-/// most 16 of the 2¹⁰ amplitudes, those below ¼, become subnormal; and
-/// `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`, whose plain squares round to 0, so a plain P(One)
-/// would read 0/0. Divided by its largest part itself, a scaled square is
-/// rounded again, and the answers drift apart.
+/// grid, within its smallest unit; and ⟨X₀⟩ and ⟨Z₀⟩, whose ⟨ψ|P|ψ⟩ is
+/// read from the amplitudes divided by the same power of two as ⟨ψ|ψ⟩.
+/// For the expectation, that holds while no product of two amplitudes is
+/// subnormal in either state, true of these rows; a product more than
+/// about 2⁵¹¹ below the largest part loses bits, as on a state of norm 1.
+/// Each row is a state whose every sum is below 2⁻¹⁰⁰¹, the plain sum
+/// below which the reference scales a sum, compared with that state
+/// lifted back, exactly: random circuits' states of 6 sites times 2⁻⁶⁰⁰,
+/// of 10 sites times 2⁻¹⁰²⁰, where all but at most 16 of the 2¹⁰
+/// amplitudes, those below ¼, become subnormal, and of 10 sites times
+/// 2⁻⁵²⁰ and 2⁻⁵⁴⁰, whose plain squares are subnormal or round to 0, so
+/// that a plain expectation's ⟨ψ|ψ⟩ and ⟨ψ|P|ψ⟩ lose bits; and
+/// `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`, whose plain squares round to 0, so that a plain
+/// P(One) or ⟨Z₀⟩ would read 0/0, lifted by 2⁵³⁹ to [½, ½]; and
+/// `[√1.4·2⁻⁵³⁷, √0.4·2⁻⁵³⁷]`, lifted by 2⁵³⁶, whose ⟨X₀⟩ is
+/// 2√0.56/1.8 ≈ 0.8315, where plain sums read 2.0. A lifted state's
+/// ⟨ψ|ψ⟩ is at most 1, as every state's. Divided by its largest part
+/// itself, a scaled square is rounded again, and the answers drift
+/// apart.
 #[test]
 fn answers_from_scaled_sums_are_those_of_the_state_times_a_power_of_two() {
     struct Row {
@@ -1286,9 +1273,36 @@ fn answers_from_scaled_sums_are_those_of_the_state_times_a_power_of_two() {
             projected: 9,
         },
         Row {
+            scene: "10 sites times 2⁻⁵²⁰",
+            small: random_state(10, -520),
+            lowered: -520,
+            site: 0,
+            given: &[(3, true)],
+            projected: 6,
+        },
+        Row {
+            scene: "10 sites times 2⁻⁵⁴⁰",
+            small: random_state(10, -540),
+            lowered: -540,
+            site: 2,
+            given: &[(0, false), (9, true)],
+            projected: 0,
+        },
+        Row {
             scene: "[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]",
             small: ReferenceState::from_amplitudes(&[c(2f64.powi(-540), 0.0); 2]),
-            lowered: -540,
+            lowered: -539,
+            site: 0,
+            given: &[],
+            projected: 0,
+        },
+        Row {
+            scene: "[√1.4·2⁻⁵³⁷, √0.4·2⁻⁵³⁷]",
+            small: ReferenceState::from_amplitudes(&[
+                c(1.4f64.sqrt() * 2f64.powi(-537), 0.0),
+                c(0.4f64.sqrt() * 2f64.powi(-537), 0.0),
+            ]),
+            lowered: -536,
             site: 0,
             given: &[],
             projected: 0,
@@ -1310,23 +1324,9 @@ fn answers_from_scaled_sums_are_those_of_the_state_times_a_power_of_two() {
         let lifted = times(&small, 2f64.powi(-lowered));
         let reads = reads_of(scene, &small, site, given, projected);
         let lifted_reads = reads_of(scene, &lifted, site, given, projected);
-        for (what, answer, lifted_answer) in [
-            (
-                "P(One)",
-                reads.probability_of_one,
-                lifted_reads.probability_of_one,
-            ),
-            (
-                "the conditional",
-                reads.conditional,
-                lifted_reads.conditional,
-            ),
-            (
-                "the projection's probability",
-                reads.projection,
-                lifted_reads.projection,
-            ),
-        ] {
+        for ((what, answer), (_, lifted_answer)) in
+            reads.answers().into_iter().zip(lifted_reads.answers())
+        {
             assert_eq!(
                 answer.to_bits(),
                 lifted_answer.to_bits(),
@@ -1334,25 +1334,36 @@ fn answers_from_scaled_sums_are_those_of_the_state_times_a_power_of_two() {
                 units_apart(answer, lifted_answer)
             );
         }
-        let (kept, lifted_kept) = (reads.kept, lifted_reads.kept);
-        let lowered_back = 2f64.powi(lowered);
-        for i in 0..kept.re.len() {
-            let (amplitude, lifted_amplitude) = (kept.amplitude(i), lifted_kept.amplitude(i));
-            for (part, lifted_part) in [
-                (amplitude.re, lifted_amplitude.re),
-                (amplitude.im, lifted_amplitude.im),
-            ] {
-                let lowered_part = lifted_part * lowered_back;
-                let same = if part.abs() >= f64::MIN_POSITIVE {
-                    part.to_bits() == lowered_part.to_bits()
-                } else {
-                    (part - lowered_part).abs() <= SMALLEST_POSITIVE
-                };
-                assert!(
-                    same,
-                    "{scene}: kept amplitude {i}, {amplitude} against {lifted_amplitude} lowered"
-                );
-            }
+        assert_kept_is_lifted_kept_lowered(scene, &reads.kept, &lifted_reads.kept, lowered);
+    }
+}
+
+/// Asserts that `kept` is `lifted_kept` times 2^`lowered`, bit for bit,
+/// except that a part below [`f64::MIN_POSITIVE`] may be rounded to the
+/// subnormal grid, within its smallest unit.
+fn assert_kept_is_lifted_kept_lowered(
+    scene: &str,
+    kept: &ReferenceState,
+    lifted_kept: &ReferenceState,
+    lowered: i32,
+) {
+    let lowered_back = 2f64.powi(lowered);
+    for i in 0..kept.re.len() {
+        let (amplitude, lifted_amplitude) = (kept.amplitude(i), lifted_kept.amplitude(i));
+        for (part, lifted_part) in [
+            (amplitude.re, lifted_amplitude.re),
+            (amplitude.im, lifted_amplitude.im),
+        ] {
+            let lowered_part = lifted_part * lowered_back;
+            let same = if part.abs() >= f64::MIN_POSITIVE {
+                part.to_bits() == lowered_part.to_bits()
+            } else {
+                (part - lowered_part).abs() <= SMALLEST_POSITIVE
+            };
+            assert!(
+                same,
+                "{scene}: kept amplitude {i}, {amplitude} against {lifted_amplitude} lowered"
+            );
         }
     }
 }
@@ -1713,14 +1724,23 @@ fn the_reference_reports_a_chain_that_outgrows_its_capacity() {
 /// [[0.48, 0.36], [0.64, 0.48 + delta]]. The product of its singular
 /// values is its determinant, 0.48 `delta`, and the larger is
 /// 1 + O(`delta`), so the smaller is 0.48 `delta` to a relative 1e-9 for
-/// the `delta` used here: `delta` = `second` / 0.48.
+/// the `delta` used here: `delta` = `second` / 0.48. Its amplitudes are
+/// then divided by the root of their squared norm, 1 + O(`delta`), as a
+/// state's must be (at most about 1), which moves the singular values by
+/// a relative O(`delta`) only.
 fn state_with_second_singular_value(second: f64) -> ReferenceState {
     let delta = second / 0.48;
     let (a, b) = ([0.6, 0.8], [0.8, 0.6]);
     let amplitudes: Vec<Complex64> = (0..4)
         .map(|i: usize| c(a[i & 1] * b[i >> 1] + if i == 3 { delta } else { 0.0 }, 0.0))
         .collect();
-    ReferenceState::from_amplitudes(&amplitudes)
+    let root: f64 = amplitudes
+        .iter()
+        .map(Complex64::norm_sqr)
+        .sum::<f64>()
+        .sqrt();
+    let normalized: Vec<Complex64> = amplitudes.iter().map(|a| a / root).collect();
+    ReferenceState::from_amplitudes(&normalized)
 }
 
 /// The four-site state (a cᵀ + b dᵀ)/√2 at its middle cut, with
