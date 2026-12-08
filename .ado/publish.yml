@@ -49,7 +49,7 @@ parameters:
   - name: qdkBuildTag
     displayName: Tag for the qdk-build container image
     type: string
-    default: "200981"
+    default: "200981@sha256:c8561b4cb2ef4e0872a8c3d2c3672f822692a34eff13bca855da6356fb7b545d"
   - name: matrix
     type: object
     default:
