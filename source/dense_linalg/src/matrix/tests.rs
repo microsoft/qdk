@@ -32,8 +32,7 @@ fn from_fn_lays_entries_out_column_major() {
 /// - `2⁶³ × 2` on a 64-bit target (`2³¹ × 2` on 32 bits) has more elements
 ///   than `usize` counts: owned or borrowed, built element by element
 ///   (before its first element is computed), or as the product of two
-///   empty matrices, `2⁶³ × 0` and `0 × 2`. Unchecked, the count would
-///   wrap to 0, which an empty vector matches.
+///   empty matrices, `2⁶³ × 0` and `0 × 2`.
 #[test]
 fn a_matrix_is_refused_unless_it_holds_rows_times_cols_elements() {
     type Row = (&'static str, fn(), Vec<String>);
@@ -109,31 +108,24 @@ fn a_product_sums_rows_times_columns() {
     }
 }
 
-/// Each entry of a product is within `2n·ε·(Σₖ |a_ik|·|b_kj| +
-/// f64::MIN_POSITIVE)` of the exact one, for `n` terms, even where they
-/// cancel. One row per scenario, each a row times a column, with its exact
-/// product, exactly stored:
+/// Each entry of a product is within rounding of its terms' moduli, even
+/// where they cancel; the test's bound is `2n·ε·(Σₖ |a_ik|·|b_kj| +
+/// f64::MIN_POSITIVE)` for `n` terms. Each row is a row times a column,
+/// with its exact product:
 ///
-/// - `[x, x]·[x, −x]ᵀ` with `x = 2⁵¹¹`, below the limit that
-///   [`squared_norm`](crate::squared_norm) states for a square: the terms
-///   are `±2¹⁰²²`, and their moduli sum to `2¹⁰²³`; the product is 0;
-/// - `[2⁵¹², 2⁵¹²]·[y, y]ᵀ` with `y = (1 − 2⁻⁴⁰)·2⁵¹¹`: terms of one sign,
-///   whose sum, the product, is `(1 − 2⁻⁴⁰)·2¹⁰²⁴`, just below `f64::MAX`
-///   with the bound;
-/// - `[2¹⁰⁰⁰, 2¹⁰⁰⁰]·[2⁻¹⁰⁰⁰, −2⁻¹⁰⁰⁰]ᵀ`, entries far above that limit,
-///   whose terms are `±1`; 0;
-/// - 32 terms, each entry `t·(1 + 0.1i)` with `t² = f64::MAX / 128`, of
-///   alternating signs in the column: the moduli sum to
-///   `1.01 · f64::MAX / 4`, and the entry keeps the rounding of the
-///   products that cancel; 0;
-/// - `[2⁻⁵²⁰]·[2⁻⁵²⁰]`: `2⁻¹⁰⁴⁰`, subnormal;
-/// - `[2⁻⁵²⁰, 2⁻⁵²⁰]·[(1 + 2⁻³⁰)·2⁻⁵²⁰, −2⁻⁵²⁰]ᵀ`: subnormal terms that
-///   cancel to `2⁻¹⁰⁷⁰`, subnormal;
-/// - `[2⁻⁵³⁷, 2⁻⁵³⁷]·[1.5·2⁻⁵³⁷, 3.5·2⁻⁵³⁷]ᵀ`: terms of `1.5` and `3.5`
-///   times `2⁻¹⁰⁷⁴`, the smallest subnormal, each rounded up by half of it
-///   (to even), in any order and with or without fused multiply-adds. The
-///   entry, `6·2⁻¹⁰⁷⁴`, is `2⁻¹⁰⁷⁴` from the exact `5·2⁻¹⁰⁷⁴`: within the
-///   bound only by its `f64::MIN_POSITIVE` term.
+/// - large terms that cancel: `[x, x]·[x, −x]ᵀ`, `x = 2⁵¹¹`; 0;
+/// - large terms of one sign, the product just below `f64::MAX`:
+///   `[2⁵¹², 2⁵¹²]·[y, y]ᵀ`, `y = (1 − 2⁻⁴⁰)·2⁵¹¹`;
+/// - entries whose squares overflow, terms `±1`:
+///   `[2¹⁰⁰⁰, 2¹⁰⁰⁰]·[2⁻¹⁰⁰⁰, −2⁻¹⁰⁰⁰]ᵀ`; 0;
+/// - many large complex terms that cancel: 32 entries `t·(1 + 0.1i)`,
+///   `t² = f64::MAX / 128`, of alternating signs in the column; 0;
+/// - a subnormal product: `[2⁻⁵²⁰]·[2⁻⁵²⁰]`;
+/// - subnormal terms that cancel to a subnormal:
+///   `[2⁻⁵²⁰, 2⁻⁵²⁰]·[(1 + 2⁻³⁰)·2⁻⁵²⁰, −2⁻⁵²⁰]ᵀ`;
+/// - terms rounded to the smallest subnormal's grid:
+///   `[2⁻⁵³⁷, 2⁻⁵³⁷]·[1.5·2⁻⁵³⁷, 3.5·2⁻⁵³⁷]ᵀ`, within the bound only by its
+///   `f64::MIN_POSITIVE` term.
 #[test]
 fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
     let row_times_column = |row: Vec<Complex64>, column: Vec<Complex64>| {

@@ -42,10 +42,8 @@
 //! within rounding. That leaves the rotations a matrix of full rank only
 //! when `R` reveals the matrix's rank. So at each step, the pivot is the
 //! remaining column of largest norm (Businger and Golub's rule, Further
-//! reading). Then, to within the downdate's allowance (below), `|R_kk|` is
-//! at least the norm of every later column of `R` from row `k` on.
-//! The Terms of `docs/algorithms.md` define the words pivot, reflector,
-//! norm, `ε` and cancellation.
+//! reading). The Terms of `docs/algorithms.md` define the words pivot,
+//! reflector, norm, `ε` and cancellation.
 //!
 //! Each step `k` of [`pivoted_qr`](HouseholderReflectors::pivoted_qr):
 //!
@@ -60,27 +58,13 @@
 //!
 //! Both are unblocked: each step reflects every remaining column at once,
 //! with plain loops. The pivoted QR's column norms are downdated after each
-//! step. They are recomputed once cancellation has eaten into them. So no
-//! later column's norm, from row `k` on, exceeds the pivot's by more than
-//! about `√ε/2` (7e-9) of it, times a factor that grows with the number
-//! of rows, as in LAPACK's `zgeqp3`. These norms are squared, so a column
-//! far below the largest entry may have its norm underflow, even to 0. The
-//! SVD calls the pivoted QR on the input its scaling leaves, where such
-//! columns are far below rounding of the largest entry, so only their
-//! order is at stake. Each reflector, in turn, scales its column when the
-//! column's squared norm is out of range. Like LAPACK's `zlarfg`, it
-//! reflects a column with a nonzero entry below its first, even when that
-//! entry's square underflows ([`turn_into_reflector`]). An entry about
-//! `2¹⁰⁷⁵` times smaller than the column's norm is still lost to
-//! rounding: in its reflector vector's entry `x[i] / (x[0] − β)`, and in
-//! the reflector's scaling down of a column whose squared norm overflows.
-//! That scaling down never happens under the QRs' callers,
-//! [`Qr::of`](crate::Qr::of) (which [`Lq::of`](crate::Lq::of) calls) and
-//! [`Svd::of`](crate::Svd::of), since they scale their input first. So
-//! the thin QR keeps each column to rounding of its own norm, down to the
-//! limit [`Qr::of`](crate::Qr::of) states.
-//! Its `τ` is computed from its stored vector, so `Q` stays orthonormal
-//! there too.
+//! step, and recomputed once cancellation has eaten into them, as in
+//! LAPACK's `zgeqp3`, so that the pivots stay the largest columns up to
+//! rounding. Each reflector scales its column when the column's squared
+//! norm is out of range, and, like LAPACK's `zlarfg`, reflects a column
+//! with a nonzero entry below its first even when that entry's square
+//! underflows ([`turn_into_reflector`]). So the thin QR keeps each column
+//! to rounding of its own norm, as [`Qr::of`](crate::Qr::of) states.
 //!
 //! # Further reading
 //!
@@ -372,34 +356,20 @@ impl ColumnNorms {
     }
 }
 
-/// Makes `x` the reflector `H` that maps it to `β·e₀`, to rounding of
-/// `‖x‖`, for any nonempty `x` whose norm is below `f64::MAX`, short of
-/// rounding at its top. On return, `x[0] = β` and `x[1..]` holds `v[1..]`
-/// (`v[0] = 1`). Returns `τ`. It is 0 exactly when `x[1..]` is zero, the
-/// test of LAPACK's `zlarfg` (which also asks a real `x[0]`, since its `β`
-/// is real): then `H = I`, `x[1..]` is left unspecified, and `β = x[0]`.
-/// So an `x[1..]` far below rounding of `‖x‖` gets `τ ≠ 0`, even one whose
-/// squares underflow to 0. A scaling down (when `‖x‖²` overflows) is the
-/// one exception. It rounds a part it takes below `f64::MIN_POSITIVE`
-/// ([`crate::scaling`]): `x[0]` may be rounded, and entries of `x[1..]`
-/// about `2¹⁰⁷⁵` times smaller than the largest, or less, become zero.
-/// Let `θ` be the phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
-/// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in
-/// `v[0] = x[0] − β`, rather than subtract them, which would cancel.
-/// `x` may be subnormal or zero, as what the QR leaves of a column can be:
-/// a subnormal `‖x‖` gives `β` rounded to a subnormal, and a zero `x`
-/// gives `τ = 0`.
+/// Makes `x` the reflector `H` that maps it to `β·e₀`, up to rounding of
+/// `‖x‖`. On return, `x[0] = β` and `x[1..]` holds `v[1..]` (`v[0] = 1`).
+/// Returns `τ`, 0 exactly when `x[1..]` is zero, as in LAPACK's `zlarfg`:
+/// then `H = I` and `β = x[0]`. So an `x[1..]` whose squares underflow is
+/// still reflected. `x` may be subnormal or zero, as what the QR leaves of
+/// a column can be.
 ///
-/// `‖x‖²` is summed as it is when the sum is finite and at least `2⁻²⁰⁰`.
-/// Otherwise squares may have underflowed, dropping entries of `x` far
-/// below its largest (their squares round to 0), or overflowed, giving an
-/// infinite `‖x‖`. So `x` is then scaled first, by the power of two that
-/// brings its largest entry near 1 ([`PowerOfTwoScaling`]). The scale
-/// changes neither `v` nor `τ`; `β` is scaled back. LAPACK's `zlarfg`
-/// forms no squared norm: it takes `‖x‖` from `dznrm2` and `dlapy3`, which
-/// stay in range, and rescales `x` only when `|β|` is below its `safmin`,
-/// `dlamch('S')/dlamch('E')` (`2⁻⁹⁶⁹`, not `f64::MIN_POSITIVE`), or
-/// above half the largest `f64`.
+/// The current implementation takes `β = −e^{iθ}·‖x‖`, `θ` the phase of
+/// `x[0]`, so that `v[0] = x[0] − β` adds rather than cancels. It sums
+/// `‖x‖²` as it is when that is in range; otherwise it first scales `x` by
+/// the power of two that brings its largest entry near 1
+/// ([`PowerOfTwoScaling`]), which changes neither `v` nor `τ`, and scales
+/// `β` back. LAPACK's `zlarfg` instead takes `‖x‖` from `dznrm2`, which
+/// forms no squared norm.
 fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
     // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` that each real or imaginary
     // part's square loses to underflow is far below rounding of `‖x‖²`, at

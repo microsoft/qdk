@@ -54,9 +54,8 @@ fn pivoted_qr_cases() -> Vec<(String, Matrix)> {
 }
 
 /// The 2 × 2 matrix of columns `[t + it, 1]ᵀ` and zero, `t` the smallest
-/// subnormal `f64`, as a gate may leave on a product state. A QR that took
-/// the phase of `t + it` to be `1 + i`, of modulus `√2`, gave an `R` that
-/// does not give the matrix back.
+/// subnormal `f64`, as a gate may leave on a product state: a pivot whose
+/// phase is that of a subnormal entry.
 fn with_a_subnormal_entry_beside_one() -> Matrix {
     let t = f64::from_bits(1);
     Matrix::new(2, 2, vec![c(t, t), c(1.0, 0.0), c(0.0, 0.0), c(0.0, 0.0)])
@@ -177,12 +176,11 @@ fn is_permutation_of(forward: &[usize], cols: usize) -> bool {
     sorted == (0..cols).collect::<Vec<_>>()
 }
 
-/// The pivot of each step is the remaining column of largest norm. So, to
-/// within about `√ε/2` of the pivot, times a factor that grows with the
-/// number of rows, `|R_kk|` is at least the norm of every later column of
-/// `R` from row `k` on. The SVD's trim reads the rank from `R`. The cases
-/// are [`pivoted_qr_cases`]. How the remaining norms are kept, and when
-/// they are measured again, is tested with `ColumnNorms`.
+/// The pivot of each step is the remaining column of largest norm, up to
+/// a downdate's rounding: `|R_kk|` is at least the norm of every later
+/// column of `R` from row `k` on, within the test's allowance. The cases
+/// are [`pivoted_qr_cases`]; how the remaining norms are kept is tested
+/// with `ColumnNorms`.
 #[test]
 fn pivots_on_the_remaining_column_of_largest_norm() {
     for (name, a) in pivoted_qr_cases() {

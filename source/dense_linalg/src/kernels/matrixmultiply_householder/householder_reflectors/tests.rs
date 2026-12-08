@@ -87,9 +87,8 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 ///   square still does;
 /// - `[0, 2⁻⁶⁰⁰]`: `x[0]` is zero, so the scaling must read the tail;
 /// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]` and `[2⁻¹⁰²⁰, 2⁻⁵⁰⁰]`: entries more than `2⁵¹²`
-///   apart, so a scaling read from the smaller one alone overflows the
-///   larger's square; after scaling, the first's tail has the squared
-///   norm `2⁻¹⁰⁴⁰`, subnormal but not 0, so it still reflects;
+///   apart, either way round; after scaling, the first's tail has a
+///   subnormal squared norm;
 /// - `[2⁶⁰⁰, −2⁶⁰⁰·i]`: `‖x‖²` overflows, a column the QR never meets,
 ///   since it scales such a matrix first;
 /// - `[0.7·2⁵¹², 0.8·2⁵¹²]`: `‖x‖²` overflows, though neither square
@@ -136,8 +135,7 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
 /// entry's square underflows to 0: `β = −‖x‖` to rounding. Here `x[0] = 2⁻⁵¹¹`
 /// sits above 16384 entries `2⁻⁵³⁸`, so `‖x‖²`, just above `2⁻¹⁰²²`, is
 /// normal, while the entries below the first, each squaring to 0, hold
-/// `2⁻⁴⁰` of it together: `‖x‖ = 2⁻⁵¹¹·√(1 + 2⁻⁴⁰)`. A `β` taken from
-/// the squares as they are would be `2⁻⁴¹` (2048 ε) short. `H·x` is not
+/// `2⁻⁴⁰` of it together: `‖x‖ = 2⁻⁵¹¹·√(1 + 2⁻⁴⁰)`. `H·x` is not
 /// checked here: applying `H` to so long a column rounds by about its
 /// length times `ε`.
 #[test]
@@ -157,10 +155,7 @@ fn a_reflector_counts_every_entry_of_a_long_column_whose_squares_underflow() {
 
 /// A reflector reflects every nonzero `x[1..]` (`τ ≠ 0`), even one far
 /// below rounding of `‖x‖` whose squares underflow to 0, as LAPACK's
-/// `zlarfg` does. So the test reads the entries, not the squared norm.
-/// The test of a column mapped to `β·e₀` where its squares are out of
-/// range checks this too, where `x` is summed as it is (`[1, 2⁻⁶⁰⁰]`) and
-/// where it is scaled first. Each column here:
+/// `zlarfg` does. Rows, by where the nonzero tail is:
 ///
 /// - `[0.6 + 0.8i, 2⁻⁶⁰⁰·i]`: `x[0]` has a phase, and `x[1..]` has an
 ///   imaginary part alone, whose square underflows to 0;

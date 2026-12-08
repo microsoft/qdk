@@ -4,12 +4,9 @@
 //! The tests of `NormedColumns` (`svd::jacobi::normed_columns`), on
 //! hand-made columns.
 //!
-//! - The threshold below which a pair of columns needs no rotation. A pair
-//!   is rotated only when the cosine of its angle,
-//!   `|w_p† w_q| / (‖w_p‖·‖w_q‖)`, exceeds `√n · ε` for columns of length
-//!   `n`: at the threshold, the pair is orthogonal; the product's modulus
-//!   counts, not its real part; the threshold scales with both norms; a
-//!   NaN column is never rotated.
+//! - The threshold below which a pair of columns needs no rotation: the
+//!   cosine of its angle, `|w_p† w_q| / (‖w_p‖·‖w_q‖)`, against `√n · ε`
+//!   for columns of length `n`.
 //! - A squared norm updated by a rotation is kept until the update has lost
 //!   half of it, then measured again (`updated_norm_sqr`).
 //! - A rotation that leaves a column small keeps its measured norm, not
@@ -25,18 +22,14 @@ use num_complex::Complex64;
 /// Columns `w_p = a·e₀` and `w_q = b·(e₁ + z·e₀)` of length 4, whose
 /// product `w_p† w_q = a·b·z` and norms `a` and `b` (`|z|²` is lost to
 /// rounding) are exact for `a` and `b` powers of two. The threshold is
-/// `√4 · ε = 2ε`, so the pair is rotated when `|z|` exceeds `2ε`. Each
-/// case: `a`, `b`, `z`, and whether it is rotated:
+/// `√4 · ε = 2ε`, so the pair is rotated when `|z|` exceeds `2ε`. Rows:
 ///
-/// - `3ε` is above the threshold, as `n · ε` (`4ε`) would not have it.
-///   A threshold of `n · ε` left a degenerate pair of a 64 × 64 matrix
-///   coupled by `30ε` unrotated, its values `15ε` off;
-/// - `2ε` is at the threshold, so the pair is orthogonal;
-/// - `3ε·i` is above: the product's modulus counts, not its real part;
-/// - the threshold scales with both norms, `2³⁰` and `2⁻³⁰` either way
-///   round, and both large or small;
-/// - a NaN column is never rotated, so that the rotations end (and the
-///   SVD's checks refuse the result).
+/// - above the threshold: `3ε` (rotated);
+/// - at the threshold: `2ε` (orthogonal);
+/// - above, imaginary: `3ε·i` (rotated: the modulus counts);
+/// - norms far from 1, `2³⁰` and `2⁻³⁰` either way round, and both large
+///   or small (the threshold scales with both);
+/// - a NaN column (never rotated, so that the rotations end).
 #[test]
 fn rotates_a_pair_only_above_the_threshold() {
     let eps = f64::EPSILON;

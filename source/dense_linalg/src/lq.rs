@@ -34,14 +34,9 @@ impl Lq {
     ///   a† = Q·R   →  l = R†, lower trapezoidal;  q = Q†, orthonormal rows
     /// ```
     ///
-    /// Like [`Qr::of`], it cannot fail and checks nothing. It answers at
-    /// the same scales, `l` in place of `r`: while the largest entry of `l`
-    /// stays in `f64`'s normal range, short of rounding at its top. Each
-    /// row comes back to rounding of its own norm, as each column does in
-    /// [`Qr::of`], while that norm is at least `f64::MIN_POSITIVE` times
-    /// the larger of 1 and `a`'s largest entry. It gives empty factors for
-    /// a matrix without elements. When an entry of `a` is not finite (NaN
-    /// or infinite), the factors are unspecified.
+    /// Its contract is [`Qr::of`]'s, read on the adjoint: `l` in place of
+    /// `r`, and each row coming back to rounding of its own norm, as each
+    /// column does there.
     #[must_use]
     pub fn of(a: MatrixRef<'_>) -> Self {
         let Qr { q, r } = Qr::of(a.adjoint().view());
