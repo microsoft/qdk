@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 //! [`singular_values`]: the singular values of a dense complex matrix, by
-//! the one-sided Jacobi method.
+//! the one-sided Jacobi method, preconditioned by a triangularization.
 //!
 //! It exists so that the reference's bonds are Schmidt ranks: the count of
 //! a state's singular values at a cut above a threshold. A cheaper
@@ -13,6 +13,13 @@
 //! It is our own because the reference has no library beneath it, and
 //! nalgebra's decomposition gives wrong values on rank-deficient matrices
 //! (nalgebra issue 1172), as the reference's states often are.
+//!
+//! The rest of the file, the method's steps in order:
+//!
+//! - [`triangularized_columns`] reduces the matrix to a triangle with the
+//!   same singular values, so that the sweeps rotate fewer, shorter
+//!   columns; [`TailNorms`] keeps the norms its pivots are chosen by;
+//! - [`orthogonalize_each_pair`] is one sweep of [`PairRotation`]s.
 
 use super::{ReferenceError, reserved};
 use num_complex::Complex64;
@@ -20,6 +27,22 @@ use num_complex::Complex64;
 /// The singular values of the matrix whose rows are `rows`, all of one
 /// length, in no particular order; values at rounding's level may be left
 /// out. A NaN entry gives values that mean nothing, but the call ends.
+///
+/// The current implementation triangularizes twice, then sweeps. The first
+/// triangularization drops X's rows of zeros and shortens the others; the
+/// second, on the transpose of its result, leaves a small square whose
+/// columns are nearly orthogonal. So the sweeps rotate few, short columns,
+/// in a few rounds:
+///
+/// ```text
+/// X, m × n ──▶ L, m′ × k ──▶ L₂, k × k₂ ──sweeps──▶ orthogonal columns,
+///      P·X = [L 0; 0 0]·Q   P₂·Lᵀ = [L₂ 0]·Q₂     their norms the values
+/// ```
+///
+/// P and P₂ reorder the rows as the pivoting picks them; P moves the rows
+/// of zeros last. Q and Q₂ are unitary, and so is each rotation of the
+/// sweeps, so no step changes the singular values: once the columns are
+/// orthogonal, their norms are the values.
 pub(super) fn singular_values(rows: Vec<Vec<Complex64>>) -> Result<Vec<f64>, ReferenceError> {
     let mut columns = triangularized_columns(triangularized_columns(rows)?)?;
     let mut squared_norms = reserved(columns.len())?;
@@ -33,14 +56,35 @@ pub(super) fn singular_values(rows: Vec<Vec<Complex64>>) -> Result<Vec<f64>, Ref
     Ok(values)
 }
 
-/// The most sweeps [`singular_values`] makes, which ends the sweeps on
-/// columns rounding keeps from settling.
+/// The most sweeps [`singular_values`] makes. On a triangularized matrix a
+/// few sweeps usually make the columns orthogonal; the cap only ends the
+/// sweeps on columns rounding keeps from settling.
 const MAX_SWEEPS: usize = 64;
 
 /// The columns of a triangular L with X's singular values, for the
 /// matrix X whose rows are `rows`, with what is at rounding's level
-/// dropped: a pivoted LQ factorization, which leaves the sweeps few, short,
-/// nearly orthogonal columns (Drmač and Veselić's preconditioning).
+/// dropped. Given as rows, L's columns are Lᵀ, which has L's singular
+/// values, so [`singular_values`] feeds them back in.
+///
+/// The current implementation is a pivoted LQ factorization by Householder
+/// reflections (a QR factorization of Xᴴ with column pivoting). Step j
+/// takes the row whose entries from column j on have the largest norm (the
+/// pivot), moves it to row j, and [reflects](reflect_tails) columns j
+/// onward so that the pivot's entries past column j become zero. It stops
+/// when the rows left are at rounding's level:
+///
+/// ```text
+///           columns 0..j  j..                       0..j  j..
+/// row j    [ l  l  l    | x  x  x  x ]   reflect   [ l l l | μ  0  0  0 ]
+/// row j+1  [ l  l  l    | x  x  x  x ]   ───────▶  [ l l l | y  y  y  y ]
+/// ```
+///
+/// It pivots by the largest row because that leaves the result's columns
+/// nearly orthogonal (Drmač and Veselić's preconditioning of the one-sided
+/// Jacobi method), so the sweeps converge in a few rounds. It drops the
+/// rows of zeros first because they add no singular value and each would
+/// cost a pass of every reflection; a cut of a state with few nonzero
+/// amplitudes, such as a product state, is mostly such rows.
 fn triangularized_columns(
     mut rows: Vec<Vec<Complex64>>,
 ) -> Result<Vec<Vec<Complex64>>, ReferenceError> {
@@ -78,6 +122,12 @@ fn triangularized_columns(
 
 /// The squared norms of the rows' tails, their entries from a column on,
 /// by which [`triangularized_columns`] picks each pivot.
+///
+/// The current implementation updates them at each step by subtracting
+/// the entry the step leaves behind, as LAPACK's pivoted QR does, because
+/// computing them anew would read the whole matrix once more per step. It
+/// computes a norm anew only where cancellation may have made the
+/// subtraction inexact.
 struct TailNorms {
     /// The squared norm of each row's tail.
     current: Vec<f64>,
@@ -133,8 +183,15 @@ impl TailNorms {
 }
 
 /// Reflects columns `j` onward of rows `j` onward by the Householder
-/// reflection that zeroes row j's entries past column j. `reflection` is
-/// its vector's room, reused across the steps.
+/// reflection that zeroes row j's entries past column j. A reflection is
+/// unitary, so the singular values stay; the rows before j have zeros
+/// from column j on, so it leaves them. `reflection` is its vector's room,
+/// reused across the steps.
+///
+/// The reflection is I − 2vvᴴ/(vᴴv), with v the conjugate of row j's
+/// entries from column j on, plus their norm added to the first entry
+/// along that entry's phase ([`phase_factor`]), so that the addition
+/// cannot cancel and lose v's direction.
 fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize, reflection: &mut Vec<Complex64>) {
     let Some(pivot) = rows.get(j).and_then(|row| row.get(j..)) else {
         return;
@@ -157,8 +214,9 @@ fn reflect_tails(rows: &mut [Vec<Complex64>], j: usize, reflection: &mut Vec<Com
 }
 
 /// One sweep of [`singular_values`]: rotates each pair of `columns` that
-/// is not orthogonal, and returns whether it rotated any. `squared_norms`
-/// is the columns' norms' room, reused across the sweeps.
+/// is not orthogonal, and returns whether it rotated any. A sweep that
+/// rotates none leaves the columns orthogonal, so the sweeps end there.
+/// `squared_norms` is the columns' norms' room, reused across the sweeps.
 fn orthogonalize_each_pair(columns: &mut [Vec<Complex64>], squared_norms: &mut Vec<f64>) -> bool {
     let length = columns.first().map_or(0, Vec::len);
     squared_norms.clear();
@@ -182,7 +240,17 @@ fn orthogonalize_each_pair(columns: &mut [Vec<Complex64>], squared_norms: &mut V
 }
 
 /// A rotation of two columns x and y that makes them orthogonal, keeping
-/// the matrix's singular values.
+/// the matrix's singular values: the step of the one-sided Jacobi method,
+/// which rotates pairs of columns until all are orthogonal.
+///
+/// ```text
+/// x ← cos·x − sin·phase·y
+/// y ← sin·x + cos·phase·y
+/// ```
+///
+/// `phase` turns y so that xᴴy is real and positive. The angle then solves
+/// a quadratic that makes the new xᴴy zero; the current implementation
+/// takes its smaller root, the smaller angle, because that one converges.
 struct PairRotation {
     cos: f64,
     sin: f64,
@@ -240,6 +308,10 @@ fn squared_norm(x: &[Complex64]) -> f64 {
 /// where `z`'s parts are subnormal or near [`f64::MAX`]: the reflections
 /// and rotations turn by it, so it must have modulus 1 for them to keep
 /// the singular values.
+///
+/// The current implementation divides `z` by its larger part's magnitude
+/// before taking the modulus, because the modulus of a subnormal `z`
+/// rounds to few bits and that of a `z` near `f64::MAX` overflows.
 fn phase_factor(z: Complex64) -> Complex64 {
     let scale = z.re.abs().max(z.im.abs());
     if scale == 0.0 {
