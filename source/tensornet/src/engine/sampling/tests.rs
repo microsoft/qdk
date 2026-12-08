@@ -7,7 +7,7 @@
 //! the reservation's outcome.
 
 use super::{Position, PrefixTree};
-use crate::sampling::{SplitMix64, TooManyValues, sample_by_conditionals};
+use crate::sampling::{SampleOutOfMemory, SplitMix64, sample_by_conditionals};
 use std::collections::BTreeSet;
 
 /// The seed whose first uniform is 0, and the seed whose first uniform is
@@ -21,13 +21,13 @@ pub(super) const SEED_OF_THE_LARGEST_UNIFORM: u64 = 0x3162_8af6_7b21_31ab;
 /// or one the probability call returns.
 #[derive(Debug, PartialEq)]
 enum Error {
-    TooMany(TooManyValues),
+    OutOfMemory(SampleOutOfMemory),
     Device,
 }
 
-impl From<TooManyValues> for Error {
-    fn from(error: TooManyValues) -> Self {
-        Self::TooMany(error)
+impl From<SampleOutOfMemory> for Error {
+    fn from(error: SampleOutOfMemory) -> Self {
+        Self::OutOfMemory(error)
     }
 }
 
@@ -151,7 +151,7 @@ fn no_values_ask_nothing() {
     assert_eq!(asked, 0);
 }
 
-/// More values than can be held fail with `TooManyValues`, not a panic,
+/// More values than can be held fail with `SampleOutOfMemory`, not a panic,
 /// before any probability is asked: `2^(bits − 1)` shots of two sites, a
 /// count that wraps to zero and would otherwise give no values and no
 /// error; and of one site, a count a `usize` holds but no allocation does
@@ -165,7 +165,7 @@ fn values_that_cannot_be_held_fail_before_any_probability_is_asked() {
         });
         assert_eq!(
             result,
-            Err::<Vec<bool>, _>(Error::TooMany(TooManyValues {
+            Err::<Vec<bool>, _>(Error::OutOfMemory(SampleOutOfMemory {
                 shots,
                 sites: sites.len()
             })),
@@ -193,16 +193,16 @@ fn an_error_of_the_probability_call_stops_the_draw() {
 }
 
 /// A prefix tree given no room for a new prefix's node fails with
-/// `TooManyValues` before it asks the prefix's probability, which the tree
+/// `SampleOutOfMemory` before it asks the prefix's probability, which the tree
 /// could not keep, and keeps no node for the prefix: so the draw fails
 /// rather than aborts, and the next shot to reach the prefix asks its
 /// probability anew and reads that answer.
 #[test]
 fn a_prefix_without_room_is_not_asked_nor_kept() {
-    let too_many = TooManyValues { shots: 2, sites: 2 };
+    let out_of_memory = SampleOutOfMemory { shots: 2, sites: 2 };
     let mut tree = PrefixTree::default();
     let (start, _) = tree
-        .p1_at(Position::Start, too_many, || Ok::<_, Error>(0.5))
+        .p1_at(Position::Start, out_of_memory, || Ok::<_, Error>(0.5))
         .expect("the empty prefix's node fits");
     let after_one = Position::After {
         node: start,
@@ -214,12 +214,12 @@ fn a_prefix_without_room_is_not_asked_nor_kept() {
     let refused = tree.add(
         after_one,
         Err(no_room),
-        too_many,
+        out_of_memory,
         || -> Result<f64, Error> { panic!("the probability of a prefix without room was asked") },
     );
-    assert_eq!(refused, Err(Error::TooMany(too_many)));
+    assert_eq!(refused, Err(Error::OutOfMemory(out_of_memory)));
     let (_, p1) = tree
-        .p1_at(after_one, too_many, || Ok::<_, Error>(0.75))
+        .p1_at(after_one, out_of_memory, || Ok::<_, Error>(0.75))
         .expect("the prefix's node fits now");
     assert!(
         p1.total_cmp(&0.75).is_eq(),

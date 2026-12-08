@@ -52,7 +52,7 @@ Today the crate holds:
   - [`sampling`](src/engine/sampling.rs) is what every engine's `sample`
     shares. `sample_by_conditionals` draws the values from the engine's
     conditional probabilities, so an engine that draws them itself writes
-    only its probability call. `TooManyValues` is its failure when the
+    only its probability call. `SampleOutOfMemory` is its failure when the
     sample does not fit in memory;
   - [`ExactReference`](src/engine/reference.rs) is the exact engine: a dense
     state vector of at most `ExactReference::MAX_SITES` sites that never
@@ -176,7 +176,7 @@ sampler and a default `conditional_probability_of_one`:
   probabilities, build `sample` on
   [`sample_by_conditionals`](src/engine/sampling.rs), which keeps `sample`'s
   promises of reproducibility, layout and memory; the `Error` is then also
-  built from `TooManyValues` (`From`);
+  built from `SampleOutOfMemory` (`From`);
 - keep the trait's default `conditional_probability_of_one`, which forks
   the state and projects the fork, or override it where the library can
   contract with projected sites;
@@ -197,8 +197,8 @@ singular value decomposition gives on random circuits.
 [`tests/failed_allocation.rs`](tests/failed_allocation.rs) denies each
 allocation of a call in turn, and checks that the call then fails with the
 error its contract names rather than aborting: the shared sampler's
-`TooManyValues`; every call of the reference, which gives its unfailed
-answer or fails for memory, as `ReferenceError::OutOfMemory` promises; and
+`SampleOutOfMemory`; every call of the reference, which gives its unfailed
+answer or fails with `ReferenceError::OutOfMemory`; and
 `MpsShape::qubit_chain`'s `OutOfMemory`. It replaces the global
 allocator, so it is a test binary of its own.
 
@@ -214,7 +214,7 @@ allocator, so it is a test binary of its own.
 | `src/engine/reference/singular_values.rs`     | `singular_values`, by the one-sided Jacobi method: the values the reference's Schmidt ranks count                                                                                                |
 | `src/engine/reference/scaled_squared_norm.rs` | `ScaledSquaredNorm`, the reference's sum of squared amplitudes, scaled by a power of two when small: it keeps a plain sum's accuracy, however far below the smallest normal `f64` its squares go |
 | `src/engine/refusal.rs`                       | `Refusal`, why a call was refused                                                                                                                                                                |
-| `src/engine/sampling.rs`                      | `sample_by_conditionals` and `TooManyValues`: the sampling every engine shares                                                                                                                   |
+| `src/engine/sampling.rs`                      | `sample_by_conditionals` and `SampleOutOfMemory`: the sampling every engine shares                                                                                                               |
 | `src/engine/sampling/splitmix64.rs`           | `SplitMix64`, the seeded generator the shared sampler draws its uniforms from, for tests that need random circuits too                                                                           |
 | `src/mps_shape.rs`                            | `MpsShape`, the shape of a chain, and `MpsShapeError`                                                                                                                                            |
 | `src/pauli_sum.rs`                            | `PauliSum`, `PauliTerm`, `Pauli` and `PauliSumError`: the observables of `expectation`                                                                                                           |

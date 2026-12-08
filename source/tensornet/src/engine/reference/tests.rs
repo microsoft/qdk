@@ -993,7 +993,7 @@ fn seeds_that_differ_in_one_bit_give_other_samples() {
 }
 
 /// A sample whose values no memory holds breaks no rule of the contract,
-/// so the reference reports the sampler's `TooManyValues` as its own
+/// so the reference reports the sampler's `SampleOutOfMemory` as its own
 /// failure, which a caller does not take for a refusal.
 #[test]
 fn a_sample_too_large_to_hold_is_a_failure_not_a_refusal() {
@@ -1001,7 +1001,7 @@ fn a_sample_too_large_to_hold_is_a_failure_not_a_refusal() {
         .sample(&bell(2), &[0, 1], usize::MAX, 7)
         .expect_err("no memory holds the values");
     assert!(
-        matches!(error, ReferenceError::TooManyValues(_)),
+        matches!(error, ReferenceError::SampleOutOfMemory(_)),
         "{error:?}"
     );
     assert_eq!(error.refusal(), None);

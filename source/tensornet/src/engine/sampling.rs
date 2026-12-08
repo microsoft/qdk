@@ -27,7 +27,7 @@ use std::num::NonZeroUsize;
 /// it into its own (`From`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{shots} shots of {sites} sites are more values than memory holds")]
-pub struct TooManyValues {
+pub struct SampleOutOfMemory {
     /// The shots asked for.
     pub shots: usize,
     /// How many sites each shot draws.
@@ -58,7 +58,7 @@ pub struct TooManyValues {
 ///
 /// # Errors
 ///
-/// [`TooManyValues`], converted into `E`, when the sample does not fit in
+/// [`SampleOutOfMemory`], converted into `E`, when the sample does not fit in
 /// memory: before any probability is asked when the values or a shot's
 /// earlier values do not fit, or during the draw, before P(One) of a new
 /// prefix is asked, when the prefix's node does not fit. An error of
@@ -68,7 +68,7 @@ pub struct TooManyValues {
 /// nothing.
 ///
 /// ```
-/// use tensornet::sampling::{TooManyValues, sample_by_conditionals};
+/// use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
 ///
 /// // Two sites that always agree: P(One) is ½, then the first value.
 /// let values = sample_by_conditionals(&[0, 1], 100, 7, |_site, given| {
@@ -76,36 +76,38 @@ pub struct TooManyValues {
 ///         None => 0.5,
 ///         Some(&(_, one)) => f64::from(u8::from(one)),
 ///     };
-///     Ok::<_, TooManyValues>(p1)
+///     Ok::<_, SampleOutOfMemory>(p1)
 /// })?;
 /// assert!(values.chunks_exact(2).all(|shot| shot[0] == shot[1]));
-/// # Ok::<(), TooManyValues>(())
+/// # Ok::<(), SampleOutOfMemory>(())
 /// ```
-pub fn sample_by_conditionals<E: From<TooManyValues>>(
+pub fn sample_by_conditionals<E: From<SampleOutOfMemory>>(
     sites: &[usize],
     shots: usize,
     seed: u64,
     mut conditional_probability_of_one: impl FnMut(usize, &[(usize, bool)]) -> Result<f64, E>,
 ) -> Result<Vec<bool>, E> {
-    let too_many = TooManyValues {
+    let out_of_memory = SampleOutOfMemory {
         shots,
         sites: sites.len(),
     };
-    let count = shots.checked_mul(sites.len()).ok_or(too_many)?;
+    let count = shots.checked_mul(sites.len()).ok_or(out_of_memory)?;
     if count == 0 {
         return Ok(Vec::new());
     }
     let mut values = Vec::new();
-    values.try_reserve_exact(count).map_err(|_| too_many)?;
+    values.try_reserve_exact(count).map_err(|_| out_of_memory)?;
     let mut given = Vec::new();
-    given.try_reserve_exact(sites.len()).map_err(|_| too_many)?;
+    given
+        .try_reserve_exact(sites.len())
+        .map_err(|_| out_of_memory)?;
     let mut uniforms = SplitMix64::new(seed);
     let mut prefixes = PrefixTree::default();
     for _ in 0..shots {
         given.clear();
         let mut position = Position::Start;
         for &site in sites {
-            let (node, p1) = prefixes.p1_at(position, too_many, || {
+            let (node, p1) = prefixes.p1_at(position, out_of_memory, || {
                 conditional_probability_of_one(site, &given)
             })?;
             let one = uniforms.next_uniform() < p1;
@@ -147,11 +149,11 @@ enum Position {
 impl PrefixTree {
     /// The node of the prefix at `position`, and P(One) of the next value
     /// given it: kept, or asked of `ask` the first time a shot reaches it.
-    /// Fails with `too_many` when the tree cannot grow to keep it.
-    fn p1_at<E: From<TooManyValues>>(
+    /// Fails with `out_of_memory` when the tree cannot grow to keep it.
+    fn p1_at<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,
-        too_many: TooManyValues,
+        out_of_memory: SampleOutOfMemory,
         ask: impl FnOnce() -> Result<f64, E>,
     ) -> Result<(usize, f64), E> {
         let known = match position {
@@ -164,23 +166,23 @@ impl PrefixTree {
             return Ok((node, self.nodes[node].p1));
         }
         let room = self.nodes.try_reserve(1);
-        self.add(position, room, too_many, ask)
+        self.add(position, room, out_of_memory, ask)
     }
 
     /// Adds the node of the prefix at `position`, with P(One) asked of
     /// `ask`, and returns its index and P(One). `room` is the outcome of
     /// reserving the node's slot. When it failed, the growth fails with
-    /// `too_many` before `ask` is called, so no probability is computed
+    /// `out_of_memory` before `ask` is called, so no probability is computed
     /// that the tree could not keep, and the tree stays as it was: a sample
     /// whose node the allocator cannot give fails rather than aborts.
-    fn add<E: From<TooManyValues>>(
+    fn add<E: From<SampleOutOfMemory>>(
         &mut self,
         position: Position,
         room: Result<(), TryReserveError>,
-        too_many: TooManyValues,
+        out_of_memory: SampleOutOfMemory,
         ask: impl FnOnce() -> Result<f64, E>,
     ) -> Result<(usize, f64), E> {
-        room.map_err(|_| too_many)?;
+        room.map_err(|_| out_of_memory)?;
         let p1 = ask()?;
         self.nodes.push(PrefixNode {
             p1,

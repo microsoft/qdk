@@ -66,7 +66,7 @@
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
-use crate::sampling::{self, TooManyValues};
+use crate::sampling::{self, SampleOutOfMemory};
 use crate::{MpsEngine, MpsEngineError, MpsShape, Pauli, PauliSum, Refusal, checks};
 use num_complex::Complex64;
 use scaled_squared_norm::ScaledSquaredNorm;
@@ -324,48 +324,31 @@ pub enum ReferenceError {
         /// [`ExactReference::MAX_SITES`].
         max: usize,
     },
-    /// An allocation the machine's memory could not give: a failure of
-    /// the machine, not a refusal, since the same call succeeds where more
-    /// memory is free.
-    ///
-    /// The reference's memory promise: every call of its [`MpsEngine`]
-    /// implementation reserves each vector it makes fallibly. When an
-    /// allocation fails, the call fails with this error, or gives its
-    /// unfailed answer by a path that allocates nothing; a
-    /// [`sample`](MpsEngine::sample) fails with
-    /// [`TooManyValues`](Self::TooManyValues) instead when the failed
-    /// allocation is the shared sampler's
-    /// ([`sample_by_conditionals`](crate::sampling::sample_by_conditionals)).
-    /// A failed allocation never aborts the process. The calls that
-    /// allocate are:
-    /// - [`prepare`](MpsEngine::prepare) and [`fork`](MpsEngine::fork):
-    ///   the amplitudes;
-    /// - [`shape`](MpsEngine::shape): the state's matrix at each cut, the
-    ///   steps of its singular values, and the chain;
-    /// - `sample`: the shared sampler's values, a shot's earlier outcomes,
-    ///   and its tree of the prefixes drawn;
-    /// - `sample` and `conditional_probability_of_one`, given a long list
-    ///   of sites: the set that checks it for repeated sites, which, when
-    ///   denied, gives way to comparing pairs.
-    ///
-    /// The others allocate nothing. The promise covers the engine's calls
-    /// alone: [`ReferenceState`]'s `Clone`, like any `Vec`'s, aborts when
-    /// its allocation fails, and `fork` is its fallible copy.
+    /// An allocation failed: a failure of the machine, not a refusal, since
+    /// the same call may succeed with more memory free. The engine's calls
+    /// report it rather than abort the process. [`ReferenceState`]'s
+    /// `Clone` does abort, as any `Vec`'s; [`fork`](MpsEngine::fork) is its
+    /// fallible copy.
     #[error("the memory could not hold a reservation of {bytes} bytes")]
     OutOfMemory {
         /// The size of the reservation that failed.
         bytes: usize,
     },
-    /// A sample that does not fit in memory.
+    /// A sample that does not fit in memory: the shared sampler's
+    /// out-of-memory failure, [`SampleOutOfMemory`], which names the shots
+    /// and sites since `shots × sites` may overflow before any byte count
+    /// exists.
     #[error(transparent)]
-    TooManyValues(#[from] TooManyValues),
+    SampleOutOfMemory(#[from] SampleOutOfMemory),
 }
 
 impl MpsEngineError for ReferenceError {
     fn refusal(&self) -> Option<&Refusal> {
         match self {
             Self::Refused(refusal) => Some(refusal),
-            Self::ChainTooLong { .. } | Self::OutOfMemory { .. } | Self::TooManyValues(_) => None,
+            Self::ChainTooLong { .. } | Self::OutOfMemory { .. } | Self::SampleOutOfMemory(_) => {
+                None
+            }
         }
     }
 }
@@ -614,7 +597,7 @@ impl MpsEngine for ExactReference {
 
     /// Draws by [`sampling::sample_by_conditionals`] from this engine's
     /// conditional probabilities; fails with
-    /// [`ReferenceError::TooManyValues`] when the sample does not fit in
+    /// [`ReferenceError::SampleOutOfMemory`] when the sample does not fit in
     /// memory. It passes on the conditionals' refusals, of a state whose
     /// amplitudes are all zero or whose ⟨ψ|ψ⟩ is NaN or infinite. On a
     /// state whose ⟨ψ|ψ⟩ is finite and whose amplitudes are not all zero it

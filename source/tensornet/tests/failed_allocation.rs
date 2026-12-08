@@ -3,11 +3,11 @@
 
 //! Calls whose allocation fails fail with the error their contract names,
 //! never by aborting: each allocation of the call is denied in turn. A
-//! sample of [`sample_by_conditionals`] fails with [`TooManyValues`];
+//! sample of [`sample_by_conditionals`] fails with [`SampleOutOfMemory`];
 //! every call of the reference gives its unfailed answer or fails for
-//! memory ([`ReferenceError::OutOfMemory`], or `TooManyValues` for a
-//! sample whose shared sampler's allocation failed), the reference's
-//! memory promise, and the calls it says allocate nothing make none; and
+//! memory ([`ReferenceError::OutOfMemory`], or `SampleOutOfMemory` for a
+//! sample whose shared sampler's allocation failed), and the calls whose
+//! docs name no memory failure make no allocation; and
 //! [`MpsShape::qubit_chain`] fails with [`MpsShapeError::OutOfMemory`].
 //!
 //! It exists so that the fallible reservations are checked where they
@@ -45,11 +45,11 @@ use std::ptr;
 
 use num_complex::Complex64;
 use tensornet::reference::{ExactReference, ReferenceError, ReferenceState};
-use tensornet::sampling::{TooManyValues, sample_by_conditionals};
+use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
 use tensornet::{MpsEngine, MpsEngineError, MpsShape, MpsShapeError, Pauli, PauliSum, PauliTerm};
 
 /// Sixteen shots of eight sites, each P(One) ½, from seed 7, fail with
-/// `TooManyValues { shots: 16, sites: 8 }` whichever allocation fails.
+/// `SampleOutOfMemory { shots: 16, sites: 8 }` whichever allocation fails.
 ///
 /// The sampler keeps the 16 × 8 = 128 values, a shot's 8 earlier values,
 /// and a tree of the prefixes drawn. The first shot alone adds 8 nodes to
@@ -59,7 +59,7 @@ use tensornet::{MpsEngine, MpsEngineError, MpsShape, MpsShapeError, Pauli, Pauli
 /// unfailed sample, then denies each in turn. It assumes nothing about
 /// their number or kind, only that the same call makes them again.
 #[test]
-fn every_failed_allocation_of_a_sample_is_too_many_values() {
+fn every_failed_allocation_of_a_sample_is_a_sample_out_of_memory() {
     let (sample, allocations) = counting_allocations(fair_sample);
     sample.expect("the unfailed sample fits in memory");
     assert!(allocations > 0, "the unfailed sample allocates");
@@ -71,7 +71,7 @@ fn every_failed_allocation_of_a_sample_is_too_many_values() {
         );
         assert_eq!(
             sample,
-            Err(TooManyValues {
+            Err(SampleOutOfMemory {
                 shots: 16,
                 sites: 8
             }),
@@ -81,7 +81,7 @@ fn every_failed_allocation_of_a_sample_is_too_many_values() {
 }
 
 /// The sample the test fails: its probability call allocates nothing.
-fn fair_sample() -> Result<Vec<bool>, TooManyValues> {
+fn fair_sample() -> Result<Vec<bool>, SampleOutOfMemory> {
     sample_by_conditionals(&[0, 1, 2, 3, 4, 5, 6, 7], 16, 7, |_, _| Ok(0.5))
 }
 
@@ -89,20 +89,20 @@ fn fair_sample() -> Result<Vec<bool>, TooManyValues> {
 /// the unfailed call's answer and state, or fails for memory: with
 /// [`ReferenceError::OutOfMemory`] naming the bytes of the allocation
 /// denied, or, for a sample whose shared sampler's allocation failed, with
-/// [`ReferenceError::TooManyValues`]. Either failure is no refusal, and
-/// no other call fails with `TooManyValues`. A failed allocation never
-/// aborts the process. The calls that the reference's doc says allocate
-/// nothing make no allocation.
+/// [`ReferenceError::SampleOutOfMemory`]. Either failure is no refusal, and
+/// no other call fails with `SampleOutOfMemory`. A failed allocation never
+/// aborts the process. The calls whose docs name no memory failure make
+/// no allocation.
 ///
 /// The rows, [`reference_calls`], are each public call of the engine,
-/// each way it allocates included, with the allocations the doc lists
-/// ([`Allocations`]): a two-site gate besides a one-site
-/// one; a condition and a sample of 17 sites, more than the repeated-site
-/// check compares pairwise, with zero shots (the check's set alone), two
-/// shots, and site 0 named twice (whose refusal the pairwise fallback
-/// finds too). The states are |0000⟩ + |1111⟩ (normalized), whose every
-/// cut has rank 2, so that `shape` sweeps, and |0…0⟩ of 18 sites; each
-/// call runs on its own copy, made before any allocation is counted.
+/// each way it allocates included, with how it allocates
+/// ([`Allocations`]): a two-site gate besides a one-site one; a condition
+/// and a sample of 17 sites, more than the repeated-site check compares
+/// pairwise, with zero shots (the check's set alone), two shots, and site
+/// 0 named twice (whose refusal the pairwise fallback finds too). The
+/// states are |0000⟩ + |1111⟩ (normalized), whose every cut has rank 2, so
+/// that `shape` sweeps, and |0…0⟩ of 18 sites; each call runs on its own
+/// copy, made before any allocation is counted.
 #[test]
 fn a_reference_call_allocates_and_fails_for_memory_only_as_its_doc_lists() {
     for (call, input, allocates, run) in reference_calls() {
@@ -123,7 +123,7 @@ fn a_reference_call_allocates_and_fails_for_memory_only_as_its_doc_lists() {
                     assert_eq!(named, bytes, "{context}: the bytes named");
                     assert_eq!(error.refusal(), None, "{context}: {error}");
                 }
-                Err(error @ ReferenceError::TooManyValues(_))
+                Err(error @ ReferenceError::SampleOutOfMemory(_))
                     if allocates == Allocations::Samples =>
                 {
                     assert_eq!(error.refusal(), None, "{context}: {error}");
@@ -158,8 +158,7 @@ fn a_qubit_chain_the_memory_cannot_hold_is_out_of_memory() {
 const ENGINE: ExactReference = ExactReference;
 
 /// Each public call of the reference, named, with the state it runs on
-/// and the allocations `ReferenceError::OutOfMemory`'s doc says it makes:
-/// those on the cat state, then those on 18 sites.
+/// and how it allocates: those on the cat state, then those on 18 sites.
 fn reference_calls() -> Vec<Row> {
     let mut calls = calls_on_the_cat_state();
     calls.extend(calls_on_18_sites());
@@ -309,8 +308,8 @@ fn observable_on_the_cat_state() -> PauliSum {
 /// the call.
 type Row = (&'static str, ReferenceState, Allocations, Call);
 
-/// The allocations of a reference call, as `ReferenceError::OutOfMemory`'s
-/// doc lists them.
+/// How a reference call allocates, which decides what a denied allocation
+/// may give.
 #[derive(Clone, Copy, PartialEq)]
 enum Allocations {
     /// None at all.
@@ -319,7 +318,7 @@ enum Allocations {
     /// that give way to a path that allocates nothing.
     Reserves,
     /// As `Reserves`, and the shared sampler's, whose failure fails the
-    /// call with `TooManyValues`.
+    /// call with `SampleOutOfMemory`.
     Samples,
 }
 
