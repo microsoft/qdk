@@ -63,8 +63,12 @@
 //! rounding. Each reflector scales its column when the column's squared
 //! norm is out of range, and, like LAPACK's `zlarfg`, reflects a column
 //! with a nonzero entry below its first even when that entry's square
-//! underflows ([`turn_into_reflector`]). So the thin QR keeps each column
-//! to rounding of its own norm, as [`Qr::of`](crate::Qr::of) states.
+//! underflows ([`turn_into_reflector`]). A reflector's scale-down can
+//! round an entry far below the column's largest. The QRs' callers,
+//! [`Qr::of`](crate::Qr::of), [`Lq::of`](crate::Lq::of) and
+//! [`Svd::of`](crate::Svd::of), scale the matrix first, so that does not
+//! arise under them. There, the thin QR keeps each column to rounding of
+//! its own norm, as [`Qr::of`](crate::Qr::of) states.
 //!
 //! # Further reading
 //!
@@ -356,20 +360,24 @@ impl ColumnNorms {
     }
 }
 
-/// Makes `x` the reflector `H` that maps it to `β·e₀`, up to rounding of
-/// `‖x‖`. On return, `x[0] = β` and `x[1..]` holds `v[1..]` (`v[0] = 1`).
-/// Returns `τ`, 0 exactly when `x[1..]` is zero, as in LAPACK's `zlarfg`:
-/// then `H = I` and `β = x[0]`. So an `x[1..]` whose squares underflow is
-/// still reflected. `x` may be subnormal or zero, as what the QR leaves of
-/// a column can be.
+/// Makes `x` the reflector `H` that maps it to `β·e₀`, `e₀` the first
+/// unit vector, up to rounding of `‖x‖`. On return, `x[0] = β` and
+/// `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns `τ`, 0 exactly when
+/// `x[1..]` is zero, as in LAPACK's `zlarfg`: then `H = I` and `β = x[0]`.
+/// So an `x[1..]` whose squares underflow is still reflected. `x` may be
+/// subnormal or zero, as what the QR leaves of a column can be.
 ///
 /// The current implementation takes `β = −e^{iθ}·‖x‖`, `θ` the phase of
 /// `x[0]`, so that `v[0] = x[0] − β` adds rather than cancels. It sums
 /// `‖x‖²` as it is when that is in range; otherwise it first scales `x` by
 /// the power of two that brings its largest entry near 1
-/// ([`PowerOfTwoScaling`]), which changes neither `v` nor `τ`, and scales
-/// `β` back. LAPACK's `zlarfg` instead takes `‖x‖` from `dznrm2`, which
-/// forms no squared norm.
+/// ([`PowerOfTwoScaling`]), and scales `β` back. That scale is exact on
+/// normal entries. A scale-down can round an entry far below the largest,
+/// even to zero, which changes `v` and `τ`; that does not arise under
+/// [`Qr::of`](crate::Qr::of), [`Lq::of`](crate::Lq::of) and
+/// [`Svd::of`](crate::Svd::of), because they scale the matrix first.
+/// LAPACK's `zlarfg` instead takes `‖x‖` from `dznrm2`, which forms no
+/// squared norm.
 fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
     // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` that each real or imaginary
     // part's square loses to underflow is far below rounding of `‖x‖²`, at

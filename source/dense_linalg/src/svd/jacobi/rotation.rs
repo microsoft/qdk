@@ -58,6 +58,11 @@ impl Rotation {
     /// is not 0. The columns are in the range [`super::svd_by_rotations`]
     /// takes.
     ///
+    /// That range matters because the current implementation forms `ζ`
+    /// (below) and moves squared norm between the columns, so `α + β`,
+    /// `2·|w_p† w_q|` and `ζ` must stay finite. Columns far apart in scale
+    /// overflow `ζ` and get no turn.
+    ///
     /// A phase `φ` on `w_q` first makes the product real, `|w_p† w_q|`. The
     /// pair is then a real problem in the plane of the two columns. Rotating
     /// it by an angle of tangent `t` makes it orthogonal when `t` solves
