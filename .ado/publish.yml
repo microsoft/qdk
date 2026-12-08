@@ -555,7 +555,7 @@ extends:
                           CARGO_PROFILE_RELEASE_DEBUG: full
                           CARGO_PROFILE_RELEASE_STRIP: none
 
-                      - pwsh: |
+                      - powershell: |
                           $ErrorActionPreference = 'Stop'
                           python -m pip install wheel
                           if ($LASTEXITCODE -ne 0) { throw "pip install wheel failed" }
@@ -594,7 +594,7 @@ extends:
                           Write-Host "PDB files inside wheel (expected 0): $($wheelPdbCheck.Count)"
 
                           $inspectScript = @'
-                          import os, struct, sys, uuid
+                          import os, shutil, struct, sys, uuid
                           pyd_path, sym_dir = sys.argv[1], sys.argv[2]
                           data = open(pyd_path, "rb").read()
                           e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
@@ -624,11 +624,14 @@ extends:
                                   pdb_base = os.path.basename(pdb_raw.replace("\\", "/"))
                                   print(f"RSDS CodeView: guid={guid} age={age} pdb={pdb_raw}")
                                   staged = os.path.join(sym_dir, pdb_base)
+                                  if not os.path.isfile(staged) and os.path.isfile(pdb_raw):
+                                      shutil.copy2(pdb_raw, staged)
                                   print(f"Matching PDB staged at {staged}: exists={os.path.isfile(staged)} size={os.path.getsize(staged) if os.path.isfile(staged) else 0}")
                                   found = True
                           assert found, "No RSDS CodeView debug directory entry found in .pyd!"
                           '@
-                          $inspectScript | python - "$($pyd[0].FullName)" "$symDir"
+                          Set-Content -Path target\inspect_rsds.py -Value $inspectScript -Encoding ASCII
+                          python target\inspect_rsds.py "$($pyd[0].FullName)" "$symDir"
                           if ($LASTEXITCODE -ne 0) { throw "RSDS inspection failed" }
                         displayName: Inspect Windows PDB symbols and unpack wheel for ESRP
 
@@ -675,8 +678,9 @@ extends:
                           PendingAnalysisWaitTimeoutMinutes: 5
                           VerboseLogin: true
 
-                      - pwsh: |
+                      - powershell: |
                           $ErrorActionPreference = 'Stop'
+                          $symDir = "target\symbols\win-$(arch)"
                           $pyd = @(Get-ChildItem target\wheel-sign -Recurse -Filter "*.pyd" -File)
                           if ($pyd.Count -ne 1) { throw "Expected 1 .pyd after signing, found $($pyd.Count)" }
                           $sig = Get-AuthenticodeSignature $pyd[0].FullName
@@ -689,6 +693,10 @@ extends:
                           if ($sig.Status -ne 'Valid') {
                             throw "Authenticode signature invalid: $($sig.Status) - $($sig.StatusMessage)"
                           }
+
+                          Write-Host "=== Post-signing RSDS check ==="
+                          python target\inspect_rsds.py "$($pyd[0].FullName)" "$symDir"
+                          if ($LASTEXITCODE -ne 0) { throw "Post-signing RSDS check failed" }
 
                           $unpackedDirs = @(Get-ChildItem target\wheel-sign -Directory)
                           if ($unpackedDirs.Count -ne 1) { throw "Expected 1 unpacked wheel dir" }
