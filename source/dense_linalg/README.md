@@ -52,8 +52,9 @@ SVD's steps and the kernels.
 - **Only rounding left out.** The values left out
   (`r < min(rows, cols)`) are of rounding's size. The zero matrix gives one
   value, 0.
-- **Any scale.** It answers down to subnormal entries, short of matrices
-  whose singular values are too small or too large to store.
+- **Any scale.** It answers down to subnormal entries while its largest
+  singular value is in `f64`'s normal range. Beyond it, the checks refuse
+  an answer whose stored values miss their bound.
 
 [`Svd::of`](src/svd.rs)'s doc states each guarantee exactly, and
 [`svd.rs`](src/svd.rs)'s header gives the steps. [The checked SVD](docs/algorithms.md#the-checked-svd) explains them.
@@ -83,7 +84,8 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
 
 - [`Matrix`](src/matrix.rs) owns a dense complex matrix, column-major.
   [`MatrixRef`](src/matrix.rs) borrows one. `Matrix::product(a, b)` is
-  `a·b`, and `MatrixRef::adjoint` the conjugate transpose.
+  `a·b` while the moduli of each entry's terms sum below `f64::MAX`, and
+  `MatrixRef::adjoint` the conjugate transpose.
   `Matrix::multiply_columns_by` and `multiply_rows_by` multiply each column
   or row by its own value, as `u·diag(s)` and `diag(s)·v†` do.
 - [`Qr::of`](src/qr.rs) is the thin QR decomposition `a = q·r` of a finite

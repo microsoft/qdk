@@ -542,12 +542,15 @@ mod factor {
     }
 }
 
-/// The SVD answers at any scale, and fails on the matrices whose singular
-/// values are too small or too large to store. The scaling of subnormal
-/// entries and the phase of a subnormal entry are the QR's and the
-/// kernels' rules, pinned in their tests.
+/// The SVD answers at any scale while its largest singular value is in
+/// `f64`'s normal range, and beyond it refuses values stored with more
+/// error than the checks' bound. The scaling of subnormal entries and the
+/// phase of a subnormal entry are the QR's and the kernels' rules, pinned
+/// in their tests.
 mod scale {
-    use crate::test_utils::{check_svd, check_svd_of, matrix, naive_product, times_power_of_two};
+    use crate::test_utils::{
+        c, check_svd, check_svd_of, matrix, naive_product, times_power_of_two,
+    };
     use crate::{Matrix, Svd, SvdError};
 
     /// Matrices whose entries are near 1e-300, 1e-160, 1e160 or 1e300, as
@@ -592,32 +595,87 @@ mod scale {
         )
     }
 
-    /// The SVD fails rather than answer values it cannot store to the
-    /// reconstruction's bound, on the 6 × 4 matrix scaled by a power of
-    /// two. Scaled down by 2^1060, to deep subnormal entries (near 1e-319,
-    /// of about 14 significant bits), its singular values, subnormal too,
-    /// would give back the matrix only to 2^-14. Scaled up by 2^1024, to
-    /// finite entries up to 2^1023 (about 9e307), its largest singular
-    /// value, at least 2^1024, is above `f64::MAX`.
+    /// The SVD answers while its largest singular value is in `f64`'s
+    /// normal range, from `f64::MIN_POSITIVE` (`2⁻¹⁰²²`) to `f64::MAX`
+    /// (just below `2¹⁰²⁴`), and beyond it fails rather than answer values
+    /// stored with more error than the checks' bound. One row per scene,
+    /// each with finite entries, and the one value answered (to `1e-13`,
+    /// relative) or the error:
+    ///
+    /// - inside, at the bottom: a 2 × 2 matrix of `(1+i)·2⁻¹⁰²³`, subnormal
+    ///   entries, has one value, `‖A‖_F = √2·2⁻¹⁰²²`, normal;
+    /// - outside, at the bottom: the same at `2⁻¹⁰⁴⁰` has one value,
+    ///   `√2·2⁻¹⁰³⁹`, subnormal, of about 36 significant bits: it gives
+    ///   back the matrix only to about `2⁻³⁶`, beyond the checks' `2⁻⁴⁵`;
+    /// - outside, at the bottom: the random 6 × 4 matrix scaled down by
+    ///   `2¹⁰⁶⁰` (entries near 1e-319, of about 14 significant bits);
+    /// - inside, at the top: the column `[2¹⁰²³, 2¹⁰²³]` has one value,
+    ///   `√2·2¹⁰²³`;
+    /// - at the edge: `u·v†·2¹⁰²³` with `u = [0.6+0.8i, −0.8+0.6i, 0]` and
+    ///   `v = [1, i]`, each of norm `√2`, has one value, `2¹⁰²⁴`, which the
+    ///   SVD stores, within rounding, as `f64::MAX`;
+    /// - outside, at the top: the random 6 × 4 matrix scaled up by `2¹⁰²⁴`
+    ///   (entries up to about 9e307), whose largest value, at least
+    ///   `2¹⁰²⁴`, is infinite once stored.
     #[test]
-    fn fails_when_singular_values_cannot_be_stored() {
+    fn answers_while_the_largest_value_is_normal_and_refuses_values_beyond_the_checks_bound() {
         let at_one = matrix(6, 4, 1);
         assert!(
             check_svd(&at_one)[0] >= 1.0,
             "precondition: a largest value of at least 1 at scale 1"
         );
-        for exponent in [-1060, 1024] {
-            let a = times_power_of_two(&at_one, exponent);
+        let filled = |entry: f64| Matrix::new(2, 2, vec![c(entry, entry); 4]);
+        let top = 2_f64.powi(1023);
+        let outer = Matrix::from_fn(3, 2, |i, j| {
+            let u = [c(0.6, 0.8), c(-0.8, 0.6), c(0.0, 0.0)][i];
+            let v_conjugate = [c(1.0, 0.0), c(0.0, -1.0)][j];
+            u * v_conjugate * top
+        });
+        let refused = |rows, cols| Err(SvdError::FailedChecks { rows, cols });
+        let rows: [(&str, Matrix, Result<f64, SvdError>); 6] = [
+            (
+                "(1+i)·2⁻¹⁰²³",
+                filled(f64::MIN_POSITIVE / 2.0),
+                Ok(2_f64.sqrt() * f64::MIN_POSITIVE),
+            ),
+            (
+                "(1+i)·2⁻¹⁰⁴⁰",
+                filled(f64::MIN_POSITIVE * 2_f64.powi(-18)),
+                refused(2, 2),
+            ),
+            (
+                "6 × 4 at 2⁻¹⁰⁶⁰",
+                times_power_of_two(&at_one, -1060),
+                refused(6, 4),
+            ),
+            (
+                "[2¹⁰²³, 2¹⁰²³]",
+                Matrix::new(2, 1, vec![c(top, 0.0); 2]),
+                Ok(2_f64.sqrt() * top),
+            ),
+            ("u·v†·2¹⁰²³", outer, Ok(f64::MAX)),
+            (
+                "6 × 4 at 2¹⁰²⁴",
+                times_power_of_two(&at_one, 1024),
+                refused(6, 4),
+            ),
+        ];
+        for (scene, a, expected) in rows {
             assert!(
                 a.view().elements().iter().all(|x| x.is_finite()),
-                "2^{exponent}: precondition, finite entries"
+                "{scene}: precondition, finite entries"
             );
-            let error = Svd::of(a.view()).expect_err("values it cannot store");
-            assert_eq!(
-                error,
-                SvdError::FailedChecks { rows: 6, cols: 4 },
-                "2^{exponent}"
-            );
+            let answer = Svd::of(a.view()).map(|svd| svd.singular_values);
+            match (answer, expected) {
+                (Ok(values), Ok(value)) => {
+                    assert_eq!(values.len(), 1, "{scene}: {values:?}");
+                    let error = (values[0] - value).abs();
+                    assert!(error <= 1e-13 * value, "{scene}: {values:?}");
+                }
+                (answer, expected) => {
+                    assert_eq!(answer.map(|_| ()), expected.map(|_| ()), "{scene}");
+                }
+            }
         }
     }
 }
