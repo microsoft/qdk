@@ -131,7 +131,8 @@ The SVD's trim and the factoring of the rows it keeps are called
 directly, on hand-made `R` matrices. So are the rotations' parts on
 hand-made columns: the threshold, the norms a rotation keeps, the pairs
 skipped, and the step at each pair. So are the pivoted QR's column norms,
-on hand-made norms. The scaling, the rest of the kernels' implementation
+on hand-made norms, and the QRs' Householder reflectors, on hand-made
+columns at the edges of `f64`'s range. The scaling, the rest of the kernels' implementation
 and the rotations' sweeps are tested through the SVD, the QR, `Kernels`
 and the rotations' entry point. They cover random,
 rank-deficient, degenerate and graded matrices, entries from subnormal to

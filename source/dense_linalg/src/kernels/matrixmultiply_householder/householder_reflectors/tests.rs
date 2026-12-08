@@ -13,6 +13,7 @@ use super::{ColumnNorms, Reflector, turn_into_reflector};
 use crate::norm_divided_by;
 use crate::scaling::largest_part;
 use crate::test_utils::c;
+use num_complex::Complex64;
 
 /// Column 1 of a 2 × 2 matrix, with its squared norm `squared` and the one
 /// last measured, `last_measured`, after step 0 has reflected it to
@@ -64,10 +65,12 @@ fn a_swap_carries_each_columns_last_measured_norm() {
     assert_eq!(norms.last_measured, [4.0, 3.0]);
 }
 
-/// A reflector maps its column `x` to `(β, 0, …, 0)`, `|β| = ‖x‖`, to
-/// rounding of `‖x‖`, where a square in `‖x‖²` or in `|v₀|²` would
-/// underflow or overflow. `H·x` is the reflector applied to a copy of `x`,
-/// as a QR step applies it. Each column:
+/// A reflector maps its column `x` to `(β, 0, …, 0)`,
+/// `β = −e^{iθ}·‖x‖` with `θ` the phase of `x[0]`, to rounding of `‖x‖`,
+/// where a square in `‖x‖²` or in `|v₀|²` would underflow or overflow.
+/// `H·x` is the reflector applied to a copy of `x`, as a QR step applies
+/// it. Rounding of a subnormal is absolute, so each check also allows a
+/// few units of the smallest subnormal. Each column:
 ///
 /// - `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`: `‖x‖²` underflows to 0;
 /// - `[(0.3 + 0.4i)·z, (0.8 − 0.6i)·z]`, `z = 2⁻⁵³⁷`: `‖x‖²` is subnormal,
@@ -84,11 +87,15 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 ///   does;
 /// - `[2⁵¹¹, 2⁵¹¹]`: `‖x‖² = 2¹⁰²³` is summed as it is, but
 ///   `|v₀|² = (|x[0]| + ‖x‖)²` overflows;
+/// - `[2⁻¹⁰⁶⁰, 2⁻¹⁰⁶⁰]`: `x` is subnormal, as what the QR leaves of a
+///   column can be, and `β` is rounded to a subnormal;
 /// - `[2⁻⁶⁰⁰, 0]`: no reflection is needed, so `β` is `x[0]`.
 #[test]
 fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
     let p = |exponent| 2_f64.powi(exponent);
     let z = p(-537);
+    // `powi` overflows `2¹⁰⁶⁰` on its way to `2⁻¹⁰⁶⁰`.
+    let subnormal = p(-1000) * p(-60);
     let columns = [
         [c(p(-540), 0.0), c(p(-540), 0.0)],
         [c(0.3, 0.4) * z, c(0.8, -0.6) * z],
@@ -99,8 +106,10 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
         [c(p(600), 0.0), c(0.0, -p(600))],
         [c(0.7 * p(512), 0.0), c(0.8 * p(512), 0.0)],
         [c(p(511), 0.0), c(p(511), 0.0)],
+        [c(subnormal, 0.0), c(subnormal, 0.0)],
         [c(p(-600), 0.0), c(0.0, 0.0)],
     ];
+    let smallest_subnormal = f64::from_bits(1);
     for x in columns {
         let mut stored = x;
         let scale = turn_into_reflector(&mut stored);
@@ -115,9 +124,28 @@ fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
         let largest = largest_part(&x);
         let norm = norm_divided_by(&x, largest) * largest;
         let residual = [reflected[0] - beta, reflected[1]];
+        let allowed = 1e-13 + 4.0 * smallest_subnormal / norm;
         let error = norm_divided_by(&residual, norm);
-        assert!(error <= 1e-13, "{x:?}: H·x is {error:e} from β·e₀");
-        let beta_error = (beta.norm() / norm - 1.0).abs();
-        assert!(beta_error <= 1e-13, "{x:?}: |β| is {beta_error:e} from ‖x‖");
+        assert!(error <= allowed, "{x:?}: H·x is {error:e} from β·e₀");
+        if scale == 0.0 {
+            assert_eq!(beta, x[0], "{x:?}: H = I, but β is not x[0]");
+        } else {
+            let expected = minus_phase_of_first_times(norm, &x);
+            let beta_error = norm_divided_by(&[beta - expected], norm);
+            assert!(
+                beta_error <= allowed,
+                "{x:?}: β is {beta_error:e} from −e^{{iθ}}·‖x‖"
+            );
+        }
     }
+}
+
+/// `−e^{iθ}·norm`, where `θ` is the phase of `x[0]`, 0 when `x[0]` is 0.
+fn minus_phase_of_first_times(norm: f64, x: &[Complex64]) -> Complex64 {
+    let largest = largest_part(&x[..1]);
+    if largest == 0.0 {
+        return c(-norm, 0.0);
+    }
+    let direction = x[0] / largest;
+    -direction / direction.norm() * norm
 }

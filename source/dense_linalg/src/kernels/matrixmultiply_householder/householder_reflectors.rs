@@ -362,23 +362,28 @@ impl ColumnNorms {
     }
 }
 
-/// Makes `x` the reflector that maps it to `β·e₀`, for any finite `x`
-/// whose norm is in `f64`'s normal range. On return, `x[0] = β` and
-/// `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns `τ`, 0 when `x[1..]` is
-/// already zero to rounding of `‖x‖` (then `H = I`, and `x[1..]` is left
-/// unspecified). Let `θ` be the phase of `x[0]`. Then `β = −e^{iθ}·‖x‖`.
-/// Its sign adds `x[0]` and `‖x‖` in `v[0] = x[0] − β`, rather than
-/// subtract them, which would cancel.
+/// Makes `x` the reflector that maps it to `β·e₀`, for any finite `x`. On
+/// return, `x[0] = β` and `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns
+/// `τ`. It is 0 when `x[1..]`'s squared norm, as computed (after any
+/// scaling), is 0: `x[1..]` is then zero or far below rounding of `‖x‖`,
+/// `H = I`, `β = x[0]` unchanged, and `x[1..]` is left unspecified. Let
+/// `θ` be the phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
+/// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in
+/// `v[0] = x[0] − β`, rather than subtract them, which would cancel.
+/// `x` may be subnormal or zero, as what the QR leaves of a column can be:
+/// a subnormal `‖x‖` gives `β` rounded to a subnormal, and a zero `x`
+/// gives `τ = 0`.
 ///
 /// `‖x‖²` is summed as it is when the sum is finite and at least `2⁻²⁰⁰`.
-/// Otherwise squares may have underflowed or overflowed, and a column far
-/// below the matrix's largest entry would lose its entries below the
-/// diagonal (their squares round to 0). So `x` is then scaled first, by
-/// the power of two that brings its largest entry near 1
-/// ([`PowerOfTwoScaling`]). The scale changes neither `v` nor `τ`; `β` is
-/// scaled back. LAPACK's `zlarfg` forms no squared norm: it takes `‖x‖`
-/// from `dznrm2` and `dlapy3`, which stay in range, and rescales `x` only
-/// when `|β|` is below `safmin` or above half the largest `f64`.
+/// Otherwise squares may have underflowed, dropping entries of `x` far
+/// below its largest (their squares round to 0), or overflowed, giving an
+/// infinite `‖x‖`. So `x` is then scaled first, by the power of two that
+/// brings its largest entry near 1 ([`PowerOfTwoScaling`]). The scale
+/// changes neither `v` nor `τ`; `β` is scaled back. LAPACK's `zlarfg`
+/// forms no squared norm: it takes `‖x‖` from `dznrm2` and `dlapy3`, which
+/// stay in range, and rescales `x` only when `|β|` is below its `safmin`,
+/// `dlamch('S')/dlamch('E')` (about `2⁻⁹⁶⁹`, not `f64::MIN_POSITIVE`), or
+/// above half the largest `f64`.
 fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
     // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` that each real or imaginary
     // part's square loses to underflow is far below rounding of `‖x‖²`, at
@@ -401,8 +406,9 @@ fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
     scale
 }
 
-/// [`turn_into_reflector`]'s steps once `x`'s squared norms are in range:
-/// `tail = ‖x[1..]‖²` and `squared = ‖x‖²`.
+/// [`turn_into_reflector`]'s steps once `x`'s squared norms are in range,
+/// or when `x` is zero or not finite: `tail = ‖x[1..]‖²` and
+/// `squared = ‖x‖²`.
 fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) -> f64 {
     if tail == 0.0 {
         return 0.0;
