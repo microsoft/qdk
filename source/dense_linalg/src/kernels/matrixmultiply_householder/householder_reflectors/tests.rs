@@ -65,12 +65,17 @@ fn a_swap_carries_each_columns_last_measured_norm() {
     assert_eq!(norms.last_measured, [4.0, 3.0]);
 }
 
-/// A reflector maps its column `x` to `(β, 0, …, 0)`,
-/// `β = −e^{iθ}·‖x‖` with `θ` the phase of `x[0]`, to rounding of `‖x‖`,
-/// where a square in `‖x‖²` or in `|v₀|²` would underflow or overflow.
-/// `H·x` is the reflector applied to a copy of `x`, as a QR step applies
-/// it. Rounding of a subnormal is absolute, so each check also allows a
-/// few units of the smallest subnormal. Each column:
+/// A reflector maps its column `x` to `(β, 0, …, 0)`, to rounding of
+/// `‖x‖`, where a square in `‖x‖²` or in `|v₀|²` would underflow or
+/// overflow. Each row states the reflector it must get. A row whose
+/// `x[1..]` is not zero, its squared norm as computed after any scaling
+/// not 0 either, reflects (`τ ≠ 0`), and `β = −e^{iθ}·‖x‖`, `θ` the phase
+/// of `x[0]` (0 when `x[0] = 0`). A row whose `x[1..]` is zero gives
+/// `H = I` (`τ = 0`) and `β = x[0]`, exactly: those rows are scaled up or
+/// not at all, and a power of two that leaves every part normal is
+/// exact. `H·x` is the reflector applied to a copy of `x`,
+/// as a QR step applies it. Rounding of a subnormal is absolute, so each
+/// check also allows a few units of the smallest subnormal. Each column:
 ///
 /// - `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`: `‖x‖²` underflows to 0;
 /// - `[(0.3 + 0.4i)·z, (0.8 − 0.6i)·z]`, `z = 2⁻⁵³⁷`: `‖x‖²` is subnormal,
@@ -80,7 +85,8 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 /// - `[0, 2⁻⁶⁰⁰]`: `x[0]` is zero, so the scaling must read the tail;
 /// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]` and `[2⁻¹⁰²⁰, 2⁻⁵⁰⁰]`: entries more than `2⁵¹²`
 ///   apart, so a scaling read from the smaller one alone overflows the
-///   larger's square;
+///   larger's square; the first's tail, `2⁻⁵²⁰` of `‖x‖`, is far below
+///   rounding, yet not zero, so it still reflects;
 /// - `[2⁶⁰⁰, −2⁶⁰⁰·i]`: `‖x‖²` overflows, a column the QR never meets,
 ///   since it scales such a matrix first;
 /// - `[0.7·2⁵¹², 0.8·2⁵¹²]`: `‖x‖²` overflows, though neither square
@@ -89,55 +95,77 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 ///   `|v₀|² = (|x[0]| + ‖x‖)²` overflows;
 /// - `[2⁻¹⁰⁶⁰, 2⁻¹⁰⁶⁰]`: `x` is subnormal, as what the QR leaves of a
 ///   column can be, and `β` is rounded to a subnormal;
-/// - `[2⁻⁶⁰⁰, 0]`: no reflection is needed, so `β` is `x[0]`.
+/// - `[2⁻⁶⁰⁰, 0]`: no reflection is needed, and `‖x‖²` underflows;
+/// - `[0, 0]`: a zero column, as the QR leaves of a rank-deficient matrix.
 #[test]
 fn a_reflector_maps_its_column_to_beta_e0_where_its_squares_are_out_of_range() {
+    use Expected::{Identity, Reflection};
     let p = |exponent| 2_f64.powi(exponent);
     let z = p(-537);
     // `powi` overflows `2¹⁰⁶⁰` on its way to `2⁻¹⁰⁶⁰`.
     let subnormal = p(-1000) * p(-60);
     let columns = [
-        [c(p(-540), 0.0), c(p(-540), 0.0)],
-        [c(0.3, 0.4) * z, c(0.8, -0.6) * z],
-        [c(p(-495), 0.0), c(p(-538), 0.0)],
-        [c(0.0, 0.0), c(p(-600), 0.0)],
-        [c(p(-500), 0.0), c(p(-1020), 0.0)],
-        [c(p(-1020), 0.0), c(p(-500), 0.0)],
-        [c(p(600), 0.0), c(0.0, -p(600))],
-        [c(0.7 * p(512), 0.0), c(0.8 * p(512), 0.0)],
-        [c(p(511), 0.0), c(p(511), 0.0)],
-        [c(subnormal, 0.0), c(subnormal, 0.0)],
-        [c(p(-600), 0.0), c(0.0, 0.0)],
+        ([c(p(-540), 0.0), c(p(-540), 0.0)], Reflection),
+        ([c(0.3, 0.4) * z, c(0.8, -0.6) * z], Reflection),
+        ([c(p(-495), 0.0), c(p(-538), 0.0)], Reflection),
+        ([c(0.0, 0.0), c(p(-600), 0.0)], Reflection),
+        ([c(p(-500), 0.0), c(p(-1020), 0.0)], Reflection),
+        ([c(p(-1020), 0.0), c(p(-500), 0.0)], Reflection),
+        ([c(p(600), 0.0), c(0.0, -p(600))], Reflection),
+        ([c(0.7 * p(512), 0.0), c(0.8 * p(512), 0.0)], Reflection),
+        ([c(p(511), 0.0), c(p(511), 0.0)], Reflection),
+        ([c(subnormal, 0.0), c(subnormal, 0.0)], Reflection),
+        ([c(p(-600), 0.0), c(0.0, 0.0)], Identity),
+        ([c(0.0, 0.0), c(0.0, 0.0)], Identity),
     ];
-    let smallest_subnormal = f64::from_bits(1);
-    for x in columns {
+    for (x, expected) in columns {
         let mut stored = x;
         let scale = turn_into_reflector(&mut stored);
         let beta = stored[0];
-        let mut reflected = x;
-        let reflector = Reflector {
-            first_row: 0,
-            vector: &stored,
-            scale,
-        };
-        reflector.reflect_columns(&mut reflected, x.len());
-        let largest = largest_part(&x);
-        let norm = norm_divided_by(&x, largest) * largest;
-        let residual = [reflected[0] - beta, reflected[1]];
-        let allowed = 1e-13 + 4.0 * smallest_subnormal / norm;
-        let error = norm_divided_by(&residual, norm);
-        assert!(error <= allowed, "{x:?}: H·x is {error:e} from β·e₀");
-        if scale == 0.0 {
+        if expected == Identity {
+            assert_eq!(scale, 0.0, "{x:?}: x[1..] is zero, but τ is {scale}");
             assert_eq!(beta, x[0], "{x:?}: H = I, but β is not x[0]");
-        } else {
-            let expected = minus_phase_of_first_times(norm, &x);
-            let beta_error = norm_divided_by(&[beta - expected], norm);
-            assert!(
-                beta_error <= allowed,
-                "{x:?}: β is {beta_error:e} from −e^{{iθ}}·‖x‖"
-            );
+            continue;
         }
+        assert_ne!(scale, 0.0, "{x:?}: x[1..] is not zero, but τ is 0");
+        let (error, beta_error, allowed) = reflection_errors(x, &stored, scale);
+        assert!(error <= allowed, "{x:?}: H·x is {error:e} from β·e₀");
+        assert!(
+            beta_error <= allowed,
+            "{x:?}: β is {beta_error:e} from −e^{{iθ}}·‖x‖"
+        );
     }
+}
+
+/// The reflector a column of the table above must get.
+#[derive(Clone, Copy, PartialEq)]
+enum Expected {
+    /// `τ ≠ 0`: `x[1..]`'s squared norm, as computed, is not 0.
+    Reflection,
+    /// `τ = 0`, `H = I`: `x[1..]` is zero.
+    Identity,
+}
+
+/// For the reflector `stored`, `scale` made from `x`: how far `H·x` is
+/// from `β·e₀` and `β` from `−e^{iθ}·‖x‖`, relative to `‖x‖`, and the
+/// error allowed, `1e-13` plus a few units of the smallest subnormal.
+fn reflection_errors(x: [Complex64; 2], stored: &[Complex64; 2], scale: f64) -> (f64, f64, f64) {
+    let beta = stored[0];
+    let mut reflected = x;
+    let reflector = Reflector {
+        first_row: 0,
+        vector: stored,
+        scale,
+    };
+    reflector.reflect_columns(&mut reflected, x.len());
+    let largest = largest_part(&x);
+    let norm = norm_divided_by(&x, largest) * largest;
+    let residual = [reflected[0] - beta, reflected[1]];
+    let error = norm_divided_by(&residual, norm);
+    let expected = minus_phase_of_first_times(norm, &x);
+    let beta_error = norm_divided_by(&[beta - expected], norm);
+    let allowed = 1e-13 + 4.0 * f64::from_bits(1) / norm;
+    (error, beta_error, allowed)
 }
 
 /// `−e^{iθ}·norm`, where `θ` is the phase of `x[0]`, 0 when `x[0]` is 0.

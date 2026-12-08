@@ -362,12 +362,15 @@ impl ColumnNorms {
     }
 }
 
-/// Makes `x` the reflector that maps it to `β·e₀`, for any finite `x`. On
+/// Makes `x` the reflector that maps it to `β·e₀`, for any nonempty `x`
+/// whose norm is below `f64::MAX`, short of rounding at its top. On
 /// return, `x[0] = β` and `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns
 /// `τ`. It is 0 when `x[1..]`'s squared norm, as computed (after any
 /// scaling), is 0: `x[1..]` is then zero or far below rounding of `‖x‖`,
-/// `H = I`, `β = x[0]` unchanged, and `x[1..]` is left unspecified. Let
-/// `θ` be the phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
+/// `H = I`, and `x[1..]` is left unspecified. Then `β = x[0]`, except
+/// after a scaling down (when `‖x‖²` overflows), which rounds a part of
+/// `x[0]` it takes below `f64::MIN_POSITIVE`, as [`crate::scaling`] says.
+/// Let `θ` be the phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
 /// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in
 /// `v[0] = x[0] − β`, rather than subtract them, which would cancel.
 /// `x` may be subnormal or zero, as what the QR leaves of a column can be:
@@ -382,7 +385,7 @@ impl ColumnNorms {
 /// changes neither `v` nor `τ`; `β` is scaled back. LAPACK's `zlarfg`
 /// forms no squared norm: it takes `‖x‖` from `dznrm2` and `dlapy3`, which
 /// stay in range, and rescales `x` only when `|β|` is below its `safmin`,
-/// `dlamch('S')/dlamch('E')` (about `2⁻⁹⁶⁹`, not `f64::MIN_POSITIVE`), or
+/// `dlamch('S')/dlamch('E')` (`2⁻⁹⁶⁹`, not `f64::MIN_POSITIVE`), or
 /// above half the largest `f64`.
 fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
     // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` that each real or imaginary
