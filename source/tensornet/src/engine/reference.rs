@@ -153,7 +153,9 @@ impl ReferenceState {
 
     /// ⟨ψ|ψ⟩, the sum of [`probability`](Self::probability) over the basis
     /// states: computed at the first read, and kept until the amplitudes
-    /// change.
+    /// change. It adds them in increasing index order, as the conditional
+    /// probability's sums do: the conditional relies on that order for a
+    /// finite ⟨ψ|ψ⟩ to bound them.
     fn norm(&self) -> f64 {
         *self
             .norm
@@ -422,15 +424,17 @@ impl MpsEngine for ExactReference {
     ///
     /// It refuses a `given` only when no amplitude that agrees with it is
     /// nonzero, or when ⟨ψ|ψ⟩ is NaN or overflows an `f64` (finite
-    /// amplitudes may: two of 1.2·10¹⁵⁴), where the sums cannot be
-    /// trusted. So, on a state whose ⟨ψ|ψ⟩ is finite, it answers a `given`
-    /// of probability above zero however small, even one that rounds to 0
-    /// as an `f64`. The trait's default, which projects on one site of
-    /// `given` at a time and then reads `probability_of_one`, refuses also
-    /// when a step's probability rounds to 0, or when ⟨ψ|ψ⟩ rounds to 0
-    /// (two amplitudes of 2⁻⁵⁴⁰), which `probability_of_one` reads plainly,
-    /// as 0/0. On a state whose amplitudes are all zero, or whose ⟨ψ|ψ⟩ is
-    /// NaN or infinite, it refuses every `given`.
+    /// amplitudes may: two of 1.2·10¹⁵⁴). There some of its sums overflow,
+    /// so it refuses every `given` rather than answer some wrongly. So, on
+    /// a state whose ⟨ψ|ψ⟩ is finite, it answers a `given` of probability
+    /// above zero however small, even one that rounds to 0 as an `f64`. The
+    /// trait's default, which projects on one site of `given` at a time and
+    /// then reads `probability_of_one`, refuses also when a step's
+    /// probability rounds to 0, or, given nothing to project on, when
+    /// ⟨ψ|ψ⟩ rounds to 0 (two amplitudes of 2⁻⁵⁴⁰), which
+    /// `probability_of_one` reads plainly, as 0/0. On a state whose
+    /// amplitudes are all zero, or whose ⟨ψ|ψ⟩ is NaN or infinite, it
+    /// refuses every `given`.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -474,7 +478,9 @@ impl MpsEngine for ExactReference {
             ScaledSquaredNorm::new(ones, ones_amplitudes).ratio(selected)
         };
         if given_is_possible {
-            // A finite ⟨ψ|ψ⟩ bounds `selected`, and `ones` is a part of it.
+            // `selected` and `ones` add the squares that ⟨ψ|ψ⟩ adds, in its
+            // increasing index order, and rounded addition is monotone, so a
+            // finite ⟨ψ|ψ⟩ bounds both.
             debug_assert!(!probability.is_nan(), "a finite norm gives no NaN");
             Ok(probability)
         } else {

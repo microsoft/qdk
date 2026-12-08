@@ -551,7 +551,10 @@ type ConditionRow = (
 ///   as the trait's default, projecting on one site at a time, answers;
 /// - site 0 One of amplitude 2⁻¹⁰⁷⁴ with site 1 Zero: the answer is 0,
 ///   though the condition's sum is scaled by 2⁻¹⁰⁷⁴, whose inverse
-///   overflows (0 times it would be NaN).
+///   overflows (0 times it would be NaN);
+/// - one site with the amplitudes a and a, a = √(0.49 · `f64::MAX`), and no
+///   condition: ⟨ψ|ψ⟩ = 0.98 · `f64::MAX` is finite, just below the
+///   largest `f64`, and the answer is 1/2.
 #[test]
 fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_the_norm_is_not_finite() {
     for (scene, state, site, given, answer) in condition_rows() {
@@ -571,7 +574,7 @@ fn a_condition_is_refused_exactly_when_no_amplitude_agrees_with_it_or_the_norm_i
 }
 
 /// The rows of the test above, derived in its doc.
-fn condition_rows() -> [ConditionRow; 12] {
+fn condition_rows() -> [ConditionRow; 13] {
     let (zero, one, nan) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::NAN, 0.0));
     let infinite = c(f64::INFINITY, 0.0);
     let (s, k) = 1e-9f64.sin_cos();
@@ -594,6 +597,7 @@ fn condition_rows() -> [ConditionRow; 12] {
     );
     let smallest = c(SMALLEST_POSITIVE, 0.0);
     let big = c(1.2e154, 0.0);
+    let near_max = c((0.49 * f64::MAX).sqrt(), 0.0);
     // Site 1 Zero selects basis states 0 and 1.
     [
         ("probability zero", bell(3), 0, &[(2, true)], None),
@@ -661,6 +665,13 @@ fn condition_rows() -> [ConditionRow; 12] {
             1,
             &[(0, true)],
             Some(0.0),
+        ),
+        (
+            "a norm just below the largest f64",
+            from(&[near_max, near_max]),
+            0,
+            &[],
+            Some(0.5),
         ),
     ]
 }

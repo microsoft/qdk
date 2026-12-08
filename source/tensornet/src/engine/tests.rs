@@ -160,7 +160,9 @@ fn the_default_conditional_probability_runs_the_checks() {
 /// projection on the second value refuses it, and the default passes its
 /// refusal on. On a state whose norm is NaN or zero, every probability is
 /// NaN, and with no condition nothing is projected: the default refuses the
-/// empty condition itself.
+/// empty condition itself. So it does where the norm only rounds to 0: two
+/// amplitudes of 2⁻⁵⁴⁰ square to 2⁻¹⁰⁸⁰, below the smallest `f64`, and the
+/// reference's `probability_of_one` reads them plainly, as 0/0.
 #[test]
 fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_or_nan() {
     let capacity = MpsShape::qubit_chain(3, usize::MAX).expect("three sites form a chain");
@@ -179,7 +181,12 @@ fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_o
         Err(Some(Refusal::ZeroProbabilityOutcome))
     );
     let zero = c(0.0, 0.0);
-    for amplitudes in [[c(f64::NAN, 0.0), c(1.0, 0.0)], [zero, zero]] {
+    let rounds_to_zero = c(2f64.powi(-540), 0.0);
+    for amplitudes in [
+        [c(f64::NAN, 0.0), c(1.0, 0.0)],
+        [zero, zero],
+        [rounds_to_zero, rounds_to_zero],
+    ] {
         let state = ReferenceState::from_amplitudes(&amplitudes);
         assert_eq!(
             conditional(&state, 0, &[]),
