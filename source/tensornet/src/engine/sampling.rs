@@ -44,6 +44,12 @@ pub struct SampleOutOfMemory {
 /// The sites are not checked: an engine checks them first
 /// ([`checks::sample`](crate::checks::sample)).
 ///
+/// The current implementation draws a value as One when the next uniform
+/// of the [`SplitMix64`] stream of `seed` is below its P(One), shot after
+/// shot. It keeps each P(One) it asked for in a tree of the shot's earlier
+/// values, because many shots share a prefix of values, and asking the
+/// engine again would repeat its work.
+///
 /// # Errors
 ///
 /// [`SampleOutOfMemory`], converted into `E`, when the sample does not fit
@@ -111,6 +117,18 @@ fn reserve_exact<T>(items: &mut Vec<T>, additional: usize) -> Result<(), SampleO
 
 /// P(One) of the next value given each distinct prefix of values a shot
 /// drew, so that shots sharing a prefix ask for it once.
+///
+/// It holds a node per prefix, whose next node for each value is the
+/// prefix one value longer. A shot walks it from the empty prefix, one
+/// node per value, and adds a node where its prefix is new:
+///
+/// ```text
+///            (empty)            P(One) of the first site
+///           Zero/  \One
+///        (0)        (1)         P(One) of the second, given the first
+///     Zero/ \One      \One
+///   (0,0)  (0,1)     (1,1)      added when a shot first drew them
+/// ```
 #[derive(Default)]
 struct PrefixTree {
     nodes: Vec<PrefixNode>,
@@ -155,6 +173,10 @@ impl PrefixTree {
     }
 
     /// Room for one more node, or the bytes the tree failed to grow by.
+    ///
+    /// The current implementation doubles a full tree's room, as a `Vec`
+    /// grows, so that adding a node costs amortized constant time; it
+    /// reserves explicitly so that a failure names the bytes asked for.
     fn reserve_node(&mut self) -> Result<(), SampleOutOfMemory> {
         if self.nodes.len() < self.nodes.capacity() {
             return Ok(());

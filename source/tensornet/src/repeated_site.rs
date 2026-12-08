@@ -17,11 +17,17 @@
 use rustc_hash::FxHashSet;
 
 /// The longest list [`first_repeated_site`] checks by comparing each pair.
+/// Up to it, the comparisons cost less than a set's allocation and hashes.
 const LONGEST_LIST_COMPARED_PAIRWISE: usize = 16;
 
 /// The first of `sites` equal to an earlier one, in the order given, or
 /// `None` when they are distinct. A failed allocation does not abort the
 /// process.
+///
+/// The current implementation compares each pair in a short list, which
+/// allocates nothing, and collects a longer one in a set, in linear time,
+/// because a sample's lists grow with the chain. `Clone` lets the pairwise
+/// path read `sites` again without copying the caller's list.
 pub(crate) fn first_repeated_site(
     mut sites: impl ExactSizeIterator<Item = usize> + Clone,
 ) -> Option<usize> {

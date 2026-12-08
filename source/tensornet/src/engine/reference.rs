@@ -37,6 +37,12 @@
 //! - its reads are of the normalized state, since `apply` accepts a matrix
 //!   within [`UNITARITY_TOLERANCE`] of unitary, which may move ⟨ψ|ψ⟩.
 //!
+//! The current implementation holds the amplitudes as two vectors, of
+//! their real and of their imaginary parts. Its reads sum squared
+//! amplitudes, scaled when small (`scaled_squared_norm.rs`); its bonds
+//! count singular values it computes itself (`singular_values.rs`); it
+//! samples by the shared sampler, from its conditional probabilities.
+//!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
 use crate::sampling::{self, SampleOutOfMemory};
@@ -76,7 +82,9 @@ pub struct ReferenceState {
     re: Vec<f64>,
     im: Vec<f64>,
     sites: usize,
-    /// ⟨ψ|ψ⟩, once a read has computed it, until the amplitudes change.
+    /// ⟨ψ|ψ⟩, once a read has computed it, until the amplitudes change, so
+    /// that reads one after another, such as a sample's conditional
+    /// probabilities, scan the state for it once.
     norm: OnceLock<f64>,
 }
 
@@ -161,7 +169,10 @@ impl ReferenceState {
     }
 
     /// The basis states that agree with `want` on the bits of `mask`, in
-    /// increasing order, for the conditional's sums.
+    /// increasing order, for the conditional's sums, so that a condition
+    /// visits only the basis states that agree with it. The walk counts
+    /// through the subsets of the bits outside `mask`, each added to
+    /// `want`.
     fn matching_indices(&self, mask: usize, want: usize) -> impl Iterator<Item = usize> + Clone {
         debug_assert_eq!(want & !mask, 0, "`want` has a bit outside `mask`");
         let free = (self.re.len() - 1) & !mask;
@@ -175,7 +186,9 @@ impl ReferenceState {
 
     /// The basis states where the site of `bit` is One, in increasing
     /// order, as runs of their real and imaginary parts, for P(One)'s pass
-    /// over half the state.
+    /// over half the state. Each run is the upper half of a block of
+    /// 2·`bit` basis states, so the pass steps through memory with no index
+    /// arithmetic per basis state.
     fn runs_where_one(&self, bit: usize) -> impl Iterator<Item = (&[f64], &[f64])> {
         fn upper_halves(parts: &[f64], bit: usize) -> impl Iterator<Item = &[f64]> {
             parts
@@ -220,7 +233,9 @@ impl ReferenceState {
     }
 
     /// The state as a matrix with sites 0..=cut as rows and the rest as
-    /// columns, for its singular values.
+    /// columns, for its singular values. It is given as the vectors of its
+    /// smaller side, rows or columns, since the matrix has no more singular
+    /// values than those, so `singular_values` triangularizes the fewest.
     fn cut_vectors(&self, cut: usize) -> Result<Vec<Vec<Complex64>>, ReferenceError> {
         let low = cut + 1;
         let (rows, cols) = (1usize << low, 1usize << (self.sites - low));
@@ -317,6 +332,10 @@ impl MpsEngine for ExactReference {
     }
 
     /// Applies the gate in place, allocating nothing.
+    ///
+    /// The current implementation applies it to each group of basis states
+    /// that differ only on its sites, with the group's amplitudes held on
+    /// the stack.
     fn apply(
         &self,
         state: &mut ReferenceState,
@@ -377,6 +396,12 @@ impl MpsEngine for ExactReference {
     /// P(One) of `site` given `given`, with the accuracy the module doc
     /// states. Unlike the trait's default, it answers a condition whose
     /// probability rounds to 0.
+    ///
+    /// The current implementation reads the state in place, with no copy.
+    /// It sums the squares of the amplitudes that agree with `given`, and of
+    /// those among them where `site` is One, visiting only the basis states
+    /// that agree. It then divides the two sums, each scaled when small
+    /// (`ScaledSquaredNorm`), so that a small probability keeps its bits.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -423,7 +448,8 @@ impl MpsEngine for ExactReference {
         if !selected.is_positive() || !state.norm().is_finite() {
             return Err(Refusal::ZeroProbabilityOutcome.into());
         }
-        // Answering 0 here avoids `ratio`'s 0 · ∞ under a tiny scale.
+        // Answering 0 here avoids `ratio`'s 0 · ∞ under a tiny scale, and a
+        // second pass over the One amplitudes, common when sampling.
         if every_one_is_zero {
             return Ok(0.0);
         }
@@ -442,6 +468,12 @@ impl MpsEngine for ExactReference {
 
     /// Projects `site` on its outcome, keeping ⟨ψ|ψ⟩ up to rounding on a
     /// state of moderate scale, and returns the outcome's probability.
+    ///
+    /// The current implementation computes the probability as the kept
+    /// amplitudes' squared norm over the whole state's, each scaled when
+    /// small, then zeroes the others and divides the kept ones by the root
+    /// of that ratio. It takes the root from the scaled sums, not from the
+    /// probability, so that a small outcome still restores ⟨ψ|ψ⟩.
     fn project(
         &self,
         state: &mut ReferenceState,
@@ -489,6 +521,9 @@ impl MpsEngine for ExactReference {
         })
     }
 
+    /// The current implementation draws by
+    /// [`sampling::sample_by_conditionals`] from this engine's conditional
+    /// probabilities, as other engines may.
     fn sample(
         &self,
         state: &ReferenceState,
@@ -504,6 +539,11 @@ impl MpsEngine for ExactReference {
 
     /// The observable's value on the normalized state, with the accuracy
     /// the module doc states.
+    ///
+    /// The current implementation divides each Pauli term's ⟨ψ|P|ψ⟩ by
+    /// ⟨ψ|ψ⟩, and adds the identity's coefficient undivided, since
+    /// ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. It adds the coefficients times those values as a
+    /// plain sum, as BLAS's `zdotu` does.
     fn expectation(
         &self,
         state: &ReferenceState,
@@ -529,6 +569,9 @@ impl MpsEngine for ExactReference {
     }
 
     /// The exact chain, as the module doc states.
+    ///
+    /// The current implementation counts each cut's Schmidt rank from the
+    /// singular values of the state's matrix at that cut.
     fn shape(&self, state: &ReferenceState) -> Result<MpsShape, ReferenceError> {
         let n = state.sites;
         let mut bonds = reserved(n.saturating_sub(1))?;
