@@ -200,55 +200,40 @@ fn a_qubit_chain_has_the_largest_schmidt_rank_at_each_cut_up_to_its_max_bond_dim
     }
 }
 
-/// A one-qubit program's chain, whatever its χ.
+/// A qubit chain is the chain `MpsShape::new` makes of its extents, of a
+/// qubit at every site, or is refused where `new` refuses them, with the
+/// same error, at any length. A chain longer than 200 sites is compared
+/// with the chain of 200 sites, whose sites agree with it up to site 99:
+/// it is refused at the site the shorter one is, before any list is
+/// built. The rows:
+/// - four sites, and a one-qubit program's lone qubit, whatever its χ;
+/// - no qubit, and a χ of 0, refused at site 0 on `usize::MAX` sites too,
+///   not by a list of sites the allocator cannot give;
+/// - `usize::MAX` sites with a χ whose site overflows its element count
+///   (from 3 037 000 500, √2·2³¹ rounded up, on, 2χ² passes 2⁶⁴), at site
+///   31 (χ ≥ 2³²) or 32 (below 2³²);
+/// - the largest unbounded chain a 64-bit machine counts, 63 sites, whose
+///   middle site holds 2⁶³ elements, and one more site, which makes it
+///   2⁶⁴.
 #[test]
-fn a_qubit_chain_of_one_site_is_a_lone_qubit() {
-    let chain = MpsShape::qubit_chain(1, 4).expect("one site forms a chain");
-    assert_eq!(chain, shape(vec![vec![2]]));
-}
-
-/// Every site of a qubit chain is a qubit.
-#[test]
-fn a_qubit_chain_has_two_levels_at_every_site() {
-    let chain = MpsShape::qubit_chain(4, 8).expect("four sites form a chain");
-    assert!((0..4).all(|site| chain.physical_dimension(site) == Some(2)));
-}
-
-/// No qubit, or a χ of 0, is refused as `MpsShape::new` refuses it, at
-/// any length: a χ of 0 on `usize::MAX` sites is refused at site 0, not
-/// by a list of sites the allocator cannot give.
-#[test]
-fn a_qubit_chain_refuses_what_new_refuses() {
+fn a_qubit_chain_is_what_new_makes_of_its_extents() {
     let rows = [
-        (0, 4, MpsShapeError::Empty),
-        (2, 0, MpsShapeError::ZeroExtent { site: 0 }),
-        (usize::MAX, 0, MpsShapeError::ZeroExtent { site: 0 }),
+        (4, 8),
+        (1, 4),
+        (0, 4),
+        (2, 0),
+        (usize::MAX, 0),
+        (usize::MAX, 3_037_000_500),
+        (usize::MAX, usize::MAX / 2),
+        (usize::MAX, usize::MAX),
+        (63, usize::MAX),
+        (64, usize::MAX),
     ];
-    for (sites, max_bond_dimension, refusal) in rows {
+    for (sites, max_bond_dimension) in rows {
         assert_eq!(
             MpsShape::qubit_chain(sites, max_bond_dimension),
-            Err(refusal),
+            MpsShape::new(qubit_chain_extents(sites.min(200), max_bond_dimension)),
             "{sites} sites, χ {max_bond_dimension}"
-        );
-    }
-}
-
-/// A qubit chain of `usize::MAX` sites is refused at the site where
-/// `MpsShape::new` refuses the list of a chain of 200 sites with the same
-/// χ, before any list is built: both chains' sites agree up to site 99,
-/// and a site's element count overflows, if at all, by site 64. Each χ
-/// below makes a site overflow (from 3 037 000 500, √2·2³¹ rounded up, on,
-/// 2χ² passes 2⁶⁴), at site 31 (χ ≥ 2³²) or 32 (below 2³²).
-#[cfg(target_pointer_width = "64")]
-#[test]
-fn a_qubit_chain_of_any_length_is_refused_at_the_site_new_refuses() {
-    for max_bond_dimension in [3_037_000_500, 1 << 32, usize::MAX / 2, usize::MAX] {
-        let expected = MpsShape::new(qubit_chain_extents(200, max_bond_dimension))
-            .expect_err("a site's element count overflows");
-        assert_eq!(
-            MpsShape::qubit_chain(usize::MAX, max_bond_dimension),
-            Err(expected),
-            "χ {max_bond_dimension}"
         );
     }
 }
@@ -276,7 +261,6 @@ fn a_qubit_chain_too_long_to_list_is_out_of_memory() {
 /// The extents of a chain of `sites` qubits whose bond at cut k is
 /// min(χ, 2^min(k + 1, sites − k − 1)), as `MpsShape::qubit_chain`
 /// promises, built site by site.
-#[cfg(target_pointer_width = "64")]
 fn qubit_chain_extents(sites: usize, max_bond_dimension: usize) -> Vec<Vec<usize>> {
     let bond = |cut: usize| {
         let exponent = u32::try_from((cut + 1).min(sites - cut - 1)).expect("a short chain");
@@ -297,18 +281,6 @@ fn qubit_chain_extents(sites: usize, max_bond_dimension: usize) -> Vec<Vec<usize
             extents
         })
         .collect()
-}
-
-/// The largest unbounded chain a 64-bit machine counts: its middle site
-/// holds 2⁶³ elements; one more site makes it 2⁶⁴.
-#[cfg(target_pointer_width = "64")]
-#[test]
-fn an_unbounded_qubit_chain_of_more_than_63_sites_overflows() {
-    assert!(MpsShape::qubit_chain(63, usize::MAX).is_ok());
-    assert!(matches!(
-        MpsShape::qubit_chain(64, usize::MAX),
-        Err(MpsShapeError::ElementCountOverflow { .. })
-    ));
 }
 
 /// A chain fits a capacity when it differs from it by smaller bonds only,

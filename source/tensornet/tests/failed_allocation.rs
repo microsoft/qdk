@@ -105,10 +105,7 @@ fn fair_sample() -> Result<Vec<bool>, TooManyValues> {
 /// call runs on its own copy, made before any allocation is counted.
 #[test]
 fn a_reference_call_allocates_and_fails_for_memory_only_as_its_doc_lists() {
-    let engine = ExactReference::new();
-    let inputs = CallInputs::new();
-    let calls = reference_calls(&engine, &inputs);
-    for &(call, input, allocates, ref run) in &calls {
+    for (call, input, allocates, run) in reference_calls() {
         let mut state = input.clone();
         let (answer, allocations) = counting_allocations(|| run(&mut state));
         if allocates == Allocations::Nothing {
@@ -157,204 +154,160 @@ fn a_qubit_chain_the_memory_cannot_hold_is_out_of_memory() {
     }
 }
 
-/// The states and arguments of [`reference_calls`].
-struct CallInputs {
-    /// |0000⟩ + |1111⟩, normalized: every cut has rank 2.
-    cat: ReferenceState,
-    /// |0…0⟩ of 18 sites, for the calls that name 17.
-    wide: ReferenceState,
-    /// The capacity `prepare` is given.
-    capacity: MpsShape,
-    /// A sum of Pauli terms spanning the cat state.
-    observable: PauliSum,
-    /// The one-site gate `apply` is given.
-    x_gate: Vec<Complex64>,
-    /// The two-site gate `apply` is given.
-    cx_gate: Vec<Complex64>,
-    /// Sites 0 to 16, each given as zero.
-    all_zero: Vec<(usize, bool)>,
-    /// Sites 0 to 16.
-    distinct: Vec<usize>,
-    /// Sites 0 to 16, then 0 again.
-    repeated: Vec<usize>,
-}
-
-impl CallInputs {
-    /// The inputs, built before any allocation is counted.
-    fn new() -> Self {
-        let engine = ExactReference::new();
-        let capacity = MpsShape::qubit_chain(4, 2).expect("a chain of 4 qubits");
-        let mut cat = engine.prepare(&capacity).expect("4 sites fit");
-        engine
-            .apply(&mut cat, &[0], &gate(&HADAMARD))
-            .expect("a Hadamard is unitary");
-        for site in 1..4 {
-            engine
-                .apply(&mut cat, &[site - 1, site], &gate(&CX))
-                .expect("CX is unitary");
-        }
-        let wide_capacity = MpsShape::qubit_chain(18, 1).expect("a chain of 18 qubits");
-        let wide = engine.prepare(&wide_capacity).expect("18 sites fit");
-        let (x, z) = (Pauli::X, Pauli::Z);
-        let term = |factors: &[(usize, Pauli)]| {
-            PauliTerm::new(Complex64::new(0.5, 0.0), factors.to_vec()).expect("distinct sites")
-        };
-        let observable = PauliSum::new(
-            Complex64::new(1.0, 0.0),
-            vec![
-                term(&[(0, z), (1, z)]),
-                term(&[(0, x), (1, x), (2, x), (3, x)]),
-            ],
-        )
-        .expect("finite coefficients");
-        let (x_gate, cx_gate) = (gate(&X), gate(&CX));
-        let all_zero: Vec<(usize, bool)> = (0..17).map(|site| (site, false)).collect();
-        let distinct: Vec<usize> = (0..17).collect();
-        let repeated: Vec<usize> = (0..17).chain([0]).collect();
-        Self {
-            cat,
-            wide,
-            capacity,
-            observable,
-            x_gate,
-            cx_gate,
-            all_zero,
-            distinct,
-            repeated,
-        }
-    }
-}
+/// The reference the calls run on.
+const ENGINE: ExactReference = ExactReference;
 
 /// Each public call of the reference, named, with the state it runs on
-/// and the allocations `ReferenceError::OutOfMemory`'s doc says it makes.
-fn reference_calls<'a>(engine: &'a ExactReference, inputs: &'a CallInputs) -> Vec<Row<'a>> {
-    let CallInputs {
-        cat,
-        capacity,
-        observable,
-        x_gate,
-        cx_gate,
-        ..
-    } = inputs;
-    let mut calls: Vec<Row<'a>> = vec![
-        (
+/// and the allocations `ReferenceError::OutOfMemory`'s doc says it makes:
+/// those on the cat state, then those on 18 sites.
+fn reference_calls() -> Vec<Row> {
+    let mut calls = calls_on_the_cat_state();
+    calls.extend(calls_on_18_sites());
+    calls
+}
+
+/// Each public call on the cat state. Its arguments are built here,
+/// before any allocation is counted, and moved into its call.
+fn calls_on_the_cat_state() -> Vec<Row> {
+    let capacity = MpsShape::qubit_chain(4, 2).expect("a chain of 4 qubits");
+    let cat = cat_state(&capacity);
+    let observable = observable_on_the_cat_state();
+    let (x_gate, cx_gate) = (gate(&X), gate(&CX));
+    let row = |name, allocations, call: Call| (name, cat.clone(), allocations, call);
+    vec![
+        row(
             "prepare",
-            cat,
             Allocations::Reserves,
-            Box::new(|_| engine.prepare(capacity).map(Answer::State)),
+            Box::new(move |_| ENGINE.prepare(&capacity).map(Answer::State)),
         ),
-        (
+        row(
             "apply, one site",
-            cat,
             Allocations::Nothing,
-            Box::new(|state| engine.apply(state, &[0], x_gate).map(|()| Answer::Nothing)),
+            Box::new(move |state| ENGINE.apply(state, &[0], &x_gate).map(|()| Answer::Nothing)),
         ),
-        (
+        row(
             "apply, two sites",
-            cat,
             Allocations::Nothing,
-            Box::new(|state| {
-                engine
-                    .apply(state, &[2, 1], cx_gate)
+            Box::new(move |state| {
+                ENGINE
+                    .apply(state, &[2, 1], &cx_gate)
                     .map(|()| Answer::Nothing)
             }),
         ),
-        (
+        row(
             "probability_of_one",
-            cat,
             Allocations::Nothing,
-            Box::new(|state| engine.probability_of_one(state, 1).map(Answer::Number)),
+            Box::new(|state| ENGINE.probability_of_one(state, 1).map(Answer::Number)),
         ),
-        (
+        row(
             "conditional_probability_of_one",
-            cat,
             Allocations::Nothing,
             Box::new(|state| {
-                engine
+                ENGINE
                     .conditional_probability_of_one(state, 3, &[(0, true), (1, true)])
                     .map(Answer::Number)
             }),
         ),
-        (
+        row(
             "project",
-            cat,
             Allocations::Nothing,
-            Box::new(|state| engine.project(state, 2, true).map(Answer::Number)),
+            Box::new(|state| ENGINE.project(state, 2, true).map(Answer::Number)),
         ),
-        (
+        row(
             "fork",
-            cat,
             Allocations::Reserves,
-            Box::new(|state| engine.fork(state).map(Answer::State)),
+            Box::new(|state| ENGINE.fork(state).map(Answer::State)),
         ),
-        (
+        row(
             "expectation",
-            cat,
             Allocations::Nothing,
-            Box::new(|state| engine.expectation(state, observable).map(Answer::Complex)),
+            Box::new(move |state| ENGINE.expectation(state, &observable).map(Answer::Complex)),
         ),
-        (
+        row(
             "shape",
-            cat,
             Allocations::Reserves,
-            Box::new(|state| engine.shape(state).map(Answer::Shape)),
+            Box::new(|state| ENGINE.shape(state).map(Answer::Shape)),
         ),
-        (
+        row(
             "retained_weight",
-            cat,
             Allocations::Nothing,
-            Box::new(|state| engine.retained_weight(state).map(Answer::Number)),
-        ),
-    ];
-    calls.extend(long_list_calls(engine, inputs));
-    calls
-}
-
-/// The calls given a list of sites longer than the repeated-site check
-/// compares pairwise, on the state of 18 sites.
-fn long_list_calls<'a>(engine: &'a ExactReference, inputs: &'a CallInputs) -> Vec<Row<'a>> {
-    let CallInputs {
-        wide,
-        all_zero,
-        distinct,
-        repeated,
-        ..
-    } = inputs;
-    vec![
-        (
-            "conditional_probability_of_one, 17 conditions",
-            wide,
-            Allocations::Reserves,
-            Box::new(|state| {
-                engine
-                    .conditional_probability_of_one(state, 17, all_zero)
-                    .map(Answer::Number)
-            }),
-        ),
-        (
-            "sample, 17 sites, zero shots",
-            wide,
-            Allocations::Samples,
-            Box::new(|state| engine.sample(state, distinct, 0, 7).map(Answer::Values)),
-        ),
-        (
-            "sample, 17 sites, two shots",
-            wide,
-            Allocations::Samples,
-            Box::new(|state| engine.sample(state, distinct, 2, 7).map(Answer::Values)),
-        ),
-        (
-            "sample, site 0 twice",
-            wide,
-            Allocations::Samples,
-            Box::new(|state| engine.sample(state, repeated, 2, 7).map(Answer::Values)),
+            Box::new(|state| ENGINE.retained_weight(state).map(Answer::Number)),
         ),
     ]
 }
 
+/// The calls on |0…0⟩ of 18 sites: a condition and a sample of 17 sites,
+/// more than the repeated-site check compares pairwise. Their lists of
+/// sites are arrays, copied into the call without an allocation.
+fn calls_on_18_sites() -> Vec<Row> {
+    let capacity = MpsShape::qubit_chain(18, 1).expect("a chain of 18 qubits");
+    let wide = ENGINE.prepare(&capacity).expect("18 sites fit");
+    let all_zero: [(usize, bool); 17] = std::array::from_fn(|site| (site, false));
+    let distinct: [usize; 17] = std::array::from_fn(|site| site);
+    let repeated: [usize; 18] = std::array::from_fn(|i| i % 17);
+    let row = |name, allocations, call: Call| (name, wide.clone(), allocations, call);
+    vec![
+        row(
+            "conditional_probability_of_one, 17 conditions",
+            Allocations::Reserves,
+            Box::new(move |state| {
+                ENGINE
+                    .conditional_probability_of_one(state, 17, &all_zero)
+                    .map(Answer::Number)
+            }),
+        ),
+        row(
+            "sample, 17 sites, zero shots",
+            Allocations::Samples,
+            Box::new(move |state| ENGINE.sample(state, &distinct, 0, 7).map(Answer::Values)),
+        ),
+        row(
+            "sample, 17 sites, two shots",
+            Allocations::Samples,
+            Box::new(move |state| ENGINE.sample(state, &distinct, 2, 7).map(Answer::Values)),
+        ),
+        row(
+            "sample, site 0 twice",
+            Allocations::Samples,
+            Box::new(move |state| ENGINE.sample(state, &repeated, 2, 7).map(Answer::Values)),
+        ),
+    ]
+}
+
+/// |0000⟩ + |1111⟩, normalized, prepared on `capacity`: every cut has
+/// rank 2, so that `shape` sweeps.
+fn cat_state(capacity: &MpsShape) -> ReferenceState {
+    let mut cat = ENGINE.prepare(capacity).expect("4 sites fit");
+    ENGINE
+        .apply(&mut cat, &[0], &gate(&HADAMARD))
+        .expect("a Hadamard is unitary");
+    for site in 1..4 {
+        ENGINE
+            .apply(&mut cat, &[site - 1, site], &gate(&CX))
+            .expect("CX is unitary");
+    }
+    cat
+}
+
+/// A sum of Pauli terms spanning the cat state.
+fn observable_on_the_cat_state() -> PauliSum {
+    let (x, z) = (Pauli::X, Pauli::Z);
+    let term = |factors: &[(usize, Pauli)]| {
+        PauliTerm::new(Complex64::new(0.5, 0.0), factors.to_vec()).expect("distinct sites")
+    };
+    PauliSum::new(
+        Complex64::new(1.0, 0.0),
+        vec![
+            term(&[(0, z), (1, z)]),
+            term(&[(0, x), (1, x), (2, x), (3, x)]),
+        ],
+    )
+    .expect("finite coefficients")
+}
+
 /// A row of the table: the call's name, its state, its allocations and
 /// the call.
-type Row<'a> = (&'static str, &'a ReferenceState, Allocations, Call<'a>);
+type Row = (&'static str, ReferenceState, Allocations, Call);
 
 /// The allocations of a reference call, as `ReferenceError::OutOfMemory`'s
 /// doc lists them.
@@ -372,7 +325,7 @@ enum Allocations {
 
 /// A call of the reference on its own copy of a state, its answer
 /// wrapped so that every call's compares alike.
-type Call<'a> = Box<dyn Fn(&mut ReferenceState) -> Result<Answer, ReferenceError> + 'a>;
+type Call = Box<dyn Fn(&mut ReferenceState) -> Result<Answer, ReferenceError>>;
 
 /// The answer of any reference call. Wrapping moves the answer, so it
 /// allocates nothing a denial could reach.
