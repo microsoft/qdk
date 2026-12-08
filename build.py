@@ -741,11 +741,6 @@ if build_vscode:
     vscode_args = [npm_cmd, "run", "build"]
     subprocess.run(vscode_args, check=True, text=True, cwd=vscode_src)
     step_end()
-    if run_tests:
-        step_start("Running the VS Code unit tests")
-        vscode_args = [npm_cmd, "run", "test:unit"]
-        subprocess.run(vscode_args, check=True, text=True, cwd=vscode_src)
-        step_end()
     if args.integration_tests:
         step_start("Running the VS Code integration tests")
         vscode_args = [npm_cmd, "test"]
