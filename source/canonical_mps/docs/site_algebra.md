@@ -134,8 +134,8 @@ library decides these keeps its own rule:
 - a tail whose squares sum to exactly $\delta$'s share may be kept or
   dropped;
 - beyond $\delta$, values of rounding's size may be dropped too. An SVD
-  may give such values where the exact ones are zero. So a cutoff of 0
-  drops the zeros, and may drop such values.
+  may give such values where the exact ones are zero. So at a cutoff of
+  0 a backend may drop the zeros and such values.
 
 ## The centre move
 
