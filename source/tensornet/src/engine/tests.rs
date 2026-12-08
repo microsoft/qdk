@@ -158,10 +158,11 @@ fn the_default_conditional_probability_runs_the_checks() {
 
 /// On a GHZ state, site 0 One and site 1 Zero never happen together: the
 /// projection on the second value refuses it, and the default passes its
-/// refusal on. On a state whose norm is NaN, zero or infinite, P(One) is
-/// NaN, and with no condition nothing is projected: the default refuses the
-/// empty condition itself. An infinite amplitude at Zero leaves One a
-/// finite part, which over an infinite norm would read 0.
+/// refusal on. With no condition nothing is projected, so on a state whose
+/// norm is not a positive finite number, P(One) is NaN and the default
+/// refuses the empty condition itself. The rows partition such norms: NaN
+/// (`[NaN, 1]`), zero (`[0, 0]`), and infinite with One's part finite
+/// (`[∞, 1]`) or zero (`[∞, 0]`).
 #[test]
 fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_or_nan() {
     let capacity = MpsShape::qubit_chain(3, usize::MAX).expect("three sites form a chain");
