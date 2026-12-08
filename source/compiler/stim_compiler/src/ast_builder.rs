@@ -50,6 +50,41 @@ pub(crate) fn build_counted_repeat(count: u32, stmts: Vec<ast::Stmt>, span: Span
 /// `() => { stmts }`. A gate sequence returns `Unit`; a measurement round ends in `[r_i, ...]`
 /// and returns `Result[]`. The latter intentionally inlines when compiled to QIR.
 pub(crate) fn build_operation_lambda(stmts: Vec<ast::Stmt>, span: Span) -> ast::Expr {
+    build_operation_lambda_with_params(std::iter::empty(), stmts, span)
+}
+
+/// `() => { stmts }`, `param => { stmts }`, or `(param1, param2, ...) => { stmts }`.
+/// A single `Result` input is a scalar, not a one-element tuple.
+pub(crate) fn build_operation_lambda_with_params(
+    names: impl Iterator<Item = String>,
+    stmts: Vec<ast::Stmt>,
+    span: Span,
+) -> ast::Expr {
+    let mut params: Vec<_> = names
+        .map(|name| {
+            Box::new(ast::Pat {
+                kind: Box::new(ast::PatKind::Bind(
+                    Box::new(ast::Ident {
+                        name: name.into(),
+                        span,
+                        ..Default::default()
+                    }),
+                    None,
+                )),
+                span,
+                ..Default::default()
+            })
+        })
+        .collect();
+    let input = if params.len() == 1 {
+        params.pop().expect("one parameter")
+    } else {
+        Box::new(ast::Pat {
+            span,
+            kind: Box::new(ast::PatKind::Tuple(params.into_boxed_slice())),
+            ..Default::default()
+        })
+    };
     let body = ast::Expr {
         span,
         kind: Box::new(ast::ExprKind::Block(Box::new(build_block(stmts, span)))),
@@ -59,11 +94,7 @@ pub(crate) fn build_operation_lambda(stmts: Vec<ast::Stmt>, span: Span) -> ast::
         span,
         kind: Box::new(ast::ExprKind::Lambda(
             ast::CallableKind::Operation,
-            Box::new(ast::Pat {
-                span,
-                kind: Box::new(ast::PatKind::Tuple(Box::new([]))),
-                ..Default::default()
-            }),
+            input,
             Box::new(body),
         )),
         ..Default::default()

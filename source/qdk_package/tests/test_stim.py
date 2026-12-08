@@ -271,6 +271,22 @@ def test_classically_controlled_gate(source: str, expected: str, sim: str) -> No
     assert_always(source, expected, sim)
 
 
+@pytest.mark.parametrize("sim", SIMULATORS)
+def test_repeated_feedback_preserves_lost_control_records(sim: str) -> None:
+    source = (
+        "X 0\nH 3\nM 0\n"
+        "REPEAT 19 {\n"
+        "    LOSS_ERROR(1) 0\n"
+        "    M 0\n"
+        "    CX rec[-1] 1\n"
+        "    CY rec[-2] 2\n"
+        "    CZ rec[-1] 3\n"
+        "}\nH 3\nM 1 2 3"
+    )
+    # Only the preceding One in the first round takes a correction (Y on wire 2).
+    assert_always(source, "1" + "L" * 19 + "010", sim)
+
+
 # Noise, with probabilities 0 and 1
 
 

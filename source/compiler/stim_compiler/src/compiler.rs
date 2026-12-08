@@ -18,7 +18,7 @@ use qsc::ast::builder::{
 };
 use qsc_data_structures::span::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use thiserror::Error;
 
@@ -26,8 +26,8 @@ use crate::ast_builder::{
     build_any_loss_expr, build_continue_if_stmt, build_controlled_qsharp_op_call_stmt,
     build_counted_repeat, build_intrinsic_call_expr, build_intrinsic_call_stmt,
     build_intrinsic_decl, build_main, build_named_gate_run, build_operation_lambda,
-    build_qsharp_op_call_expr, build_qubit_expr, build_record_assign_stmt,
-    build_record_equals_expr, build_record_expr, build_record_let_stmt,
+    build_operation_lambda_with_params, build_qsharp_op_call_expr, build_qubit_expr,
+    build_record_assign_stmt, build_record_equals_expr, build_record_expr, build_record_let_stmt,
     build_record_mutable_decl_stmt, build_record_read, build_records_return_stmt,
     build_round_results, build_scalar_records, build_within_apply_expr, build_within_apply_stmts,
     fold_exprs_with_op, qubit_alias,
@@ -417,32 +417,67 @@ impl<'noise> NoiseAccumulator<'noise> {
     }
 }
 
-struct GateRun {
+struct GateCall {
     name: String,
+    first_cursor: ResultId,
+    /// One scalar input per distinct lookback, in the same order as the lambda parameters.
+    lookbacks: BTreeMap<u32, Span>,
+}
+
+fn lookback_name(offset: u32) -> String {
+    format!("lookback_{offset}")
+}
+
+impl GateCall {
+    /// `feedback_k(r_current, records_start[i], ...);`, or `gates_k();` for a gate-only run.
+    fn at(&self, cursor: ResultId, chunks: &[Range<ResultId>]) -> ast::Stmt {
+        let args = self
+            .lookbacks
+            .iter()
+            .map(|(&offset, &span)| {
+                let id = cursor
+                    .checked_sub(offset)
+                    .expect("lookback was in bounds on the first iteration");
+                build_record_read(id, chunks, span)
+            })
+            .collect();
+        build_intrinsic_call_stmt(&self.name, args, GENERATED_SPAN, GENERATED_SPAN)
+    }
+}
+
+struct GateRun {
+    call: GateCall,
     gates: Vec<ast::Stmt>,
     qubits: BTreeSet<QubitId>,
 }
 
 impl GateRun {
-    /// `let gates_k = () => { gates };` and `gates_k();`.
-    fn into_lambda(self) -> (ast::Stmt, ast::Stmt) {
+    /// `let gates_k = () => { gates };` or `let feedback_k = (lookback_1, ...) => { gates };`.
+    /// Qubits can be captured, but measurement inputs must be rebound at each call site.
+    fn into_lambda(self) -> (ast::Stmt, GateCall) {
+        let params = self
+            .call
+            .lookbacks
+            .keys()
+            .map(|&offset| lookback_name(offset));
         let decl = build_local_decl(
-            &self.name,
+            &self.call.name,
             ast::Mutability::Immutable,
-            build_operation_lambda(self.gates, GENERATED_SPAN),
+            build_operation_lambda_with_params(params, self.gates, GENERATED_SPAN),
             GENERATED_SPAN,
             GENERATED_SPAN,
         );
-        (
-            decl,
-            build_intrinsic_call_stmt(&self.name, vec![], GENERATED_SPAN, GENERATED_SPAN),
-        )
+        (decl, self.call)
     }
 
     /// `operation gates_k(q_a : Qubit, ...) : Unit { gates }` and `gates_k(q_a, ...);`.
     fn into_named_operation(self) -> (ast::Stmt, ast::Stmt) {
+        debug_assert!(
+            self.call.lookbacks.is_empty(),
+            "boundary gates have no record inputs"
+        );
         build_named_gate_run(
-            &self.name,
+            &self.call.name,
             self.qubits.into_iter(),
             self.gates,
             GENERATED_SPAN,
@@ -450,6 +485,9 @@ impl GateRun {
     }
 
     fn worth_joining(&self, suffix: &Self, count: u32) -> bool {
+        if !self.call.lookbacks.is_empty() || !suffix.call.lookbacks.is_empty() {
+            return false;
+        }
         let shared = self.qubits.intersection(&suffix.qubits).count() as u64;
         let separate = self.qubits.len() as u64 + suffix.qubits.len() as u64;
         let union = separate - shared;
@@ -465,11 +503,39 @@ enum RepeatSection {
     Inline(Vec<ast::Stmt>),
 }
 
+#[derive(PartialEq, Eq)]
+enum SectionKind {
+    Gates,
+    Feedback,
+    Inline,
+}
+
+fn feedback_control(item: &semantic::Item) -> Option<semantic::MeasurementRecord> {
+    match item {
+        semantic::Item::Instruction(semantic::Instruction {
+            kind: semantic::InstructionKind::ClassicallyControlledPauli { control, .. },
+            ..
+        }) => Some(*control),
+        _ => None,
+    }
+}
+
+fn section_kind(item: &semantic::Item) -> SectionKind {
+    if is_gate_run_item(item) {
+        SectionKind::Gates
+    } else if feedback_control(item).is_some() {
+        SectionKind::Feedback
+    } else {
+        SectionKind::Inline
+    }
+}
+
 struct Compiler<'noise> {
     errors: Vec<Error>,
     symbols: SymbolTable,
     noise_accumulator: NoiseAccumulator<'noise>,
-    /// Present only while lowering a gate run, to record its actual scalar operands.
+    /// Active while outlining. Qubits used by the body are captured by alias; feedback
+    /// reads refer to scalar lookback parameters instead of capturing surrounding records.
     gate_qubits: Option<BTreeSet<QubitId>>,
     captured_qubits: BTreeSet<QubitId>,
 }
@@ -629,7 +695,7 @@ impl<'noise> Compiler<'noise> {
         }
 
         enum Part<'a> {
-            Call(ast::Stmt),
+            Call(GateCall),
             Inline(&'a [semantic::Item]),
         }
         let start = self.symbols.record_count;
@@ -652,26 +718,26 @@ impl<'noise> Compiler<'noise> {
         let error_count_before_repeat = self.errors.len();
         let mut stmts = Vec::new();
         let mut parts = Vec::new();
-        let sections = body
-            .chunk_by(|a, b| is_gate_run_item(a) == is_gate_run_item(b))
-            .filter_map(|items| {
-                self.compile_repeat_section(items)
-                    .map(|section| (items, section))
-            });
+        let sections = body.chunk_by(|a, b| section_kind(a) == section_kind(b));
         if let Some(end) = chunk_end {
-            let sections = sections.map(|(_, section)| section).collect::<Vec<_>>();
+            let sections = sections
+                .filter_map(|items| self.compile_repeat_section(items, count))
+                .collect();
             debug_assert_eq!(end - start, count * (self.symbols.record_count - start));
             let code = self.collect_round_results(start, count, block_span, sections);
             self.symbols.record_chunks.push(start..end);
             self.symbols.record_count = end;
             return code;
         }
-        for (items, section) in sections {
+        for items in sections {
+            let Some(section) = self.compile_repeat_section(items, count) else {
+                continue;
+            };
             match section {
                 RepeatSection::Gates(run) => {
                     let (decl, call) = run.into_lambda();
                     stmts.push(decl);
-                    stmts.push(call.clone());
+                    stmts.push(call.at(call.first_cursor, &self.symbols.record_chunks));
                     parts.push(Part::Call(call));
                 }
                 RepeatSection::Inline(body) => {
@@ -686,7 +752,9 @@ impl<'noise> Compiler<'noise> {
             }
             for part in &parts {
                 match part {
-                    Part::Call(stmt) => stmts.push(stmt.clone()),
+                    Part::Call(call) => {
+                        stmts.push(call.at(self.symbols.record_count, &self.symbols.record_chunks))
+                    }
                     Part::Inline(items) => stmts.extend(self.compile_block_body(items)),
                 }
             }
@@ -695,18 +763,43 @@ impl<'noise> Compiler<'noise> {
     }
 
     /// Lower a consecutive group to inline statements or an outlineable body using `q_k`
-    /// operands. Omit an outlined gate run that lowers to no operations (e.g. identities).
-    fn compile_repeat_section(&mut self, items: &[semantic::Item]) -> Option<RepeatSection> {
-        if !is_gate_run_item(&items[0]) || !worth_outlining(items) {
-            return Some(RepeatSection::Inline(self.compile_block_body(items)));
-        }
+    /// operands. Feedback runs additionally take `lookback_k` inputs. Omit an outlined gate
+    /// run that lowers to no operations (e.g. identities).
+    fn compile_repeat_section(
+        &mut self,
+        items: &[semantic::Item],
+        count: u32,
+    ) -> Option<RepeatSection> {
+        let first_cursor = self.symbols.record_count;
+        let mut lookbacks = BTreeMap::new();
+        let prefix = match section_kind(&items[0]) {
+            SectionKind::Gates if worth_outlining(items) => "gates",
+            // Avoid a helper and argument passing for just a few duplicated branch sites.
+            SectionKind::Feedback
+                if u64::from(count - 1).saturating_mul(items.len() as u64) >= 16 =>
+            {
+                for control in items.iter().filter_map(feedback_control) {
+                    if !(1..=first_cursor).contains(&control.offset) {
+                        // Direct compiler callers may bypass semantic record validation.
+                        return Some(RepeatSection::Inline(self.compile_block_body(items)));
+                    }
+                    lookbacks.entry(control.offset).or_insert(control.span);
+                }
+                "feedback"
+            }
+            _ => return Some(RepeatSection::Inline(self.compile_block_body(items))),
+        };
         self.gate_qubits = Some(BTreeSet::new());
         let gates = self.compile_block_body(items);
         let qubits = self.gate_qubits.take().expect("gate run is active");
         self.captured_qubits.extend(&qubits);
         (!gates.is_empty()).then(|| {
             RepeatSection::Gates(GateRun {
-                name: self.symbols.fresh_name("gates"),
+                call: GateCall {
+                    name: self.symbols.fresh_name(prefix),
+                    first_cursor,
+                    lookbacks,
+                },
                 gates,
                 qubits,
             })
@@ -745,7 +838,7 @@ impl<'noise> Compiler<'noise> {
                 RepeatSection::Gates(run) => {
                     let (decl, call) = run.into_lambda();
                     code.push(decl);
-                    middle.push(call);
+                    middle.push(call.at(call.first_cursor, &self.symbols.record_chunks));
                 }
             }
         }
@@ -1225,6 +1318,8 @@ impl<'noise> Compiler<'noise> {
         self.conjugate_rotation(product, angle, source_spans)
     }
 
+    /// `if record == One { Pauli(target); }`. In an outlined run `record` is a
+    /// `lookback_k` parameter; otherwise it is the resolved scalar or chunk element.
     fn compile_classical_control(
         &mut self,
         control: semantic::MeasurementRecord,
@@ -1236,7 +1331,11 @@ impl<'noise> Compiler<'noise> {
             return vec![];
         };
 
-        let record = build_record_read(result_id, &self.symbols.record_chunks, control.span);
+        let record = if self.gate_qubits.is_some() {
+            build_path_ident_expr(lookback_name(control.offset), control.span, control.span)
+        } else {
+            build_record_read(result_id, &self.symbols.record_chunks, control.span)
+        };
         vec![self.conditional_pauli_stmt(pauli, record, target, source_spans)]
     }
 

@@ -257,6 +257,94 @@ fn counted_feedback_loop_reads_the_same_preceding_measurement() {
 }
 
 #[test]
+fn adaptive_feedback_reuses_one_branch_per_correction_with_distinct_result_inputs() {
+    let stim = "R 0 1 2 3\nH 3\nM 0\nREPEAT 63 {\nX 0\nM 0\nCX rec[-1] 1\nCY rec[-2] 2\nCZ rec[-1] 3\n}\nH 3\nM 1 2 3";
+    let text = printed_qsharp(stim);
+    assert!(text.contains("let feedback_0 = (lookback_1, lookback_2) =>"));
+    assert!(text.contains("feedback_0(r_1, r_0);"));
+    assert!(text.contains("feedback_0(r_63, r_62);"));
+    let qir = qir_from_printed_source(stim, Profile::Adaptive);
+    assert_eq!(qir.matches("br i1").count(), 3);
+    assert_eq!(
+        qir.matches("call void @__quantum__rt__result_record_output(")
+            .count(),
+        67
+    );
+}
+
+#[test]
+fn feedback_at_the_chunk_boundary_switches_from_a_chunk_element_to_a_scalar() {
+    let prefix = "REPEAT 9 {\nX 0\nM 0\n}\n";
+    let round = "X 0\nM 0\nCX rec[-1] 1\nCY rec[-2] 2\nCZ rec[-1] 3\n";
+    let repeated = format!("{prefix}REPEAT 17 {{\n{round}}}\nM 1 2");
+    let explicit = format!("{prefix}{}\nM 1 2", round.repeat(17));
+    let text = printed_qsharp(&repeated);
+    assert!(text.contains("feedback_0(r_9, records_0[8]);"));
+    assert!(text.contains("feedback_0(r_10, r_9);"));
+    assert_eq!(
+        qir_from_printed_source(&repeated, Profile::AdaptiveRI),
+        qir_from_printed_source(&explicit, Profile::AdaptiveRI)
+    );
+}
+
+#[test]
+fn round_local_feedback_deduplicates_a_single_input_inside_an_immutable_round() {
+    let stim = "REPEAT 98 {\nX 0\nS 1 2\nM 0\nCX rec[-1] 1\nCY rec[-1] 2\n}\nM 1 2\nR 0 1 2";
+    let text = printed_qsharp(stim);
+    assert!(text.contains("let feedback_0 = lookback_1 =>"));
+    assert!(text.contains("Std.Arrays.ForEach("));
+    assert!(
+        !text.contains("let between_"),
+        "a result-dependent suffix is not a gate-only boundary"
+    );
+    let qir = qir_from_printed_source(stim, Profile::Adaptive);
+    assert_eq!(qir.matches("br i1").count(), 2);
+    let expected = ["One", "Zero"]
+        .into_iter()
+        .cycle()
+        .take(98)
+        .chain(["One", "One"])
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert_eq!(simulate_printed_source(stim), format!("[{expected}]"));
+}
+
+#[test]
+fn feedback_inside_a_select_retry_uses_the_successful_attempts_records() {
+    let stim = indoc! {"
+        X 0
+        SELECT {
+            X 0
+            REPEAT 17 {
+                M 0
+                CX rec[-1] 1
+            }
+            REQUIRE !rec[-1]
+        }
+        M 1
+        R 0 1
+    "};
+    // The failed attempt measures Zero; the successful one measures One and flips wire 1
+    // an odd number of times. No measurement or restart belongs inside the helper.
+    assert!(printed_qsharp(stim).contains("feedback_0(r_16);"));
+    assert_eq!(
+        simulate_printed_source(stim),
+        format!("[{}]", ["One"; 18].join(", "))
+    );
+}
+
+#[test]
+fn invalid_first_round_feedback_keeps_the_record_bounds_diagnostic() {
+    let mut noise = NoiseConfig::NOISELESS;
+    let errors = crate::compile_to_qsharp("REPEAT 63 {\nM 0\nCX rec[-2] 1\n}", &mut noise)
+        .expect_err("the first iteration has only one record");
+    assert!(
+        crate::format_stim_errors(errors)
+            .contains("Qdk.Stim.Semantic.MeasurementRecordOutOfBounds")
+    );
+}
+
+#[test]
 fn cross_round_feedback_rebinds_to_the_previous_round_in_adaptive_ri() {
     let round = "M 5\nCX rec[-2] 7\n";
     assert_eq!(

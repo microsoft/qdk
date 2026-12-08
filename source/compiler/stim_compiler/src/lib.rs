@@ -32,6 +32,9 @@ pub mod semantic;
 /// a `Unit => Unit` operation capturing individual qubits. For long immutable repeats with
 /// overlapping gate operands at both ends, one shared call applies a round's trailing gates
 /// followed by the next round's leading gates. The first prefix and last suffix run separately.
+/// Repeated runs of measurement-controlled Pauli corrections can share a helper too: each
+/// call passes the actual `Result` for each distinct `rec[-k]`, rather than capturing the
+/// first round's measurements. This keeps correction order and loss handling unchanged.
 /// The target profile determines whether loops and calls survive in QIR. `Main` always returns
 /// the full measurement record in order, not just results referenced by detectors or feedback.
 pub fn compile_to_qsharp_ast(
