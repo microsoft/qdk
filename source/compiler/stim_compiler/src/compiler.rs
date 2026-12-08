@@ -659,7 +659,7 @@ impl<'noise> Compiler<'noise> {
 
     /// Emit `for _ in 1..count { body };` when iterations neither append records nor restart
     /// a SELECT. Larger independent measured rounds return `[r_start, ...]` from a local
-    /// operation, collected by `Std.Arrays.ForEach` and flattened. Gate lambdas stay outside
+    /// operation, appended to a flat result chunk by a counted loop. Gate lambdas stay outside
     /// that operation so their bodies remain shared even when the round is inlined in QIR.
     /// Other measured repeats keep scalar bindings in the enclosing scope. For example, repeating the sequence
     /// `H 0`, `S 0`, `X 0`, `M 0` twice builds:
@@ -702,7 +702,7 @@ impl<'noise> Compiler<'noise> {
         let start = self.symbols.record_count;
         let chunk_end = if !self.symbols.hoist_records
             && let Some(width) = independent_round_width(body)
-            // Avoid adding a result lambda and two library calls to save just a few bindings.
+            // Avoid adding a round operation and collector loop to save just a few bindings.
             && u64::from(width) * u64::from(count - 1) >= 8
         {
             let Some(end) = width
@@ -810,8 +810,8 @@ impl<'noise> Compiler<'noise> {
     /// Normally emit `round = () => { P; M; S; results }` and collect `count` invocations.
     /// For profitable gate boundaries rewrite `(P M S)^n` as `P M (S P M)^(n-1) S`.
     /// P and S are already lowered: correlated noise chains are never joined across a round.
-    /// `first = round()` collects the initial M; `first + Flattened(ForEach(step, ...))`
-    /// appends each subsequent M after `step` applies S then P.
+    /// `first = round()` collects the initial M; each subsequent iteration executes
+    /// `between(); collected += round();`, applying S then P before the next M.
     fn collect_round_results(
         &mut self,
         start: ResultId,
@@ -859,17 +859,10 @@ impl<'noise> Compiler<'noise> {
             code.extend([decl, prefix]);
             let (first, decl) = self.bind_local("first", call(round.clone()));
             code.push(decl);
-            let step = build_operation_lambda(
-                vec![
-                    build_stmt_semi_from_expr(call(between)),
-                    build_implicit_return_stmt(call(round)),
-                ],
-                GENERATED_SPAN,
-            );
             code.push(build_round_results(
                 start,
-                Some(first),
-                step,
+                Some((first, build_stmt_semi_from_expr(call(between)))),
+                round,
                 count - 1,
                 GENERATED_SPAN,
             ));

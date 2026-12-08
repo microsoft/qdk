@@ -11,7 +11,7 @@ use qsc::ast::builder::{
     build_implicit_return_stmt, build_index_expr, build_lit_bool_expr, build_lit_int_expr,
     build_lit_result_expr, build_local_decl, build_operation_with_stmts, build_path_ident_expr,
     build_path_ident_ty, build_range_expr, build_stmt_semi_from_expr, build_unary_op_expr,
-    create_unit_expr, wrap_ty_in_array,
+    build_wrapped_block_expr, create_unit_expr, wrap_ty_in_array,
 };
 use qsc_data_structures::span::Span;
 use std::ops::Range;
@@ -264,39 +264,47 @@ fn chunk_name(start: ResultId) -> String {
     format!("records_{start}")
 }
 
-/// `let records_start = Std.Arrays.Flattened(Std.Arrays.ForEach(round, [(), size = count]));`.
-/// When the first round has already run, prepend its results: `first + Flattened(...)`.
+/// ```qsharp
+/// let records_start = {
+///     mutable collected = [];
+///     for _ in 1..count { set collected += round(); }
+///     collected
+/// };
+/// ```
+/// For a fused boundary, initialize `collected` with the first round's results and run
+/// `between();` before each remaining `round()`. Calling the round directly avoids a
+/// separate higher-order `ForEach` specialization per collection site.
 pub(crate) fn build_round_results(
     start: ResultId,
-    first: Option<ast::Expr>,
+    boundary: Option<(ast::Expr, ast::Stmt)>,
     round: ast::Expr,
     count: u32,
     span: Span,
 ) -> ast::Stmt {
-    let iterations = ast::Expr {
-        kind: Box::new(ast::ExprKind::ArrayRepeat(
-            Box::new(create_unit_expr(span)),
-            Box::new(build_lit_int_expr(i64::from(count), span)),
-        )),
-        span,
-        ..Default::default()
+    let (initial, mut body) = match boundary {
+        Some((first, between)) => (first, vec![between]),
+        None => (build_expr_array_expr(vec![], span), vec![]),
     };
-    let rounds = build_call_with_params(
-        "ForEach",
-        &["Std", "Arrays"],
-        vec![round, iterations],
+    let collected = build_path_ident_expr("collected", span, span);
+    body.push(build_stmt_semi_from_expr(build_binary_expr(
+        true,
+        ast::BinOp::Add,
+        collected.clone(),
+        build_call_expr(round, create_unit_expr(span), span),
         span,
+    )));
+    let block = build_block(
+        vec![
+            build_local_decl("collected", ast::Mutability::Mutable, initial, span, span),
+            build_counted_repeat(count, body, span),
+            build_implicit_return_stmt(collected),
+        ],
         span,
     );
-    let rest = build_flattened(rounds, span);
-    let records = match first {
-        Some(first) => build_binary_expr(false, ast::BinOp::Add, first, rest, span),
-        None => rest,
-    };
     build_local_decl(
         chunk_name(start),
         ast::Mutability::Immutable,
-        records,
+        build_wrapped_block_expr(block),
         span,
         span,
     )

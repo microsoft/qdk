@@ -36,6 +36,56 @@ fn qir_from_printed_source(stim: &str, profile: Profile) -> String {
     .qir
 }
 
+fn check_direct_qir_matches_unrolled(repeated: &str, unrolled: &str) {
+    for profile in [
+        Profile::Base,
+        Profile::AdaptiveRI,
+        Profile::AdaptiveRIF,
+        Profile::Adaptive,
+    ] {
+        let compile = |stim: &str| {
+            let mut noise = NoiseConfig::NOISELESS;
+            let ast = crate::compile_to_qsharp_ast(stim, &mut noise)
+                .expect("STIM should compile to an AST");
+            let caps = profile.into();
+            let (std_id, mut store) = package_store_with_stdlib(caps);
+            qsc::codegen::qir::get_qir_from_ast(
+                &mut store,
+                &[(PackageId::CORE, None), (std_id, None)],
+                ast,
+                SourceMap::new([("circuit.stim".into(), stim.into())], None),
+                caps,
+            )
+            .expect("the generated AST should compile to QIR")
+            .qir
+        };
+        assert!(
+            compile(repeated) == compile(unrolled),
+            "repeated and unrolled circuits should emit the same {profile:?} QIR"
+        );
+    }
+}
+
+#[test]
+fn nested_measured_repeat_collected_at_101_sites_matches_unrolled_qir() {
+    let repeated = "REPEAT 101 {\nX 0\nREPEAT 9 {\nM 0\n}\n}\n";
+    let outer_round = "X 0\n".to_owned() + &"M 0\n".repeat(9);
+    check_direct_qir_matches_unrolled(repeated, &outer_round.repeat(101));
+}
+
+#[test]
+fn sibling_measured_repeats_on_101_distinct_wires_match_unrolled_qir() {
+    let sites = (0..101).map(|wire| (format!("X {wire}\n"), format!("MR {wire}\n")));
+    let repeated = sites
+        .clone()
+        .map(|(prep, body)| format!("{prep}REPEAT 9 {{\n{body}}}\n"))
+        .collect::<String>();
+    let unrolled = sites
+        .map(|(prep, body)| prep + &body.repeat(9))
+        .collect::<String>();
+    check_direct_qir_matches_unrolled(&repeated, &unrolled);
+}
+
 #[test]
 fn adaptive_gate_only_repeat_has_one_gate_site() {
     let qir = qir_from_printed_source("REPEAT 100 {\nH 0\n}\nM 0", Profile::Adaptive);
@@ -301,7 +351,7 @@ fn noncommuting_boundaries_preserve_first_middle_last_and_post_repeat_lookback()
 #[test]
 fn short_rounds_keep_separate_gate_runs_despite_overlapping_qubits() {
     let text = printed_qsharp(&format!("REPEAT 7 {{\n{OVERLAPPING_ROUND}}}"));
-    assert!(text.contains("Std.Arrays.ForEach("));
+    assert!(text.contains("collected += round_0();"));
     assert_eq!(text.matches("let gates_").count(), 2);
     assert!(!text.contains("let between_"));
 }
@@ -460,7 +510,7 @@ fn round_local_feedback_deduplicates_a_single_input_inside_an_immutable_round() 
     let stim = "REPEAT 98 {\nX 0\nS 1 2\nM 0\nCX rec[-1] 1\nCY rec[-1] 2\n}\nM 1 2\nR 0 1 2";
     let text = printed_qsharp(stim);
     assert!(text.contains("let feedback_0 = lookback_1 =>"));
-    assert!(text.contains("Std.Arrays.ForEach("));
+    assert!(text.contains("collected += round_0();"));
     assert!(
         !text.contains("let between_"),
         "a result-dependent suffix is not a gate-only boundary"
@@ -559,7 +609,13 @@ fn independent_measured_rounds_are_collected_once_in_record_order() {
                         let r_1 = M(qs[1]);
                         [r_0, r_1]
                     };
-                    let records_0 = Std.Arrays.Flattened(Std.Arrays.ForEach(round_0, [(), size = 5]));
+                    let records_0 = {
+                        mutable collected = [];
+                        for _ in 1..5 {
+                            set collected += round_0();
+                        };
+                        collected
+                    };
                     records_0
                 }
             }"#]],
