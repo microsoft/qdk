@@ -54,9 +54,10 @@ SVD's steps and the kernels.
   value, 0.
 - **Any scale.** It answers down to subnormal entries while its largest
   singular value is in `f64`'s normal range, short of rounding at its top:
-  a value a few `ε` below `f64::MAX` can round above it and be refused.
-  Beyond the range, the checks refuse an answer once its stored values'
-  error exceeds their bound.
+  a value within the SVD's rounding below `f64::MAX` can round above it
+  and be refused. Beyond the range, the checks judge the stored values as
+  any others: an answer is refused once the values' rounding takes
+  `u·diag(s)·v†` beyond the checks' bound.
 
 [`Svd::of`](src/svd.rs)'s doc states each guarantee exactly, and
 [`svd.rs`](src/svd.rs)'s header gives the steps. [The checked SVD](docs/algorithms.md#the-checked-svd) explains them.
