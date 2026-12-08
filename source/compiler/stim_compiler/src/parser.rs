@@ -420,14 +420,7 @@ impl<'a> Parser<'a> {
     }
 
     pub fn parse_circuit(&mut self) -> Circuit {
-        let mut items = Vec::new();
-
-        while self.peek().is_some() {
-            match self.parse_item() {
-                Some(item) => items.push(item),
-                None => self.recover_to_line_end(),
-            }
-        }
+        let items = self.parse_items(false);
 
         Circuit {
             span: Span {
@@ -446,12 +439,28 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_item(&mut self) -> Option<Item> {
-        // Skip any leading newlines
-        while self.peek().is_some_and(|t| t.kind == TokenKind::Newline) {
-            self.next();
+    /// Parses items until the end of input or, inside a block, the closing brace.
+    fn parse_items(&mut self, in_block: bool) -> Vec<Item> {
+        let mut items = Vec::new();
+        loop {
+            // Skip blank and comment-only lines.
+            while self.peek().is_some_and(|t| t.kind == TokenKind::Newline) {
+                self.next();
+            }
+            match self.peek() {
+                None => break,
+                Some(t) if in_block && t.kind == TokenKind::Close(Brace) => break,
+                Some(_) => {}
+            }
+            match self.parse_item() {
+                Some(item) => items.push(item),
+                None => self.recover_to_line_end(),
+            }
         }
+        items
+    }
 
+    fn parse_item(&mut self) -> Option<Item> {
         let first_token = self.peek()?;
         if let TokenKind::InstructionName = first_token.kind {
             // Could be the start of a block or of a line
@@ -476,27 +485,9 @@ impl<'a> Parser<'a> {
 
     fn parse_block(&mut self, instruction: Instruction) -> Option<Block> {
         let lo = instruction.span.lo;
-        let mut items = Vec::new();
         self.expect_token(TokenKind::Open(Brace))?;
         self.expect_token(TokenKind::Newline)?;
-        loop {
-            // Skip blank and comment-only lines first: the lexer turns each
-            // into a newline, so one right before `}` would otherwise reach
-            // `parse_item` and be reported as a missing instruction.
-            while self.peek().is_some_and(|t| t.kind == TokenKind::Newline) {
-                self.next();
-            }
-            if self
-                .peek()
-                .is_none_or(|t| t.kind == TokenKind::Close(Brace))
-            {
-                break;
-            }
-            match self.parse_item() {
-                Some(item) => items.push(item),
-                None => self.recover_to_line_end(),
-            }
-        }
+        let items = self.parse_items(true);
         let closing_brace = self.expect_token(TokenKind::Close(Brace))?;
         self.expect_line_end()?;
         let hi = closing_brace.span.hi;
