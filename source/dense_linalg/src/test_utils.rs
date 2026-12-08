@@ -189,8 +189,9 @@ fn zero_of_each_shape() -> Vec<Matrix> {
 }
 
 /// The scenarios, each named, that a QR must decompose from subnormal
-/// entries to entries about `2¹⁰¹⁹`, as it scales by the largest entry.
-/// Each but the last holds a matrix of each of [`SHAPES`]:
+/// entries to entries near the top of the normal range, as it scales by
+/// the largest entry. Each holds a matrix of each of [`SHAPES`], except
+/// the last two, which hold one matrix each:
 ///
 /// - random entries;
 /// - the zero matrix, which has no largest entry to scale by, and
@@ -204,10 +205,16 @@ fn zero_of_each_shape() -> Vec<Matrix> {
 /// - entries about `2¹⁰¹⁹`, whose squares overflow;
 /// - `[t + it, 1]ᵀ`, `t` the smallest subnormal `f64`, which needs no
 ///   scaling. A reflector that took the phase of `t + it` to be `1 + i`
-///   gave back `4/3` in place of the `1`.
-pub(crate) fn scenarios_at_each_scale() -> [(&'static str, Vec<Matrix>); 6] {
+///   gave back `4/3` in place of the `1`;
+/// - the 2 × 2 of entries `0.9·2¹⁰²³`, whose columns' norm is about
+///   `0.64·f64::MAX`. A QR that did not scale it overflowed in applying
+///   its first reflector to the second column, and gave `R` an infinite
+///   entry.
+pub(crate) fn scenarios_at_each_scale() -> [(&'static str, Vec<Matrix>); 7] {
     let t = f64::from_bits(1);
     let beside_one = vec![Matrix::new(2, 1, vec![c(t, t), c(1.0, 0.0)])];
+    let near_the_top = 0.9 * 2_f64.powi(1023);
+    let at_the_top = vec![Matrix::new(2, 2, vec![c(near_the_top, 0.0); 4])];
     [
         ("random entries", random_of_each_shape(0)),
         ("the zero matrix", zero_of_each_shape()),
@@ -215,6 +222,7 @@ pub(crate) fn scenarios_at_each_scale() -> [(&'static str, Vec<Matrix>); 6] {
         ("entries about 2⁻¹⁰²⁶", random_of_each_shape(-1025)),
         ("entries about 2¹⁰¹⁹", random_of_each_shape(1020)),
         ("[t + it, 1]ᵀ", beside_one),
+        ("a 2 × 2 of 0.9·2¹⁰²³", at_the_top),
     ]
 }
 

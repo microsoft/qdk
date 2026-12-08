@@ -2,8 +2,9 @@
 // Licensed under the MIT License.
 
 //! The tests of `Rotation` (`svd::jacobi::rotation`), on hand-made pairs:
-//! at any coupling, a subnormal one included, a rotation's phase makes the
-//! pair's inner product real and positive, and the rotation is unitary.
+//! at any coupling, a subnormal or an infinite one included, a rotation's
+//! phase makes the pair's inner product real and positive, and the
+//! rotation is unitary.
 
 use super::{ColumnPair, Rotation, phase_making_product_real};
 use crate::scaling::largest_part;
@@ -31,14 +32,18 @@ fn pair_with_product(re: f64, im: f64) -> ColumnPair {
 /// - `1 + i`, a normal coupling;
 /// - `t + it` and `3t + it`, `t` the smallest subnormal: the coupling,
 ///   rounded to a subnormal, is `t` or `3t`, and dividing the product by
-///   it would give a phase of modulus `√2` or `√10 / 3`.
+///   it would give a phase of modulus `√2` or `√10 / 3`;
+/// - `m + im`, `m = 0.8·f64::MAX`: the coupling overflows to infinity, and
+///   dividing the product by it would give a phase of 0.
 #[test]
 fn a_rotation_makes_the_product_real_and_is_unitary_at_any_coupling() {
     let t = f64::from_bits(1);
+    let m = 0.8 * f64::MAX;
     let rows = [
         ("1 + i", (1.0, 1.0)),
         ("t + it", (t, t)),
         ("3t + it", (3.0 * t, t)),
+        ("m + im", (m, m)),
     ];
     for (scenario, (re, im)) in rows {
         let pair = pair_with_product(re, im);

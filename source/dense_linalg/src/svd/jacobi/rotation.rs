@@ -126,7 +126,7 @@ pub(super) struct ColumnPair {
 /// first.
 fn phase_making_product_real(pair: &ColumnPair) -> Complex64 {
     let (re, im) = pair.inner_product;
-    if pair.coupling >= f64::MIN_POSITIVE {
+    if pair.coupling.is_normal() {
         Complex64::new(re / pair.coupling, -im / pair.coupling)
     } else {
         phase_of(Complex64::new(re, im)).conj()
