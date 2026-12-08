@@ -188,9 +188,10 @@ discards only:
 - what the cutoff drops at its splits (negligible at `DEFAULT_CUTOFF`);
 - what the capacity cuts at the caller's cuts;
 - in the factorisation of the operator, the part at or below the
-  operator's rank cutoff (`OPERATOR_RANK_CUTOFF`, in
+  operator's rank cutoff (`operator_rank_cutoff`, in
   [`cutoffs.rs`](../src/engine/cutoffs.rs)) times the largest singular
-  value. The retained weight does not count it.
+  value: rounding's size, `max(rows, cols)·ε` for the factored matrix.
+  The retained weight does not count it.
 
 **The cost.** The operator's bond $D$ is 2 for a CNOT, and at most 4 for
 any window. A window on a span of $d + 1$ sites costs:

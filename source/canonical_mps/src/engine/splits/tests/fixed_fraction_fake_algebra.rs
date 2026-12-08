@@ -8,10 +8,10 @@
 //! sets the weight a thousand halvings of a real truncation would.
 
 use crate::CpuAlgebra;
+use crate::CpuAlgebraError;
 use crate::site_algebra::{
     GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
-use dense_linalg::SvdError;
 use num_complex::Complex64;
 use std::borrow::Cow;
 
@@ -22,7 +22,7 @@ pub(crate) struct FixedFractionFakeAlgebra(pub(crate) f64);
 
 impl SiteAlgebra for FixedFractionFakeAlgebra {
     type Tensor = Vec<Complex64>;
-    type Error = SvdError;
+    type Error = CpuAlgebraError;
 
     fn upload(&self, values: &[Complex64]) -> Result<Self::Tensor, Self::Error> {
         CpuAlgebra.upload(values)

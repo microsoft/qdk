@@ -18,17 +18,22 @@
 /// took about 2.7 times as long.
 pub const DEFAULT_CUTOFF: f64 = 1e-14;
 
-/// The singular values a window's operator keeps when it is factored into
-/// a matrix product operator ([`mpo`](super::mpo)): those above this
-/// fraction of the largest.
+/// The relative size at or below which a singular value of a window's
+/// operator is rounding, when the operator, a `rows × cols` matrix, is
+/// factored into a matrix product operator ([`mpo`](super::mpo)):
+/// `max(rows, cols) · ε`, with `ε` = [`f64::EPSILON`]. The factoring drops
+/// the values at or below it times the largest.
+///
 /// [`Svd::of`](dense_linalg::Svd::of) already trims the values its
-/// rank-revealing QR finds to be rounding. This cutoff drops what remains
-/// at or below that relative size. That is rounding the trim kept, since a
-/// pivoted QR is not perfectly rank-revealing. Or it is a genuine part of
-/// the operator that small, such as a two-qubit rotation by an angle below
-/// about `1e-12`. The retained weight does not count it. Keeping it would
-/// grow the operator's bond, and with it every bond of the span before its
-/// splits, for at most that part. The threshold sits about four decades
-/// above `f64::EPSILON` (about `2.2e-16`). So values of rounding, a few
-/// times that relative to the largest, fall well below it.
-pub(super) const OPERATOR_RANK_CUTOFF: f64 = 1e-12;
+/// rank-revealing QR finds to be rounding, with a tolerance of this size.
+/// A pivoted QR is not perfectly rank-revealing, so a few such values may
+/// stay; this cutoff drops them, so that they do not grow the operator's
+/// bond, and with it every bond of the span before its splits. It drops
+/// nothing larger: a genuine part of the operator, such as a two-qubit
+/// rotation by an angle of `1e-12`, is kept at any cutoff of the engine,
+/// `0` included. So what the retained weight does not count is rounding.
+pub(super) fn operator_rank_cutoff(rows: usize, cols: usize) -> f64 {
+    #[expect(clippy::cast_precision_loss, reason = "a matrix's side, far below 2⁵³")]
+    let longer_side = rows.max(cols) as f64;
+    longer_side * f64::EPSILON
+}

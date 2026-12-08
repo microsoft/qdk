@@ -8,10 +8,10 @@
 //! answers.
 
 use crate::CpuAlgebra;
+use crate::CpuAlgebraError;
 use crate::site_algebra::{
     GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
-use dense_linalg::SvdError;
 use num_complex::Complex64;
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -79,9 +79,13 @@ impl FailingFakeAlgebra {
     }
 }
 
-/// [`CpuAlgebra`]'s answer, which fails only when its SVD does.
-fn cpu_answer<T>(answer: Result<T, SvdError>) -> T {
-    answer.expect("the engine's tests give the SVD small, finite matrices, on which it converges")
+/// [`CpuAlgebra`]'s answer, which fails only when its SVD or a copy
+/// does.
+fn cpu_answer<T>(answer: Result<T, CpuAlgebraError>) -> T {
+    answer.expect(
+        "the engine's tests give the SVD small, finite matrices, on which it converges, \
+         and copy small tensors",
+    )
 }
 
 impl SiteAlgebra for FailingFakeAlgebra {

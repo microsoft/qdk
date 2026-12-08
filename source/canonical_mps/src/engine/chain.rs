@@ -112,22 +112,28 @@ impl<T> Chain<T> {
     }
 
     /// A copy whose sites are new tensors, duplicated by `algebra`.
+    ///
+    /// Every vector of the copy is reserved first, so that a copy the
+    /// memory cannot hold fails, with [`CanonicalMpsError::OutOfMemory`]
+    /// for the chain's own lists or the algebra's error for a site,
+    /// rather than aborts.
     pub(super) fn duplicate<A: SiteAlgebra<Tensor = T>>(
         &self,
         algebra: &A,
     ) -> Result<Self, CanonicalMpsError<A::Error>> {
-        let sites = self
-            .sites
-            .iter()
-            .map(|site| site.duplicate(algebra))
-            .collect::<Result<_, _>>()
-            .map_err(CanonicalMpsError::Algebra)?;
+        let mut sites = reserved(self.sites.len())?;
+        for site in &self.sites {
+            sites.push(
+                site.duplicate(algebra)
+                    .map_err(CanonicalMpsError::Algebra)?,
+            );
+        }
         debug_assert!(self.window.is_none(), "a fork applies the window first");
         Ok(Self {
             sites,
-            pending: self.pending.clone(),
+            pending: copy_of(&self.pending)?,
             centre: self.centre,
-            capacity_bonds: self.capacity_bonds.clone(),
+            capacity_bonds: copy_of(&self.capacity_bonds)?,
             window: None,
             retained_weight: self.retained_weight,
             statistics: self.statistics,
@@ -200,4 +206,26 @@ impl<T> Chain<T> {
             .collect();
         MpsShape::new(sites).expect("a chain whose neighbours share each bond")
     }
+}
+
+/// A copy of `items`, or [`CanonicalMpsError::OutOfMemory`] when the
+/// memory cannot hold it ([`reserved`]).
+fn copy_of<T: Clone, E>(items: &[T]) -> Result<Vec<T>, CanonicalMpsError<E>> {
+    let mut copy = reserved(items.len())?;
+    copy.extend_from_slice(items);
+    Ok(copy)
+}
+
+/// An empty vector with room for exactly `len` items, or
+/// [`CanonicalMpsError::OutOfMemory`], naming the bytes asked for, when the
+/// memory cannot hold them. It exists so that a fork's copy fails where a
+/// `clone` or a `collect` would abort the process.
+fn reserved<T, E>(len: usize) -> Result<Vec<T>, CanonicalMpsError<E>> {
+    let mut items = Vec::new();
+    items
+        .try_reserve_exact(len)
+        .map_err(|_| CanonicalMpsError::OutOfMemory {
+            bytes: len.saturating_mul(size_of::<T>()),
+        })?;
+    Ok(items)
 }

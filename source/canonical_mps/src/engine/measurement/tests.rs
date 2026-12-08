@@ -403,6 +403,81 @@ fn each_value_reads_its_own_weight_over_the_sum_of_both() {
     }
 }
 
+/// A value's probability keeps every bit an `f64` has, however small or
+/// large the site's elements. Each row: the elements of a site whose `left`
+/// and `right` are 1 (`T[0, s, 0]` is element `s`), and P(Zero) and
+/// P(One), exactly.
+///
+/// - One's element is `z = (1 + i)·0.707·2⁻⁵³⁷`, of weight
+///   `0.9997·2⁻¹⁰⁷⁴`: P(One) rounds to the smallest subnormal, 2⁻¹⁰⁷⁴.
+///   Each part's square, `0.4998·2⁻¹⁰⁷⁴`, rounds to 0, so a sum of the
+///   squares would read 0.
+/// - One's element is `(1 + i)·0.75·2⁻⁵³⁷`, of weight `1.125·2⁻¹⁰⁷⁴`, which
+///   rounds to 2⁻¹⁰⁷⁴. Each part's square rounds up to 2⁻¹⁰⁷⁴, so a sum of
+///   them would read twice that.
+/// - Zero's element is 2⁻⁷⁰⁰ and One's 2⁻⁷⁰², of weights 2⁻¹⁴⁰⁰ and
+///   2⁻¹⁴⁰⁴, both below the smallest `f64`: they read 16/17 and 1/17, where
+///   their squares would read 0 over 0.
+/// - Zero's element is 2⁻⁷⁰⁰ and One's 0: they read 1 and 0. A weight of
+///   0 sits below every scale, so Zero's tiny weight is not scaled down
+///   to 0 against it.
+/// - Both elements are 2⁶⁰⁰: each reads ½, where the sum of their squares,
+///   2¹²⁰¹, would overflow.
+/// - One's element is (`f64::MAX`, `f64::MAX`): One reads 1, where its
+///   square would overflow.
+#[test]
+fn a_probability_keeps_its_bits_at_any_scale() {
+    let complex = |re: f64, im: f64| Complex64::new(re, im);
+    let z = 0.707 * 2f64.powi(-537);
+    let w = 0.75 * 2f64.powi(-537);
+    let rows = [
+        ([real(1.0), complex(z, z)], [1.0, f64::from_bits(1)]),
+        ([real(1.0), complex(w, w)], [1.0, f64::from_bits(1)]),
+        (
+            [real(2f64.powi(-700)), real(2f64.powi(-702))],
+            [16.0 / 17.0, 1.0 / 17.0],
+        ),
+        ([real(2f64.powi(-700)), real(0.0)], [1.0, 0.0]),
+        ([real(2f64.powi(600)), real(2f64.powi(600))], [0.5, 0.5]),
+        ([real(0.0), complex(f64::MAX, f64::MAX)], [0.0, 1.0]),
+    ];
+    for (elements, expected) in rows {
+        let site = HostSite {
+            left: 1,
+            right: 1,
+            elements: Cow::Owned(elements.to_vec()),
+        };
+        let probabilities = value_probabilities(&site);
+        assert_eq!(
+            probabilities.map(f64::to_bits),
+            expected.map(f64::to_bits),
+            "{elements:?}: {probabilities:?}"
+        );
+    }
+}
+
+/// A one-qubit circuit whose gate takes |0⟩ to |0⟩ plus One at an
+/// amplitude `z = (1 + i)·0.707·2⁻⁵³⁷`, of weight `0.9997·2⁻¹⁰⁷⁴`: P(One)
+/// reads the smallest subnormal `f64`, a projection on One accepts it and
+/// returns it, and One is then certain. The gate,
+/// `[[1, −z̄], [z, 1]]`, is unitary within `|z|²`.
+#[test]
+fn a_value_whose_squares_round_to_zero_reads_its_weight() {
+    let z = Complex64::new(0.707 * 2f64.powi(-537), 0.707 * 2f64.powi(-537));
+    let gate = [real(1.0), -z.conj(), z, real(1.0)];
+    let smallest = f64::from_bits(1);
+    for (engine, name) in both_fusions_and_cutoffs() {
+        let mut state = engine.prepare(&capacity(1, 1)).expect("prepare");
+        engine.apply(&mut state, &[0], &gate).expect("apply");
+        let p = engine.probability_of_one(&state, 0).expect("P(One)");
+        assert_eq!(p.to_bits(), smallest.to_bits(), "{name}: {p:e}");
+        let projected = engine.project(&mut state, 0, true);
+        assert_eq!(projected, Ok(smallest), "{name}");
+        let after = engine.probability_of_one(&state, 0).expect("P(One)");
+        assert_eq!(after, 1.0, "{name}");
+    }
+}
+
 /// A sample of sites 3, 0 and 1 of 5, from the centre on site 0, leaves
 /// the centre on site 3, the first site it samples, its first read: three
 /// moves, and a read of site 3 after it takes none. A sample that reads

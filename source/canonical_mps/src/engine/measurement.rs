@@ -25,7 +25,9 @@
 //!   one minus the other's. So, when the other value's weight is positive
 //!   and finite, a value of weight exactly zero reads exactly 0, and the
 //!   other exactly 1. A rare value whose complement rounds to one is not
-//!   refused.
+//!   refused. Each weight keeps its digits at any scale of the elements,
+//!   a subnormal one included
+//!   ([`ScaledWeight`](super::host_site::ScaledWeight)).
 //! - **Projections.** A projection refuses a value of probability exactly
 //!   zero, or NaN, before it projects. It divides the site by the norm of
 //!   what it kept, computed scaled rather than as `√p`. It uploads the
@@ -126,12 +128,23 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 }
 
 /// P(Zero) and P(One) read from the centre site `centre`: each value's own
-/// weight over the sum of both weights.
+/// weight over the sum of both weights. Each weight comes at its own scale
+/// ([`ScaledWeight`]). Both are brought to the larger scale, whose weight
+/// is then at least 1, so their sum neither overflows nor underflows, and
+/// each quotient is scaled back last. So a probability keeps every bit an
+/// `f64` has, a subnormal one included. Where neither weight needed a
+/// scale, it is the plain quotient, bit for bit.
+///
+/// [`ScaledWeight`]: super::host_site::ScaledWeight
 #[inline]
 fn value_probabilities(centre: &HostSite<'_>) -> [f64; 2] {
-    let [zero, one] = [centre.weight_of(0), centre.weight_of(1)];
-    let total = zero + one;
-    [zero / total, one / total]
+    let weights = [centre.weight_of(0), centre.weight_of(1)];
+    let larger_scale = weights[0].scale.max(weights[1].scale);
+    // Each weight's scale over the larger: a power of two, at most 1.
+    let relative = weights.map(|weight| weight.scale / larger_scale);
+    let total = weights[0].scaled * relative[0] * relative[0]
+        + weights[1].scaled * relative[1] * relative[1];
+    [0, 1].map(|value| weights[value].scaled / total * relative[value] * relative[value])
 }
 
 #[cfg(test)]
