@@ -96,7 +96,8 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
   with an entry that is not finite gets unspecified factors.
 - [`Lq::of`](src/lq.rs) is the thin LQ decomposition `a = l·q`, with `q`'s
   rows orthonormal: the QR of `a†`, read back. Like `Qr::of`, it works at
-  any scale, cannot fail and does not check its answer.
+  any scale short of an `l` too large to store, cannot fail and does not
+  check its answer.
 - [`norm`, `squared_norm` and `norm_divided_by`](src/norms.rs) give a
   vector's norm, or a matrix's Frobenius norm, from its elements, summed
   from the first to the last. `norm_divided_by` stays in range at any

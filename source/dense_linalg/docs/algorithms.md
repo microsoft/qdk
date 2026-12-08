@@ -259,9 +259,10 @@ each in plain words, with a picture or a formula where one helps.
 [`Svd::of`](../src/svd.rs) answers
 $a = u \operatorname{diag}(s) v^\dagger$ with $r$ values,
 $1 \le r \le \min(\text{rows}, \text{cols})$, nonincreasing.
-Its doc states its guarantees:
-checked factors, only rounding's singular values left out, any scale. Its
-steps name the parts of its algorithm with these terms:
+Its doc states its guarantees: checked factors, only rounding's singular
+values left out, and any scale while the largest singular value is in
+the normal range. Its steps name the parts of its algorithm with these
+terms:
 
 - **The trim:** a column-pivoted QR $a P = Q R$. The rows of $R$ of
   smallest norm are dropped while their joint norm stays within rounding.

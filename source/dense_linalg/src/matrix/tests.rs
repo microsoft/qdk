@@ -6,6 +6,7 @@
 
 use crate::test_utils::{SHAPES, c, distance, matrix, naive_product, panic_message};
 use crate::{Matrix, MatrixRef};
+use num_complex::Complex64;
 
 /// A matrix built element by element is stored column by column.
 #[test]
@@ -102,34 +103,50 @@ fn a_product_sums_rows_times_columns() {
     }
 }
 
-/// While each sum `Σₖ |a_ik|·|b_kj|` is below `f64::MAX`, the product is
-/// `a·b` to rounding, even where its terms cancel. One row per scene, each
-/// a row times a column whose two terms cancel, so that the product is 0:
+/// Each entry of a product is within `2n·ε·(Σₖ |a_ik|·|b_kj| +
+/// f64::MIN_POSITIVE)` of the exact one, for `n` terms, even where they
+/// cancel. One row per scene, each a row times a column of alternating
+/// signs, so that the terms cancel in pairs and the exact product is 0:
 ///
 /// - `[x, x]·[x, −x]ᵀ` with `x = 2⁵¹¹`, below the limit that
 ///   [`squared_norm`](crate::squared_norm) states for a square: the terms
 ///   are `±2¹⁰²²`, and their moduli sum to `2¹⁰²³`;
 /// - `[2¹⁰⁰⁰, 2¹⁰⁰⁰]·[2⁻¹⁰⁰⁰, −2⁻¹⁰⁰⁰]ᵀ`, entries far above that limit,
-///   whose terms are `±1`.
+///   whose terms are `±1`;
+/// - 32 terms, each entry `t·(1 + 0.1i)` with `t² = f64::MAX / 128`: the
+///   moduli sum to `1.01 · f64::MAX / 4`, and the entry keeps the rounding
+///   of the products that cancel.
 #[test]
-fn cancelling_terms_give_a_finite_product_while_their_moduli_sum_below_f64_max() {
-    let pair = |row: f64, column: f64| {
-        let a = Matrix::new(1, 2, vec![c(row, 0.0), c(row, 0.0)]);
-        let b = Matrix::new(2, 1, vec![c(column, 0.0), c(-column, 0.0)]);
-        (a, b, 2.0 * row * column)
+fn cancelling_terms_give_an_entry_within_the_bound_relative_to_their_moduli() {
+    let cancelling = |n: usize, row: Complex64, column: Complex64| {
+        let a = Matrix::new(1, n, vec![row; n]);
+        let b = Matrix::from_fn(n, 1, |k, _| if k % 2 == 0 { column } else { -column });
+        (a, b)
     };
+    let x = c(2_f64.powi(511), 0.0);
+    let t = (f64::MAX / 128.0).sqrt();
     let rows = [
-        ("x = 2⁵¹¹", pair(2_f64.powi(511), 2_f64.powi(511))),
-        ("2¹⁰⁰⁰ by 2⁻¹⁰⁰⁰", pair(2_f64.powi(1000), 2_f64.powi(-1000))),
+        ("x = 2⁵¹¹", cancelling(2, x, x)),
+        (
+            "2¹⁰⁰⁰ by 2⁻¹⁰⁰⁰",
+            cancelling(2, c(2_f64.powi(1000), 0.0), c(2_f64.powi(-1000), 0.0)),
+        ),
+        (
+            "32 terms t·(1 + 0.1i)",
+            cancelling(32, c(t, 0.1 * t), c(t, 0.1 * t)),
+        ),
     ];
-    for (scene, (a, b, moduli_sum)) in rows {
+    for (scene, (a, b)) in rows {
+        let terms = u32::try_from(a.cols()).map(f64::from).expect("few terms");
+        let moduli_sum: f64 = (a.view().elements().iter())
+            .zip(b.view().elements())
+            .map(|(x, y)| x.norm() * y.norm())
+            .sum();
+        let bound = 2.0 * terms * f64::EPSILON * (moduli_sum + f64::MIN_POSITIVE);
         let product = Matrix::product(a.view(), b.view());
         let zero = Matrix::new(1, 1, vec![c(0.0, 0.0)]);
         let error = distance(&product, &zero);
-        assert!(
-            error <= 2.0 * f64::EPSILON * moduli_sum,
-            "{scene}: {product:?}"
-        );
+        assert!(error <= bound, "{scene}: {product:?}, bound {bound:e}");
     }
 }
 
