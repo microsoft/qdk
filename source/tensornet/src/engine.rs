@@ -118,10 +118,10 @@ pub trait MpsEngine {
     /// Where the state the gate leaves fits the capacity in the caller's
     /// sites, the gate drops only what the engine's cutoff discards at each
     /// split it makes, its routing's included; otherwise a result would
-    /// depend on where its routing left the sites. Every state fits a
-    /// capacity whose bonds are the largest any state needs
-    /// ([`MpsShape::qubit_chain`] with an unbounded max bond dimension), so
-    /// such a capacity never forces a truncation; the cutoff still applies.
+    /// depend on where its routing left the sites. A capacity whose bonds
+    /// are the largest any state needs ([`MpsShape::qubit_chain`] with an
+    /// unbounded max bond dimension, when it returns one) never forces a
+    /// truncation; the cutoff still applies.
     /// Where that state does not fit, an engine that truncates keeps a
     /// state that fits, losing weight; which state it keeps may depend on
     /// its routing.

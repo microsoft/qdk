@@ -1241,9 +1241,9 @@ fn units_apart(a: f64, b: f64) -> u64 {
 /// P(One) or ⟨Z₀⟩ would read 0/0, lifted by 2⁵³⁹ to [½, ½]; and
 /// `[√1.4·2⁻⁵³⁷, √0.4·2⁻⁵³⁷]`, lifted by 2⁵³⁶, whose ⟨X₀⟩ is
 /// 2√0.56/1.8 ≈ 0.8315, where plain sums read 2.0. A lifted state's
-/// ⟨ψ|ψ⟩ is at most 1, as every state's. Divided by its largest part
-/// itself, a scaled square is rounded again, and the answers drift
-/// apart.
+/// ⟨ψ|ψ⟩ is at most about 1, so no plain sum of the lifted state
+/// overflows. Divided by its largest part itself, a scaled square is
+/// rounded again, and the answers drift apart.
 #[test]
 fn answers_from_scaled_sums_are_those_of_the_state_times_a_power_of_two() {
     struct Row {

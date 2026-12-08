@@ -22,6 +22,11 @@
 //! power of two, and the two sums are joined once, at the end. A norm
 //! needs three sums, since squares of small values underflow. A signed sum
 //! has no squares, so two suffice: a small term is added as it is.
+//!
+//! Beside it: [`LARGE_TERM`], the magnitude above which a term is large;
+//! [`SCALE`], the power of two a large term is multiplied by;
+//! [`TERM_COUNT_BITS`], the bound on the term count both derive from; and
+//! [`power_of_two`], which builds them.
 
 /// A sum of real terms, added in two sums by magnitude so that no partial
 /// sum overflows: the terms above [`LARGE_TERM`], each scaled by

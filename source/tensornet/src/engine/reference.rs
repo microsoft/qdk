@@ -546,8 +546,9 @@ impl MpsEngine for ExactReference {
     /// amplitude makes it. Then some of its sums may be NaN or infinite, so
     /// it refuses every `given` rather than answer some wrongly. On a state
     /// whose ⟨ψ|ψ⟩ is finite, it answers a `given` of any probability above
-    /// zero, even one that rounds to 0 as an `f64`, where the trait's
-    /// default refuses.
+    /// zero, even one that rounds to 0 as an `f64`. The trait's default
+    /// refuses such a `given` when one of its steps' probabilities rounds to
+    /// 0.
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
