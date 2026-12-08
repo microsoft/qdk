@@ -158,9 +158,10 @@ fn the_default_conditional_probability_runs_the_checks() {
 
 /// On a GHZ state, site 0 One and site 1 Zero never happen together: the
 /// projection on the second value refuses it, and the default passes its
-/// refusal on. On a state whose norm is NaN or zero, every probability is
+/// refusal on. On a state whose norm is NaN, zero or infinite, P(One) is
 /// NaN, and with no condition nothing is projected: the default refuses the
-/// empty condition itself.
+/// empty condition itself. An infinite amplitude at Zero leaves One a
+/// finite part, which over an infinite norm would read 0.
 #[test]
 fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_or_nan() {
     let capacity = MpsShape::qubit_chain(3, usize::MAX).expect("three sites form a chain");
@@ -178,9 +179,18 @@ fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_o
         conditional(&ghz, 2, &[(0, true), (1, false)]),
         Err(Some(Refusal::ZeroProbabilityOutcome))
     );
-    let zero = c(0.0, 0.0);
-    for amplitudes in [[c(f64::NAN, 0.0), c(1.0, 0.0)], [zero, zero]] {
+    let (zero, one, infinite) = (c(0.0, 0.0), c(1.0, 0.0), c(f64::INFINITY, 0.0));
+    for amplitudes in [
+        [c(f64::NAN, 0.0), one],
+        [zero, zero],
+        [infinite, one],
+        [infinite, zero],
+    ] {
         let state = ReferenceState::from_amplitudes(&amplitudes);
+        let p1 = REFERENCE
+            .probability_of_one(&state, 0)
+            .expect("P(One) refuses only a site out of range");
+        assert!(p1.is_nan(), "{amplitudes:?}: P(One) is {p1}, not NaN");
         assert_eq!(
             conditional(&state, 0, &[]),
             Err(Some(Refusal::ZeroProbabilityOutcome)),
