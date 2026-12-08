@@ -125,16 +125,16 @@ leaves it on the end of the window's span the next operation needs. So a
 sequence of operations on nearby sites moves it little. After each
 method, with $c$ the centre before it:
 
-| `MpsEngine` method                 | The centre after it                                                                                                                                                                          |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prepare`                          | site 0                                                                                                                                                                                       |
-| `apply`, one site                  | $c$: the gate waits, pending                                                                                                                                                                 |
-| `apply`, two sites                 | $c$ when the gate joins the pending window or opens one. Otherwise, the end of the applied window's span nearer the gate's lower site.                                                       |
-| `probability_of_one`, `project`    | the site read. The pending window is applied toward it first, which leaves the centre on its span's end nearer the site.                                                                     |
-| `conditional_probability_of_one`   | With conditions, as for `fork`: the conditions and the read are on the fork. Without, as for `probability_of_one`.                                                                           |
-| `sample`                           | The first site sampled, when it asks for a probability, since its first read is that site's, without conditions. $c$ when it asks for none (no shots, no sites, a refusal, too many values). |
-| `expectation`                      | $c$. When a window is pending, the end of its span nearer $c$. The reads copy the sites to the host without moving it.                                                                       |
-| `fork`, `shape`, `retained_weight` | As for `expectation`. A fork starts with its parent's centre.                                                                                                                                |
+| `MpsEngine` method                 | The centre after it                                                                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prepare`                          | site 0                                                                                                                                                                                                     |
+| `apply`, one site                  | $c$: the gate waits, pending                                                                                                                                                                               |
+| `apply`, two sites                 | $c$ when the gate joins the pending window or opens one. Otherwise, the end of the applied window's span nearer the gate's lower site.                                                                     |
+| `probability_of_one`, `project`    | the site read. The pending window is applied toward it first, which leaves the centre on its span's end nearer the site.                                                                                   |
+| `conditional_probability_of_one`   | With conditions, as for `fork`: the conditions and the read are on the fork. Without, as for `probability_of_one`.                                                                                         |
+| `sample`                           | The first site sampled, when it asks for a probability, since its first read is that site's, without conditions. $c$ when it asks for none (no shots, no sites, a refusal, a sample too large for memory). |
+| `expectation`                      | $c$. When a window is pending, the end of its span nearer $c$. The reads copy the sites to the host without moving it.                                                                                     |
+| `fork`, `shape`, `retained_weight` | As for `expectation`. A fork starts with its parent's centre.                                                                                                                                              |
 
 ## Windows applied as an MPO
 
