@@ -47,7 +47,8 @@ pub(super) struct HostSite<'t> {
 /// keeps fewer bits, down to none: the weight of an element 1.41·2⁻⁵³⁸,
 /// 0.9995·2⁻¹⁰⁷⁴, rounds to 0 from its real and imaginary parts' squares.
 /// A measurement reads a value's probability as a quotient of such
-/// weights, so it needs them to the last bit an `f64` has, however small.
+/// weights, so it needs each to rounding relative to itself, however
+/// small, as LAPACK's `dznrm2` scales a norm.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ScaledWeight {
     /// The sum of the squares of the elements, each divided by `scale`.

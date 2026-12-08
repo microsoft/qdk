@@ -25,8 +25,9 @@
 //!   one minus the other's. So, when the other value's weight is positive
 //!   and finite, a value of weight exactly zero reads exactly 0, and the
 //!   other exactly 1. A rare value whose complement rounds to one is not
-//!   refused. Each weight keeps its digits at any scale of the elements,
-//!   a subnormal one included
+//!   refused. Each weight is a scaled sum of squares, accurate to rounding
+//!   relative to itself at any scale of the elements, as LAPACK's
+//!   `dznrm2` computes a norm
 //!   ([`ScaledWeight`](super::host_site::ScaledWeight)).
 //! - **Projections.** A projection refuses a value of probability exactly
 //!   zero, or NaN, before it projects. It divides the site by the norm of
@@ -131,9 +132,10 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 /// weight over the sum of both weights. Each weight comes at its own scale
 /// ([`ScaledWeight`]). Both are brought to the larger scale, whose weight
 /// is then at least 1, so their sum neither overflows nor underflows, and
-/// each quotient is scaled back last. So a probability keeps every bit an
-/// `f64` has, a subnormal one included. Where neither weight needed a
-/// scale, it is the plain quotient, bit for bit.
+/// each quotient is scaled back last. So a probability is accurate to
+/// rounding relative to itself, wherever it is a normal `f64`; one below
+/// the normal range keeps the bits it has there. Where neither weight
+/// needed a scale, it is the plain quotient.
 ///
 /// [`ScaledWeight`]: super::host_site::ScaledWeight
 #[inline]

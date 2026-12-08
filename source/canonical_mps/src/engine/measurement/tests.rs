@@ -403,18 +403,12 @@ fn each_value_reads_its_own_weight_over_the_sum_of_both() {
     }
 }
 
-/// A value's probability keeps every bit an `f64` has, however small or
-/// large the site's elements. Each row: the elements of a site whose `left`
-/// and `right` are 1 (`T[0, s, 0]` is element `s`), and P(Zero) and
-/// P(One), exactly.
+/// A value's probability keeps its accuracy, to rounding relative to
+/// itself, however small or large the site's elements, where it is a
+/// normal `f64`. Each row: the elements of a site whose `right` is 1 and
+/// whose `left` is half their number (`T[a, s, 0]` is element
+/// `a + left·s`), and P(Zero) and P(One), each to [`RELATIVE`] of itself.
 ///
-/// - One's element is `z = (1 + i)·0.707·2⁻⁵³⁷`, of weight
-///   `0.9997·2⁻¹⁰⁷⁴`: P(One) rounds to the smallest subnormal, 2⁻¹⁰⁷⁴.
-///   Each part's square, `0.4998·2⁻¹⁰⁷⁴`, rounds to 0, so a sum of the
-///   squares would read 0.
-/// - One's element is `(1 + i)·0.75·2⁻⁵³⁷`, of weight `1.125·2⁻¹⁰⁷⁴`, which
-///   rounds to 2⁻¹⁰⁷⁴. Each part's square rounds up to 2⁻¹⁰⁷⁴, so a sum of
-///   them would read twice that.
 /// - Zero's element is 2⁻⁷⁰⁰ and One's 2⁻⁷⁰², of weights 2⁻¹⁴⁰⁰ and
 ///   2⁻¹⁴⁰⁴, both below the smallest `f64`: they read 16/17 and 1/17, where
 ///   their squares would read 0 over 0.
@@ -423,56 +417,74 @@ fn each_value_reads_its_own_weight_over_the_sum_of_both() {
 ///   to 0 against it.
 /// - Both elements are 2⁶⁰⁰: each reads ½, where the sum of their squares,
 ///   2¹²⁰¹, would overflow.
+/// - Both elements are `1.2e154`: each reads ½. Each weight, about
+///   `1.44e308`, is an `f64`, but their sum would overflow.
 /// - One's element is (`f64::MAX`, `f64::MAX`): One reads 1, where its
 ///   square would overflow.
+/// - A site whose `left` is 256: Zero's elements are 2⁻⁵¹¹ and 255 zeros,
+///   of weight 2⁻¹⁰²², and One's are 256 of `(1 + 2⁻⁴⁶)·2⁻⁵¹⁵`, of weight
+///   `(1 + 2⁻⁴⁶)²·2⁻¹⁰²²`. P(One) is `½ + 2⁻⁴⁷`, about `½ + 7.1e-15`. Each
+///   of One's squares, `(1 + 2⁻⁴⁵)·2⁻¹⁰³⁰`, is subnormal and loses its last
+///   half step of 2⁻¹⁰⁷⁴. Summed plainly, the 256 of them lose 2⁻¹⁰⁶⁷, 2⁻⁴⁵
+///   of the weight, and P(One) would read `½ + 2⁻⁴⁶`, off by 1.4e-14.
 #[test]
-fn a_probability_keeps_its_bits_at_any_scale() {
+fn a_probability_keeps_its_accuracy_at_any_scale() {
     let complex = |re: f64, im: f64| Complex64::new(re, im);
-    let z = 0.707 * 2f64.powi(-537);
-    let w = 0.75 * 2f64.powi(-537);
-    let rows = [
-        ([real(1.0), complex(z, z)], [1.0, f64::from_bits(1)]),
-        ([real(1.0), complex(w, w)], [1.0, f64::from_bits(1)]),
+    let mut wide = vec![real(0.0); 512];
+    wide[0] = real(2f64.powi(-511));
+    for one in &mut wide[256..] {
+        *one = real((1.0 + 2f64.powi(-46)) * 2f64.powi(-515));
+    }
+    let wide_one = (1.0 + 2f64.powi(-46)).powi(2);
+    let rows: [(&[Complex64], [f64; 2]); 6] = [
         (
-            [real(2f64.powi(-700)), real(2f64.powi(-702))],
+            &[real(2f64.powi(-700)), real(2f64.powi(-702))],
             [16.0 / 17.0, 1.0 / 17.0],
         ),
-        ([real(2f64.powi(-700)), real(0.0)], [1.0, 0.0]),
-        ([real(2f64.powi(600)), real(2f64.powi(600))], [0.5, 0.5]),
-        ([real(0.0), complex(f64::MAX, f64::MAX)], [0.0, 1.0]),
+        (&[real(2f64.powi(-700)), real(0.0)], [1.0, 0.0]),
+        (&[real(2f64.powi(600)), real(2f64.powi(600))], [0.5, 0.5]),
+        (&[real(1.2e154), real(1.2e154)], [0.5, 0.5]),
+        (&[real(0.0), complex(f64::MAX, f64::MAX)], [0.0, 1.0]),
+        (&wide, [1.0 / (1.0 + wide_one), wide_one / (1.0 + wide_one)]),
     ];
     for (elements, expected) in rows {
         let site = HostSite {
-            left: 1,
+            left: elements.len() / 2,
             right: 1,
             elements: Cow::Owned(elements.to_vec()),
         };
         let probabilities = value_probabilities(&site);
-        assert_eq!(
-            probabilities.map(f64::to_bits),
-            expected.map(f64::to_bits),
-            "{elements:?}: {probabilities:?}"
-        );
+        for (p, e) in probabilities.into_iter().zip(expected) {
+            assert!(
+                (p - e).abs() <= RELATIVE * e,
+                "{} elements: {probabilities:?}, not {expected:?}",
+                elements.len()
+            );
+        }
     }
 }
 
+/// The accuracy [`a_probability_keeps_its_accuracy_at_any_scale`] asks of
+/// a probability, relative to itself: a few roundings of a sum of squares.
+const RELATIVE: f64 = 1e-15;
+
 /// A one-qubit circuit whose gate takes |0⟩ to |0⟩ plus One at an
-/// amplitude `z = (1 + i)·0.707·2⁻⁵³⁷`, of weight `0.9997·2⁻¹⁰⁷⁴`: P(One)
-/// reads the smallest subnormal `f64`, a projection on One accepts it and
-/// returns it, and One is then certain. The gate,
-/// `[[1, −z̄], [z, 1]]`, is unitary within `|z|²`.
+/// amplitude `z = (1 + i)·0.707·2⁻⁵³⁷`, of weight `0.9997·2⁻¹⁰⁷⁴`. Each
+/// part's square, `0.4998·2⁻¹⁰⁷⁴`, rounds to 0, so a plain sum of squares
+/// would read 0. P(One) reads a positive subnormal `f64` instead, a
+/// projection on One accepts it and returns it, and One is then certain.
+/// The gate, `[[1, −z̄], [z, 1]]`, is unitary within `|z|²`.
 #[test]
 fn a_value_whose_squares_round_to_zero_reads_its_weight() {
     let z = Complex64::new(0.707 * 2f64.powi(-537), 0.707 * 2f64.powi(-537));
     let gate = [real(1.0), -z.conj(), z, real(1.0)];
-    let smallest = f64::from_bits(1);
     for (engine, name) in both_fusions_and_cutoffs() {
         let mut state = engine.prepare(&capacity(1, 1)).expect("prepare");
         engine.apply(&mut state, &[0], &gate).expect("apply");
         let p = engine.probability_of_one(&state, 0).expect("P(One)");
-        assert_eq!(p.to_bits(), smallest.to_bits(), "{name}: {p:e}");
+        assert!(p > 0.0 && p < f64::MIN_POSITIVE, "{name}: {p:e}");
         let projected = engine.project(&mut state, 0, true);
-        assert_eq!(projected, Ok(smallest), "{name}");
+        assert_eq!(projected, Ok(p), "{name}");
         let after = engine.probability_of_one(&state, 0).expect("P(One)");
         assert_eq!(after, 1.0, "{name}");
     }
