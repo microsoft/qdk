@@ -1019,6 +1019,86 @@ fn a_projection_keeps_the_retained_weight() {
     }
 }
 
+/// 12 sites where gates alone put site 11 One at about 2⁻¹⁰⁰¹, the plain
+/// sum below which the reference scales a sum, and site 0 One but for
+/// about 1.6·10⁻¹⁵: `Ry(θ)` on site 11, θ = 2·2⁻⁵⁰⁰·⁵ plus 8 units in the
+/// last place; `Ry(0.4 + 0.13·k + 0.14)` on each site k from 1 to 10,
+/// which spreads site 11 One over 2¹⁰ basis states of unequal amplitudes;
+/// and `Ry(π − 8·10⁻⁸)` on site 0. Given site 11 One, the plain sum of the
+/// condition is just above 2⁻¹⁰⁰¹, and that of site 0 One within it,
+/// drifted by the rounding of its additions, just below. That depends on
+/// the amplitudes' last bits: on the angles' order of addition (0.54 +
+/// 0.13·k does not straddle), and so on the platform's sine and cosine.
+/// [`amplitudes_that_straddle_the_scaled_sums_threshold`] straddles on
+/// every platform.
+fn gates_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
+    let ry = |angle: f64| {
+        let (sin, cos) = (angle / 2.0).sin_cos();
+        [c(cos, 0.0), c(-sin, 0.0), c(sin, 0.0), c(cos, 0.0)]
+    };
+    let theta = f64::from_bits((2.0 * 2f64.powi(-1001).sqrt()).to_bits() + 8);
+    let mut state = prepared(12);
+    apply(&mut state, &[11], &ry(theta));
+    for site in 1..=10u32 {
+        let angle = 0.4 + 0.13 * f64::from(site) + 0.14;
+        apply(&mut state, &[site as usize], &ry(angle));
+    }
+    apply(&mut state, &[0], &ry(std::f64::consts::PI - 8e-8));
+    state
+}
+
+/// 9 sites: r = 1.352748558946491·10⁻¹⁵² on each of the 255 odd basis
+/// states below 510, where site 0 is One, and c = 8.961034048645534·10⁻¹⁵⁹
+/// on basis state 510. 255·r² is just above 2⁻¹⁰⁰¹, the plain sum below
+/// which the reference scales a sum, but the rounding of the 255 additions
+/// leaves their plain sum just below it; c² lifts the whole's plain sum to
+/// 2⁻¹⁰⁰¹. Site 0 One has probability 1 but for about 1.7·10⁻¹⁵.
+fn amplitudes_that_straddle_the_scaled_sums_threshold() -> ReferenceState {
+    let mut amplitudes = [c(0.0, 0.0); 512];
+    for k in 0..255 {
+        amplitudes[2 * k + 1] = c(1.352_748_558_946_491e-152, 0.0);
+    }
+    amplitudes[510] = c(8.961_034_048_645_534e-159, 0.0);
+    ReferenceState::from_amplitudes(&amplitudes)
+}
+
+/// A probability the reference returns is at most 1. Rounding may put the
+/// ratio of a part's squared norm over its whole's above 1 where the
+/// whole's plain sum is just above the threshold below which a sum is
+/// scaled and the part's just below: the part, scaled, keeps the precision
+/// the whole's plain sum lost. In each row the ratio was 1 plus a few units
+/// in the last place, and the answer is 1 up to its true distance below 1:
+/// - [`gates_that_straddle_the_scaled_sums_threshold`], reached through
+///   gates, the conditional of site 0 given site 11 One (6 units over);
+/// - [`amplitudes_that_straddle_the_scaled_sums_threshold`], the
+///   conditional of site 0 given nothing, and the probability a projection
+///   of site 0 on One returns (15 units over each).
+#[test]
+fn a_returned_probability_is_at_most_one() {
+    let through_gates = gates_that_straddle_the_scaled_sums_threshold();
+    let built = amplitudes_that_straddle_the_scaled_sums_threshold();
+    let mut projected = built.clone();
+    // (scene, the probability returned)
+    let rows = [
+        (
+            "a conditional reached through gates",
+            ENGINE.conditional_probability_of_one(&through_gates, 0, &[(11, true)]),
+        ),
+        (
+            "a conditional on built amplitudes",
+            ENGINE.conditional_probability_of_one(&built, 0, &[]),
+        ),
+        (
+            "a projection on built amplitudes",
+            ENGINE.project(&mut projected, 0, true),
+        ),
+    ];
+    for (scene, p) in rows {
+        let p = p.unwrap_or_else(|e| panic!("{scene}: refused, {e:?}"));
+        assert!(p <= 1.0 && p > 1.0 - 1e-14, "{scene}: {p}");
+    }
+}
+
 /// Site 0 in `Ry(0.7)|0⟩`, site 1 in One, then `diag(1, 1 + 4e-10)`
 /// sixteen times on site 1: each deviates from unitary by
 /// (1 + 4e-10)² − 1 ≈ 8e-10, within the tolerance of 1e-9, so `apply`

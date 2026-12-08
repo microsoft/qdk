@@ -96,15 +96,23 @@ impl ScaledSquaredNorm {
         self.scaled > 0.0
     }
 
-    /// `self / whole`, two squared norms in their own scales: a
-    /// probability, whose absolute accuracy is what matters, so it may
-    /// round to a subnormal or to 0. A `self` of 0 over a `whole` whose
-    /// scale is 2⁻¹⁰²⁴ or less (such as 2⁻¹⁰⁷⁴), whose inverse overflows,
-    /// is NaN (0 · ∞): a projection refuses it as it refuses 0, and a
-    /// conditional answers 0 without asking.
+    /// `self / whole`, two squared norms in their own scales, where
+    /// `self`'s amplitudes are among `whole`'s: a probability, at most 1,
+    /// whose absolute accuracy is what matters, so it may round to a
+    /// subnormal or to 0. A `self` of 0 over a `whole` whose scale is
+    /// 2⁻¹⁰²⁴ or less (such as 2⁻¹⁰⁷⁴), whose inverse overflows, is NaN
+    /// (0 · ∞): a projection refuses it as it refuses 0, and a conditional
+    /// answers 0 without asking.
+    ///
+    /// A ratio above 1 is rounding, and is answered 1. It happens when
+    /// `self` is scaled and `whole`, just above [`SMALL`], is not: `self`
+    /// keeps the precision that `whole`'s plain sum lost, so the ratio may
+    /// exceed 1 by a few units in the last place.
     pub(super) fn ratio(self, whole: Self) -> f64 {
         let scales = self.scale.unwrap_or(1.0) / whole.scale.unwrap_or(1.0);
-        self.scaled / whole.scaled * scales * scales
+        let ratio = self.scaled / whole.scaled * scales * scales;
+        // A comparison, not `f64::min`, which would answer 1 for a NaN.
+        if ratio > 1.0 { 1.0 } else { ratio }
     }
 
     /// The root of [`ratio`](Self::ratio)`(whole)`, by which the

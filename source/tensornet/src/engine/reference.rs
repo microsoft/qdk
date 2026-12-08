@@ -126,13 +126,20 @@ impl ReferenceState {
     /// The state with these amplitudes, basis state `i` with site `k` as
     /// bit `k`. It is for tests that need a state the reference's own calls
     /// do not reach but other engines do, such as a truncated chain; the
-    /// reference's answers on it are its contract too.
+    /// reference's answers on it are its contract too. Like `prepare`, it
+    /// holds at most [`ExactReference::MAX_SITES`] sites, which the
+    /// conditional's scaled sums rely on.
     #[cfg(test)]
     pub(super) fn from_amplitudes(amplitudes: &[Complex64]) -> Self {
         let sites = amplitudes.len().trailing_zeros() as usize;
         assert!(
             amplitudes.len() > 1 && amplitudes.len() == 1 << sites,
             "a state of n sites has 2^n amplitudes, n at least 1"
+        );
+        assert!(
+            sites <= ExactReference::MAX_SITES,
+            "the reference holds at most {} sites, not {sites}",
+            ExactReference::MAX_SITES
         );
         Self {
             re: amplitudes.iter().map(|a| a.re).collect(),
@@ -420,21 +427,28 @@ impl MpsEngine for ExactReference {
     /// infinite; that is computed at the first read and kept until the
     /// amplitudes change, so the conditionals of a sample do not rescan the
     /// whole state. Each sum is scaled when small, so the answer holds to
-    /// rounding however small the probability of `given` or the answer.
+    /// rounding however small the probability of `given` or the answer. The
+    /// answer is at most 1: where rounding puts the ratio above 1, it is 1.
     ///
     /// It refuses a `given` only when no amplitude that agrees with it is
-    /// nonzero, or when ⟨ψ|ψ⟩ is NaN or overflows an `f64` (finite
-    /// amplitudes may: two of 1.2·10¹⁵⁴). There some of its sums overflow,
-    /// so it refuses every `given` rather than answer some wrongly. So, on
-    /// a state whose ⟨ψ|ψ⟩ is finite, it answers a `given` of probability
-    /// above zero however small, even one that rounds to 0 as an `f64`. The
-    /// trait's default, which projects on one site of `given` at a time and
-    /// then reads `probability_of_one`, refuses also when a step's
-    /// probability rounds to 0, or, given nothing to project on, when
-    /// ⟨ψ|ψ⟩ rounds to 0 (two amplitudes of 2⁻⁵⁴⁰), which
-    /// `probability_of_one` reads plainly, as 0/0. On a state whose
-    /// amplitudes are all zero, or whose ⟨ψ|ψ⟩ is NaN or infinite, it
-    /// refuses every `given`.
+    /// nonzero, or when ⟨ψ|ψ⟩ is NaN or infinite, as finite amplitudes may
+    /// make it (two of 1.2·10¹⁵⁴). There some of its sums overflow, so it
+    /// refuses every `given` rather than answer some wrongly. So on a state
+    /// whose amplitudes are all zero, or whose ⟨ψ|ψ⟩ is NaN or infinite, it
+    /// refuses every `given`. On a state whose ⟨ψ|ψ⟩ is finite, it answers
+    /// a `given` of probability above zero however small, even one that
+    /// rounds to 0 as an `f64`.
+    ///
+    /// The trait's default, which projects on one site of `given` at a
+    /// time and then reads `probability_of_one`, differs both ways. It
+    /// refuses where this method answers: when a step's probability rounds
+    /// to 0, or, given nothing to project on, when ⟨ψ|ψ⟩ rounds to 0 (two
+    /// amplitudes of 2⁻⁵⁴⁰), which `probability_of_one` reads plainly, as
+    /// 0/0. And, given nothing to project on, it answers where this method
+    /// refuses: on an infinite ⟨ψ|ψ⟩ where the amplitudes on which `site`
+    /// is One have a finite squared norm, which `probability_of_one` reads
+    /// as that norm over infinity, 0 (two amplitudes of 1.2·10¹⁵⁴, where
+    /// the answer is ½).
     fn conditional_probability_of_one(
         &self,
         state: &ReferenceState,
@@ -480,8 +494,12 @@ impl MpsEngine for ExactReference {
         if given_is_possible {
             // `selected` and `ones` add the squares that ⟨ψ|ψ⟩ adds, in its
             // increasing index order, and rounded addition is monotone, so a
-            // finite ⟨ψ|ψ⟩ bounds both.
-            debug_assert!(!probability.is_nan(), "a finite norm gives no NaN");
+            // finite ⟨ψ|ψ⟩ bounds both: their ratio is no NaN, and `ratio`
+            // keeps it at most 1.
+            debug_assert!(
+                probability.is_finite(),
+                "a finite norm gives a finite answer"
+            );
             Ok(probability)
         } else {
             Err(Refusal::ZeroProbabilityOutcome.into())
@@ -491,7 +509,9 @@ impl MpsEngine for ExactReference {
     /// Computes `p` as the kept amplitudes' weight over the whole state's,
     /// so it keeps ⟨ψ|ψ⟩ whatever that is. Both weights are scaled when
     /// small, so it keeps it however small `p` is; a `p` that rounds to 0
-    /// is refused as zero.
+    /// is refused as zero. The `p` it returns is at most 1: where rounding
+    /// puts the ratio above 1, it is 1, while the amplitudes are divided by
+    /// the root of the ratio before that clamp, which keeps ⟨ψ|ψ⟩.
     fn project(
         &self,
         state: &mut ReferenceState,
