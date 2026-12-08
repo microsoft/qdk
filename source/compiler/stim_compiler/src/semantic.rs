@@ -1131,6 +1131,12 @@ impl Lowerer {
                 (false, false) => self
                     .expect_qubit_pair(instruction, pair, false)
                     .map(|[(q0, _), (q1, _)]| InstructionKind::TwoQubitGate { gate, q0, q1 }),
+                // Like Stim, CZ between two records is a no-op: records are read-only.
+                (true, true) if matches!(allowed_rec_position, AllowedRecPosition::Either) => {
+                    self.expect_measurement_record(instruction, &pair[0]);
+                    self.expect_measurement_record(instruction, &pair[1]);
+                    None
+                }
                 (true, true) => {
                     self.push_error(Error::BothTargetsAreMeasurementRecords {
                         instruction: instruction.name.clone(),
