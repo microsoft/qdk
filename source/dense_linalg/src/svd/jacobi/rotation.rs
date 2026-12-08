@@ -57,10 +57,12 @@ impl Rotation {
     /// orthogonal. Their squared norms are `α` and `β`. Their inner product
     /// is not 0.
     ///
-    /// It holds while `α` and `β` are normal and `ζ` (below) is far below
-    /// `f64::MAX`, as on the columns [`super::svd_by_rotations`] takes.
-    /// Columns far apart in scale overflow `ζ`, even at a normal inner
-    /// product, and get no turn.
+    /// It makes them orthogonal while `α` and `β` are normal and below half
+    /// of `f64::MAX`, so that `2·|w_p† w_q|` (at most `2·√(αβ)`) and the
+    /// turned squared norms (up to `α + β`) stay finite, and while `ζ`
+    /// (below) is far below `f64::MAX`, as on the columns
+    /// [`super::svd_by_rotations`] takes. Columns far apart in scale
+    /// overflow `ζ`, even at a normal inner product, and get no turn.
     ///
     /// A phase `φ` on `w_q` first makes the product real, `|w_p† w_q|`. The
     /// pair is then a real problem in the plane of the two columns. Rotating

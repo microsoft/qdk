@@ -113,11 +113,12 @@ impl Svd {
     /// The thin SVD of `a`, checked: `r` values in nonincreasing order,
     /// `1 ≤ r ≤ min(rows, cols)`. It guarantees:
     ///
-    /// - **Checked factors.** Up to rounding that grows with the matrix's
-    ///   size, `u·diag(s)·v†` gives back `a`, and `u` and `v` are
-    ///   orthonormal: the bounds of LAPACK's SVD tests. Otherwise it fails
-    ///   with an [`SvdError`]. So it never answers values that are not
-    ///   finite, nor factors whose product is not the matrix.
+    /// - **Checked factors.** `u·diag(s)·v†` gives back `a`, and `u` and
+    ///   `v` are orthonormal, up to rounding that grows with the matrix's
+    ///   size: each test's ratio is below the threshold of LAPACK's SVD
+    ///   tests (`svd/checks.rs` says how the ratios differ). Otherwise it
+    ///   fails with an [`SvdError`]. So it never answers values that are
+    ///   not finite, nor factors whose product is not the matrix.
     /// - **Only rounding left out.** It leaves out the singular values of
     ///   rounding. Those are the values of the rows of the pivoted QR's `R`
     ///   of smallest norm, as many as keep the dropped rows' Frobenius norm
@@ -380,7 +381,8 @@ fn factor<K: Kernels>(tall: MatrixRef<'_>) -> Option<ColumnMajorSvd> {
 ///
 /// - The choice then does not rest on `|R_ii|` being nonincreasing.
 ///   [`Kernels::pivoted_qr`]'s pivoting keeps it so only to within about
-///   `√ε/2` of the pivot, times a factor that grows with the size.
+///   `√ε/2` of the pivot, times a factor that grows with the number of
+///   rows.
 /// - A blocked pivoting need not keep it at all. On a 4 × 4 matrix from an
 ///   MPS simulation of H₂, t4a-faer's put a pivot of 1.9e-16 before one of
 ///   1.3e-9, as faer 0.24's did.
