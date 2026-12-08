@@ -155,25 +155,24 @@ impl ScaledSquaredNorm {
     /// `whole`'s squared norm. It is formed from the scaled sums and the
     /// ratio of the scales, a power of two and so exact, never from
     /// `ratio`'s answer, which may have lost its precision below
-    /// [`f64::MIN_POSITIVE`]. When the ratio of the scaled sums is itself
-    /// below `MIN_POSITIVE` (a whole far above 1), it is the ratio of their
-    /// roots instead. Where both sums are scaled, no scaled square is
-    /// subnormal and the probability is at least `MIN_POSITIVE`, it is the
-    /// root on the state times a power of
-    /// two, bit for bit, as the ratio is (the root of a power of two's
-    /// square is exact). Where both are scaled and it is below, it
-    /// is formed in two roundings where that state's may take three, the
-    /// ratio of two roots, so the two may be a few units in the last place
-    /// apart.
+    /// [`f64::MIN_POSITIVE`]. For a positive `self` and a whole below 2²¹
+    /// (a state's ⟨ψ|ψ⟩ is about 1), the ratio of the scaled sums is at
+    /// least `MIN_POSITIVE`, so its root keeps its precision: at least
+    /// 2⁻²³ when both are scaled (each sum in [1, 2²³]), 2⁻²¹ for a scaled
+    /// part (at least 1), and [`SMALL`]·2⁻²¹ for a plain one.
+    /// Where both sums are scaled, no scaled square is subnormal and the
+    /// probability is at least `MIN_POSITIVE`, it is the root on the
+    /// state times a power of two, bit for bit, as the ratio is (the root
+    /// of a power of two's square is exact).
     pub(super) fn root_of_ratio(self, whole: Self) -> f64 {
         let scales = self.scale.unwrap_or(1.0) / whole.scale.unwrap_or(1.0);
         let sums = self.scaled / whole.scaled;
-        let root_of_sums = if sums < f64::MIN_POSITIVE {
-            self.scaled.sqrt() / whole.scaled.sqrt()
-        } else {
-            sums.sqrt()
-        };
-        root_of_sums * scales
+        debug_assert!(
+            sums >= f64::MIN_POSITIVE,
+            "a positive part over a whole below 2²¹ has a ratio of scaled \
+             sums of at least MIN_POSITIVE, not {sums:e}"
+        );
+        sums.sqrt() * scales
     }
 }
 
