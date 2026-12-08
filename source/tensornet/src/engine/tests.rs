@@ -14,7 +14,17 @@ const REFERENCE: ExactReference = ExactReference;
 /// The reference without its own conditional probability, so that the
 /// trait's default answers it: an engine that has no projected
 /// contraction.
-struct DefaultConditional;
+struct DefaultConditional {
+    /// Whether P(One) is read from plain sums of squares, as an engine
+    /// that does not scale small sums reads it, where the reference scales
+    /// them.
+    reads_probability_plainly: bool,
+}
+
+/// [`DefaultConditional`] over the reference's P(One).
+const DEFAULT: DefaultConditional = DefaultConditional {
+    reads_probability_plainly: false,
+};
 
 impl MpsEngine for DefaultConditional {
     type State = ReferenceState;
@@ -36,7 +46,16 @@ impl MpsEngine for DefaultConditional {
         state: &ReferenceState,
         site: usize,
     ) -> Result<f64, ReferenceError> {
-        REFERENCE.probability_of_one(state, site)
+        if !self.reads_probability_plainly {
+            return REFERENCE.probability_of_one(state, site);
+        }
+        let squares = (0..1usize << state.site_count()).map(|i| (i, state.amplitude(i).norm_sqr()));
+        let ones: f64 = squares
+            .clone()
+            .filter(|&(i, _)| i >> site & 1 == 1)
+            .map(|(_, p)| p)
+            .sum();
+        Ok(ones / squares.map(|(_, p)| p).sum::<f64>())
     }
     fn project(
         &self,
@@ -98,7 +117,16 @@ fn conditional(
     site: usize,
     given: &[(usize, bool)],
 ) -> Result<f64, Option<Refusal>> {
-    DefaultConditional
+    conditional_by(&DEFAULT, state, site, given)
+}
+
+fn conditional_by(
+    engine: &DefaultConditional,
+    state: &ReferenceState,
+    site: usize,
+    given: &[(usize, bool)],
+) -> Result<f64, Option<Refusal>> {
+    engine
         .conditional_probability_of_one(state, site, given)
         .map_err(|e| crate::MpsEngineError::refusal(&e).cloned())
 }
@@ -160,9 +188,9 @@ fn the_default_conditional_probability_runs_the_checks() {
 /// projection on the second value refuses it, and the default passes its
 /// refusal on. On a state whose norm is NaN or zero, every probability is
 /// NaN, and with no condition nothing is projected: the default refuses the
-/// empty condition itself. So it does where the norm only rounds to 0: two
-/// amplitudes of 2⁻⁵⁴⁰ square to 2⁻¹⁰⁸⁰, below the smallest `f64`, and the
-/// reference's `probability_of_one` reads them plainly, as 0/0.
+/// empty condition itself. So it does where the norm only rounds to 0 for
+/// an engine that reads P(One) plainly: two amplitudes of 2⁻⁵⁴⁰ square to
+/// 2⁻¹⁰⁸⁰, below the smallest `f64`, read as 0/0.
 #[test]
 fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_or_nan() {
     let capacity = MpsShape::qubit_chain(3, usize::MAX).expect("three sites form a chain");
@@ -182,14 +210,17 @@ fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_o
     );
     let zero = c(0.0, 0.0);
     let rounds_to_zero = c(2f64.powi(-540), 0.0);
-    for amplitudes in [
-        [c(f64::NAN, 0.0), c(1.0, 0.0)],
-        [zero, zero],
-        [rounds_to_zero, rounds_to_zero],
+    let plain = DefaultConditional {
+        reads_probability_plainly: true,
+    };
+    for (engine, amplitudes) in [
+        (&DEFAULT, [c(f64::NAN, 0.0), c(1.0, 0.0)]),
+        (&DEFAULT, [zero, zero]),
+        (&plain, [rounds_to_zero, rounds_to_zero]),
     ] {
         let state = ReferenceState::from_amplitudes(&amplitudes);
         assert_eq!(
-            conditional(&state, 0, &[]),
+            conditional_by(engine, &state, 0, &[]),
             Err(Some(Refusal::ZeroProbabilityOutcome)),
             "{amplitudes:?}"
         );

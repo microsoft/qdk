@@ -197,6 +197,47 @@ impl ReferenceState {
         .map(move |subset| want | subset)
     }
 
+    /// The squared norm of the basis states that agree with `want` on the
+    /// bits of `mask`, the condition, and the probability that `site` is
+    /// One among them: the ratio of their two sums of squares, each scaled
+    /// when small ([`ScaledSquaredNorm`]), at most 1. Both reads of P(One)
+    /// take it, so they answer alike: `probability_of_one` with no
+    /// condition, `conditional_probability_of_one` with its `given`.
+    fn condition_and_probability_of_one(
+        &self,
+        mask: usize,
+        want: usize,
+        site: usize,
+    ) -> (ScaledSquaredNorm, f64) {
+        let bit = 1 << site;
+        let (mut selected, mut ones, mut every_one_is_zero) = (0.0, 0.0, true);
+        for i in self.matching_indices(mask, want) {
+            let p = self.probability(i);
+            selected += p;
+            if i & bit != 0 {
+                ones += p;
+                every_one_is_zero &= self.amplitude(i) == Complex64::ZERO;
+            }
+        }
+        let amplitude = |i| self.amplitude(i);
+        let selected_amplitudes = self.matching_indices(mask, want).map(amplitude);
+        let selected = ScaledSquaredNorm::new(selected, selected_amplitudes);
+        // A `site` whose One has no amplitude, common when sampling, is
+        // answered 0 with no second pass to look for a scale; that answer
+        // also avoids 0 · ∞ when `selected`'s scale is 2⁻¹⁰²⁴ or less (such
+        // as 2⁻¹⁰⁷⁴), whose inverse overflows.
+        let probability = if every_one_is_zero {
+            0.0
+        } else {
+            let ones_amplitudes = self
+                .matching_indices(mask, want)
+                .filter(|i| i & bit != 0)
+                .map(amplitude);
+            ScaledSquaredNorm::new(ones, ones_amplitudes).ratio(selected)
+        };
+        (selected, probability)
+    }
+
     /// ⟨ψ|P|ψ⟩ for the Pauli string with X on the sites of `x` and Z on
     /// those of `z` (Y on both): P|i⟩ = i^#Y · (−1)^|i ∧ z| · |i ⊕ x⟩, from
     /// Y|b⟩ = i(−1)^b|1−b⟩. Only the real part is returned: P is
@@ -414,12 +455,14 @@ impl MpsEngine for ExactReference {
         site: usize,
     ) -> Result<f64, ReferenceError> {
         checks::probability_of_one(state.sites, site)?;
-        let bit = 1 << site;
-        let ones: f64 = (0..state.re.len())
-            .filter(|i| i & bit != 0)
-            .map(|i| state.probability(i))
-            .sum();
-        Ok(ones / state.norm())
+        let (whole, probability) = state.condition_and_probability_of_one(0, 0, site);
+        // A state of no norm, all zero or NaN, has no probability: NaN, as
+        // ⟨ψ|Π₁|ψ⟩ / ⟨ψ|ψ⟩ reads there, which the trait's default refuses.
+        Ok(if whole.is_positive() {
+            probability
+        } else {
+            f64::NAN
+        })
     }
 
     /// Sums the probabilities of the basis states that agree with `given`,
@@ -445,9 +488,7 @@ impl MpsEngine for ExactReference {
     /// The trait's default, which projects on one site of `given` at a
     /// time and then reads `probability_of_one`, differs both ways. It
     /// refuses where this method answers: when a step's probability rounds
-    /// to 0, or, given nothing to project on, when ⟨ψ|ψ⟩ rounds to 0 (two
-    /// amplitudes of 2⁻⁵⁴⁰), which `probability_of_one` reads plainly, as
-    /// 0/0. And, given nothing to project on, it answers where this method
+    /// to 0. And, given nothing to project on, it answers where this method
     /// refuses: on an infinite ⟨ψ|ψ⟩ where the amplitudes on which `site`
     /// is One have a finite squared norm, which `probability_of_one` reads
     /// as that norm over infinity, 0 (two amplitudes of 1.2·10¹⁵⁴, where
@@ -459,7 +500,6 @@ impl MpsEngine for ExactReference {
         given: &[(usize, bool)],
     ) -> Result<f64, ReferenceError> {
         checks::conditional_probability_of_one(state.sites, site, given)?;
-        let bit = 1 << site;
         let (mut mask, mut want) = (0usize, 0usize);
         for &(at, one) in given {
             let b = 1 << at;
@@ -468,32 +508,8 @@ impl MpsEngine for ExactReference {
                 want |= b;
             }
         }
-        let (mut selected, mut ones, mut every_one_is_zero) = (0.0, 0.0, true);
-        for i in state.matching_indices(mask, want) {
-            let p = state.probability(i);
-            selected += p;
-            if i & bit != 0 {
-                ones += p;
-                every_one_is_zero &= state.amplitude(i) == Complex64::ZERO;
-            }
-        }
-        let amplitude = |i| state.amplitude(i);
-        let selected_amplitudes = state.matching_indices(mask, want).map(amplitude);
-        let selected = ScaledSquaredNorm::new(selected, selected_amplitudes);
+        let (selected, probability) = state.condition_and_probability_of_one(mask, want, site);
         let given_is_possible = selected.is_positive() && state.norm().is_finite();
-        // A `site` whose One has no amplitude, common when sampling, is
-        // answered 0 with no second pass to look for a scale; that answer
-        // also avoids 0 · ∞ when `selected`'s scale is 2⁻¹⁰²⁴ or less (such
-        // as 2⁻¹⁰⁷⁴), whose inverse overflows.
-        let probability = if every_one_is_zero {
-            0.0
-        } else {
-            let ones_amplitudes = state
-                .matching_indices(mask, want)
-                .filter(|i| i & bit != 0)
-                .map(amplitude);
-            ScaledSquaredNorm::new(ones, ones_amplitudes).ratio(selected)
-        };
         if given_is_possible {
             // `selected` and `ones` add the squares that ⟨ψ|ψ⟩ adds, in its
             // increasing index order, and rounded addition is monotone, so a
