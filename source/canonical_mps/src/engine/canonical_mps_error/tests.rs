@@ -29,8 +29,10 @@ use zero_uploading_fake_algebra::ZeroUploadingFakeAlgebra;
 /// condition on the site read included. Zero: |00⟩'s One, and the One of
 /// site 0 turned by 2e-200, whose squared weight underflows to zero. NaN:
 /// a backend whose reads come back NaN, as a device's may after an
-/// overflow; one that stores zeros, so the state's norm is zero; and one
-/// whose reads turn NaN only after a possible condition's projection.
+/// overflow; one that stores zeros, so the state's norm is zero; one
+/// whose reads turn NaN only after a possible condition's projection; and
+/// a site 0 whose One alone holds a NaN, so its Zero, of weight 1, must
+/// not read 1.
 #[test]
 fn a_value_of_zero_or_nan_probability_is_refused() {
     for (scene, turn) in [("|00⟩", 0.0), ("a turn by 2e-200", 2e-200)] {
@@ -46,6 +48,13 @@ fn a_value_of_zero_or_nan_probability_is_refused() {
     assert_every_read_of_site_0_refused(&nan_reading, "reads of NaN");
     let zero_uploading = CanonicalMpsEngine::new(ZeroUploadingFakeAlgebra);
     assert_every_read_of_site_0_refused(&zero_uploading, "a norm of zero");
+    for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
+        let scene = format!("a NaN in One alone, {name}");
+        let mut state = engine.prepare(&capacity(2, 2)).expect("prepare");
+        state.chain.get_mut().sites[0].tensor[1] = Complex64::new(f64::NAN, 0.0);
+        assert_refused_without_conditions(&engine, &state, &scene);
+        assert_refused_on_site_0(&engine, &mut state, false, &scene);
+    }
     let engine = nan_reading_after_a_projection();
     let state = engine.prepare(&capacity(2, 2)).expect("prepare");
     let error = engine

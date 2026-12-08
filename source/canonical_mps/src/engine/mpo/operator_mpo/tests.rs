@@ -23,10 +23,13 @@ use crate::engine::tests::cry;
 /// - `[1, 1e-15]` and `[1, 8e-16]` at the rank cutoff of a 4 × 4 operator,
 ///   `4ε` (about `8.9e-16`): the first's second value is above it, so 2;
 ///   the second's is rounding, so 1.
+/// - `[1, 2e-15]` at the rank cutoff of a 4 × 16 operator, and of a 16 × 4
+///   one: the longer side's, `16ε` (about `3.6e-15`), so 1. The shorter
+///   side's, `4ε`, would keep it.
 #[test]
 fn keeps_the_operator_values_above_the_rank_cutoff_times_the_largest() {
     let of_4_by_4 = operator_rank_cutoff(4, 4);
-    let rows: [(&[f64], f64, usize); 7] = [
+    let rows: [(&[f64], f64, usize); 9] = [
         (&[2.0, 2.2e-12], 1e-12, 2),
         (&[2.0, 2e-12], 1e-12, 1),
         (&[2.0, 1.8e-12], 1e-12, 1),
@@ -34,6 +37,8 @@ fn keeps_the_operator_values_above_the_rank_cutoff_times_the_largest() {
         (&[0.0], 1e-12, 1),
         (&[1.0, 1e-15], of_4_by_4, 2),
         (&[1.0, 8e-16], of_4_by_4, 1),
+        (&[1.0, 2e-15], operator_rank_cutoff(4, 16), 1),
+        (&[1.0, 2e-15], operator_rank_cutoff(16, 4), 1),
     ];
     for (values, rank_cutoff, bond) in rows {
         assert_eq!(

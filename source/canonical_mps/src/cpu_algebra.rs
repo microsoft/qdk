@@ -111,9 +111,11 @@ impl SiteAlgebra for CpuAlgebra {
     /// site. This algebra's `gate_split` module
     /// (`cpu_algebra/gate_split.rs`) draws each step's shapes.
     ///
-    /// A gated pair far from norm 1 is first divided by a power of two.
-    /// So a pair of any finite scale gives the outcome of the same pair
-    /// near norm 1, to rounding.
+    /// A gated pair far from norm 1 is first divided by a power of two, as
+    /// LAPACK's `zgesvd` scales its matrix. So a pair of any finite scale
+    /// gives the outcome of the same pair near norm 1, to rounding relative
+    /// to the pair, as long as the product of the sites and the gate
+    /// neither overflows nor falls below the normal range.
     ///
     /// The SVD checks its factors against the gated pair before the
     /// truncation. When they do not give it back, the split fails with
@@ -140,7 +142,10 @@ impl SiteAlgebra for CpuAlgebra {
     /// centre. This algebra's `qr_move` module
     /// (`cpu_algebra/qr_move.rs`) draws both directions.
     ///
-    /// The move is exact, dropping nothing, and never fails.
+    /// The move returns no error. Each column of the leaving site (each
+    /// row, for an LQ) is kept to rounding of its own norm, as a
+    /// Householder QR keeps it, as long as the squares of its elements
+    /// stay in the range of an `f64`.
     fn qr_move(
         &self,
         call: &QrMoveCall<'_, Self::Tensor>,
