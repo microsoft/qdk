@@ -15,8 +15,9 @@
 //!
 //! The bounds are those of LAPACK's SVD tests ([`TEST_RATIO`]), in the
 //! Frobenius norm (`docs/algorithms.md`'s Terms). They hold at any scale:
-//! the reconstruction is measured relative to the matrix's largest entry.
-//! The checks cost three more products, each at most of the matrix's size.
+//! the reconstruction is measured relative to the matrix's largest entry,
+//! and must be exact for the zero matrix. The checks cost three more
+//! products, each at most of the matrix's size.
 //!
 //! [`Svd::of`]: crate::Svd::of
 
@@ -24,7 +25,7 @@ use crate::kernels::Kernels;
 use crate::matrix::{Matrix, MatrixRef};
 use crate::norms::norm_divided_by;
 use crate::scaling::largest_part;
-use crate::svd::{Svd, SvdError};
+use crate::svd::{Svd, SvdError, is_zero_matrix};
 
 /// The SVD `answer` of `a`, when all three hold:
 ///
@@ -60,12 +61,18 @@ const TEST_RATIO: f64 = 50.0;
 /// finite, since the error is then NaN or infinite. Both sides are
 /// computed on `A` and `S` divided by `A`'s largest entry, the largest of
 /// its real and imaginary parts. So `‖A‖_F²`, divided, is at most
-/// `2·m·n`, and at least 1 unless `A` is zero: it neither underflows to 0
-/// nor overflows, where the test would refuse or take any factors.
+/// `2·m·n`, and at least 1: it neither underflows to 0 nor overflows,
+/// where the test would refuse or take any factors. The zero matrix has
+/// no largest entry, and its bound is 0: as LAPACK's `zbdt01` does, it is
+/// given back only by a product whose every entry is exactly zero, since
+/// the squares in `‖U·diag(S)·V†‖_F` may underflow to 0 when it is not.
 fn reconstructs<K: Kernels>(a: MatrixRef<'_>, svd: &Svd) -> bool {
     let scale = largest_part_or_one(a);
     let us = u_times_values(svd, scale);
     let product = K::product(us.view(), svd.v_adjoint.view());
+    if is_zero_matrix(a) {
+        return is_zero_matrix(product.view());
+    }
     let error = distance(a, &product, scale);
     let norm = norm_divided_by(a.elements(), scale);
     error <= rounding_bound(a) * norm
