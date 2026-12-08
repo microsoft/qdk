@@ -2,9 +2,11 @@
 // Licensed under the MIT License.
 
 //! The tests of the norms (`norms`): the square root of the squared
-//! moduli summed from the first element to the last, and the norm divided
-//! by a divisor, in range at any scale.
+//! moduli summed from the first element to the last, the norm divided
+//! by a divisor, in range at any scale, and the phase, of modulus 1 at
+//! any scale.
 
+use crate::norms::phase_of;
 use crate::test_utils::c;
 use crate::{norm, norm_divided_by, squared_norm};
 use num_complex::Complex64;
@@ -81,6 +83,38 @@ fn the_norm_divided_by_stays_in_range_at_any_scale() {
             divided.to_bits(),
             expected.to_bits(),
             "{scenario}: {divided}"
+        );
+    }
+}
+
+/// The phase `z / |z|` is `z`'s direction, of modulus 1, at any scale,
+/// and 1 for zero. One row per scenario, with the phase expected to
+/// within `4ε`:
+///
+/// - zero: 1, the phase the reflectors and rotations take for it;
+/// - `3 + 4i`: `0.6 + 0.8i`;
+/// - `t + it` and `3t + it`, `t` the smallest subnormal: `(1 + i)/√2`
+///   and `(3 + i)/√10`, where `|z|`, rounded to a subnormal, keeps one
+///   or two digits and `z / |z|` would be `1 + i` or `1 + i/3`;
+/// - `(1 + i)·2¹⁰²³`: `(1 + i)/√2`, near the top of the range.
+#[test]
+fn the_phase_has_modulus_one_at_any_scale() {
+    let t = f64::from_bits(1);
+    let top = 2_f64.powi(1023);
+    let half_root = 0.5_f64.sqrt();
+    let tenth_root = 0.1_f64.sqrt();
+    let rows: [(&str, Complex64, Complex64); 5] = [
+        ("zero", c(0.0, 0.0), c(1.0, 0.0)),
+        ("3 + 4i", c(3.0, 4.0), c(0.6, 0.8)),
+        ("t + it", c(t, t), c(half_root, half_root)),
+        ("3t + it", c(3.0 * t, t), c(3.0 * tenth_root, tenth_root)),
+        ("(1 + i)·2¹⁰²³", c(top, top), c(half_root, half_root)),
+    ];
+    for (scenario, z, expected) in rows {
+        let phase = phase_of(z);
+        assert!(
+            (phase - expected).norm() <= 4.0 * f64::EPSILON,
+            "{scenario}: {phase}, expected {expected}"
         );
     }
 }

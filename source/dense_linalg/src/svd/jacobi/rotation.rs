@@ -38,6 +38,7 @@
 //!  w_p† w_q ≈ 0.447 − 0.447 = 0
 //! ```
 
+use crate::norms::phase_of;
 use num_complex::Complex64;
 
 /// A plane rotation by the angle of tangent `sin / cos`, after the `phase`
@@ -116,9 +117,20 @@ pub(super) struct ColumnPair {
 
 /// The phase `φ = (w_p† w_q)* / |w_p† w_q|`. On `w_q`, it makes the inner
 /// product of the pair real and positive: `w_p† (φ·w_q) = |w_p† w_q|`.
+///
+/// It divides by the coupling already computed while that is normal.
+/// Below `f64::MIN_POSITIVE`, the coupling, rounded to a subnormal, keeps
+/// few digits, and the quotient may be far from modulus 1 (`1 − i` for a
+/// product `t + it`, `t` the smallest subnormal): a rotation by it would
+/// not be unitary. There it takes [`phase_of`], which scales the product
+/// first.
 fn phase_making_product_real(pair: &ColumnPair) -> Complex64 {
     let (re, im) = pair.inner_product;
-    Complex64::new(re / pair.coupling, -im / pair.coupling)
+    if pair.coupling >= f64::MIN_POSITIVE {
+        Complex64::new(re / pair.coupling, -im / pair.coupling)
+    } else {
+        phase_of(Complex64::new(re, im)).conj()
+    }
 }
 
 /// The tangent of the angle that turns the pair orthogonal, once its
@@ -129,3 +141,6 @@ fn tangent_of_turn(pair: &ColumnPair) -> f64 {
     let zeta = (pair.q_norm_sqr - pair.p_norm_sqr) / (2.0 * pair.coupling);
     zeta.signum() / (zeta.abs() + zeta.hypot(1.0))
 }
+
+#[cfg(test)]
+mod tests;

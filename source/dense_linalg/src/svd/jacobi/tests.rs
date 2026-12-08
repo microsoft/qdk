@@ -7,8 +7,9 @@
 //! columns, and skip a settled one (`Orthogonalization`, on hand-made
 //! columns). Their parts, each called directly on hand-made columns, have
 //! their tests beside them: the threshold below which a pair needs no
-//! rotation and the norms a rotation keeps (`NormedColumns`), and the
-//! pairs a sweep skips (`SettledPairs`).
+//! rotation and the norms a rotation keeps (`NormedColumns`), the pairs a
+//! sweep skips (`SettledPairs`), and a rotation's unitarity at any
+//! coupling (`Rotation`).
 
 use super::{MAX_SWEEPS, Orthogonalization, SplitComplexColumns, svd_by_rotations};
 use crate::Matrix;
