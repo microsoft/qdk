@@ -182,10 +182,13 @@ rounding. That is DNRM2's accuracy, and the reference promises no more.
 
 Its expectation adds the identity's coefficient and each coefficient times
 its term's $\langle\psi\vert P\vert\psi\rangle /
-\langle\psi\vert\psi\rangle$ as a plain sum, as BLAS's `zdotc` does. Each term's value is accurate to about $n$
-units in the last place of 1, not of its own value, since it is a signed
-sum. The sum is not guarded against overflow: coefficients near the largest
-`f64` may give an infinite or NaN answer.
+\langle\psi\vert\psi\rangle$ as a plain sum, as BLAS's `zdotu` does. On a
+state whose $\langle\psi\vert\psi\rangle$ is about 1, as every state its
+calls build, each term's $\langle\psi\vert P\vert\psi\rangle /
+\langle\psi\vert\psi\rangle$ is accurate to about $n$ units in the last
+place of 1, not of its own value, since it is a signed sum. Its
+coefficient scales that error. The sum is not guarded against overflow:
+coefficients near the largest `f64` may give an infinite or NaN answer.
 
 Its bonds count singular values found by the one-sided Jacobi method
 (`src/engine/reference/singular_values.rs`), which in practice gives each

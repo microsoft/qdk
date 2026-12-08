@@ -70,9 +70,15 @@ pub(super) struct ScaledSquaredNorm {
 /// most one rounding. Each such square is off by at most half the smallest
 /// `f64`, 2⁻¹⁰⁷⁵, so re² + im² by at most 2⁻¹⁰⁷⁴; over the
 /// 2^[`MAX_SITES`](ExactReference::MAX_SITES) amplitudes of the largest
-/// state that is 2⁻¹⁰⁵⁴, which is 2⁻⁵³ (one rounding) of 2⁻¹⁰⁰¹. It is a
-/// margin: the accuracy promise, about n units in the last place, would
-/// allow a lower threshold.
+/// state that is 2⁻¹⁰⁵⁴, which is 2⁻⁵³ (one rounding) of 2⁻¹⁰⁰¹.
+///
+/// [`ratio`](ScaledSquaredNorm::ratio) and
+/// [`root_of_ratio`](ScaledSquaredNorm::root_of_ratio) rely on this value,
+/// so it may not be lowered. A scaled part's sum, below 2²², over a plain
+/// whole, at least `SMALL`, is below 2¹⁰²³, so `ratio`'s quotient does not
+/// overflow. A plain part's sum, at least `SMALL`, over a whole below 2²¹
+/// is at least `SMALL`·2⁻²¹ = [`f64::MIN_POSITIVE`], `root_of_ratio`'s
+/// floor.
 const SMALL: f64 = f64::MIN_POSITIVE * (1u32 << (ExactReference::MAX_SITES + 1)) as f64;
 
 impl ScaledSquaredNorm {

@@ -51,11 +51,12 @@
 //!   whose probability rounds to 0 is refused, as zero. A projection keeps
 //!   ⟨ψ|ψ⟩ up to rounding on a state whose ⟨ψ|ψ⟩ is about 1, as every
 //!   state its calls build;
-//! - its expectation's accuracy is absolute: each term's
+//! - its expectation's accuracy is absolute: on a state whose ⟨ψ|ψ⟩ is
+//!   about 1, as every state its calls build, each term's
 //!   ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩ is within about n·ε of its exact value, for n basis
 //!   states and ε = [`f64::EPSILON`], not within n units of its own last
 //!   place. ⟨ψ|P|ψ⟩ is a signed sum bounded by ⟨ψ|ψ⟩, so a small value may
-//!   lose all its bits.
+//!   lose all its bits. A term's coefficient scales that error.
 //!
 //! [`UNITARITY_TOLERANCE`]: crate::checks::UNITARITY_TOLERANCE
 
@@ -660,10 +661,12 @@ impl MpsEngine for ExactReference {
     /// Divides each Pauli term's ⟨ψ|P|ψ⟩ by ⟨ψ|ψ⟩, and adds the identity's
     /// coefficient undivided, since ⟨ψ|ψ⟩ / ⟨ψ|ψ⟩ is 1. It adds the
     /// identity's coefficient and the terms' values (a coefficient times
-    /// its ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩) as a plain sum, as BLAS's `zdotc` does: each
-    /// value has the absolute accuracy the module doc states, about n·ε for
-    /// n basis states, and the sum is not guarded against overflow, so
-    /// coefficients near [`f64::MAX`] may give an infinite or NaN answer.
+    /// its ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩) as a plain sum, as BLAS's `zdotu` does. On a
+    /// state whose ⟨ψ|ψ⟩ is about 1, each term's ⟨ψ|P|ψ⟩ / ⟨ψ|ψ⟩ has the
+    /// absolute accuracy the module doc states, about n·ε for n basis
+    /// states, and its coefficient scales that error. The sum is not
+    /// guarded against overflow, so coefficients near [`f64::MAX`] may give
+    /// an infinite or NaN answer.
     fn expectation(
         &self,
         state: &ReferenceState,
