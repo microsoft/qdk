@@ -4,7 +4,8 @@
 //! The norm of a vector, or the Frobenius norm of a matrix, from its
 //! elements: [`squared_norm`], [`norm`], and [`norm_divided_by`], which
 //! stays in range at any scale. `docs/algorithms.md`'s Terms define the
-//! norms.
+//! norms. [`phase_of`], a complex number divided by its modulus, stays in
+//! range the same way; the reflectors and the rotations use it.
 //!
 //! Each sums the squares from the first element to the last. Summed in
 //! one fixed order, a norm has the same bits on every run and target.
@@ -55,6 +56,20 @@ pub fn norm_divided_by(x: &[Complex64], divisor: f64) -> f64 {
 #[inline]
 fn sum_from_first_to_last(squares: impl Iterator<Item = f64>) -> f64 {
     squares.fold(0.0, |sum, square| sum + square)
+}
+
+/// `e^{iθ} = z / |z|`, of modulus 1 up to rounding at any scale, or 1 when
+/// `z` is zero. As in [`norm_divided_by`], `z` is first divided by its
+/// larger part's magnitude: `|z|` of a subnormal `z` keeps few digits, so
+/// `z / |z|` may be far from modulus 1 (`1 + i` for `z = t + it`, `t` the
+/// smallest subnormal).
+pub(crate) fn phase_of(z: Complex64) -> Complex64 {
+    let larger = z.re.abs().max(z.im.abs());
+    if larger == 0.0 {
+        return Complex64::new(1.0, 0.0);
+    }
+    let scaled = z / larger;
+    scaled / scaled.norm()
 }
 
 #[cfg(test)]

@@ -90,7 +90,7 @@
 
 use super::super::PivotedQr;
 use crate::matrix::{Matrix, MatrixRef};
-use crate::norms::squared_norm;
+use crate::norms::{phase_of, squared_norm};
 use crate::qr::Qr;
 use crate::scaling::PowerOfTwoScaling;
 use num_complex::Complex64;
@@ -447,19 +447,6 @@ fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) ->
 /// norm may underflow to 0 while it is not.
 fn is_zero(x: &[Complex64]) -> bool {
     x.iter().all(|z| z.re == 0.0 && z.im == 0.0)
-}
-
-/// `e^{iθ} = z / |z|`, of modulus 1 up to rounding, or 1 when `z` is
-/// zero. `z` is first divided by its larger part's magnitude: `|z|` of a
-/// subnormal `z` keeps few digits, so `z / |z|` may be far from modulus 1
-/// (`1 + i` for `z = t + it`, `t` the smallest subnormal).
-fn phase_of(z: Complex64) -> Complex64 {
-    let larger = z.re.abs().max(z.im.abs());
-    if larger == 0.0 {
-        return Complex64::new(1.0, 0.0);
-    }
-    let scaled = z / larger;
-    scaled / scaled.norm()
 }
 
 #[cfg(test)]
