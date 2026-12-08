@@ -2,56 +2,58 @@
 // Licensed under the MIT License.
 
 //! The tests of the thin LQ (`lq`): it gives back the matrix, with `L`
-//! lower trapezoidal and orthonormal rows in `Q`, at any scale and for an
-//! empty matrix of any size. On an entry that is not finite, it still
-//! answers factors of the thin shapes rather than panic.
+//! lower trapezoidal and orthonormal rows in `Q`, at each scale from
+//! subnormal entries to entries about `2¹⁰¹⁹`, and for an empty matrix of
+//! any size. On an entry that is not finite, it still answers factors of
+//! the thin shapes rather than panic.
 
 use crate::test_utils::{
-    adjoint, c, distance, identity, matrix, naive_product, scenes_at_each_scale,
+    adjoint, c, distance, identity, matrix, naive_product, scenarios_at_each_scale,
 };
 use crate::{Lq, Matrix};
 
 /// Checks that `Lq::of(a)` gives back `a` to rounding of its largest entry,
 /// with `L` lower trapezoidal and orthonormal rows in `Q`.
-fn check_lq(a: &Matrix, scene: &str) {
+fn check_lq(a: &Matrix, scenario: &str) {
     let (rows, cols) = (a.rows(), a.cols());
     let Lq { l, q } = Lq::of(a.view());
     let k = rows.min(cols);
     let shape = (l.rows(), l.cols(), q.rows(), q.cols());
-    assert_eq!(shape, (rows, k, k, cols), "{scene}");
+    assert_eq!(shape, (rows, k, k, cols), "{scenario}");
     let largest = a.elements().iter().map(|x| x.norm()).fold(0.0, f64::max);
     let error = distance(&naive_product(l.view(), q.view()), a);
     assert!(
         error <= 1e-13 * largest,
-        "{scene}, {rows} × {cols}: {error:e} of {largest:e}"
+        "{scenario}, {rows} × {cols}: {error:e} of {largest:e}"
     );
     let gram = naive_product(q.view(), adjoint(&q).view());
     assert!(
         distance(&gram, &identity(k)) < 1e-13,
-        "{scene}, {rows} × {cols}: Q's rows"
+        "{scenario}, {rows} × {cols}: Q's rows"
     );
     for j in 0..k {
         for i in 0..j {
             assert_eq!(
                 l.elements()[i + rows * j],
                 c(0.0, 0.0),
-                "{scene}, {rows} × {cols}: L[{i}, {j}]"
+                "{scenario}, {rows} × {cols}: L[{i}, {j}]"
             );
         }
     }
 }
 
 /// A thin LQ gives back its matrix, with `L` lower trapezoidal and
-/// orthonormal rows in `Q`, in each of the [`scenes_at_each_scale`] and in
-/// its adjoint: at every scale of the `f64` range. The LQ of `a` is the QR
-/// of `a†`, so a scene's adjoint (a row `2⁻⁵³³` times the others,
-/// `[t + it, 1]`) meets that QR as the scene itself.
+/// orthonormal rows in `Q`, in each of the [`scenarios_at_each_scale`]
+/// and in its adjoint: from subnormal entries to entries about `2¹⁰¹⁹`.
+/// The LQ of `a` is the QR of `a†`, so a scenario's adjoint (a row
+/// `2⁻⁵³³` times the others, `[t + it, 1]`) meets that QR as the scenario
+/// itself.
 #[test]
-fn a_thin_lq_gives_back_the_matrix_with_orthonormal_rows_at_any_scale() {
-    for (scene, matrices) in &scenes_at_each_scale() {
+fn a_thin_lq_gives_back_the_matrix_with_orthonormal_rows_at_each_scale() {
+    for (scenario, matrices) in &scenarios_at_each_scale() {
         for a in matrices {
-            check_lq(a, scene);
-            check_lq(&adjoint(a), &format!("{scene}, adjointed"));
+            check_lq(a, scenario);
+            check_lq(&adjoint(a), &format!("{scenario}, adjointed"));
         }
     }
 }

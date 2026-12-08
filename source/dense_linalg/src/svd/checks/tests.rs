@@ -288,11 +288,11 @@ fn takes_a_value_stored_as_the_largest_f64_and_refuses_infinity() {
     let top = 2_f64.powi(1023);
     let column =
         |rows: usize, entry: f64| Matrix::new(rows, 1, vec![Complex64::new(entry, 0.0); rows]);
-    let scenes = [
+    let scenarios = [
         ("[f64::MAX]", column(1, f64::MAX), 1.0),
         ("[2¹⁰²³; 4]", column(4, top), 0.5),
     ];
-    for (scene, a, u_entry) in scenes {
+    for (scenario, a, u_entry) in scenarios {
         let answer = |value: f64| {
             Some(Svd {
                 u: column(a.rows(), u_entry),
@@ -301,17 +301,17 @@ fn takes_a_value_stored_as_the_largest_f64_and_refuses_infinity() {
             })
         };
         let taken = checked::<DefaultKernels>(a.view(), answer(f64::MAX))
-            .unwrap_or_else(|_| panic!("{scene}: f64::MAX, taken"));
-        assert_eq!(taken.singular_values, [f64::MAX], "{scene}");
+            .unwrap_or_else(|_| panic!("{scenario}: f64::MAX, taken"));
+        assert_eq!(taken.singular_values, [f64::MAX], "{scenario}");
         let error = checked::<DefaultKernels>(a.view(), answer(f64::INFINITY))
-            .expect_err(&format!("{scene}: infinity, refused"));
+            .expect_err(&format!("{scenario}: infinity, refused"));
         assert_eq!(
             error,
             SvdError::FailedChecks {
                 rows: a.rows(),
                 cols: 1
             },
-            "{scene}"
+            "{scenario}"
         );
     }
 }

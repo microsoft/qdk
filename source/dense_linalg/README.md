@@ -92,15 +92,17 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
   `Matrix::multiply_columns_by` and `multiply_rows_by` multiply each column
   or row by its own value, as `u·diag(s)` and `diag(s)·v†` do.
 - [`Qr::of`](src/qr.rs) is the thin QR decomposition `a = q·r` of a finite
-  matrix, by Householder reflections. It works at any scale short of an `r`
-  too large to store (scaled by a power of two, as the
-  [checked SVD](docs/algorithms.md#the-checked-svd)'s matrix is). It cannot
-  fail and, like `Matrix::product`, does not check its answer. A matrix
-  with an entry that is not finite gets unspecified factors.
+  matrix, by Householder reflections. It answers while the largest entry of
+  `r` stays in `f64`'s normal range, short of rounding at its top (scaled
+  by a power of two, as the
+  [checked SVD](docs/algorithms.md#the-checked-svd)'s matrix is);
+  [its doc](src/qr.rs) says what happens beyond. It cannot fail and, like
+  `Matrix::product`, does not check its answer. A matrix with an entry that
+  is not finite gets unspecified factors.
 - [`Lq::of`](src/lq.rs) is the thin LQ decomposition `a = l·q`, with `q`'s
-  rows orthonormal: the QR of `a†`, read back. Like `Qr::of`, it works at
-  any scale short of an `l` too large to store, cannot fail and does not
-  check its answer.
+  rows orthonormal: the QR of `a†`, read back. Like `Qr::of`, it answers
+  while the largest entry of `l` stays in `f64`'s normal range, short of
+  rounding at its top, cannot fail and does not check its answer.
 - [`norm`, `squared_norm` and `norm_divided_by`](src/norms.rs) give a
   vector's norm, or a matrix's Frobenius norm, from its elements, summed
   from the first to the last. `norm_divided_by` stays in range at any
@@ -128,9 +130,9 @@ skipped, and the step at each pair. So are the pivoted QR's column norms,
 on hand-made norms. The scaling, the rest of the kernels' implementation
 and the rotations' sweeps are tested through the SVD, the QR, `Kernels`
 and the rotations' entry point. They cover random,
-rank-deficient, degenerate and graded matrices, every scale, the pivoted
-QR's choice of pivots, the trim's choice of rows, the truncation, and the
-errors.
+rank-deficient, degenerate and graded matrices, entries from subnormal to
+near `f64::MAX`, the pivoted QR's choice of pivots, the trim's choice of
+rows, the truncation, and the errors.
 
 ## Platforms
 
