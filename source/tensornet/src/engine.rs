@@ -171,6 +171,16 @@ pub trait MpsEngine {
     /// normalized form, no condition has a probability, and every engine
     /// refuses every `given`, as it refuses every read of that state.
     ///
+    /// Each condition of `given` has a probability given the conditions
+    /// before it, in the engine's own normalized state. Where one of them
+    /// is positive but below [`f64::MIN_POSITIVE`], the threshold below
+    /// which [`project`](Self::project) promises no weight, an engine may
+    /// refuse with [`Refusal::ZeroProbabilityOutcome`], or answer. It may
+    /// refuse because an engine that conditions step by step sees each
+    /// step's probability only as an `f64`, which may round to 0 there; so
+    /// whether such a `given` is refused may depend on its order. The
+    /// reference answers.
+    ///
     /// The default checks the arguments, with the site count read from
     /// [`shape`](Self::shape). It then forks the state,
     /// [`project`](Self::project)s the fork on each `(site, value)` of
@@ -178,15 +188,21 @@ pub trait MpsEngine {
     /// [`probability_of_one`](Self::probability_of_one)'s answer or refusal.
     /// So it refuses a state with no normalized form through those two
     /// methods' contracts, an empty `given` through `probability_of_one`'s.
-    /// It reads `shape` only for the site count, so an engine whose `shape`
-    /// costs a synchronization or a contraction should override it.
+    /// It sees each step's probability only as the `f64` a projection
+    /// returns, so it refuses a step whose probability rounds to 0, where
+    /// another order of `given` may be answered. An engine that must answer
+    /// there overrides the method, as the reference does. The default reads
+    /// `shape` only for the site count, so an engine whose `shape` costs a
+    /// synchronization or a contraction should override it too.
     ///
     /// # Errors
     ///
     /// Refused as [`checks::conditional_probability_of_one`] states, and
     /// with [`Refusal::ZeroProbabilityOutcome`] when `given` has probability
     /// zero or NaN, or the state's ⟨ψ|ψ⟩ is zero or not finite, `given`
-    /// empty or not. Fails as any method may.
+    /// empty or not. It may also be refused so when a condition's
+    /// probability, given those before it, is positive but below
+    /// [`f64::MIN_POSITIVE`], as above. Fails as any method may.
     fn conditional_probability_of_one(
         &self,
         state: &Self::State,

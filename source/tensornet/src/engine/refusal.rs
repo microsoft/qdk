@@ -84,16 +84,26 @@ pub enum Refusal {
 
     /// An outcome whose probability the engine computes as zero, or NaN, in
     /// the normalized state: the value `project` projects a site on, or the
-    /// values a condition names jointly. Also a read of a state with no
-    /// normalized form, one whose ⟨ψ|ψ⟩ is zero or not finite, which no
-    /// outcome has a probability in. Made by `probability_of_one`,
-    /// `conditional_probability_of_one`, `project`, `sample` and
-    /// `expectation`, which read the state, once the checks of their
-    /// arguments pass.
+    /// values a condition names jointly. A condition whose probability,
+    /// given the conditions before it, is positive but below
+    /// [`f64::MIN_POSITIVE`] may be refused too, as
+    /// [`MpsEngine::conditional_probability_of_one`] states. Also a read of
+    /// a state with no normalized form, one whose ⟨ψ|ψ⟩ is zero or not
+    /// finite, which no outcome has a probability in. Made by
+    /// `probability_of_one`, `conditional_probability_of_one`, `project`,
+    /// `sample` and `expectation`, which read the state, once the checks of
+    /// their arguments pass.
     ///
     /// Rounding may leave an impossible outcome a tiny probability, which
     /// is then not refused. A method that must refuse it does so by its own
     /// threshold, before it calls the engine.
-    #[error("the outcome has probability zero or NaN, or the state has no normalized form")]
+    ///
+    /// [`MpsEngine::conditional_probability_of_one`]:
+    ///     crate::MpsEngine::conditional_probability_of_one
+    #[error(
+        "the outcome has probability zero or NaN (or, for a condition, \
+         below the smallest normal f64), or the state has no normalized \
+         form"
+    )]
     ZeroProbabilityOutcome,
 }

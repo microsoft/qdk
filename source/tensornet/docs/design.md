@@ -113,6 +113,16 @@ fails only at its next projection, or never if it only displays the
 probability. ITensor stops too: its `expect` on an MPS of zero norm, its
 `sample` on one that is not normalized.
 
+A conditional read may also refuse a condition whose probability, in the
+engine's own state and given the conditions before it, is positive but below
+the smallest normal `f64`, or answer it. An engine that conditions step by
+step, by projections as the trait's default does, sees each step's
+probability only as an `f64`, which may round to 0, so such a refusal may
+depend on the order of the conditions. Answering in every order would take
+each engine a range wider than `f64`, as the reference's scaled sums give, so
+the contract allows the refusal; an engine that must answer computes the read
+itself, as the reference does.
+
 ## What every library offers, and what one needs
 
 `MpsEngine` was checked against the MPS libraries a simulation method may
