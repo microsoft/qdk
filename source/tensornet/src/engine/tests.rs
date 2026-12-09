@@ -373,12 +373,15 @@ fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_o
 /// Judges an engine's answer to P(One) of `site` given `given` on `state`,
 /// for an engine whose state is the reference's state (here the default
 /// over the reference): a truncating engine's state, and so its answers,
-/// may differ. It accepts the reference's answer or refusal, and a
-/// [`Refusal::ZeroProbabilityOutcome`] the trait permits an engine that
-/// does not rewrite the state's representation, as the default over the
-/// reference does not: one where some condition's probability, given those
-/// before it, is below [`f64::MIN_POSITIVE`] ([`smallest_step`]). It
-/// rejects any other refusal, and any other value.
+/// may differ. It accepts an answer within the tolerance below of the
+/// reference's, and the reference's own outcome where it refuses or fails.
+/// Where the reference answers, it also accepts
+/// [`Refusal::ZeroProbabilityOutcome`] when some condition's probability,
+/// given those before it, is below [`f64::MIN_POSITIVE`]
+/// ([`smallest_step`]), up to the step's rounding below; the trait permits
+/// that refusal to every engine. The trait also permits a refusal below
+/// rounding, but only to an engine that rewrites the state's
+/// representation, which the default over the reference does not.
 ///
 /// Answers are compared relative to the reference's, so a small answer is
 /// judged as closely as a large one. With N the state's amplitudes, k the
