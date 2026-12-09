@@ -480,7 +480,7 @@ impl MpsEngine for ExactReference {
     /// The current implementation reads the state in place, with no copy.
     /// It sums the squares of the amplitudes that agree with `given`, and of
     /// those among them where `site` is One
-    /// ([`sums_of_squares`](ReferenceState::sums_of_squares)). It answers 0
+    /// (`sums_of_squares`). It answers 0
     /// when every One amplitude is zero; otherwise it divides the two sums,
     /// each scaled when small (`ScaledSquaredNorm`), because a plain sum of
     /// squares below [`f64::MIN_POSITIVE`] keeps fewer bits.
@@ -524,7 +524,7 @@ impl MpsEngine for ExactReference {
     /// amplitudes' squared norm over the whole state's, each scaled when
     /// small, then zeroes the others and divides the kept ones by the root
     /// of the scaled sums' unclamped ratio
-    /// ([`root_of_ratio`](ScaledSquaredNorm::root_of_ratio)), not by the
+    /// (`root_of_ratio`), not by the
     /// root of the clamped probability, which keeps fewer bits below
     /// [`f64::MIN_POSITIVE`].
     fn project(
