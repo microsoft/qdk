@@ -347,6 +347,10 @@ guarantee:
 - **At each projection or condition:** a value of probability zero or
   NaN is refused, leaving what reads see unchanged (the centre may have
   moved).
+- **At each read of a state with no normalised form:** a state whose norm
+  is zero or not finite is refused by every read of the normalised state
+  (`probability_of_one`, the conditional, `project`, `sample`,
+  `expectation`), rather than answered with NaN.
 - **At each split:** the truncation stays within the cap, and within the
   cutoff unless the cap cuts. On success, the retained weight records
   what it dropped.

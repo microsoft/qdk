@@ -38,14 +38,17 @@ pub(super) fn untruncated_split_gives_back_theta<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in graded_scenes(seed)?.into_iter().chain([large_scene(seed)?]) {
+    for scenario in graded_scenarios(seed)?
+        .into_iter()
+        .chain([large_scenario(seed)?])
+    {
         for centre in [CentreSide::Left, CentreSide::Right] {
             let setting = Setting::new(usize::MAX, 0.0, centre);
-            let split = scene.split(algebra, setting)?;
-            let error = relative_distance(split.product().elements(), scene.theta.elements());
+            let split = scenario.split(algebra, setting)?;
+            let error = relative_distance(split.product().elements(), scenario.theta.elements());
             if error > TOLERANCE {
                 return Err(format!(
-                    "{scene}, {setting}: the product of the new sites is {error:.1e} from θ/‖θ‖"
+                    "{scenario}, {setting}: the product of the new sites is {error:.1e} from θ/‖θ‖"
                 ));
             }
         }
@@ -68,29 +71,29 @@ pub(super) fn truncated_split_keeps_the_largest_values<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    let mut scenes = graded_scenes(seed)?;
-    scenes.push(Scene::with_values(
+    let mut scenarios = graded_scenarios(seed)?;
+    scenarios.push(Scenario::with_values(
         &[0.8, 0.5, 0.3, 0.1],
         2,
         2,
         derived(seed, 400),
     )?);
-    let runs = scenes
+    let runs = scenarios
         .iter()
-        .flat_map(|scene| Setting::all().map(move |s| (scene, s)));
-    for (scene, setting) in runs {
-        let split = scene.split(algebra, setting)?;
+        .flat_map(|scenario| Setting::all().map(move |s| (scenario, s)));
+    for (scenario, setting) in runs {
+        let split = scenario.split(algebra, setting)?;
         let product_norm = norm(split.product().elements());
         if distance(product_norm, 1.0) > TOLERANCE {
             return Err(format!(
-                "{scene}, {setting}: the product of the new sites has norm {product_norm}, not 1"
+                "{scenario}, {setting}: the product of the new sites has norm {product_norm}, not 1"
             ));
         }
-        let dropped = dropped_fraction_of(&scene.values, split.bond);
-        let residual = scene.residual(&split);
+        let dropped = dropped_fraction_of(&scenario.values, split.bond);
+        let residual = scenario.residual(&split);
         if distance(residual, dropped) > TOLERANCE {
             return Err(format!(
-                "{scene}, {setting}: bond {}: the product is {residual:.3e} (squared) from \
+                "{scenario}, {setting}: bond {}: the product is {residual:.3e} (squared) from \
                  θ/‖θ‖, where θ's truncated SVD is {dropped:.3e}",
                 split.bond
             ));
@@ -110,18 +113,18 @@ pub(super) fn bond_lies_within_the_cap_and_theta_sides<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    let mut scenes = graded_scenes(seed)?;
+    let mut scenarios = graded_scenarios(seed)?;
     for (index, shape) in [(1, 4, 2), (2, 5, 1)].into_iter().enumerate() {
         let pair_seed = derived(seed, 470 + 10 * index as u64);
-        scenes.push(Scene::new(
+        scenarios.push(Scenario::new(
             Pair::graded(shape, pair_seed),
             two_site_gate(pair_seed.wrapping_add(5)),
         )?);
     }
-    for scene in &scenes {
+    for scenario in &scenarios {
         for setting in Setting::all() {
             // `split` checks the bond's bounds before it reads.
-            scene.split(algebra, setting)?;
+            scenario.split(algebra, setting)?;
         }
     }
     Ok(())
@@ -138,16 +141,16 @@ pub(super) fn site_away_from_the_centre_is_an_isometry<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in graded_scenes(seed)? {
+    for scenario in graded_scenarios(seed)? {
         for setting in Setting::all() {
-            let split = scene.split(algebra, setting)?;
+            let split = scenario.split(algebra, setting)?;
             let (error, side) = match setting.centre {
                 CentreSide::Right => (columns_isometry_error(&split.left), "left"),
                 CentreSide::Left => (rows_isometry_error(&split.right), "right"),
             };
             if error > TOLERANCE {
                 return Err(format!(
-                    "{scene}, {setting}: the {side} site is {error:.1e} from an isometry"
+                    "{scenario}, {setting}: the {side} site is {error:.1e} from an isometry"
                 ));
             }
         }
@@ -169,23 +172,23 @@ pub(super) fn drops_at_most_the_cutoffs_share<A: SiteAlgebra>(
     seed: u64,
 ) -> Result<(), String> {
     let small = 1e-8_f64;
-    let mut scenes = graded_scenes(seed)?;
-    scenes.push(Scene::with_values(
+    let mut scenarios = graded_scenarios(seed)?;
+    scenarios.push(Scenario::with_values(
         &[(1.0 - small * small).sqrt(), small],
         1,
         1,
         derived(seed, 410),
     )?);
-    for scene in &scenes {
+    for scenario in &scenarios {
         for setting in Setting::all() {
-            let split = scene.split(algebra, setting)?;
+            let split = scenario.split(algebra, setting)?;
             if split.bond == setting.max_extent {
                 continue;
             }
-            let dropped = dropped_fraction_of(&scene.values, split.bond);
+            let dropped = dropped_fraction_of(&scenario.values, split.bond);
             if dropped > allowance(setting.cutoff) {
                 return Err(format!(
-                    "{scene}, {setting}: bond {} drops {dropped:.3e} of the squares",
+                    "{scenario}, {setting}: bond {} drops {dropped:.3e} of the squares",
                     split.bond
                 ));
             }
@@ -204,17 +207,17 @@ pub(super) fn retains_the_fraction_of_its_kept_squares<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    let mut scenes = graded_scenes(seed)?;
-    scenes.push(Scene::with_values(
+    let mut scenarios = graded_scenarios(seed)?;
+    scenarios.push(Scenario::with_values(
         &[0.8, 0.5, 0.3, 0.1],
         2,
         2,
         derived(seed, 420),
     )?);
-    for scene in &scenes {
+    for scenario in &scenarios {
         for setting in Setting::all() {
-            let split = scene.split(algebra, setting)?;
-            scene.check_retained_fraction(setting, &split)?;
+            let split = scenario.split(algebra, setting)?;
+            scenario.check_retained_fraction(setting, &split)?;
         }
     }
     Ok(())
@@ -234,27 +237,30 @@ pub(super) fn dropping_nothing_retains_exactly_one<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    let mut scenes = graded_scenes(seed)?;
+    let mut scenarios = graded_scenarios(seed)?;
     for (index, shape) in [(2, 1, 2), (2, 3, 2), (8, 3, 16), (16, 12, 8)]
         .into_iter()
         .enumerate()
     {
         let pair_seed = derived(seed, 430 + 10 * index as u64);
-        scenes.push(Scene::new(Pair::graded(shape, pair_seed), identity_gate())?);
+        scenarios.push(Scenario::new(
+            Pair::graded(shape, pair_seed),
+            identity_gate(),
+        )?);
     }
-    for scene in &scenes {
+    for scenario in &scenarios {
         for centre in [CentreSide::Left, CentreSide::Right] {
             let setting = Setting::new(usize::MAX, 0.0, centre);
-            let split = scene.split(algebra, setting)?;
-            if split.bond < scene.values.len() {
+            let split = scenario.split(algebra, setting)?;
+            if split.bond < scenario.values.len() {
                 // A value θ has was dropped: the cutoff's case judges it.
                 continue;
             }
             if split.retained_fraction != 1.0 {
                 return Err(format!(
-                    "{scene}, {setting}: bond {} of {} values retains {:e} short of 1",
+                    "{scenario}, {setting}: bond {} of {} values retains {:e} short of 1",
                     split.bond,
-                    scene.values.len(),
+                    scenario.values.len(),
                     1.0 - split.retained_fraction
                 ));
             }
@@ -278,29 +284,31 @@ pub(super) fn at_a_tie_retains_the_fraction_of_its_bond<A: SiteAlgebra>(
     seed: u64,
 ) -> Result<(), String> {
     let half = 0.5_f64.sqrt();
-    let scenes = [
+    let scenarios = [
         (
-            Scene::with_values(&[half, half], 1, 1, derived(seed, 450))?,
+            Scenario::with_values(&[half, half], 1, 1, derived(seed, 450))?,
             0.5,
         ),
         (
-            Scene::with_values(&[half, 0.5, 0.5], 2, 2, derived(seed, 460))?,
+            Scenario::with_values(&[half, 0.5, 0.5], 2, 2, derived(seed, 460))?,
             0.25,
         ),
     ];
-    for (scene, cutoff) in &scenes {
+    for (scenario, cutoff) in &scenarios {
         for setting in tie_settings(*cutoff) {
-            let split = scene.split(algebra, setting)?;
+            let split = scenario.split(algebra, setting)?;
             let k = split.bond;
-            let dropped = dropped_fraction_of(&scene.values, k);
+            let dropped = dropped_fraction_of(&scenario.values, k);
             if k < setting.max_extent && dropped > allowance(setting.cutoff) {
-                return Err(format!("{scene}, {setting}: bond {k} drops {dropped:.3e}"));
+                return Err(format!(
+                    "{scenario}, {setting}: bond {k} drops {dropped:.3e}"
+                ));
             }
-            scene.check_retained_fraction(setting, &split)?;
-            let residual = scene.residual(&split);
+            scenario.check_retained_fraction(setting, &split)?;
+            let residual = scenario.residual(&split);
             if distance(residual, dropped) > TOLERANCE {
                 return Err(format!(
-                    "{scene}, {setting}: bond {k}: the product is {residual:.3e} (squared) \
+                    "{scenario}, {setting}: bond {k}: the product is {residual:.3e} (squared) \
                      from θ/‖θ‖, not {dropped:.3e}"
                 ));
             }
@@ -328,12 +336,14 @@ pub(super) fn leaves_its_inputs_unchanged<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in graded_scenes(seed)? {
+    for scenario in graded_scenarios(seed)? {
         for (max_extent, centre) in [(2, CentreSide::Left), (usize::MAX, CentreSide::Right)] {
             let setting = Setting::new(max_extent, CUTOFFS[1], centre);
-            let split = scene.split(algebra, setting)?;
-            if split.inputs != [scene.pair.left.clone(), scene.pair.right.clone()] {
-                return Err(format!("{scene}, {setting}: the split changed its inputs"));
+            let split = scenario.split(algebra, setting)?;
+            if split.inputs != [scenario.pair.left.clone(), scenario.pair.right.clone()] {
+                return Err(format!(
+                    "{scenario}, {setting}: the split changed its inputs"
+                ));
             }
         }
     }
@@ -352,17 +362,17 @@ pub(super) fn new_sites_hold_exactly_their_elements<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in graded_scenes(seed)? {
+    for scenario in graded_scenarios(seed)? {
         for setting in Setting::all() {
-            let outcome = scene.outcome(algebra, setting)?.outcome;
+            let outcome = scenario.outcome(algebra, setting)?.outcome;
             let new_sites = [&outcome.left, &outcome.right];
             if let Some(message) = failure_if_a_new_site_reads_past_its_end(
                 algebra,
-                &scene.pair,
+                &scenario.pair,
                 new_sites,
                 outcome.bond,
             ) {
-                return Err(format!("{scene}, {setting}: {message}"));
+                return Err(format!("{scenario}, {setting}: {message}"));
             }
         }
     }
@@ -388,7 +398,7 @@ fn check_retained_fraction_is_a_share(fraction: f64) -> Result<(), String> {
 
 /// What a split's outcome is compared with: a pair, a gate, `θ/‖θ‖`, and
 /// `θ`'s singular values.
-struct Scene {
+struct Scenario {
     pair: Pair,
     gate: [Complex64; 16],
     /// `θ` divided by its Frobenius norm.
@@ -397,7 +407,7 @@ struct Scene {
     values: Vec<f64>,
 }
 
-impl Scene {
+impl Scenario {
     fn new(pair: Pair, gate: [Complex64; 16]) -> Result<Self, String> {
         let gated = gated_pair(&pair, &gate);
         let values = singular_values(&gated)?;
@@ -439,7 +449,7 @@ impl Scene {
     }
 
     /// Splits the pair at `setting`. Checks the bond's bounds and the
-    /// retained fraction as [`Scene::split`] says. Returns the outcome, and
+    /// retained fraction as [`Scenario::split`] says. Returns the outcome, and
     /// the input tensors.
     fn outcome<A: SiteAlgebra>(
         &self,
@@ -512,7 +522,7 @@ impl Scene {
     }
 }
 
-impl fmt::Display for Scene {
+impl fmt::Display for Scenario {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.pair)
     }
@@ -520,11 +530,11 @@ impl fmt::Display for Scene {
 
 /// The graded pairs of every shape of [`SHAPES`], each under its own
 /// random gate, drawn from the kit's `seed`.
-fn graded_scenes(seed: u64) -> Result<Vec<Scene>, String> {
+fn graded_scenarios(seed: u64) -> Result<Vec<Scenario>, String> {
     (SHAPES.iter().zip(0_u64..))
         .map(|(&shape, index)| {
             let pair_seed = derived(seed, 300 + 10 * index);
-            Scene::new(
+            Scenario::new(
                 Pair::graded(shape, pair_seed),
                 two_site_gate(pair_seed.wrapping_add(5)),
             )
@@ -534,9 +544,9 @@ fn graded_scenes(seed: u64) -> Result<Vec<Scene>, String> {
 
 /// The graded pair of [`LARGE_SHAPE`], under a random gate, drawn from the
 /// kit's `seed`.
-fn large_scene(seed: u64) -> Result<Scene, String> {
+fn large_scenario(seed: u64) -> Result<Scenario, String> {
     let pair_seed = derived(seed, 390);
-    Scene::new(
+    Scenario::new(
         Pair::graded(LARGE_SHAPE, pair_seed),
         two_site_gate(pair_seed.wrapping_add(5)),
     )

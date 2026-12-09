@@ -58,7 +58,8 @@
 //! contractions unscaled, as BLAS's `zdotc`, `zgemm` and `zdotu` do,
 //! because the engine's splits and projections keep the state's norm near
 //! 1, far from both ends of the `f64` range. A state whose squared norm
-//! overflows or falls to zero is outside it.
+//! overflows or falls to zero is outside it, and is refused: it has no
+//! normalised form.
 //!
 //! # All the terms in one walk
 //!
@@ -112,7 +113,7 @@ use crate::site_algebra::SiteAlgebra;
 use environment::{ClosingEnvironment, HostSpan, LeftEnvironment};
 use num_complex::Complex64;
 use std::collections::BTreeMap;
-use tensornet::PauliSum;
+use tensornet::{PauliSum, Refusal};
 use term::{
     Factor, RemainingTerm, Term, last_starting_site, span_with_centre, terms_by_first_factor,
     terms_by_first_site, terms_in_site_order, terms_past_first_factor,
@@ -120,7 +121,10 @@ use term::{
 
 impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     /// `observable`'s expectation (checked) on the normalised state, by
-    /// the steps of the module doc.
+    /// the steps of the module doc. Refuses a state whose squared norm at
+    /// the centre is zero or not finite with
+    /// [`Refusal::ZeroProbabilityOutcome`], terms or no terms: it has no
+    /// normalised form.
     pub(super) fn expectation_of(
         &self,
         chain: &mut Chain<A::Tensor>,
@@ -128,14 +132,16 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     ) -> Result<Complex64, CanonicalMpsError<A::Error>> {
         self.flush_window_toward_centre(chain)?;
         let mut value = observable.identity_coefficient();
+        let chain: &Chain<A::Tensor> = chain;
         if observable.terms().is_empty() {
+            refuse_without_normalised_form(self.host_site(chain, chain.centre)?.weight())?;
             return Ok(value);
         }
-        let chain: &Chain<A::Tensor> = chain;
         let terms = terms_in_site_order(observable);
         let (lowest_site, highest_site) = span_with_centre(&terms, chain.centre);
         let span = self.read_sites(chain, lowest_site, highest_site)?;
         let walk = Walk::new(span, chain.centre, &terms);
+        refuse_without_normalised_form(walk.squared_norm)?;
         for (first_site, group) in terms_by_first_site(&terms) {
             let start = walk.plain_environment_before(first_site);
             value += walk.value_of_terms(start, &group);
@@ -155,6 +161,17 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
             .map(|at| self.host_site(chain, at))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(HostSpan { lowest_site, sites })
+    }
+}
+
+/// Refuses, with [`Refusal::ZeroProbabilityOutcome`], a `squared_norm`
+/// that is zero or not finite: the state has no normalised form, and the
+/// division by it would answer NaN or infinity.
+fn refuse_without_normalised_form<E>(squared_norm: f64) -> Result<(), CanonicalMpsError<E>> {
+    if squared_norm > 0.0 && squared_norm.is_finite() {
+        Ok(())
+    } else {
+        Err(Refusal::ZeroProbabilityOutcome.into())
     }
 }
 

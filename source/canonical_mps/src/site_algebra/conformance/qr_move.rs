@@ -26,12 +26,15 @@ pub(super) fn gives_back_the_gated_product<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in scenes(seed) {
-        let moved = scene.move_centre(algebra)?;
-        let error = relative_distance(moved.product().elements(), scene.gated_product().elements());
+    for scenario in scenarios(seed) {
+        let moved = scenario.move_centre(algebra)?;
+        let error = relative_distance(
+            moved.product().elements(),
+            scenario.gated_product().elements(),
+        );
         if error > TOLERANCE {
             return Err(format!(
-                "{scene}: the product of the new sites is {error:.1e} from the gated pair's"
+                "{scenario}: the product of the new sites is {error:.1e} from the gated pair's"
             ));
         }
     }
@@ -48,9 +51,9 @@ pub(super) fn bond_is_the_smaller_of_the_bond_and_the_side_it_leaves<A: SiteAlge
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in scenes(seed) {
+    for scenario in scenarios(seed) {
         // `move_centre` checks the bond before it reads.
-        scene.move_centre(algebra)?;
+        scenario.move_centre(algebra)?;
     }
     Ok(())
 }
@@ -65,15 +68,15 @@ pub(super) fn site_it_leaves_is_an_isometry<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in scenes(seed) {
-        let moved = scene.move_centre(algebra)?;
-        let (error, side) = match scene.centre {
+    for scenario in scenarios(seed) {
+        let moved = scenario.move_centre(algebra)?;
+        let (error, side) = match scenario.centre {
             CentreSide::Right => (columns_isometry_error(&moved.left), "left"),
             CentreSide::Left => (rows_isometry_error(&moved.right), "right"),
         };
         if error > TOLERANCE {
             return Err(format!(
-                "{scene}: the {side} site is {error:.1e} from an isometry"
+                "{scenario}: the {side} site is {error:.1e} from an isometry"
             ));
         }
     }
@@ -90,10 +93,10 @@ pub(super) fn leaves_its_inputs_unchanged<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in scenes(seed) {
-        let moved = scene.move_centre(algebra)?;
-        if moved.inputs != [scene.pair.left.clone(), scene.pair.right.clone()] {
-            return Err(format!("{scene}: the move changed its inputs"));
+    for scenario in scenarios(seed) {
+        let moved = scenario.move_centre(algebra)?;
+        if moved.inputs != [scenario.pair.left.clone(), scenario.pair.right.clone()] {
+            return Err(format!("{scenario}: the move changed its inputs"));
         }
     }
     Ok(())
@@ -111,26 +114,29 @@ pub(super) fn new_sites_hold_exactly_their_elements<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    for scene in scenes(seed) {
-        let outcome = scene.outcome(algebra)?.outcome;
+    for scenario in scenarios(seed) {
+        let outcome = scenario.outcome(algebra)?.outcome;
         let new_sites = [&outcome.left, &outcome.right];
-        if let Some(message) =
-            failure_if_a_new_site_reads_past_its_end(algebra, &scene.pair, new_sites, outcome.bond)
-        {
-            return Err(format!("{scene}: {message}"));
+        if let Some(message) = failure_if_a_new_site_reads_past_its_end(
+            algebra,
+            &scenario.pair,
+            new_sites,
+            outcome.bond,
+        ) {
+            return Err(format!("{scenario}: {message}"));
         }
     }
     Ok(())
 }
 
 /// A pair, a gate or none, and the way the centre moves.
-struct Scene {
+struct Scenario {
     pair: Pair,
     gate: Option<[Complex64; 4]>,
     centre: CentreSide,
 }
 
-impl Scene {
+impl Scenario {
     /// The pair's sites as the `(2·l) × m` and `m × (2·r)` matrices, the
     /// gate applied to the site the centre leaves, multiplied.
     fn gated_product(&self) -> Matrix {
@@ -172,7 +178,7 @@ impl Scene {
         })
     }
 
-    /// Moves the centre, and checks the bond as [`Scene::move_centre`]
+    /// Moves the centre, and checks the bond as [`Scenario::move_centre`]
     /// says. Returns the outcome, and the input tensors.
     fn outcome<A: SiteAlgebra>(&self, algebra: &A) -> Result<MoveTensors<A>, String> {
         let Pair { l, m, r, .. } = self.pair;
@@ -202,7 +208,7 @@ impl Scene {
     }
 }
 
-impl fmt::Display for Scene {
+impl fmt::Display for Scenario {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let gate = if self.gate.is_some() {
             "a gate"
@@ -215,7 +221,7 @@ impl fmt::Display for Scene {
 
 /// Every shape of [`SHAPES`], [`LARGE_SHAPE`] and [`MOVE_SHAPES`], with a
 /// random gate and without, either way, drawn from the kit's `seed`.
-fn scenes(seed: u64) -> impl Iterator<Item = Scene> {
+fn scenarios(seed: u64) -> impl Iterator<Item = Scenario> {
     let shapes = SHAPES.into_iter().chain([LARGE_SHAPE]).chain(MOVE_SHAPES);
     (shapes.zip(0_u64..)).flat_map(move |(shape, index)| {
         let pair_seed = derived(seed, 600 + 10 * index);
@@ -224,7 +230,7 @@ fn scenes(seed: u64) -> impl Iterator<Item = Scene> {
             .flat_map(move |gate| {
                 [CentreSide::Right, CentreSide::Left]
                     .into_iter()
-                    .map(move |centre| Scene {
+                    .map(move |centre| Scenario {
                         pair: Pair::graded(shape, pair_seed),
                         gate,
                         centre,
