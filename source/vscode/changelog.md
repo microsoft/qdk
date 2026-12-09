@@ -7,17 +7,19 @@ earlier diagnostics for repeated qubits, along with improvements to circuit visu
 
 ### Interactive quizzes in QDK Learning
 
-The Chemistry QPE course now includes interactive quizzes. Learners can select one or more answers, check their choices, and get feedback directly in the notebook without starting a Python kernel. Correct answers mark the quiz complete in the Learning tree, and selections and feedback are saved when reopening the notebook. Use "Try again" to clear an attempt and have another go.
+The Chemistry QPE course now includes interactive quizzes. Learners can select one or more answers, check their choices, and get feedback directly in the notebook. Correct answers mark the quiz complete in the Learning tree, and selections and feedback are saved when reopening the notebook.
 
-To try the quizzes, open a fresh folder in VS Code, go to Microsoft Quantum > Start Learning, and switch to "Ground-state molecular energies with quantum phase estimation". Existing workspace copies of the course are not updated automatically.
+To try the quizzes, open a new folder in VS Code. Select the **Microsoft Quantum** icon in the Activity Bar, then select **Start learning**. Open **Ground-State Molecular Energies with QPE** in the **Learning** view, select a unit, then select a quiz within that unit.
+
+⚠️ **Note:** Existing workspace copies of the course are not updated automatically.
 
 ### Quantum error correction course in QDK Learning
 
-We've expanded QDK Learning with "Develop and Test a QEC Protocol with QDK", an 11-unit notebook course on quantum error correction, with course content developed by Adam Paetznick and Matt Zanner.
+We've expanded QDK Learning with "Develop and Test a QEC Protocol with QDK", an 11-unit notebook course on quantum error correction, with course content developed by Adam Paetznick ([@apaetz](https://github.com/apaetz)) and Matt Zanner ([@mzanner](https://github.com/mzanner)).
 
 Learners can define stabilizer codes, build and audit QEC protocols, compile logical experiments from Q# and OpenQASM, and simulate them under noise. Hands-on exercises include hints and progress tracking, leading to a capstone with custom gadgets and hardware noise.
 
-To get started, open a fresh folder in VS Code, go to Microsoft Quantum > Start Learning > Switch Course, and select the new course.
+To get started, open a new folder in VS Code. Select the **Microsoft Quantum** icon in the Activity Bar, then select **Start learning**. Open **Develop and Test a QEC Protocol with QDK** in the **Learning** view.
 
 **Full Changelog**: <https://github.com/microsoft/qdk/compare/v1.34.0...v1.35.0>
 
