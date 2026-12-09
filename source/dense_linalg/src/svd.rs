@@ -127,7 +127,7 @@ impl Svd {
     ///   rows each above that bound, and the others jointly within it. It
     ///   gets exactly `r` values. For instance, a product of random factors
     ///   with `r` columns has rank `r`. The zero matrix gets one value, 0.
-    /// - **Any scale.** It answers down to subnormal entries while its
+    /// - **Wide range.** It answers down to subnormal entries while its
     ///   largest singular value is in `f64`'s normal range, short of
     ///   rounding at its top. Beyond the range, the checks judge the stored
     ///   values as any others. At the top, the SVD's rounding, which grows
@@ -246,7 +246,7 @@ pub enum SvdError {
 /// rounded value is above `f64::MAX` is infinite, whether its exact value
 /// is just above or just below `f64::MAX`, and one below
 /// `f64::MIN_POSITIVE` is subnormal or zero: the checks judge both
-/// ([`Svd::of`]'s "Any scale").
+/// ([`Svd::of`]'s "Wide range").
 pub(crate) fn trimmed_thin_svd<K: Kernels>(a: MatrixRef<'_>) -> Option<Svd> {
     let (rows, cols) = (a.rows(), a.cols());
     if is_zero_matrix(a) {
