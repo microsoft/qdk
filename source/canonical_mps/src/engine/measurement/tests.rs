@@ -3,9 +3,9 @@
 
 //! A measurement's operations on one site.
 //!
-//! - Reads keep the state, and divide out its norm: a gate's drift on the
-//!   centre's site does not reach them, and a drift elsewhere shifts them
-//!   by at most the unitarity check's tolerance
+//! - Reads keep the state up to rounding, and divide out its norm: a gate's
+//!   drift on the centre's site does not reach them, and a drift elsewhere
+//!   shifts them by at most the unitarity check's tolerance
 //!   (`tensornet::checks::UNITARITY_TOLERANCE`).
 //! - A projection makes its value certain and returns its probability
 //!   without recompressing. It keeps the retained weight, accepts a value of
