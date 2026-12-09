@@ -3,10 +3,10 @@
 
 //! A measurement's operations on one site.
 //!
-//! - Reads keep the state up to rounding, and divide out its norm: a gate's
-//!   drift on the centre's site does not reach them, and a drift elsewhere
-//!   shifts them by at most the unitarity check's tolerance
-//!   (`tensornet::checks::UNITARITY_TOLERANCE`).
+//! - Reads keep the state, rewriting only its representation, and divide
+//!   out its norm: a gate's drift on the centre's site does not reach them,
+//!   and a drift elsewhere shifts them by the order of the unitarity check's
+//!   tolerance (`tensornet::checks::UNITARITY_TOLERANCE`).
 //! - A projection makes its value certain and returns its probability
 //!   without recompressing. It keeps the retained weight, accepts a value of
 //!   subnormal probability, and hands the algebra a site of norm one.
@@ -249,8 +249,8 @@ fn a_conditional_read_on_improbable_conditions_is_right_or_impossible_in_either_
 
 /// The second row's state of the test above: `site_a` turned to amplitude
 /// s = 2⁻⁶⁰ on Zero and 1 on One, `site_b` and `site_c` turned to even
-/// superpositions, and the centre moved onto `site_a` by a read, which
-/// applies its pending gate.
+/// superpositions, and P(One) of `site_a` read once, with the centre
+/// already on it.
 fn improbable_site_beside_fair_sites(
     engine: &Engine,
     site_a: usize,
@@ -271,7 +271,7 @@ fn improbable_site_beside_fair_sites(
     }
     engine
         .probability_of_one(&state, site_a)
-        .expect("the centre moved onto A");
+        .expect("P(One) of A read");
     state
 }
 
