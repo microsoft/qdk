@@ -57,7 +57,7 @@ fn every_failing_case_is_reported() {
 /// - Its inputs' seed derives from it: input `n` of kit seed 7 has seed
 ///   `7000 + n`.
 /// - Running the kit again at that seed repeats the failures, so that the
-///   backend's author can repeat the scene.
+///   backend's author can repeat the scenario.
 #[test]
 fn every_failure_names_the_kit_seed_that_repeats_it() {
     let algebra = DefectiveFakeAlgebra::with(Defect::ShortRead);
