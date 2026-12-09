@@ -306,7 +306,10 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// each prefix projected on a fork, so the state is not projected.
     ///
     /// Fails with [`CanonicalMpsError::OutOfMemory`] when the samples'
-    /// storage cannot be reserved, and as [`fork`](Self::fork) fails.
+    /// storage, or what the draw keeps, cannot be reserved, even mid-draw,
+    /// and as [`fork`](Self::fork) fails. Refuses, as the conditional read
+    /// does, a state whose norm is zero or not finite, when it draws a
+    /// value.
     fn sample(
         &self,
         state: &Self::State,

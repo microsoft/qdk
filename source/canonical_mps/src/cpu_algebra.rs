@@ -108,8 +108,9 @@ impl SiteAlgebra for CpuAlgebra {
     /// The current implementation first divides a gated pair far from
     /// norm 1 by a power of two, as LAPACK's `zgesvd` scales a matrix whose
     /// largest entry is out of its range, because the split keeps only the
-    /// singular values' ratios and the singular vectors. So a pair far from
-    /// norm 1 splits as one near it does.
+    /// singular values' ratios and the singular vectors. So a gated pair
+    /// far from norm 1 splits as one near it does, when the sites' product
+    /// neither overflows nor underflows.
     ///
     /// The SVD checks its factors against the gated pair before the
     /// truncation. When they do not give it back, the split fails with

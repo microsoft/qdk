@@ -102,7 +102,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 
 /// `weight` times `fraction`: the retained weight after a split that kept
 /// `fraction` of the squared singular values. Fails rather than fall below
-/// the smallest normal `f64`, and refuses a `fraction` that breaks
+/// the smallest normal `f64`, or on a `fraction` that breaks
 /// [`GateSplitOutcome`]'s contract.
 fn retained_weight_after<E>(weight: f64, fraction: f64) -> Result<f64, CanonicalMpsError<E>> {
     // Written so that NaN, failing both comparisons, is refused too.

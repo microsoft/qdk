@@ -9,7 +9,7 @@
 //!   without recompressing. It keeps the retained weight, accepts a value of
 //!   subnormal probability, and hands the algebra a site of norm one.
 //! - A value's probability is its own weight over the sum of both values'
-//!   weights, accurate at any scale.
+//!   weights, accurate at any scale where the weights are representable.
 //! - A conditional probability is the probability after its conditions,
 //!   and forks once.
 //! - Samples are drawn from the conditional probabilities by `tensornet`'s
