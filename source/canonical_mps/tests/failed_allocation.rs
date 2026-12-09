@@ -23,6 +23,11 @@
 //! allocations of the thread that asks it to, and [`counting_allocations`]
 //! and [`denying_allocation`], which run a call under it.
 //!
+//! The allocator and its two runners are a copy of tensornet's
+//! `tests/failed_allocation.rs`: an integration test cannot share code
+//! with another crate's tests short of a crate of its own. A fix to one
+//! belongs in both.
+//!
 //! How Rust shapes it:
 //!
 //! - `#[global_allocator]`: Rust offers no other way to make an
