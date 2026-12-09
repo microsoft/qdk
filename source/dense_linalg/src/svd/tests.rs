@@ -1,17 +1,17 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of `svd`. The SVD's contract, through
+//! The tests of `svd`. The SVD's guarantees, through
 //! [`Svd::of`](crate::Svd::of): accuracy on the matrices an MPS simulation
-//! meets, leaving out rounding's values, the scales it answers at, the
-//! errors, and the truncation. The steps it is built of, each called
-//! directly: the trim's choice of rows of `R`, and the factoring of the
-//! rows kept. The checks and the rotations have their tests beside them.
+//! meets, leaving out only rounding, the scales it answers at, the errors,
+//! and the truncation. The steps it is built of, each called directly: the
+//! trim's choice of rows of `R`, and the factoring of the rows kept. The
+//! checks and the rotations have their tests beside them.
 
 /// The SVD gives back the matrix with orthonormal factors and
 /// nonincreasing values, on random matrices of every shape and on the
 /// rank-deficient ones an MPS simulation meets all the time, and leaves
-/// out the values of rounding's size.
+/// out only the values of rounding.
 mod decomposition {
     use crate::test_utils::{SHAPES, check_svd, matrix, naive_product};
     use crate::{Matrix, Qr, Svd};
@@ -40,16 +40,20 @@ mod decomposition {
         }
     }
 
-    /// A rank-deficient matrix, as an MPS simulation meets them all the
-    /// time, gives back its rank's count of values, and checked factors.
-    /// One row per kind of matrix:
-    ///
-    /// - the zero matrix: one value, 0;
-    /// - `U·diag(√½, …, √½, 0, …)·V`, a repeated value: √½ `rank` times;
-    /// - a product of random `rows × rank` and `rank × cols` factors, up to
-    ///   128 × 128 of rank 64, a split of an MPS at bond 64: `rank` values;
-    /// - rank 2 with genuine parts of size 1e-8
-    ///   ([`with_small_genuine_entries`]): √½ twice.
+    /// Rank-deficient matrices, with repeated and zero singular values,
+    /// as an MPS simulation meets them all the time. A wrong singular value
+    /// on one of them, as a general SVD has returned, misleads a caller
+    /// truncating by the values. The SVD gives back each,
+    /// with exactly `rank` values: on `U·diag(√½, …, √½, 0, …)·V`, the
+    /// value √½ `rank` times, and on a product of random `rows × rank` and
+    /// `rank × cols` factors, `rank` values; the trim leaves out the rows of
+    /// `R` that the pivoting leaves at rounding's size. Among the products,
+    /// a 128 × 128 one of rank 64, the size of a split of an MPS at bond
+    /// 64. The zero matrix gives one value, exactly 0: the trim would keep
+    /// none of its rows. A 4 × 4 matrix of rank 2 whose columns 0 and 1
+    /// carry parts of size 1e-8 that are not rounding
+    /// ([`with_small_genuine_entries`]) gives √½ twice, where a count of
+    /// elimination pivots finds rank 3.
     #[test]
     fn gives_back_a_rank_deficient_matrix_with_exactly_its_rank_values() {
         for (rows, cols) in [(4, 3), (3, 4)] {
@@ -95,11 +99,14 @@ mod decomposition {
         }
     }
 
-    /// The SVD leaves out a value of rounding's size and keeps one just
-    /// above it, at any scale it answers at. A diagonal 6 × 5 matrix of
-    /// values 1 and one small value, the current trim's tolerance being
-    /// `6ε`; rows: the small value just below it (left out) or just above
-    /// (kept), each at scale 1, 1e-100 and 1e100.
+    /// The SVD leaves out only the values of rounding: those within
+    /// `max(m, n) · ε` times the largest, at any scale it answers at. On a
+    /// diagonal 6 × 5 matrix of values 1 and one small value, the tolerance
+    /// is `6ε`: a small value of 0.9 times it is left out, and one of 1.1
+    /// times is kept. The same at a scale of 1e-100 or 1e100, which the SVD
+    /// scales near 1 before its trim. At scale 1, the factors are checked
+    /// too. How the trim counts several small values against the tolerance
+    /// is its own rule (`trim`).
     #[test]
     fn leaves_out_small_values_only_within_the_tolerance() {
         let tolerance = 6.0 * f64::EPSILON;
@@ -144,10 +151,10 @@ mod decomposition {
     /// `(u₁·v₁ᵀ + u₂·v₂ᵀ)/√2`, 4 × 4, with `u₁ = (.36, .48, .48, .64)`,
     /// `u₂ = (−.8, 0, .6, 0)`, `v₁ = (.6, .8, 0, 0)` and
     /// `v₂ = (−.8t, .6t, √(1 − t²), 0)`: both pairs orthonormal, so its
-    /// singular values are √½ twice and 0 twice. The parts of size `t` of
-    /// its columns 0 and 1, along `u₂`, are genuine, not rounding: an
-    /// outside reviewer's case, on which a rank counted from elimination
-    /// pivots goes wrong.
+    /// singular values are √½ twice and 0 twice. With `t` = 1e-8, Gaussian
+    /// elimination with partial pivoting down its columns meets a genuine
+    /// pivot of −9.4e-9, which magnifies rounding into a third pivot of
+    /// about 3e-9: a count of the pivots above 1e-10 finds rank 3.
     fn with_small_genuine_entries(t: f64) -> Matrix {
         let left = [[0.36, 0.48, 0.48, 0.64], [-0.8, 0.0, 0.6, 0.0]];
         let right = [
@@ -249,10 +256,11 @@ mod accuracy {
     /// A degenerate pair, as an MPS simulation meets them (its singular
     /// values come in degenerate pairs): the upper bidiagonal
     /// `[[1, 0, 0], [0, d, ε], [0, 0, d + ulp]]`, with `d` = 0.928…, a pair
-    /// one ulp apart, coupled by `ε`, on which faer 0.24.4 did not
-    /// converge. The SVD gives the pair to rounding; rows: real, and with a
-    /// phase on each row, which makes the products of the pair's columns
-    /// complex.
+    /// one ulp apart, coupled by `ε`. faer 0.24.4's QR algorithm reported
+    /// that it does not converge on it, and its divide and conquer took the
+    /// same QR algorithm at this size. The SVD gives the pair to rounding,
+    /// and so with a phase on each row, which leaves the singular values as
+    /// they are and makes the products of the pair's columns complex.
     #[test]
     fn decomposes_degenerate_pairs_to_rounding() {
         let (d, d_next) = (9.282_350_173_388_935e-1, 9.282_350_173_388_936e-1);
@@ -292,9 +300,10 @@ mod accuracy {
         [f64::midpoint(sum, difference), (sum - difference) / 2.0]
     }
 
-    /// `U·diag(s)·V†` of size 128 with `s` from 1 down to 1e-14
-    /// geometrically, a graded spectrum: the SVD gives every value to
-    /// rounding of the largest.
+    /// `U·diag(s)·V†` of size 128 with `s` from 1 down to 1e-14 geometrically:
+    /// a one-sided Jacobi without the pivoted-QR trim does not converge in
+    /// 30 sweeps on it. The SVD gives every value to rounding of the
+    /// largest; those it leaves out are rounding's.
     #[test]
     fn decomposes_a_graded_spectrum_down_to_1e_14() {
         let n = 128;
@@ -534,17 +543,20 @@ mod factor {
     }
 }
 
-/// The SVD answers while its largest singular value is in `f64`'s normal
-/// range, and refuses rather than answer values rounding has spoiled
-/// beyond it.
+/// The SVD answers at any scale while its largest singular value is in
+/// `f64`'s normal range, short of rounding at its top, and beyond it
+/// refuses values whose rounding takes `u·diag(s)·v†` beyond the checks'
+/// bound. The scaling of subnormal entries and the phase of a subnormal
+/// entry are the QR's and the kernels' rules, pinned in their tests.
 mod scale {
     use crate::test_utils::{
         c, check_svd, check_svd_of, matrix, naive_product, times_power_of_two,
     };
     use crate::{Matrix, Svd, SvdError};
 
-    /// Matrices whose entries are near 1e-300, 1e-160, 1e160 or 1e300,
-    /// whose squared column norms underflow or overflow. The SVD answers,
+    /// Matrices whose entries are near 1e-300, 1e-160, 1e160 or 1e300, as
+    /// no MPS simulation meets but a caller's matrix may hold: their
+    /// squared column norms would underflow or overflow. The SVD answers,
     /// and its factors, its values scaled back by the same power of two,
     /// are an SVD of the matrix at scale 1, with its values.
     #[test]

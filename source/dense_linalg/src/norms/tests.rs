@@ -1,9 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the norms (`norms`): the square root of the summed squared
-//! moduli, the norm divided by a divisor, in range at any scale, and the
-//! phase, of modulus 1 at any scale.
+//! The tests of the norms (`norms`): the square root of the squared
+//! moduli summed from the first element to the last, the norm divided
+//! by a divisor, in range at any scale, and the phase, of modulus 1 at
+//! any scale.
 
 use crate::norms::phase_of;
 use crate::test_utils::c;
@@ -21,10 +22,11 @@ fn one_then_four_halves_of_an_ulp() -> Vec<Complex64> {
     x
 }
 
-/// The squared norm sums the elements' squared moduli, and the norm is its
-/// square root. Rows, each expected bit for bit: no elements, `+0.0` (not
-/// `-0.0`); `[3, 4i]`, of norm 5; and [`one_then_four_halves_of_an_ulp`],
-/// whose sum, 1, is the current order's (first to last).
+/// The squared norm sums the elements' squared moduli from the first to
+/// the last, and the norm is its square root. One row per scenario, with the
+/// squared norm expected, bit for bit: no elements, `+0.0` (not `-0.0`);
+/// `[3, 4i]`, of norm 5; and [`one_then_four_halves_of_an_ulp`], whose sum
+/// is 1 in that order only.
 #[test]
 fn the_norm_sums_the_squared_moduli_from_the_first_element_to_the_last() {
     let rows: [(&str, Vec<Complex64>, f64); 3] = [
@@ -56,8 +58,8 @@ fn the_norm_sums_the_squared_moduli_from_the_first_element_to_the_last() {
 /// - `[3, 4i]·2¹⁰⁰⁰` divided by `2¹⁰⁰⁰`: 5, where the squares overflow;
 /// - `[3, 4i]·2⁻¹⁰⁶⁰`, subnormal, divided by `2⁻¹⁰⁶⁰`: 5, where the
 ///   squares vanish;
-/// - [`one_then_four_halves_of_an_ulp`] divided by 1: 1, in the current
-///   order.
+/// - [`one_then_four_halves_of_an_ulp`] divided by 1: 1, summed from the
+///   first element to the last.
 #[test]
 fn the_norm_divided_by_stays_in_range_at_any_scale() {
     let three_four = |scale: f64| vec![c(3.0 * scale, 0.0), c(0.0, 4.0 * scale)];

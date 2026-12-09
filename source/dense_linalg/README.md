@@ -27,10 +27,10 @@ acts on such factors truncates the wrong state, silently.
 
 **The approach.** The SVD's rules are the crate's own, written once:
 
-- a trim that reduces the matrix to full rank, leaving out rounding;
+- a trim that reduces the matrix to full rank, leaving out only rounding;
 - one-sided Jacobi rotations, which rotate the columns until orthogonal, or
   report a failure after a cap of sweeps;
-- checks on every answer, as LAPACK's SVD tests check.
+- checks on every answer, with the threshold of LAPACK's SVD tests.
 
 The steps that set the crate's speed (the products and the QR
 decompositions) sit behind one crate-private trait. So replacing their
@@ -42,20 +42,23 @@ SVD's steps and the kernels.
 ## The checked SVD
 
 [`Svd::of`](src/svd.rs) answers `a = u·diag(s)·v†` with `r` values,
-`1 ≤ r ≤ min(rows, cols)`, nonincreasing:
+`1 ≤ r ≤ min(rows, cols)`, nonincreasing. It guarantees:
 
 - **Checked factors.** `u·diag(s)·v†` gives back `a`, and `u` and `v` are
-  orthonormal, up to rounding error that grows modestly with the matrix's
-  size, as LAPACK's SVD tests check ([`svd/checks.rs`](src/svd/checks.rs)).
-  Otherwise it fails with an [`SvdError`](src/svd.rs).
-- **Rounding left out.** Values of rounding's size, relative to the
-  largest, may be left out. The zero matrix gives one value, 0.
-- **Wide range.** It answers while the largest singular value is in
-  `f64`'s normal range, and beyond it refuses an answer rounding has
-  spoiled.
+  orthonormal, each test's ratio below the threshold of LAPACK's SVD tests
+  ([`svd/checks.rs`](src/svd/checks.rs) says how the ratios differ).
+  Otherwise it fails with an [`SvdError`](src/svd.rs). A matrix with an
+  entry that is not finite fails before any work.
+- **Only rounding left out.** The values left out
+  (`r < min(rows, cols)`) are of rounding's size. The zero matrix gives one
+  value, 0.
+- **Any scale.** It answers down to subnormal entries while its largest
+  singular value is in `f64`'s normal range, short of rounding at its top.
+  Beyond the range, it refuses an answer once the values' rounding takes
+  `u·diag(s)·v†` beyond the checks' bound.
 
-[`svd.rs`](src/svd.rs)'s header gives the steps, and
-[The checked SVD](docs/algorithms.md#the-checked-svd) explains them.
+[`Svd::of`](src/svd.rs)'s doc states each guarantee exactly, and
+[`svd.rs`](src/svd.rs)'s header gives the steps. [The checked SVD](docs/algorithms.md#the-checked-svd) explains them.
 
 `Svd::truncated(k)` keeps the first `k` values, `u`'s first `k` columns and
 `v†`'s first `k` rows, each element as it was: for instance, the
@@ -87,15 +90,25 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
   `Matrix::multiply_columns_by` and `multiply_rows_by` multiply each column
   or row by its own value, as `u·diag(s)` and `diag(s)·v†` do.
 - [`Qr::of`](src/qr.rs) is the thin QR decomposition `a = q·r` of a finite
-  matrix. Each column comes back to rounding of its own norm, even far
-  below the largest entry, within the limit [its doc](src/qr.rs) states. It
-  cannot fail and, like `Matrix::product`, does not check its answer.
+  matrix, by Householder reflections. It answers while the largest entry of
+  `r` stays in `f64`'s normal range, short of rounding at its top (scaled
+  by a power of two, as the
+  [checked SVD](docs/algorithms.md#the-checked-svd)'s matrix is);
+  [its doc](src/qr.rs) says what happens beyond. Each column comes back to
+  rounding of its own norm, even far below the largest entry, down to the
+  limit [its doc](src/qr.rs) states. It cannot fail and, like
+  `Matrix::product`, does not check its answer. A matrix with an entry that
+  is not finite gets unspecified factors.
 - [`Lq::of`](src/lq.rs) is the thin LQ decomposition `a = l·q`, with `q`'s
-  rows orthonormal: the QR of `a†`, read back, each row to rounding of its
-  own norm.
+  rows orthonormal: the QR of `a†`, read back. Like `Qr::of`, it answers
+  while the largest entry of `l` stays in `f64`'s normal range, short of
+  rounding at its top, and keeps each row to rounding of its own norm,
+  down to the limit [its doc](src/lq.rs) states. It cannot fail and does
+  not check its answer.
 - [`norm`, `squared_norm` and `norm_divided_by`](src/norms.rs) give a
-  vector's norm, or a matrix's Frobenius norm, from its elements.
-  `norm_divided_by` stays in range at any scale.
+  vector's norm, or a matrix's Frobenius norm, from its elements, summed
+  from the first to the last. `norm_divided_by` stays in range at any
+  scale.
 
 ## The kernels
 
@@ -110,12 +123,20 @@ says what each keeps that the SVD relies on.
 ## Tests
 
 Each module with behaviour of its own has its tests beside it, in its
-folder's `tests.rs` (for instance
-[`src/svd/tests.rs`](src/svd/tests.rs)), through the crate's public items
-where they can be, and on hand-made inputs for the SVD's and the kernels'
-parts. They cover random, rank-deficient, degenerate and graded matrices,
-largest singular values across `f64`'s normal range and beyond it, and
-the errors.
+folder's `tests.rs` (for instance [`src/svd/tests.rs`](src/svd/tests.rs)),
+through the crate's public items where they can be.
+The SVD's trim and the factoring of the rows it keeps are called
+directly, on hand-made `R` matrices. So are the rotations' parts on
+hand-made columns: the threshold, the norms a rotation keeps, the pairs
+skipped, and the step at each pair. So are the pivoted QR's column norms,
+on hand-made norms, the QRs' Householder reflectors, on hand-made columns
+at the edges of `f64`'s range, and the scaling's choice of when to scale.
+What the scaling does to the factors, the rest of the kernels' implementation
+and the rotations' sweeps are tested through the SVD, the QR, `Kernels`
+and the rotations' entry point. They cover random,
+rank-deficient, degenerate and graded matrices, entries from subnormal to
+near `f64::MAX`, the pivoted QR's choice of pivots, the trim's choice of
+rows, the truncation, and the errors.
 
 ## Platforms
 

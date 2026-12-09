@@ -14,7 +14,8 @@
 //! ```
 //!
 //! So the products and rotations are loops on `f64` that the compiler
-//! vectorizes.
+//! vectorizes. They multiply and add without fused multiply-add (see
+//! [`dot`]).
 
 use super::rotation::Rotation;
 use num_complex::Complex64;
@@ -102,9 +103,14 @@ impl SplitComplexColumns {
 }
 
 /// `x† y` as `(re, im)`, with four accumulators of each part, so that the
-/// additions do not wait on each other. The current implementation, like
-/// [`norm_sqr`] and the rotations, multiplies and adds without fused
-/// multiply-add, which some targets lack.
+/// additions do not wait on each other.
+///
+/// These loops (`dot`, [`norm_sqr`] and the rotations) multiply and add
+/// without fused multiply-add, which some targets lack. So these loops
+/// round alike on every target. The rotations' cosine and tangent may not:
+/// they come from `f64::hypot`, which is the platform's. The products
+/// ([`Kernels`](crate::kernels::Kernels)) may use it where
+/// the target has it.
 fn dot(x: &[f64], y: &[f64]) -> (f64, f64) {
     let len = x.len() / 2;
     let (x_re, x_im) = x.split_at(len);
