@@ -14,13 +14,13 @@
 //! applied. The rules, stated for callers on [`MpsEngine`]'s methods:
 //!
 //! - **The state is kept.** A read changes the state only by applying a
-//!   truncation a gate deferred, and by rounding. It moves the centre,
-//!   which changes the tensors, and the state only by the move's rounding:
-//!   an amplitude below rounding relative to the state's may be lost. It
-//!   applies the window that fusion left pending, which truncates as any
-//!   other operation's application of it would
-//!   ([`fusion`](super::fusion)). A read with conditions projects them on
-//!   a fork, so the caller's state is not projected.
+//!   truncation a gate deferred. It moves the centre, which rewrites the
+//!   state's representation without changing the state, as the trait
+//!   permits: the move rounds, so an amplitude below rounding relative to
+//!   the state's may be lost. It applies the window that fusion left
+//!   pending, which truncates as any other operation's application of it
+//!   would ([`fusion`](super::fusion)). A read with conditions projects
+//!   them on a fork, so the caller's state is not projected.
 //! - **Each value from its own weight.** A value's weight at the centre is
 //!   the squared norm of the centre's elements for that value. A
 //!   probability is that weight over the sum of both values' weights, not
