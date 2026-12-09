@@ -28,7 +28,8 @@ use zero_uploading_fake_algebra::ZeroUploadingFakeAlgebra;
 /// a projection on a value of probability exactly zero, or NaN, a
 /// condition on the site read included, and every read of a state whose
 /// norm is zero or not finite. Zero: |00⟩'s One, and the One of
-/// site 0 turned by 2e-200, whose squared weight underflows to zero. NaN:
+/// site 0 turned by 2e-200, whose probability, about 1e-400, underflows
+/// to zero. NaN:
 /// a backend whose reads come back NaN, as a device's may after an
 /// overflow; one that stores zeros, so the state's norm is zero; one
 /// whose reads turn NaN only after a possible condition's projection;

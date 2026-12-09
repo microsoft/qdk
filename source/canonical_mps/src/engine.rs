@@ -251,8 +251,8 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// Reads P(One) from the value's own weight at the centre, not as one
     /// minus the other's. So, when the other value's weight is positive and
     /// finite, a value of weight exactly zero reads exactly 0. Refuses an
-    /// answer of NaN, as from a state whose norm is zero or not finite, as
-    /// the conditional read without conditions does.
+    /// answer of NaN, which a state whose norm is zero or not finite gives,
+    /// as the conditional read does.
     fn probability_of_one(&self, state: &Self::State, site: usize) -> Result<f64, Self::Error> {
         checks::probability_of_one(state.chain.borrow().sites.len(), site)?;
         Ok(self.conditional_probabilities(state, site, &[])?[1])
