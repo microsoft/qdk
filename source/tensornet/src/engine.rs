@@ -302,8 +302,8 @@ pub trait MpsEngine {
     ///
     /// A value it returns is finite. The moduli of the coefficients, c's
     /// included, must sum to a finite `f64`; that sum bounds the
-    /// observable's value. Near `f64::MAX`, rounding may still carry the
-    /// computed value past the range, and the call is then refused: there,
+    /// observable's exact value. Near `f64::MAX`, rounding may still carry
+    /// the computed value past the range, and the call is then refused: there,
     /// one order of the terms, or one engine, may be refused where another
     /// answers.
     ///

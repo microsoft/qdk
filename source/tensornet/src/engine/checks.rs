@@ -209,9 +209,9 @@ pub fn sample(site_count: usize, sites: &[usize]) -> Result<(), Refusal> {
 ///
 /// The bound on the sum exists so that a value the engine computes in
 /// `f64` stays finite: every expectation of a Pauli term lies in [−1, 1],
-/// so the observable's value is at most that sum in modulus. Rounding near
-/// `f64::MAX` may still carry a partial sum past it, so the method checks
-/// the value too, with [`computed_expectation`].
+/// so the observable's exact value is at most that sum in modulus.
+/// Rounding near `f64::MAX` may still carry a partial sum past it, so the
+/// method checks the value too, with [`computed_expectation`].
 ///
 /// # Errors
 ///

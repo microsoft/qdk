@@ -115,7 +115,7 @@ probability. ITensor stops too: its `expect` on an MPS of zero norm, its
 
 An expectation is refused, not returned as an infinity, when its observable's
 coefficients are too large for `f64`. Their moduli must sum to a finite
-`f64`, which bounds the value, so the check needs no state; a plain sum of
+`f64`, which bounds the exact value, so the check needs no state; a plain sum of
 terms whose value is 0 can otherwise overflow. Near `f64::MAX`, rounding may
 still carry a partial sum past the range, so each engine also checks the
 value it computes (`checks::computed_expectation`), and there one order of the
