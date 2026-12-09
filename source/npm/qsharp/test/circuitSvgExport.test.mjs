@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 import { h, render } from "preact";
 import { draw } from "../dist/ux/circuit-vis/index.js";
 import { KATEX_MAIN_REGULAR_GLYPHS } from "../dist/ux/circuit-vis/renderer/circuitSvgGlyphs.js";
@@ -167,6 +167,187 @@ test("standalone SWAP hitboxes do not become black rectangles in SVG viewers", a
     );
   });
 });
+
+test("renderer export styles every circuit rule as the screen does in the light theme", async () => {
+  // The light theme's variables, as on a page outside VS Code and Jupyter.
+  const themeRule = Array.from(parseCss(readUx("qdk-theme.css"))).find((rule) =>
+    rule.selectorText
+      ?.split(",")
+      .some((selector) => selector.trim() === ":root"),
+  );
+  const theme = new Map(
+    Array.from(themeRule?.style ?? [], (name) => [
+      name,
+      themeRule.style.getPropertyValue(name).trim(),
+    ]),
+  );
+  const circuitRule = Array.from(parseCss(readUx("qsharp-circuit.css"))).find(
+    (rule) => rule.selectorText === ".qs-circuit",
+  );
+  const screen = declarationsBySelector(circuitRule?.cssRules ?? [], "&");
+  assert.ok(screen.size > 0);
+
+  await withDom(async (document) => {
+    const { renderer } = drawCircuit(document, representativeCircuit());
+    const css =
+      parseSvg(renderer.exportSvg()).querySelector("style")?.textContent ?? "";
+    const exported = declarationsBySelector(
+      parseCss(css),
+      ".qdk-circuit-export",
+    );
+    const probe = document.createElement("div").style;
+    const normalize = (property, value) => {
+      probe.setProperty(property, value);
+      return probe.getPropertyValue(property);
+    };
+
+    const problems = [];
+    for (const [selector, declarations] of screen) {
+      if (isScreenOnly(selector)) {
+        continue;
+      }
+      for (const [property, value] of declarations) {
+        if (
+          IGNORED_PROPERTIES.has(property) ||
+          NOT_EXPORTED.has(`${selector} ${property}`)
+        ) {
+          continue;
+        }
+        const expected = normalize(
+          property,
+          resolveVariables(EXPORT_VALUES.get(value) ?? value, theme),
+        );
+        const actual = exported.get(selector)?.get(property);
+        if (actual !== expected) {
+          problems.push(
+            `${selector} { ${property}: ${expected} }, but the export has ${actual ?? "none"}`,
+          );
+        }
+      }
+    }
+    // To fix a problem, update buildStyle in circuitSvgDocument.ts, or if the export never draws
+    // that part, add its class to SCREEN_ONLY_CLASSES below.
+    assert.deepEqual(problems, []);
+  });
+});
+
+// Classes of what only the interactive view draws: source links, expand and collapse buttons, the
+// editor's drop zones, panels and run button, and the HTML around the circuit.
+const SCREEN_ONLY_CLASSES = new Set([
+  "qs-circuit-error",
+  "qs-circuit-source-link",
+  "edit-mode",
+  "gate-expand",
+  "gate-collapse",
+  "dropzone-layer",
+  "dropzone",
+  "dropzone-full-wire",
+  "shift-extend-ghost",
+  "grab",
+  "moving",
+  "copying",
+  "panel",
+  "container",
+  "edit-panel",
+  "title",
+  "block",
+  "target-input",
+  "controls-input",
+  "parameters-input",
+  "toolbox-panel",
+  "toolbox-panel-svg",
+  "ghost",
+  "ghost-opacity",
+  "svg-run-button",
+  "svg-run-button-rect",
+  "svg-run-button-text",
+]);
+
+// Properties a file doesn't use, and fonts: the export always draws labels with KaTeX's fonts, as
+// glyph outlines or as text in the embedded fonts.
+const IGNORED_PROPERTIES = new Set([
+  "cursor",
+  "pointer-events",
+  "user-select",
+  "font-family",
+  "font-style",
+]);
+
+// What the export draws differently on purpose. A file has no page around it, so the circuit's
+// main color is the file's own color, and what the screen fills with the page background is white.
+// SVG 1.1 apps don't know `transparent`.
+const EXPORT_VALUES = new Map([
+  ["var(--main-color)", "currentColor"],
+  ["var(--main-background)", "#fff"],
+  ["transparent", "none"],
+]);
+
+// On screen `.gate text` always overrides this fill. In the export the class is also on argument
+// outlines, whose own fill must win.
+const NOT_EXPORTED = new Set([".arg-button fill"]);
+
+function readUx(file) {
+  return readFileSync(new URL(`../ux/${file}`, import.meta.url), "utf8");
+}
+
+function parseCss(css) {
+  // jsdom reads nested rules after reporting an error for each, so its errors are dropped.
+  const { document } = new JSDOM("<style></style>", {
+    virtualConsole: new VirtualConsole(),
+  }).window;
+  const style = document.querySelector("style");
+  if (style) {
+    style.textContent = css;
+  }
+  return document.styleSheets[0].cssRules;
+}
+
+/** Each selector's declarations, without the `prefix` that scopes the rules to the circuit. */
+function declarationsBySelector(rules, prefix) {
+  const result = new Map();
+  for (const rule of Array.from(rules)) {
+    for (const part of rule.selectorText?.split(",") ?? []) {
+      const selector = part
+        .trim()
+        .replace(prefix, "")
+        .replace(/\s*>\s*/g, " > ")
+        .trim();
+      const declarations = result.get(selector) ?? new Map();
+      for (const property of Array.from(rule.style)) {
+        declarations.set(property, rule.style.getPropertyValue(property));
+      }
+      result.set(selector, declarations);
+    }
+  }
+  return result;
+}
+
+function isScreenOnly(selector) {
+  return (
+    /:hover|:focus/.test(selector) ||
+    Array.from(selector.matchAll(/\.([\w-]+)/g)).some(([, name]) =>
+      SCREEN_ONLY_CLASSES.has(name),
+    )
+  );
+}
+
+/** Fills in each `var()` with the theme's value, or its fallback, as for VS Code's variables. */
+function resolveVariables(value, theme) {
+  const start = value.indexOf("var(");
+  if (start < 0) {
+    return value;
+  }
+  let end = start + 4;
+  for (let depth = 1; depth > 0 && end < value.length; end++) {
+    depth += value[end] === "(" ? 1 : value[end] === ")" ? -1 : 0;
+  }
+  const [name, ...fallback] = value.slice(start + 4, end - 1).split(",");
+  const replacement = theme.get(name.trim()) ?? fallback.join(",").trim();
+  return resolveVariables(
+    value.slice(0, start) + replacement + value.slice(end),
+    theme,
+  );
+}
 
 test("renderer export preserves all supported gate forms and classical markers", async () => {
   await withDom(async (document) => {
