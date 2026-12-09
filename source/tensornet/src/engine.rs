@@ -1,8 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`MpsEngine`], the contract a matrix product state engine keeps, and
-//! what engines share: checks, refusals, errors, sampling and an exact
+//! [`MpsEngine`], whose documentation states the contract, and what
+//! engines may share: its checks, refusals, errors, sampling and exact
 //! reference.
 
 pub mod checks;
@@ -24,61 +24,69 @@ use num_complex::Complex64;
 /// It exists so that a simulation method is written once over any such
 /// library. The engine knows sites, matrices, probabilities and seeds,
 /// never instructions, shot identities, random number generators or
-/// instruction sets. The method turns its gates into matrices and draws its own
-/// randomness; the engine evolves, reads and samples the state. Each
+/// instruction sets. The method turns its gates into matrices and draws its
+/// own randomness; the engine evolves, reads and samples the state. Each
 /// method's documentation is its specification: what it computes, what an
 /// engine must keep and why, and what an engine is free to choose. The
-/// crate's `README.md` ("The engine") shows the order of the calls.
+/// crate's `README.md` ("The engine") shows the order the method calls
+/// them in.
 ///
-/// Its conventions:
+/// Each site holds one qubit: an engine prepares one two-level site per
+/// qubit. The caller chooses which qubit sits on which site. Every call and
+/// every answer is in the caller's sites. An engine may move sites to bring
+/// a gate's sites together (its routing); it hides that from every read,
+/// [`shape`](Self::shape) included. How it routes is its own choice.
 ///
-/// - each site holds one qubit, and the caller chooses which qubit sits on
-///   which site. Every call and answer is in the caller's sites. An engine
-///   may move sites to bring a gate's sites together (its routing); it
-///   hides that from every read, [`shape`](Self::shape) included, and how
-///   it routes is its own choice;
-/// - every method takes `&self`, so one engine serves many states, and
-///   only [`apply`](Self::apply) and [`project`](Self::project) change a
-///   state. The reads take it by shared reference: an engine that
-///   evaluates lazily keeps its pending operators behind interior
-///   mutability, and a read may first apply them. Neither the engine nor
-///   its state need be `Send`; an engine whose state is says so;
-/// - a call whose arguments break the contract is refused with a
-///   [`Refusal`], before the engine changes anything, so the state is
-///   unchanged. [`Refusal::ZeroProbabilityOutcome`], the one refusal that
-///   reads the state, also leaves it unchanged. Any other error is the
-///   engine's failure ([`MpsEngineError::refusal`] tells them apart). Every
-///   method may fail, because a state may live on a device that runs out
-///   of memory. After a failure the state is unspecified: no engine undoes
-///   what a failed call began, and the caller drops the state
-///   (`docs/design.md` says why);
-/// - a state whose ⟨ψ|ψ⟩ is zero or not finite has no normalized form, so
-///   every read of the normalized state refuses it with
-///   [`Refusal::ZeroProbabilityOutcome`], rather than answer NaN:
-///   [`probability_of_one`](Self::probability_of_one),
-///   [`conditional_probability_of_one`](Self::conditional_probability_of_one),
-///   [`project`](Self::project), [`sample`](Self::sample) when it draws a
-///   value, and [`expectation`](Self::expectation). A NaN would let a method
-///   draw Zero silently (`uniform < NaN` is false) and fail only at a later
-///   `project`, or never for a caller that only displays it. The refusal
-///   costs one check of a value the read computes anyway.
-///
-/// A method draws a measurement's values in one of three ways, each with
+/// The method draws a measurement's values in one of three ways, each with
 /// its own promise:
 ///
 /// - per shot, with [`probability_of_one`](Self::probability_of_one) then
-///   [`project`](Self::project): the method draws each value from the
-///   shot's own random stream, so a shot replays whatever other shots ran;
+///   [`project`](Self::project): the method draws each value with its own
+///   generator, so a shot replays from its own random stream, whatever
+///   other shots ran;
 /// - per shot on an unchanged state, with
 ///   [`conditional_probability_of_one`](Self::conditional_probability_of_one):
 ///   the same promise, for many shots on one state; each shot asks for
 ///   P(One) given its own earlier values;
-/// - for all shots at once, with [`sample`](Self::sample): the values
-///   reproduce as a whole, not shot by shot, and agree with another
-///   engine's only in distribution.
+/// - all at once, with [`sample`](Self::sample): each shot is an
+///   independent draw. The values reproduce as a whole, not shot by shot,
+///   and agree with another engine's only in distribution.
+///
+/// Every method takes `&self`, so one engine serves many states. Every
+/// method may fail, because a state may live on a device that runs out of
+/// memory. Only [`apply`](Self::apply) and [`project`](Self::project)
+/// change the state. The reads take it by shared reference: an engine that
+/// evaluates lazily keeps its pending operators behind interior
+/// mutability, and a read may first apply the operators pending since the
+/// last one. Neither the engine nor its state need be `Send`; an engine
+/// says so where its state is.
+///
+/// A call whose arguments break the contract is refused, with the
+/// [`Refusal`] its method's `# Errors` section names. The method's
+/// [`checks`] function makes the refusal before the method changes
+/// anything, so the state is unchanged. The one refusal that reads the
+/// state, [`Refusal::ZeroProbabilityOutcome`], comes after the checks and
+/// also leaves the state unchanged. Any other error is the engine's own
+/// failure; [`MpsEngineError::refusal`] tells the two apart. After a
+/// failure the state is unspecified and the caller must drop it; no engine
+/// undoes what a failed call began (`docs/design.md` says why).
+///
+/// A state whose ⟨ψ|ψ⟩ is zero or not finite has no normalized form, so
+/// every read of the normalized state refuses it with
+/// [`Refusal::ZeroProbabilityOutcome`], rather than answer NaN:
+/// [`probability_of_one`](Self::probability_of_one),
+/// [`conditional_probability_of_one`](Self::conditional_probability_of_one),
+/// [`project`](Self::project), [`sample`](Self::sample) when it draws a
+/// value, and [`expectation`](Self::expectation). A NaN would let a method
+/// draw Zero silently (`uniform < NaN` is false) and fail only at a later
+/// `project`, or never for a caller that only displays it. The refusal
+/// costs one check of a value the read computes anyway.
 ///
 /// `tensornet::reference::ExactReference` (feature `conformance`) does not
 /// truncate; an engine's tests compare its reads with it.
+///
+/// `docs/design.md` lists the MPS libraries checked against this trait, and
+/// what each needs.
 pub trait MpsEngine {
     /// One matrix product state the engine holds. Dropping it releases it.
     type State;
@@ -87,19 +95,17 @@ pub trait MpsEngine {
     /// the engine.
     type Error: MpsEngineError;
 
-    /// The state |0…0⟩ on `capacity.site_count()` sites, one qubit each. Its
-    /// bonds, all 1, fit `capacity`.
-    ///
-    /// From then on, an engine that truncates keeps the state's chain within
-    /// `capacity`. The capacity does not bound the bonds of an engine that
-    /// does not truncate (the reference): its [`shape`](Self::shape) may
-    /// outgrow `capacity`, and a caller that needs the bound checks it with
+    /// The state |0…0⟩ on `capacity.site_count()` sites, one qubit each;
+    /// its bonds (all 1) fit `capacity`. From then on, an engine that
+    /// truncates keeps its chain within `capacity`. An engine that does not
+    /// (the reference) may report, through [`shape`](Self::shape), a chain
+    /// that outgrows it; a caller that needs the bound checks it with
     /// [`MpsShape::fits_within`].
     ///
     /// # Errors
     ///
     /// Refused as [`checks::prepare`] states. Fails when the engine cannot
-    /// hold the state.
+    /// hold such a state.
     fn prepare(&self, capacity: &MpsShape) -> Result<Self::State, Self::Error>;
 
     /// Applies the unitary `matrix` to one or two `sites`: ψ ← (M ⊗ I)ψ, with
@@ -114,25 +120,22 @@ pub trait MpsEngine {
     /// `apply`. Every engine refuses an operator on more sites, so a caller
     /// learns the limit from the contract, not from an engine's failure.
     ///
-    /// The matrix must be unitary, within
-    /// [`UNITARITY_TOLERANCE`](checks::UNITARITY_TOLERANCE), because an
-    /// engine relies on it: a unitary keeps the state's norm, and the
-    /// canonical form of an engine that keeps one, which later reads assume.
-    /// A matrix that is not unitary would make every later read wrong, with
-    /// no error.
+    /// The matrix is checked to be unitary ([`checks::apply`]), because an
+    /// engine relies on it. A unitary keeps the state's norm, and the
+    /// canonical form of an engine that keeps one, which every later read
+    /// assumes; a matrix that is not unitary would make every later read
+    /// wrong, with no error.
     ///
     /// Where the state the gate leaves fits the capacity in the caller's
     /// sites, the gate drops only what the engine's cutoff discards at each
-    /// split it makes, its routing's splits included; otherwise a result
-    /// would depend on where the routing left the sites. So a capacity with
-    /// the largest bonds any state needs ([`MpsShape::qubit_chain`] with an
-    /// unbounded max bond dimension) forces no other truncation. Where the
-    /// state does not fit, an engine that truncates keeps a state that fits,
-    /// losing weight; which state it keeps may depend on its routing.
+    /// split it makes, its routing's included; otherwise a result would
+    /// depend on where its routing left the sites. Where that state does
+    /// not fit, an engine that truncates keeps a state that fits, losing
+    /// weight; which state it keeps may depend on its routing.
     ///
     /// # Errors
     ///
-    /// Refused as [`checks::apply`] states. Fails as any method may.
+    /// Refused as [`checks::apply`] states. Fails as every method may.
     fn apply(
         &self,
         state: &mut Self::State,
