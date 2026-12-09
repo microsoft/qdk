@@ -1,7 +1,7 @@
 # The design of `tensornet`
 
-Why the crate is shaped as it is. The rules are in the rustdoc of the items
-that keep them, which this page cites; the [README](../README.md) gives an
+Why the crate is shaped as it is. Each rule is stated in the rustdoc of the
+item that keeps it, which this page cites; the [README](../README.md) gives an
 overview.
 
 ## The shape of a chain
@@ -33,9 +33,8 @@ are the state's amplitudes, one index per site. That rank is at most the
 dimension of the smaller side,
 $\min\big(\prod_{j \le k} d_j,\ \prod_{j > k} d_j\big)$.
 `MpsShape::qubit_chain` caps each bond by that bound, so a capacity asks for
-no more than any state needs, and a capacity at the bound, when it can be
-built, holds every state: it never forces a truncation, though an engine's
-cutoff may still drop Schmidt values.
+no more than any state needs, and a capacity at the bound never forces a
+truncation, though an engine's cutoff may still drop Schmidt values.
 `MpsShape::new` accepts a larger bond all the same, because a shape is a
 description of a chain, which need not be minimal.
 
@@ -104,16 +103,15 @@ where [`checks`](../src/engine/checks.rs) states an order: for `apply`,
 
 A refusal leaves the state unchanged, since the caller may go on. A failure
 leaves it unspecified (`MpsEngine` states both), and the caller drops the
-state: the contract does not ask an engine to undo a failed call halfway,
-which would cost every engine.
+state. Asking an engine to undo a failed call halfway would cost every engine.
 
 A state whose ⟨ψ|ψ⟩ is zero or not finite has no normalized form, and every
 read of the normalized state refuses it (`MpsEngine` lists them), so
 implementers have one rule. A NaN answer would surprise a caller later: a
 method compares a uniform draw with P(One), draws Zero against a NaN, and
 fails only at its next projection, or never if it only displays the
-probability. ITensor's `expect` and `sample` also stop on a zero-norm or
-unnormalized MPS.
+probability. ITensor stops too: its `expect` on an MPS of zero norm, its
+`sample` on one that is not normalized.
 
 ## What every library offers, and what one needs
 
@@ -161,17 +159,17 @@ $w = \prod_t (1 - \varepsilon_t)$.
 ## The reference's arithmetic
 
 `ExactReference` does its own arithmetic, with no linear-algebra library
-beneath it, so it runs wherever the crate builds. Its module doc states its
-accuracy. Two choices keep it:
+beneath it, so it runs wherever the crate builds. The module doc of
+`src/engine/reference.rs` states its rules: its reads divide by
+$\langle\psi\vert\psi\rangle$, and its sums of squared amplitudes are scaled
+when small. A read that did not divide would show the drift the unitarity
+tolerance allows as P(One) $> 1$; a plain sum of small squares keeps fewer
+bits.
 
-- Its reads divide by $\langle\psi\vert\psi\rangle$, so the drift the
-  unitarity tolerance allows does not show as P(One) $> 1$.
-- Its sums of squared amplitudes are scaled when small, where a plain sum
-  of squares keeps fewer bits.
-
-Its bonds count singular values, not the pivots of a cheaper decomposition
-such as elimination, which would count a wrong rank on ill-conditioned
-states.
+Its bonds count singular values found by the one-sided Jacobi method
+(`src/engine/reference/singular_values.rs`). Without it, the bonds would come
+from a cheaper decomposition such as elimination, whose pivots are not
+singular values, so they would count a wrong rank on ill-conditioned states.
 
 ## What is deliberately not here
 

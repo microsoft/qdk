@@ -48,12 +48,11 @@ Today the crate holds:
     form;
   - [`checks`](src/engine/checks.rs) holds one function per method that can
     refuse a call, which makes the refusals of its arguments;
-  - [`sampling`](src/engine/sampling.rs) is a `sample` an engine may share.
-    `sample_by_conditionals` draws the values from the engine's
+  - [`sampling`](src/engine/sampling.rs) is what an engine's `sample` may
+    share. `sample_by_conditionals` draws the values from the engine's
     conditional probabilities, so an engine that draws them itself writes
-    only its probability call. `SampleOutOfMemory`, naming the bytes asked
-    for, is its failure when the sample does not fit in memory, and each
-    engine converts it into its own out-of-memory error;
+    only its probability call. `SampleOutOfMemory` is its failure when the
+    sample does not fit in memory;
   - [`ExactReference`](src/engine/reference.rs) is the exact engine: a dense
     state vector of at most `ExactReference::MAX_SITES` sites that does not
     truncate. It is for tests, not for simulation (feature `conformance`).
