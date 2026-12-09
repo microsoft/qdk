@@ -331,7 +331,8 @@ make their reflectors by one rule, which takes the phase of a
 subnormal entry without losing its modulus, and scales a column by a
 power of two when squares in its squared norm may have underflowed or
 overflowed. With it, [`Qr::of`](../src/qr.rs) keeps each column to
-rounding of its own norm, down to the limit its doc states. As the trim needs, the
+rounding of its own norm, down to the limit its doc states. As the trim
+needs, the
 pivoted QR keeps each pivot's $\lvert R_{kk} \rvert$ at least the norm of
 every later column's remaining rows, to within about
 $\sqrt{\varepsilon}/2$ of the pivot, times a factor that grows with the

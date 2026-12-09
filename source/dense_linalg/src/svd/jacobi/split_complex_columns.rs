@@ -109,7 +109,7 @@ impl SplitComplexColumns {
 /// without fused multiply-add, which some targets lack. So these loops
 /// round alike on every target. The rotations' cosine and tangent may not:
 /// they come from `f64::hypot`, which is the platform's. The products
-/// ([`Kernels`](crate::kernels::Kernels)) may use it where
+/// ([`Kernels`](crate::kernels::Kernels)) may use fused multiply-add where
 /// the target has it.
 fn dot(x: &[f64], y: &[f64]) -> (f64, f64) {
     let len = x.len() / 2;
