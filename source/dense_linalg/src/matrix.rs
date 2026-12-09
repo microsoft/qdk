@@ -65,8 +65,10 @@ impl Matrix {
 
     /// The product `a·b`, each entry up to rounding error that grows
     /// modestly with `a.cols()`, relative to the moduli of its terms
-    /// `Σₖ |a_ik|·|b_kj|`, not to the entry: where the terms cancel, the
-    /// entry may be rounding alone. Near `f64::MAX`, a term can overflow.
+    /// `Σₖ |a_ik|·|b_kj|` plus `f64::MIN_POSITIVE`, not to the entry: where
+    /// the terms cancel, the entry may be rounding alone. The
+    /// `f64::MIN_POSITIVE` covers terms rounded below the normal range.
+    /// Near `f64::MAX`, a term can overflow.
     ///
     /// # Panics
     ///

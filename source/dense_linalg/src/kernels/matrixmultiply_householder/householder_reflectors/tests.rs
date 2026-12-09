@@ -83,8 +83,8 @@ fn a_swap_carries_each_columns_last_measured_norm() {
 ///   first, `2⁻⁴³` (1.1e-13) of `‖x‖`, squares to 0;
 /// - `[1, 2⁻⁶⁰⁰]`: `‖x‖²` is summed as it is, but `x[1..]`'s square
 ///   underflows to 0;
-/// - `[2⁻³⁰⁰, 2⁻⁹⁰⁰]`: `‖x‖²` underflows, and after scaling, `x[1..]`'s
-///   square still does;
+/// - `[2⁻³⁰⁰, 2⁻⁹⁰⁰]`: `‖x‖² = 2⁻⁶⁰⁰` is too small to sum as it is, and
+///   after scaling, `x[1..]`'s square still underflows;
 /// - `[0, 2⁻⁶⁰⁰]`: `x[0]` is zero, so the scaling must read the tail;
 /// - `[2⁻⁵⁰⁰, 2⁻¹⁰²⁰]` and `[2⁻¹⁰²⁰, 2⁻⁵⁰⁰]`: entries more than `2⁵¹²`
 ///   apart, either way round; after scaling, the first's tail has a
@@ -189,7 +189,7 @@ fn a_reflector_reflects_every_nonzero_tail_even_one_whose_squares_underflow() {
 ///   which rounds `x[1..]`, `2⁻¹²⁰⁰`, to zero;
 /// - `[0, 0]`: a zero column, as the QR leaves of a rank-deficient matrix.
 #[test]
-fn a_column_whose_tail_is_zero_is_left_as_it_is() {
+fn a_column_whose_tail_is_or_rounds_to_zero_is_left_as_it_is() {
     let columns = [
         [real(1.0), real(0.0)],
         [real(power_of_two(-600)), real(0.0)],

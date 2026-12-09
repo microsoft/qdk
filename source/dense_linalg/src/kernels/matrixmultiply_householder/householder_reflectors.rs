@@ -363,7 +363,8 @@ impl ColumnNorms {
 /// Makes `x` the reflector `H` that maps it to `β·e₀`, `e₀` the first
 /// unit vector, up to rounding of `‖x‖`. On return, `x[0] = β` and
 /// `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns `τ`, 0 exactly when
-/// `x[1..]` is zero, as in LAPACK's `zlarfg`: then `H = I` and `β = x[0]`.
+/// `x[1..]` is zero, or rounds to zero under the scale-down below, as in
+/// LAPACK's `zlarfg`: then `H = I` and `β = x[0]`.
 /// So an `x[1..]` whose squares underflow is still reflected. `x` may be
 /// subnormal or zero, as what the QR leaves of a column can be.
 ///
