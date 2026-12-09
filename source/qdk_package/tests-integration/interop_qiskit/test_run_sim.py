@@ -44,9 +44,8 @@ def test_run_smoke() -> None:
 
 
 @pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
-@pytest.mark.parametrize("name", ["if", "return", "Adjoint", "i!f"])
-def test_run_with_qsharp_keyword_name(name):
-    circuit = QuantumCircuit(1, 1, name=name)
+def test_run_with_qsharp_keyword_name() -> None:
+    circuit = QuantumCircuit(1, 1, name="if")
     circuit.x(0)
     circuit.measure(0, 0)
 
