@@ -842,9 +842,9 @@ fn double_double_ratio(part: (f64, f64), whole: (f64, f64)) -> f64 {
 }
 
 /// Each answer is within (2n + 8)·u, relative, of the ratio of sums of
-/// twice the precision, for n amplitudes and u = 2⁻⁵³. The rows, each of
-/// probability at least `MIN_POSITIVE`, read by P(One), the conditional
-/// and the projection:
+/// twice the precision, for n amplitudes and u = 2⁻⁵³ the unit roundoff.
+/// The rows, each of probability at least `MIN_POSITIVE`, read by P(One),
+/// the conditional and the projection:
 /// - a part scaled under a plain whole, `[2⁻⁵⁰¹, 2⁻⁵⁰¹]`;
 /// - two subnormal squares, `[√1.5·2⁻⁵³⁷, √1.4·2⁻⁵³⁷]`;
 /// - [`gates_whose_condition_is_plain_and_outcome_scaled`]: an outcome

@@ -430,10 +430,10 @@ fn judge_conditional(
 }
 
 /// The relative rounding of [`smallest_step`] on a state of N amplitudes,
-/// (2N + 18)·u. Each weight's sum carries (N + 4)·u: dividing an amplitude
-/// by the largest, squaring it, and N additions. The ratio of two sums
-/// carries (2N + 9)·u, the ratio of the two largest moduli squared 7·u,
-/// and the two products 2·u.
+/// (2N + 18)·u, for u = 2⁻⁵³ the unit roundoff. Each weight's sum carries
+/// (N + 4)·u: dividing an amplitude by the largest, squaring it, and N
+/// additions. The ratio of two sums carries (2N + 9)·u, the ratio of the
+/// two largest moduli squared 7·u, and the two products 2·u.
 fn step_rounding(amplitudes: usize) -> f64 {
     units_of_rounding(2 * amplitudes + 18)
 }
