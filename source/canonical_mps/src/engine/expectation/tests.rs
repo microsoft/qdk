@@ -3,17 +3,18 @@
 
 //! Expectations: the value of an observable wherever the centre and its
 //! terms lie, terms that share factors each counted, an observable of
-//! no terms, a value as large as an `f64` holds, and the sites an
-//! expectation reads: only those between the observable and the centre,
-//! each once.
+//! no terms, a value as large as an `f64` holds, a computed value past it
+//! refused, and the sites an expectation reads: only those between the
+//! observable and the centre, each once.
 
 use crate::engine::conformance::{capacity, real, ry};
 use crate::engine::tests::{State, both_fusions, circuit, spied_entangled_chain, z_string};
 use crate::{CpuMpsEngine as Engine, DEFAULT_CUTOFF};
 use Pauli::{X, Y, Z};
 use num_complex::Complex64;
+use std::f64::consts::FRAC_1_SQRT_2;
 use tensornet::reference::{ExactReference, ReferenceState};
-use tensornet::{MpsEngine, Pauli, PauliSum, PauliTerm};
+use tensornet::{MpsEngine, Pauli, PauliSum, PauliTerm, Refusal};
 
 /// The observable `identity + Σ coefficient · factors`.
 fn observable(identity: Complex64, terms: &[(Complex64, &[(usize, Pauli)])]) -> PauliSum {
@@ -185,6 +186,43 @@ fn an_expectation_is_finite_whenever_its_normalised_value_is() {
             (value.re / f64::MAX - 1.0).abs() < 1e-15 && value.im == 0.0,
             "{name}: {value}"
         );
+    }
+}
+
+/// A value that rounding carries past `f64::MAX` is refused, though the
+/// coefficients pass their check. The rule is
+/// `tensornet::checks::computed_expectation`'s, tested there; this test
+/// pins that the engine applies it. The input is the one `tensornet`'s
+/// reference is tested with: X with coefficient `M = f64::MAX`, real or
+/// imaginary, on `a|0⟩ + b|1⟩`, `a` one step below 1/√2 and `b` one step
+/// above, by the gate `[[a, −b], [b, a]]` on |0⟩, which the unitarity
+/// check accepts. ⟨X⟩ = 2ab / (a² + b²) is at most 1 exactly, but the
+/// engine computes it above 1 (checked first), so `M` times it rounds to
+/// infinity in the coefficient's part.
+#[test]
+fn an_expectation_whose_computed_value_is_not_finite_is_refused() {
+    let a = f64::from_bits(FRAC_1_SQRT_2.to_bits() - 1);
+    let b = f64::from_bits(FRAC_1_SQRT_2.to_bits() + 1);
+    let turn = [real(a), real(-b), real(b), real(a)];
+    for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
+        let mut state = engine.prepare(&capacity(1, 1)).expect("prepare");
+        engine
+            .apply(&mut state, &[0], &turn)
+            .expect("a gate within the unitarity tolerance");
+        let x = |coefficient| observable(real(0.0), &[(coefficient, &[(0, X)])]);
+        let unit = engine.expectation(&state, &x(real(1.0))).expect("⟨X⟩");
+        assert!(
+            unit.re > 1.0,
+            "{name}: precondition, ⟨X⟩ computes above 1: {unit}"
+        );
+        for coefficient in [real(f64::MAX), Complex64::new(0.0, f64::MAX)] {
+            let refused = engine.expectation(&state, &x(coefficient));
+            assert_eq!(
+                refused,
+                Err(Refusal::CoefficientsTooLarge.into()),
+                "{name}, {coefficient}"
+            );
+        }
     }
 }
 

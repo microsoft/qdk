@@ -349,7 +349,10 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// Contracts only the sites between the observable's sites and the
     /// centre, and divides by the squared norm at the centre. Each site is
     /// read once for all the terms. Refuses a state whose squared norm at
-    /// the centre is zero or not finite, terms or no terms.
+    /// the centre is zero or not finite, terms or no terms. Refuses with
+    /// [`CoefficientsTooLarge`](tensornet::Refusal::CoefficientsTooLarge)
+    /// coefficients whose moduli do not sum to a finite `f64`, and a value
+    /// that rounding carries past `f64::MAX`.
     fn expectation(
         &self,
         state: &Self::State,
