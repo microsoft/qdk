@@ -2426,7 +2426,7 @@ impl<'a> Visitor<'a> for Analyzer<'a> {
             are_variants_remaining = self
                 .get_current_spec_context_mut()
                 .builder
-                .advance_current_application_instance();
+                .advance_current_application_instance(decl.block);
         }
     }
 

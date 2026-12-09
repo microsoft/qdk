@@ -2,7 +2,8 @@
 // Licensed under the MIT License.
 
 use crate::{
-    ApplicationGeneratorSet, ComputeKind, RuntimeFeatureFlags, ValueKind,
+    ApplicationGeneratorSet, ArrayParamApplication, ComputeKind, ElementParamApplication,
+    ParamApplication, RuntimeFeatureFlags, ValueKind,
     common::{Local, LocalKind, LocalsLookup, initialize_locals_map},
     scaffolding::InternalPackageComputeProperties,
 };
@@ -14,13 +15,16 @@ use qsc_fir::{
 };
 use rustc_hash::FxHashMap;
 
-/// Auxiliary data structure used to build multiple related application generator sets from individual application
-/// instances for a particular callable specialization.
+/// Builds a specialization's generators in parameter order. Each completed group's
+/// scratch results are released before visiting the next group's variants.
 #[derive(Debug)]
 pub struct GeneratorSetsBuilder {
     application_instances: Vec<Vec<ApplicationInstance>>,
-    current_application_instance: usize,
-    input_params_count: usize,
+    current_group: usize,
+    current_variant: usize,
+    // Keep incomplete generators private while recursive analysis visits other specializations.
+    generators: Vec<(ApplicationInstanceItem, ApplicationGeneratorSet)>,
+    unresolved_callee_exprs: Vec<ExprId>,
 }
 
 impl GeneratorSetsBuilder {
@@ -31,7 +35,7 @@ impl GeneratorSetsBuilder {
         //   vector.
         // - Each of the other elements in the top-level vector represent the variant(s) of each dynamic parameter
         //   application. For array parameters it is a three-element vector and for the parameters of any other type it
-        //   is a single-element vector.
+        //   is a two-element vector.
         let mut application_instances =
             Vec::<Vec<ApplicationInstance>>::with_capacity(input_params.len() + 1);
 
@@ -128,331 +132,132 @@ impl GeneratorSetsBuilder {
 
         Self {
             application_instances,
-            current_application_instance: 0,
-            input_params_count: input_params.len(),
+            current_group: 0,
+            current_variant: 0,
+            generators: Vec::new(),
+            unresolved_callee_exprs: Vec::new(),
         }
     }
 
-    pub fn advance_current_application_instance(&mut self) -> bool {
-        if self.current_application_instance < self.flattened_application_instances().count() - 1 {
-            self.current_application_instance += 1;
-            return true;
+    pub fn advance_current_application_instance(&mut self, main_block: BlockId) -> bool {
+        if self.current_variant + 1 < self.application_instances[self.current_group].len() {
+            self.current_variant += 1;
+        } else if self.current_group + 1 < self.application_instances.len() {
+            if self.current_group == 0 {
+                // A node may be revisited. Seed one row per node with its last compute kind.
+                let arity = self.application_instances.len() - 1;
+                let inherent: FxHashMap<_, _> = self.inherent_items(Some(main_block)).collect();
+                self.generators = inherent
+                    .into_iter()
+                    .map(|(item, kind)| {
+                        (
+                            item,
+                            ApplicationGeneratorSet {
+                                inherent: kind,
+                                dynamic_param_applications: Vec::with_capacity(arity),
+                            },
+                        )
+                    })
+                    .collect();
+            } else {
+                self.finish_parameter(Some(main_block));
+            }
+            self.current_group += 1;
+            self.current_variant = 0;
+        } else {
+            return false;
         }
-
-        false
+        true
     }
 
     pub fn get_current_application_instance(&self) -> &ApplicationInstance {
-        let current_application_instance = self.current_application_instance;
-        self.flattened_application_instances()
-            .nth(current_application_instance)
-            .expect("nth application instance does not exist")
+        &self.application_instances[self.current_group][self.current_variant]
     }
 
     pub fn get_current_application_instance_mut(&mut self) -> &mut ApplicationInstance {
-        let current_application_instance = self.current_application_instance;
-        self.flattened_application_instances_mut()
-            .nth(current_application_instance)
-            .expect("nth application instance does not exist")
+        &mut self.application_instances[self.current_group][self.current_variant]
     }
 
     /// Saves the contents of the builder to the package compute properties data structure.
-    /// If a main block ID is provided, it returns the applications generator set representing the block.
+    /// If a main block ID is provided, also returns the specialization's generator, including explicit returns.
     pub fn save_to_package_compute_properties(
         mut self,
         package_compute_properties: &mut InternalPackageComputeProperties,
         main_block: Option<BlockId>,
     ) -> Option<ApplicationGeneratorSet> {
-        // Get the compute properties of the inherent application instance and the non-static parameter applications.
-        let mut inherent_application_compute_properties = self.close_inherent();
-
-        // Get the compute properties of each parameter application.
-        let mut dynamic_param_applications_compute_properties =
-            Vec::<ParamApplicationComputeProperties>::with_capacity(self.input_params_count);
-        for input_param_index in (0..self.input_params_count).map(InputParamIndex::from) {
-            let param_application_compute_properties = self.close_param(input_param_index);
-            dynamic_param_applications_compute_properties
-                .push(param_application_compute_properties);
-        }
-
-        // Save the compute properties to the package.
-        Self::save_application_generator_sets(
-            &mut inherent_application_compute_properties,
-            &mut dynamic_param_applications_compute_properties,
-            package_compute_properties,
-        );
-
-        // If a main block was provided, create an applications generator that represents the specialization based on
-        // the applications generator of the main block.
-
-        main_block.map(|main_block_id| {
-            let mut applications_generator = package_compute_properties
-                .blocks
-                .get(main_block_id)
-                .expect("block applications generator should exist")
-                .clone();
-            assert_eq!(
-                applications_generator.dynamic_param_applications.len(),
-                dynamic_param_applications_compute_properties.len()
-            );
-
-            // Update the value kind of the generator's inherent compute kind.
-            if let Some(inherent_value_kind) = inherent_application_compute_properties.value_kind {
-                applications_generator
-                    .inherent
-                    .aggregate_value_kind(inherent_value_kind);
+        let arity = self.application_instances.len() - 1;
+        let mut specialization = None;
+        let mut publish = |item, generator: ApplicationGeneratorSet| {
+            debug_assert_eq!(generator.dynamic_param_applications.len(), arity);
+            match item {
+                ApplicationInstanceItem::Block(id) => {
+                    package_compute_properties.blocks.insert(id, generator);
+                }
+                ApplicationInstanceItem::Stmt(id) => {
+                    package_compute_properties.stmts.insert(id, generator);
+                }
+                ApplicationInstanceItem::Expr(id) => {
+                    package_compute_properties.exprs.insert(id, generator);
+                }
+                ApplicationInstanceItem::Specialization => specialization = Some(generator),
             }
-
-            // Update the value kind of the generator's param applications.
-            for (param_application, compute_properties) in applications_generator
-                .dynamic_param_applications
-                .iter_mut()
-                .zip(dynamic_param_applications_compute_properties)
-            {
-                Self::aggregate_param_application_value_kind(
-                    param_application,
-                    &compute_properties,
+        };
+        if arity == 0 {
+            // No columns to append: publish in visit order so later visits replace earlier ones.
+            for (item, inherent) in self.inherent_items(main_block) {
+                publish(
+                    item,
+                    ApplicationGeneratorSet {
+                        inherent,
+                        dynamic_param_applications: Vec::new(),
+                    },
                 );
             }
-
-            // Return the applications gene with the updated dynamism sources.
-            applications_generator
-        })
-    }
-
-    fn aggregate_param_application_value_kind(
-        param_application: &mut crate::ParamApplication,
-        compute_properties: &ParamApplicationComputeProperties,
-    ) {
-        match param_application {
-            crate::ParamApplication::Array(array_param_application) => {
-                let ParamApplicationComputeProperties::Array(array_compute_properties) =
-                    compute_properties
-                else {
-                    panic!("expected an array param application");
-                };
-                array_compute_properties
-                    .constant_content
-                    .value_kind
-                    .iter()
-                    .for_each(|value_kind| {
-                        array_param_application
-                            .constant_content
-                            .aggregate_value_kind(*value_kind);
-                    });
-                array_compute_properties
-                    .static_size
-                    .value_kind
-                    .iter()
-                    .for_each(|value_kind| {
-                        array_param_application
-                            .static_size
-                            .aggregate_value_kind(*value_kind);
-                    });
-                array_compute_properties
-                    .dynamic_size
-                    .value_kind
-                    .iter()
-                    .for_each(|value_kind| {
-                        array_param_application
-                            .dynamic_size
-                            .aggregate_value_kind(*value_kind);
-                    });
-            }
-            crate::ParamApplication::Element(element_param_application) => {
-                let ParamApplicationComputeProperties::Element(element_compute_properties) =
-                    compute_properties
-                else {
-                    panic!("expected an element param application");
-                };
-                element_compute_properties
-                    .constant
-                    .value_kind
-                    .iter()
-                    .for_each(|value_kind| {
-                        element_param_application
-                            .constant
-                            .aggregate_value_kind(*value_kind);
-                    });
-                element_compute_properties
-                    .variable
-                    .value_kind
-                    .iter()
-                    .for_each(|value_kind| {
-                        element_param_application
-                            .variable
-                            .aggregate_value_kind(*value_kind);
-                    });
-            }
-        }
-    }
-
-    fn close_inherent(&mut self) -> ApplicationInstanceComputeProperties {
-        // The inherent param application is always the first one.
-        let mut variants = std::mem::take(&mut self.application_instances[0]);
-        let inherent_application_instance = variants
-            .pop()
-            .expect("inherent application instance could not be popped");
-        inherent_application_instance.close()
-    }
-
-    fn close_param(&mut self, param_index: InputParamIndex) -> ParamApplicationComputeProperties {
-        const DYNAMIC_ELEMENTS_PARAM_VARIANTS: usize = 2;
-        const DYNAMIC_ARRAY_PARAM_VARIANTS: usize = 3;
-
-        // We need to offset the index since the first top-level vector in application instances is reserved for the
-        // inherent variant.
-        let variants_index = usize::from(param_index) + 1usize;
-        let variants = &mut std::mem::take(&mut self.application_instances[variants_index]);
-
-        // The kind of parameter application we create depends on the number of variants that the parameter has.
-        if variants.len() == DYNAMIC_ELEMENTS_PARAM_VARIANTS {
-            let variable_compute_properties = variants
-                .pop()
-                .expect("element parameter application instance could not be popped")
-                .close();
-            let constant_compute_properties = variants
-                .pop()
-                .expect("element parameter application instance could not be popped")
-                .close();
-            ParamApplicationComputeProperties::Element(Box::new(
-                ElementParamApplicationComputeProperties {
-                    constant: constant_compute_properties,
-                    variable: variable_compute_properties,
-                },
-            ))
-        } else if variants.len() == DYNAMIC_ARRAY_PARAM_VARIANTS {
-            // IMPORTANT: the position of each application instance in the variants vector has a specific meaning, so
-            // we need the order of pops to remain consistent.
-            let dynamic_size_application_instance = variants
-                .pop()
-                .expect("array parameter application instance could not be popped");
-            let static_size_application_instance = variants
-                .pop()
-                .expect("array parameter application instance could not be popped");
-            let constant_content_application_instance = variants
-                .pop()
-                .expect("array parameter application instance could not be popped");
-            ParamApplicationComputeProperties::Array(Box::new(
-                ArrayParamApplicationComputeProperties {
-                    constant_content: constant_content_application_instance.close(),
-                    static_size: static_size_application_instance.close(),
-                    dynamic_size: dynamic_size_application_instance.close(),
-                },
-            ))
         } else {
-            panic!("invalid number of parameter application variants");
-        }
-    }
-
-    fn flattened_application_instances(&self) -> impl Iterator<Item = &ApplicationInstance> {
-        self.application_instances.iter().flat_map(|v| v.iter())
-    }
-
-    fn flattened_application_instances_mut(
-        &mut self,
-    ) -> impl Iterator<Item = &mut ApplicationInstance> {
-        self.application_instances
-            .iter_mut()
-            .flat_map(|v| v.iter_mut())
-    }
-
-    fn save_application_generator_sets(
-        inherent_application_compute_properties: &mut ApplicationInstanceComputeProperties,
-        dynamic_param_applications_compute_properties: &mut [ParamApplicationComputeProperties],
-        package_compute_properties: &mut InternalPackageComputeProperties,
-    ) {
-        let input_params_count = dynamic_param_applications_compute_properties.len();
-
-        // Save an applications generator set for each block using their compute properties.
-        for (block_id, block_inherent_compute_kind) in
-            inherent_application_compute_properties.blocks.drain()
-        {
-            let mut block_dynamic_param_applications =
-                Vec::<crate::ParamApplication>::with_capacity(input_params_count);
-            for param_application_compute_properties in
-                dynamic_param_applications_compute_properties.iter_mut()
-            {
-                let param_application = param_application_compute_properties
-                    .remove_item(ApplicationInstanceItem::Block(block_id));
-                block_dynamic_param_applications.push(param_application);
+            self.finish_parameter(main_block);
+            for (item, generator) in self.generators {
+                publish(item, generator);
             }
-            let application_generator_set = ApplicationGeneratorSet {
-                inherent: block_inherent_compute_kind,
-                dynamic_param_applications: block_dynamic_param_applications,
-            };
-            debug_assert!(
-                application_generator_set.dynamic_param_applications.len() == input_params_count,
-                "RCA invariant: block {block_id:?} application generator has {} param applications but callable has {input_params_count} input params",
-                application_generator_set.dynamic_param_applications.len(),
-            );
-            package_compute_properties
-                .blocks
-                .insert(block_id, application_generator_set);
         }
-
-        // Save an applications generator set for each statement using their compute properties.
-        for (stmt_id, stmt_inherent_compute_kind) in
-            inherent_application_compute_properties.stmts.drain()
-        {
-            let mut stmt_dynamic_param_applications =
-                Vec::<crate::ParamApplication>::with_capacity(input_params_count);
-            for param_application_compute_properties in
-                dynamic_param_applications_compute_properties.iter_mut()
-            {
-                let param_application = param_application_compute_properties
-                    .remove_item(ApplicationInstanceItem::Stmt(stmt_id));
-                stmt_dynamic_param_applications.push(param_application);
-            }
-            let application_generator_set = ApplicationGeneratorSet {
-                inherent: stmt_inherent_compute_kind,
-                dynamic_param_applications: stmt_dynamic_param_applications,
-            };
-            debug_assert!(
-                application_generator_set.dynamic_param_applications.len() == input_params_count,
-                "RCA invariant: stmt {stmt_id:?} application generator has {} param applications but callable has {input_params_count} input params",
-                application_generator_set.dynamic_param_applications.len(),
-            );
-            package_compute_properties
-                .stmts
-                .insert(stmt_id, application_generator_set);
-        }
-
-        // Save an applications generator set for each expression using their compute properties.
-        for (expr_id, expr_inherent_compute_kind) in
-            inherent_application_compute_properties.exprs.drain()
-        {
-            let mut expr_dynamic_param_applications =
-                Vec::<crate::ParamApplication>::with_capacity(input_params_count);
-            for param_application_compute_properties in
-                dynamic_param_applications_compute_properties.iter_mut()
-            {
-                let param_application = param_application_compute_properties
-                    .remove_item(ApplicationInstanceItem::Expr(expr_id));
-                expr_dynamic_param_applications.push(param_application);
-            }
-            let application_generator_set = ApplicationGeneratorSet {
-                inherent: expr_inherent_compute_kind,
-                dynamic_param_applications: expr_dynamic_param_applications,
-            };
-            debug_assert!(
-                application_generator_set.dynamic_param_applications.len() == input_params_count,
-                "RCA invariant: expr {expr_id:?} application generator has {} param applications but callable has {input_params_count} input params",
-                application_generator_set.dynamic_param_applications.len(),
-            );
-            package_compute_properties
-                .exprs
-                .insert(expr_id, application_generator_set);
-        }
-
-        // Save the unresolved callee expressions.
-        for unresolved_callee_expr_id in inherent_application_compute_properties
+        package_compute_properties
             .unresolved_callee_exprs
-            .drain(..)
-        {
-            package_compute_properties
-                .unresolved_callee_exprs
-                .push(unresolved_callee_expr_id);
+            .extend(self.unresolved_callee_exprs);
+        specialization
+    }
+
+    fn inherent_items(
+        &mut self,
+        main_block: Option<BlockId>,
+    ) -> impl Iterator<Item = (ApplicationInstanceItem, ComputeKind)> {
+        let mut inherent = self.application_instances[0]
+            .pop()
+            .expect("expected an inherent application");
+        self.unresolved_callee_exprs = std::mem::take(&mut inherent.unresolved_callee_exprs);
+        inherent.into_items(main_block)
+    }
+
+    fn finish_parameter(&mut self, main_block: Option<BlockId>) {
+        let group = std::mem::take(&mut self.application_instances[self.current_group]);
+        let variants: Vec<FxHashMap<_, _>> = group
+            .into_iter()
+            .map(|variant| variant.into_items(main_block).collect())
+            .collect();
+        for (item, generator) in &mut self.generators {
+            let application = match &variants[..] {
+                [constant, variable] => ParamApplication::Element(ElementParamApplication {
+                    constant: constant[item],
+                    variable: variable[item],
+                }),
+                [constant_content, static_size, dynamic_size] => {
+                    ParamApplication::Array(ArrayParamApplication {
+                        constant_content: constant_content[item],
+                        static_size: static_size[item],
+                        dynamic_size: dynamic_size[item],
+                    })
+                }
+                _ => unreachable!("expected two scalar or three array variants"),
+            };
+            generator.dynamic_param_applications.push(application);
         }
     }
 }
@@ -580,11 +385,11 @@ impl ApplicationInstance {
         }
     }
 
-    fn close(self) -> ApplicationInstanceComputeProperties {
+    fn return_value_kind(&self) -> Option<ValueKind> {
         // Determine the value kind of the application instance by going through each return expression aggregating
         // their value kind (if any).
         let mut value_kinds = Vec::new();
-        for (return_expr_id, returned_value_expr_id) in self.return_expressions.clone() {
+        for &(return_expr_id, returned_value_expr_id) in &self.return_expressions {
             let return_expr_compute_kind = self.get_expr_compute_kind(return_expr_id);
 
             // There are two scenarios in which a value kind is considered, and both of them only happen if the return
@@ -614,7 +419,7 @@ impl ApplicationInstance {
 
         // An application instance does not always have a value kind, only when there is at least one dynamic return
         // expression.
-        let value_kind = if value_kinds.is_empty() {
+        if value_kinds.is_empty() {
             None
         } else {
             let initial_value_kind = ValueKind::Constant;
@@ -625,15 +430,39 @@ impl ApplicationInstance {
                 },
             );
             Some(value_kind)
-        };
-
-        ApplicationInstanceComputeProperties {
-            blocks: self.blocks.into_iter().collect(),
-            stmts: self.stmts.into_iter().collect(),
-            exprs: self.exprs.into_iter().collect(),
-            unresolved_callee_exprs: self.unresolved_callee_exprs,
-            value_kind,
         }
+    }
+
+    fn into_items(
+        self,
+        main_block: Option<BlockId>,
+    ) -> impl Iterator<Item = (ApplicationInstanceItem, ComputeKind)> {
+        let specialization = main_block.map(|id| {
+            let (_, mut kind) = *self
+                .blocks
+                .iter()
+                .rev()
+                .find(|(block, _)| *block == id)
+                .expect("main block compute kind should exist");
+            if let Some(value_kind) = self.return_value_kind() {
+                kind.aggregate_value_kind(value_kind);
+            }
+            (ApplicationInstanceItem::Specialization, kind)
+        });
+        self.blocks
+            .into_iter()
+            .map(|(id, kind)| (ApplicationInstanceItem::Block(id), kind))
+            .chain(
+                self.stmts
+                    .into_iter()
+                    .map(|(id, kind)| (ApplicationInstanceItem::Stmt(id), kind)),
+            )
+            .chain(
+                self.exprs
+                    .into_iter()
+                    .map(|(id, kind)| (ApplicationInstanceItem::Expr(id), kind)),
+            )
+            .chain(specialization)
     }
 }
 
@@ -681,87 +510,11 @@ pub struct LocalComputeKind {
     pub compute_kind: ComputeKind,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum ApplicationInstanceItem {
     Block(BlockId),
     Expr(ExprId),
     Stmt(StmtId),
-}
-
-struct ApplicationInstanceComputeProperties {
-    blocks: FxHashMap<BlockId, ComputeKind>,
-    stmts: FxHashMap<StmtId, ComputeKind>,
-    exprs: FxHashMap<ExprId, ComputeKind>,
-    value_kind: Option<ValueKind>,
-    unresolved_callee_exprs: Vec<ExprId>,
-}
-
-impl ApplicationInstanceComputeProperties {
-    fn remove(&mut self, item: ApplicationInstanceItem) -> ComputeKind {
-        match item {
-            ApplicationInstanceItem::Block(block_id) => self.remove_block(block_id),
-            ApplicationInstanceItem::Expr(expr_id) => self.remove_expr(expr_id),
-            ApplicationInstanceItem::Stmt(stmt_id) => self.remove_stmt(stmt_id),
-        }
-    }
-
-    fn remove_block(&mut self, id: BlockId) -> ComputeKind {
-        self.blocks.remove(&id).expect(
-            "block to be removed should exist in the compute properties of the application instance",
-        )
-    }
-
-    fn remove_stmt(&mut self, id: StmtId) -> ComputeKind {
-        self.stmts.remove(&id).expect(
-            "statement to be removed should exist in the compute properties of the application instance",
-        )
-    }
-
-    fn remove_expr(&mut self, id: ExprId) -> ComputeKind {
-        self.exprs.remove(&id).expect(
-            "expression to be removed should exist in the compute properties of the application instance",
-        )
-    }
-}
-
-enum ParamApplicationComputeProperties {
-    Element(Box<ElementParamApplicationComputeProperties>),
-    Array(Box<ArrayParamApplicationComputeProperties>),
-}
-
-impl ParamApplicationComputeProperties {
-    fn remove_item(&mut self, item: ApplicationInstanceItem) -> crate::ParamApplication {
-        match self {
-            Self::Element(compute_properties) => {
-                let constant_compute_kind = compute_properties.constant.remove(item);
-                let variable_compute_kind = compute_properties.variable.remove(item);
-                crate::ParamApplication::Element(crate::ElementParamApplication {
-                    constant: constant_compute_kind,
-                    variable: variable_compute_kind,
-                })
-            }
-            Self::Array(array_param) => {
-                let constant_content = array_param.constant_content.remove(item);
-                let static_size = array_param.static_size.remove(item);
-                let dynamic_size = array_param.dynamic_size.remove(item);
-                crate::ParamApplication::Array(crate::ArrayParamApplication {
-                    constant_content,
-                    static_size,
-                    dynamic_size,
-                })
-            }
-        }
-    }
-}
-
-struct ElementParamApplicationComputeProperties {
-    constant: ApplicationInstanceComputeProperties,
-    variable: ApplicationInstanceComputeProperties,
-}
-
-#[allow(clippy::struct_field_names)]
-struct ArrayParamApplicationComputeProperties {
-    constant_content: ApplicationInstanceComputeProperties,
-    static_size: ApplicationInstanceComputeProperties,
-    dynamic_size: ApplicationInstanceComputeProperties,
+    /// The main block's compute kind, including value kinds from explicit returns.
+    Specialization,
 }
