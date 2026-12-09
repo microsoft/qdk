@@ -117,7 +117,7 @@ use crate::site_algebra::SiteAlgebra;
 use environment::{ClosingEnvironment, HostSpan, LeftEnvironment};
 use num_complex::Complex64;
 use std::collections::BTreeMap;
-use tensornet::{PauliSum, Refusal};
+use tensornet::{PauliSum, Refusal, checks};
 use term::{
     Factor, RemainingTerm, Term, last_starting_site, span_with_centre, terms_by_first_factor,
     terms_by_first_site, terms_in_site_order, terms_past_first_factor,
@@ -128,7 +128,9 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     /// the steps of the module doc. Refuses a state whose squared norm at
     /// the centre is zero or not finite with
     /// [`Refusal::ZeroProbabilityOutcome`], terms or no terms: it has no
-    /// normalised form.
+    /// normalised form. Refuses a computed value that is not finite with
+    /// [`Refusal::CoefficientsTooLarge`], as
+    /// [`checks::computed_expectation`] states.
     pub(super) fn expectation_of(
         &self,
         chain: &mut Chain<A::Tensor>,
@@ -139,6 +141,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         let chain: &Chain<A::Tensor> = chain;
         if observable.terms().is_empty() {
             refuse_without_normalised_form(self.host_site(chain, chain.centre)?.weight())?;
+            // Finite: `PauliSum::new` refuses a coefficient that is not.
             return Ok(value);
         }
         let terms = terms_in_site_order(observable);
@@ -150,6 +153,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
             let start = walk.plain_environment_before(first_site);
             value += walk.value_of_terms(start, &group);
         }
+        checks::computed_expectation(value)?;
         Ok(value)
     }
 
