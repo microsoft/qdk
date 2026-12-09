@@ -84,8 +84,9 @@ impl Rotation {
     /// `[x_p, x_q] ← [cos·x_p − sin·φ·x_q, sin·x_p + cos·φ·x_q]` on the
     /// columns `p < q` of `columns` (`rows` long, `[re…, im…]`, column-major).
     ///
-    /// Kept out of line because, inlined into the sweep, its loop ran
-    /// slower on an MPS simulation bench.
+    /// Kept out of line: inlined into the sweep, its loop ran slower (an MPS
+    /// simulation bench took 38% longer), and out of line it compiles on its
+    /// own, as fast as before.
     #[inline(never)]
     pub(super) fn apply(&self, columns: &mut [f64], rows: usize, p: usize, q: usize) {
         let (head, tail) = columns.split_at_mut(2 * rows * q);

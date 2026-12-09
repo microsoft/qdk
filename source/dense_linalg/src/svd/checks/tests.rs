@@ -4,7 +4,7 @@
 //! The tests of the checks every SVD answer passes (`svd::checks`): an
 //! answer that is not finite, does not give back the matrix or has singular
 //! vectors that are not orthonormal fails the SVD, at any scale, and one
-//! within rounding's bounds is taken. The answers are a real SVD's,
+//! within the bounds, rounding's, is taken. The answers are a real SVD's,
 //! spoiled.
 
 use crate::test_utils::{matrix, times_power_of_two};
@@ -170,9 +170,9 @@ fn large() -> Matrix {
     Matrix::new(5, 3, elements)
 }
 
-/// An SVD with a NaN in one factor fails, as faer 0.24's SVD returned on
-/// some finite matrices. Rows: a NaN in U, the values or V†, in an entry's
-/// real or imaginary part.
+/// An SVD with a NaN in one factor, in an entry's real or imaginary
+/// part, as faer 0.24's own SVD returned on some finite matrices: the
+/// SVD fails rather than answer it.
 #[test]
 fn refuses_an_svd_that_is_not_finite() {
     let a = matrix(5, 3, 7);
@@ -187,11 +187,14 @@ fn refuses_an_svd_that_is_not_finite() {
     }
 }
 
-/// Finite factors whose product is not the matrix fail the SVD, as faer
-/// 0.24's divide and conquer returned without reporting it; an error just
-/// under the bound is taken. Rows: a complex matrix, its real part, and
-/// its real part times `i`, each at scale 1, 2⁻⁷⁰⁰ and 2⁷⁰⁰, where `‖A‖²`
-/// underflows or overflows.
+/// An SVD whose factors are finite but whose product is not the
+/// matrix, as faer 0.24's divide and conquer returned without reporting
+/// it: the SVD fails, its error saying that the factors failed the
+/// checks. An error just under the bound, rounding's of a large matrix,
+/// is taken. The same at 2^-700 (entries near 1e-208) and 2^700 (near
+/// 5e213), where `‖A‖²` underflows to 0 or overflows, of a complex
+/// matrix, of its real part, and of its real part times `i`: the check
+/// is relative to the largest entry, whichever part holds it.
 #[test]
 fn refuses_factors_that_do_not_give_back_the_matrix() {
     type Part = fn(Complex64) -> Complex64;
@@ -224,10 +227,11 @@ fn refuses_factors_that_do_not_give_back_the_matrix() {
     }
 }
 
-/// Factors that give back the matrix but whose U or V† is not
-/// orthonormal fail the SVD, since a caller keeping them as a basis relies
-/// on it; a deviation just under the bound is taken. Rows: `U†U − I` (or
-/// `V†V − I`) real on the diagonal, or imaginary or real off it.
+/// An SVD whose factors give back the matrix but whose U or V† is not
+/// orthonormal. A caller keeping them as a basis relies on it. The
+/// deviation of `U†U − I` (or `V†V − I`) is real on the diagonal, or
+/// imaginary or real off it. The SVD fails rather than take it. A
+/// deviation just under the bound, rounding's, is taken.
 #[test]
 fn refuses_singular_vectors_that_are_not_orthonormal() {
     type Deviation = fn(MatrixRef<'_>, bool, f64) -> Svd;
@@ -263,7 +267,8 @@ fn refuses_singular_vectors_that_are_not_orthonormal() {
 }
 
 /// An SVD that reports a failure, as the rotations do when they still
-/// turn after their last sweep, fails as not converged.
+/// turn after their last sweep: the SVD fails, its error saying that it
+/// did not converge.
 #[test]
 fn fails_when_the_svd_reports_a_failure() {
     let a = matrix(5, 3, 7);

@@ -259,9 +259,10 @@ each in plain words, with a picture or a formula where one helps.
 [`Svd::of`](../src/svd.rs) answers
 $a = u \operatorname{diag}(s) v^\dagger$ with $r$ values,
 $1 \le r \le \min(\text{rows}, \text{cols})$, nonincreasing.
-Its doc states its contract: checked factors, singular values of
-rounding's size left out, and a wide range of scales. Its steps name the
-parts of its algorithm with these terms:
+Its doc states its guarantees: checked factors, only rounding's singular
+values left out, and any scale while the largest singular value is in
+the normal range, short of rounding at its top. Its steps name the parts
+of its algorithm with these terms:
 
 - **The trim:** a column-pivoted QR $a P = Q R$. The rows of $R$ of
   smallest norm are dropped while their joint norm stays within rounding.
@@ -279,8 +280,9 @@ route (the Further reading of [`svd.rs`](../src/svd.rs)):
   see a tall matrix $B$ whose largest squared norms neither overflow nor
   underflow.
 - **Step 4 reduces it.** The pivoted QR $B P = Q R$, trimmed, gives
-  $B \approx Q_{\text{kept}} W^\dagger$. $W$ has full rank, and as many
-  columns as values kept. What the trim drops is of rounding's size.
+  $B \approx Q_{\text{kept}} W^\dagger$. $W$ has full rank, and only as
+  many columns as values kept. What the trim drops is of rounding's
+  size.
 - **Step 5 factors the smaller matrix.** The rotations give
   $W = U_W \operatorname{diag}(s) V_W^\dagger$. When $W$'s columns scaled
   to unit norm are well conditioned, rotations find the small singular
@@ -295,15 +297,15 @@ route (the Further reading of [`svd.rs`](../src/svd.rs)):
 
 Each step, how and why:
 
-| Step                   | How                                                                                     | Why                                                                                                                                                     |
-| ---------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Zero matrix         | One value, 0, and the first unit vectors.                                               | It has no rank to keep and no largest entry to scale by.                                                                                                |
-| 2. Wide matrix         | Factored through its adjoint.                                                           | The rotated columns are then the shorter side.                                                                                                          |
-| 3. Scaling             | By a power of two when the largest entry is far from 1.                                 | The largest squared norms neither overflow nor underflow. A power of two is exact on normal entries.                                                    |
-| 4. Trim                | Drops the rows of $R$ of smallest norm, chosen by norm, not by pivot.                   | The rest sees full rank. The pivoting keeps $\lvert R_{ii} \rvert$ nonincreasing only up to rounding.                                                   |
-| 5. Rotations           | $W$'s columns rotated until orthogonal.                                                 | Orthogonal columns give $W$'s SVD. A pair still rotating at the cap of sweeps is reported as a failure.                                                 |
-| 6. Left vectors        | The kept columns of $Q$, applied by its reflectors, times $W$'s right singular vectors. | Cheaper than forming $Q$. The reflectors act on the answer's $r$ columns alone, and skip those after the last kept row.                                 |
-| Checks, on each answer | Reconstruction and orthonormality, as LAPACK's SVD tests check them.                    | No SVD is trusted. A library's has answered wrong factors without a failure. The rotations' answer also passes through the pivoted QR and the products. |
+| Step                   | How                                                                                     | Why                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Zero matrix         | One value, 0, and the first unit vectors.                                               | It has no rank to keep and no largest entry to scale by.                                                                                                                                    |
+| 2. Wide matrix         | Factored through its adjoint.                                                           | The rotated columns are then the shorter side.                                                                                                                                              |
+| 3. Scaling             | By a power of two when the largest entry is far from 1.                                 | The largest squared norms neither overflow nor underflow. It rounds only entries it takes below the normal range.                                                                           |
+| 4. Trim                | Drops the rows of $R$ of smallest norm, chosen by norm, not by pivot.                   | The rest sees full rank. Only to within about $\sqrt{\varepsilon}/2$ of the pivot, times a factor growing with the number of rows, the pivoting keeps $\lvert R_{ii} \rvert$ nonincreasing. |
+| 5. Rotations           | $W$'s columns rotated until orthogonal.                                                 | Orthogonal columns give $W$'s SVD. A pair still rotating at the cap of sweeps is reported as a failure.                                                                                     |
+| 6. Left vectors        | The kept columns of $Q$, applied by its reflectors, times $W$'s right singular vectors. | Cheaper than forming $Q$. The reflectors act on the answer's $r$ columns alone, and skip those after the last kept row.                                                                     |
+| Checks, on each answer | Reconstruction and orthonormality, below the threshold of LAPACK's SVD tests.           | No SVD is trusted. A library's has answered wrong factors without a failure. The rotations' answer also passes through the pivoted QR and the products.                                     |
 
 [`svd.rs`](../src/svd.rs)'s header gives the details, as
 steps and as a pipeline.
@@ -328,16 +330,13 @@ whose header draws one step. Both QRs reduce each column by one step, and
 make their reflectors by one rule, which takes the phase of a
 subnormal entry without losing its modulus, and scales a column by a
 power of two when squares in its squared norm may have underflowed or
-overflowed. Like LAPACK's `zlarfg`, the rule reflects a column whenever an
-entry below its first is nonzero, even one whose square underflows. A
-scale-down can round an entry far below the column's largest, but
-[`Qr::of`](../src/qr.rs), [`Lq::of`](../src/lq.rs) and
-[`Svd::of`](../src/svd.rs) scale the matrix first, so it does not arise
-under them. There, the thin QR keeps each column to rounding of its own
-norm, as [`Qr::of`](../src/qr.rs) states. As the trim needs, the pivoted
-QR picks as each pivot the remaining column of largest norm, up to the
-rounding of its norms' downdate, as in LAPACK's `zgeqp3`; the file's
-header explains it.
+overflowed. With it, [`Qr::of`](../src/qr.rs) keeps each column to
+rounding of its own norm, down to the limit its doc states. As the trim needs, the
+pivoted QR keeps each pivot's $\lvert R_{kk} \rvert$ at least the norm of
+every later column's remaining rows, to within about
+$\sqrt{\varepsilon}/2$ of the pivot, times a factor that grows with the
+number of rows. That allowance is its norms'
+downdate's, explained in the file's header.
 
 Each computation runs on the calling thread, in pure Rust, so the crate
 builds for WebAssembly too.

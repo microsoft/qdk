@@ -2,9 +2,11 @@
 // Licensed under the MIT License.
 
 //! The tests of the thin LQ (`lq`): it gives back the matrix, with `L`
-//! lower trapezoidal and orthonormal rows in `Q`, at each scale and for an
-//! empty matrix of any size; it keeps each row to rounding of its own norm;
-//! on an entry that is not finite, it still answers rather than panic.
+//! lower trapezoidal and orthonormal rows in `Q`, at each scale from
+//! subnormal entries to entries near the top of the normal range, and for
+//! an empty matrix of any size. It keeps each row to rounding of its own
+//! norm, even far below the largest entry. On an entry that is not finite,
+//! it still answers factors of the thin shapes rather than panic.
 
 use crate::test_utils::{
     adjoint, c, columns_far_below_the_largest, distance, identity,
@@ -86,8 +88,9 @@ fn decomposes_an_empty_matrix_of_any_size() {
     }
 }
 
-/// A matrix with an entry that is not finite has no LQ decomposition; the
-/// LQ still answers, with the thin shapes, rather than panic.
+/// A matrix with an entry that is not finite has no LQ decomposition, and
+/// its factors are unspecified; the LQ still answers, with the thin
+/// shapes, rather than panic.
 #[test]
 fn an_entry_that_is_not_finite_gives_thin_factors_not_a_panic() {
     for x in [f64::NAN, f64::INFINITY] {
