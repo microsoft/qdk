@@ -1,5 +1,25 @@
 # QDK Changelog
 
+## v1.35.0
+
+The 1.35 release of the QDK adds interactive quizzes and a quantum error correction course to QDK Learning. It also introduces native measurement operations and earlier diagnostics for repeated qubits, along with improvements to circuit visualization, resource estimation, compiler performance, and simulator reliability.
+
+### Interactive quizzes in QDK Learning
+
+The Chemistry QPE course now includes interactive quizzes. Learners can select one or more answers, check their choices, and get feedback directly in the notebook without starting a Python kernel. Correct answers mark the quiz complete in the Learning tree, and selections and feedback are saved when reopening the notebook. Use "Try again" to clear an attempt and have another go.
+
+To try the quizzes, open a fresh folder in VS Code, go to Microsoft Quantum > Start Learning, and switch to "Ground-state molecular energies with quantum phase estimation". Existing workspace copies of the course are not updated automatically.
+
+### Quantum error correction course in QDK Learning
+
+We've expanded QDK Learning with "Develop and Test a QEC Protocol with QDK", an 11-unit notebook course on quantum error correction.
+
+Learners can define stabilizer codes, build and audit QEC protocols, compile logical experiments from Q# and OpenQASM, and simulate them under noise. Hands-on exercises include hints and progress tracking, leading to a capstone with custom gadgets and hardware noise.
+
+To get started, open a fresh folder in VS Code, go to Microsoft Quantum > Start Learning > Switch Course, and select the new course.
+
+**Full Changelog**: <https://github.com/microsoft/qdk/compare/v1.34.0...v1.35.0>
+
 ## v1.32.0
 
 The 1.32 release of the QDK is packed with new features and capabilities, along with numerous bug fixes and performance improvements. Highlights include new interactive learning content for quantum chemistry, a Bloch sphere visualizer, QDK-Stim support, non-Clifford stabilizer simulation, the new Q# `parallel` keyword, improved circuit rendering, and more.
