@@ -198,43 +198,88 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
     }
 }
 
-/// Three sites: B (site 1) reads One with probability s², A (site 0) reads
-/// One only with B, with probability s² again, and C (site 2) is fair and
-/// independent of both, with s = 2⁻³⁰⁰. Given A and B One, in either order,
-/// C reads One with probability 1/2, or the read is refused as impossible
-/// (`ZeroProbabilityOutcome`); never another value or another error.
+/// A conditional read on improbable conditions reads the right value, 1/2
+/// in each row, or is refused as impossible (`ZeroProbabilityOutcome`), in
+/// either order of the two conditions; never another value or another
+/// error. The rows partition such conditions, with C (site 2) fair and
+/// independent in both:
 ///
-/// Today it is refused in both orders. The Schmidt value between A and B,
-/// about s² relative to 1, is below rounding, so the split keeps one value
-/// on their bond even at cutoff 0, and A and B are never One together in
-/// the engine's own normalised state. So the refusal is the contract's for
-/// a condition of probability zero, not one of a probability that
-/// underflows. Neither outcome is pinned alone: the refusal comes from the
-/// representation's precision, and an engine that kept the Schmidt value
-/// would answer 1/2.
+/// - improbable only together: B (site 1) reads One with probability s²,
+///   and A (site 0) reads One only with B, with probability s² again, for
+///   s = 2⁻³⁰⁰;
+/// - improbable alone: A reads Zero with amplitude s = 2⁻⁶⁰, below
+///   rounding relative to 1, and B is fair, the centre on A.
+///
+/// Today the first row is refused in both orders. The Schmidt value
+/// between A and B, about s² relative to 1, is below rounding, so the
+/// split keeps one value on their bond even at cutoff 0, and A and B are
+/// never One together in the engine's own normalised state. The second row
+/// answers when A is read first; otherwise the move of the centre off A,
+/// to read B, rounds A's Zero amplitude to 0, and the read is refused. The
+/// trait permits both refusals, for a condition of probability zero and
+/// one below rounding. Neither outcome is pinned alone: an engine that
+/// kept those amplitudes would answer 1/2.
 #[test]
 fn a_conditional_read_on_improbable_conditions_is_right_or_impossible_in_either_order() {
     let (site_a, site_b, site_c) = (0, 1, 2);
     for (engine, name) in both_fusions_and_cutoffs() {
-        let state = improbable_pair_and_fair_site(&engine, site_a, site_b, site_c);
-        for given in [
-            [(site_a, true), (site_b, true)],
-            [(site_b, true), (site_a, true)],
-        ] {
-            let read = engine.conditional_probability_of_one(&state, site_c, &given);
-            assert!(
-                matches!(read, Ok(p) if (p - 0.5).abs() < 1e-12)
-                    || read == Err(Refusal::ZeroProbabilityOutcome.into()),
-                "{name}, given {given:?}: {read:?}"
-            );
+        let rows = [
+            (
+                "improbable only together",
+                improbable_pair_and_fair_site(&engine, site_a, site_b, site_c),
+                [(site_a, true), (site_b, true)],
+            ),
+            (
+                "improbable alone",
+                improbable_site_beside_fair_sites(&engine, site_a, site_b, site_c),
+                [(site_a, false), (site_b, false)],
+            ),
+        ];
+        for (row, state, [first, second]) in rows {
+            for given in [[first, second], [second, first]] {
+                let read = engine.conditional_probability_of_one(&state, site_c, &given);
+                assert!(
+                    matches!(read, Ok(p) if (p - 0.5).abs() < 1e-12)
+                        || read == Err(Refusal::ZeroProbabilityOutcome.into()),
+                    "{name}, {row}, given {given:?}: {read:?}"
+                );
+            }
         }
     }
 }
 
-/// The state of the test above: `site_b` turned to amplitude s = 2⁻³⁰⁰ on
-/// One, `site_a` turned likewise when `site_b` is One (diag(I, Ry) on the
-/// pair, `site_b` the control), and `site_c` turned to an even
-/// superposition.
+/// The second row's state of the test above: `site_a` turned to amplitude
+/// s = 2⁻⁶⁰ on Zero and 1 on One, `site_b` and `site_c` turned to even
+/// superpositions, and the centre moved onto `site_a` by a read, which
+/// applies its pending gate.
+fn improbable_site_beside_fair_sites(
+    engine: &Engine,
+    site_a: usize,
+    site_b: usize,
+    site_c: usize,
+) -> State {
+    let s = 2f64.powi(-60);
+    // Unitary within the check's tolerance, since 1 + s² rounds to 1.
+    let turn_to_s_on_zero = [real(s), real(-1.0), real(1.0), real(s)];
+    let mut state = engine.prepare(&capacity(3, 1)).expect("prepare");
+    engine
+        .apply(&mut state, &[site_a], &turn_to_s_on_zero)
+        .expect("A turned to amplitude s on Zero");
+    for site in [site_b, site_c] {
+        engine
+            .apply(&mut state, &[site], &ry(FRAC_PI_2))
+            .expect("B and C made fair");
+    }
+    engine
+        .probability_of_one(&state, site_a)
+        .expect("the centre moved onto A");
+    state
+}
+
+/// The first row's state of the test above: `site_b` turned to amplitude
+/// s = 2⁻³⁰⁰ on One, `site_a` turned likewise when `site_b` is One
+/// (diag(I, Ry) on the pair, `site_b` the control), and `site_c` turned to
+/// an even superposition.
 fn improbable_pair_and_fair_site(
     engine: &Engine,
     site_a: usize,
