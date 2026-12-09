@@ -28,9 +28,9 @@
 //!   or NaN before it projects. It divides the site by the norm of what
 //!   it kept, computed scaled rather than as `√p`, and uploads the result
 //!   as the site's new tensor.
-//! - **Conditional reads.** A conditional probability, and so a sample,
-//!   refuses a probability of NaN, as a norm of zero or NaN gives, even
-//!   when no condition is given.
+//! - **Reads of a probability.** A probability, conditional or not, and so
+//!   a sample, refuses a probability of NaN, as a norm of zero or not
+//!   finite gives, even when no condition is given.
 //!
 //! A read at the centre `C`, every other site an isometry `iso`. A
 //! value's weight is the state, top, contracted with its conjugate,
@@ -69,7 +69,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 
     /// P(Zero) and P(One) of `site` given `given` (checked). When `given`
     /// is not empty, each condition is projected in order, on a fork.
-    /// Refuses a probability of NaN, which a norm of zero or NaN gives,
+    /// Refuses a probability of NaN, which a norm of zero or not finite
+    /// gives (an infinite element reads as NaN),
     /// with [`Refusal::ZeroProbabilityOutcome`]: with an empty `given`, no
     /// projection has refused it.
     pub(super) fn conditional_probabilities(

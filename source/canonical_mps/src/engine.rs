@@ -231,11 +231,12 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// The current implementation reads P(One) from the value's own weight
     /// at the centre, not as one minus the other's, so that a rare value
     /// keeps its digits and a value of weight zero reads 0 when the other
-    /// value's weight is positive.
+    /// value's weight is positive. Refuses an answer of NaN, as from a
+    /// state whose norm is zero or not finite, as the conditional read
+    /// without conditions does.
     fn probability_of_one(&self, state: &Self::State, site: usize) -> Result<f64, Self::Error> {
-        let mut chain = state.chain.borrow_mut();
-        checks::probability_of_one(chain.sites.len(), site)?;
-        Ok(self.probabilities(&mut chain, site)?[1])
+        checks::probability_of_one(state.chain.borrow().sites.len(), site)?;
+        Ok(self.conditional_probabilities(state, site, &[])?[1])
     }
 
     /// The probability that `site` reads One, given that each site of
@@ -246,7 +247,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// and projects every condition on that fork, reading each condition's
     /// probability from its value's own weight, so that a rare condition
     /// is not refused. Refuses an answer of NaN, as from a state whose norm
-    /// is zero or NaN. Fails as [`fork`](Self::fork) does.
+    /// is zero or not finite. Fails as [`fork`](Self::fork) does.
     fn conditional_probability_of_one(
         &self,
         state: &Self::State,
@@ -324,7 +325,8 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     ///
     /// Contracts only the sites between the observable's sites and the
     /// centre, and divides by the squared norm at the centre. Each site is
-    /// read once for all the terms.
+    /// read once for all the terms. Refuses a state whose squared norm at
+    /// the centre is zero or not finite, terms or no terms.
     fn expectation(
         &self,
         state: &Self::State,

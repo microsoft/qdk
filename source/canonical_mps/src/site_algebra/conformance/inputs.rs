@@ -8,8 +8,8 @@
 //! - gates.
 //!
 //! Every input's seed derives from the kit's seed ([`derived`]). A failure
-//! names its pair's seed. A scene's random gate is drawn from that seed
-//! plus 5, so the seed repeats the whole scene.
+//! names its pair's seed. A scenario's random gate is drawn from that seed
+//! plus 5, so the seed repeats the whole scenario.
 
 use dense_linalg::{Matrix, Qr};
 use num_complex::Complex64;

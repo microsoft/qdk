@@ -21,38 +21,44 @@ use crate::{
 use failing_fake_algebra::{AlgebraFailure, FailingFakeAlgebra, Operation};
 use nan_reading_fake_algebra::NanReadingFakeAlgebra;
 use num_complex::Complex64;
-use tensornet::{MpsEngine, MpsEngineError, MpsShape, Refusal};
+use tensornet::{MpsEngine, MpsEngineError, MpsShape, PauliSum, Refusal};
 use zero_uploading_fake_algebra::ZeroUploadingFakeAlgebra;
 
 /// The contract (`Refusal::ZeroProbabilityOutcome`) refuses a condition or
 /// a projection on a value of probability zero or NaN, a condition on the
-/// site read included. The rows partition such values. Zero: an exact zero
+/// site read included, and every read of a state whose norm is zero or not
+/// finite. The rows partition such values. Zero: an exact zero
 /// (|00⟩'s One), and a weight whose square underflows (site 0 turned by
 /// 2e-200). NaN: reads that come back NaN, as a device's may after an
 /// overflow; a state of norm zero; reads that turn NaN only after a
-/// possible condition's projection; and a NaN in One alone, so its Zero,
-/// of weight 1, must not read 1.
+/// possible condition's projection; a NaN in One alone, so its Zero,
+/// of weight 1, must not read 1; and an infinite One, a norm not finite.
 #[test]
 fn a_value_of_zero_or_nan_probability_is_refused() {
-    for (scene, turn) in [("|00⟩", 0.0), ("a turn by 2e-200", 2e-200)] {
+    for (scenario, turn) in [("|00⟩", 0.0), ("a turn by 2e-200", 2e-200)] {
         for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
-            let scene = format!("{scene}, {name}");
+            let scenario = format!("{scenario}, {name}");
             let mut state = site_0_turned_by(&engine, turn);
-            assert_one_of_site_0_reads_zero(&engine, &state, &format!("{scene}: before"));
-            assert_refused_on_site_0(&engine, &mut state, true, &scene);
-            assert_one_of_site_0_reads_zero(&engine, &state, &format!("{scene}: after"));
+            assert_one_of_site_0_reads_zero(&engine, &state, &format!("{scenario}: before"));
+            assert_refused_on_site_0(&engine, &mut state, true, &scenario);
+            assert_one_of_site_0_reads_zero(&engine, &state, &format!("{scenario}: after"));
         }
     }
     let nan_reading = CanonicalMpsEngine::new(NanReadingFakeAlgebra::new());
     assert_every_read_of_site_0_refused(&nan_reading, "reads of NaN");
     let zero_uploading = CanonicalMpsEngine::new(ZeroUploadingFakeAlgebra);
     assert_every_read_of_site_0_refused(&zero_uploading, "a norm of zero");
-    for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
-        let scene = format!("a NaN in One alone, {name}");
-        let mut state = engine.prepare(&capacity(2, 2)).expect("prepare");
-        state.chain.get_mut().sites[0].tensor[1] = Complex64::new(f64::NAN, 0.0);
-        assert_refused_without_conditions(&engine, &state, &scene);
-        assert_refused_on_site_0(&engine, &mut state, false, &scene);
+    for (name_of_element, element) in [
+        ("a NaN in One alone", Complex64::new(f64::NAN, 0.0)),
+        ("an infinite One", Complex64::new(f64::INFINITY, 0.0)),
+    ] {
+        for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
+            let scenario = format!("{name_of_element}, {name}");
+            let mut state = engine.prepare(&capacity(2, 2)).expect("prepare");
+            state.chain.get_mut().sites[0].tensor[1] = element;
+            assert_refused_without_conditions(&engine, &state, &scenario);
+            assert_refused_on_site_0(&engine, &mut state, false, &scenario);
+        }
     }
     let engine = nan_reading_after_a_projection();
     let state = engine.prepare(&capacity(2, 2)).expect("prepare");
@@ -126,9 +132,9 @@ fn nan_reading_after_a_projection() -> CanonicalMpsEngine<NanReadingFakeAlgebra>
 }
 
 /// P(One) of site 0 reads exactly zero.
-fn assert_one_of_site_0_reads_zero(engine: &Engine, state: &State, scene: &str) {
+fn assert_one_of_site_0_reads_zero(engine: &Engine, state: &State, scenario: &str) {
     let read = engine.probability_of_one(state, 0).expect("P(One)");
-    assert_eq!(read, 0.0, "{scene}");
+    assert_eq!(read, 0.0, "{scenario}");
 }
 
 /// On a prepared state of `engine`, whose probabilities read NaN, every
@@ -136,20 +142,20 @@ fn assert_one_of_site_0_reads_zero(engine: &Engine, state: &State, scene: &str) 
 /// a projection.
 fn assert_every_read_of_site_0_refused<A: SiteAlgebra<Error = CpuAlgebraError>>(
     engine: &CanonicalMpsEngine<A>,
-    scene: &str,
+    scenario: &str,
 ) {
     let mut state = engine.prepare(&capacity(2, 2)).expect("prepare");
-    assert_refused_without_conditions(engine, &state, scene);
-    assert_refused_on_site_0(engine, &mut state, false, scene);
+    assert_refused_without_conditions(engine, &state, scenario);
+    assert_refused_on_site_0(engine, &mut state, false, scenario);
 }
 
 /// A condition on One of rounding weight is accepted.
-fn assert_condition_on_rare_one_accepted(engine: &Engine, scene: &str) {
+fn assert_condition_on_rare_one_accepted(engine: &Engine, scenario: &str) {
     let state = one_of_rounding_weight(engine);
     let p1 = engine.probability_of_one(&state, 0).expect("P(One)");
     assert!(
         p1 > 0.0 && p1 < 1e-20,
-        "{scene}: a weight of rounding, {p1}"
+        "{scenario}: a weight of rounding, {p1}"
     );
     engine
         .conditional_probability_of_one(&state, 1, &[(0, true)])
@@ -158,39 +164,53 @@ fn assert_condition_on_rare_one_accepted(engine: &Engine, scene: &str) {
 
 /// A projection on One of rounding weight returns that weight, and the
 /// state it leaves keeps its norm.
-fn assert_projection_on_rare_one_accepted(engine: &Engine, scene: &str) {
+fn assert_projection_on_rare_one_accepted(engine: &Engine, scenario: &str) {
     let mut state = one_of_rounding_weight(engine);
     let p1 = engine.probability_of_one(&state, 0).expect("P(One)");
     let p = engine
         .project(&mut state, 0, true)
         .expect("a value of nonzero probability");
-    assert!((p - p1).abs() <= 1e-12 * p1, "{scene}: {p} vs {p1}");
+    assert!((p - p1).abs() <= 1e-12 * p1, "{scenario}: {p} vs {p1}");
     let weight = engine.retained_weight(&state).expect("weight");
-    assert!((weight - 1.0).abs() < 1e-9, "{scene}: {weight}");
+    assert!((weight - 1.0).abs() < 1e-9, "{scenario}: {weight}");
 }
 
-/// On a state whose norm is zero or NaN, a conditional read of site 0
-/// without conditions and a sample of site 0 alone are each refused with
+/// On a state whose norm is zero or not finite, a read of site 0's P(One),
+/// a conditional read of it without conditions, a sample of site 0 alone,
+/// and an expectation with and without Pauli terms are each refused with
 /// [`Refusal::ZeroProbabilityOutcome`]: no projection refuses them first.
 fn assert_refused_without_conditions<A: SiteAlgebra<Error = CpuAlgebraError>>(
     engine: &CanonicalMpsEngine<A>,
     state: &CanonicalMpsState<A>,
-    scene: &str,
+    scenario: &str,
 ) {
+    let probability = engine
+        .probability_of_one(state, 0)
+        .expect_err("a probability of NaN");
     let read = engine
         .conditional_probability_of_one(state, 0, &[])
         .expect_err("a read of NaN");
     let sample = engine
         .sample(state, &[0], 4, 7)
         .expect_err("a draw from NaN");
+    let expectation = engine
+        .expectation(state, &z_string(&[0]))
+        .expect_err("an expectation divided by no norm");
+    let identity_alone = PauliSum::new(real(1.0), vec![]).expect("an observable");
+    let expectation_of_identity = engine
+        .expectation(state, &identity_alone)
+        .expect_err("an expectation of the identity alone");
     for (call, error) in [
+        ("P(One)", probability),
         ("read without conditions", read),
         ("sample of one site", sample),
+        ("expectation of Z", expectation),
+        ("expectation with no terms", expectation_of_identity),
     ] {
         assert_eq!(
             error,
             Refusal::ZeroProbabilityOutcome.into(),
-            "{scene}: {call}"
+            "{scenario}: {call}"
         );
     }
 }
@@ -202,7 +222,7 @@ fn assert_refused_on_site_0<A: SiteAlgebra<Error = CpuAlgebraError>>(
     engine: &CanonicalMpsEngine<A>,
     state: &mut CanonicalMpsState<A>,
     one: bool,
-    scene: &str,
+    scenario: &str,
 ) {
     let condition = engine
         .conditional_probability_of_one(state, 1, &[(0, one)])
@@ -221,7 +241,7 @@ fn assert_refused_on_site_0<A: SiteAlgebra<Error = CpuAlgebraError>>(
         assert_eq!(
             error,
             Refusal::ZeroProbabilityOutcome.into(),
-            "{scene}: {call}"
+            "{scenario}: {call}"
         );
     }
 }

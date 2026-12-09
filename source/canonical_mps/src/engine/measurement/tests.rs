@@ -285,7 +285,7 @@ fn a_projection_keeps_the_retained_weight() {
 #[test]
 fn a_projection_hands_the_algebra_a_site_of_norm_one() {
     let rows = [
-        ProjectedScene {
+        ProjectedScenario {
             name: "three sites, P(One) 1e-200",
             prepare: |engine| {
                 let theta = 2.0 * 1e-100_f64.asin();
@@ -301,7 +301,7 @@ fn a_projection_hands_the_algebra_a_site_of_norm_one() {
             probability: 1e-200 * (1.0 - 1e-9)..=1e-200 * (1.0 + 1e-9),
             fewest_kept: 2,
         },
-        ProjectedScene {
+        ProjectedScenario {
             name: "a lone site, P(One) subnormal",
             prepare: |engine| {
                 let mut state = engine.prepare(&capacity(1, 1)).expect("prepare");
@@ -333,9 +333,9 @@ fn a_projection_hands_the_algebra_a_site_of_norm_one() {
     }
 }
 
-/// A scene of [`a_projection_hands_the_algebra_a_site_of_norm_one`].
-struct ProjectedScene {
-    /// The scene's name, in failure messages.
+/// A scenario of [`a_projection_hands_the_algebra_a_site_of_norm_one`].
+struct ProjectedScenario {
+    /// The scenario's name, in failure messages.
     name: &'static str,
     /// Prepares the state on the spied engine.
     prepare: fn(&CanonicalMpsEngine<SpyAlgebra>) -> CanonicalMpsState<SpyAlgebra>,

@@ -7,7 +7,7 @@
 //! - A split discards the tail below the engine's cutoff, a fraction of the
 //!   split's own weight, which leaves the retained weight. It also discards
 //!   what exceeds the capacity's bond.
-//! - A fork keeps its parent's retained weight.
+//! - A fork reads as its truncated parent, retained weight included.
 //! - Reads keep their value however little weight many truncations kept.
 //! - The retained weight fails below the smallest normal `f64`, and a split
 //!   that would take it there fails the operation that applies it. So
@@ -158,19 +158,45 @@ fn a_cutoff_must_lie_in_zero_to_one() {
 }
 
 /// Grouped shots fork a state whose pair was truncated to a bond of 1,
-/// keeping half the weight: the fork's retained weight is its parent's,
-/// 0.5, as a fork is the same state.
+/// keeping half the weight (asserted on the parent, so the cut happened),
+/// then turned on site 1, a gate the fork must carry: the fork reads as
+/// its parent, as a fork is the same state. Its retained weight is the
+/// parent's, 0.5, and so are each site's P(One) and ⟨Z₀ + 0.5·X₁⟩.
 #[test]
-fn a_fork_keeps_its_parents_retained_weight() {
+fn a_fork_reads_as_its_truncated_parent() {
+    let observable = PauliSum::new(
+        real(0.0),
+        vec![
+            PauliTerm::new(real(1.0), vec![(0, Pauli::Z)]).expect("a term"),
+            PauliTerm::new(real(0.5), vec![(1, Pauli::X)]).expect("a term"),
+        ],
+    )
+    .expect("an observable");
     for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
         let mut state = engine.prepare(&capacity(2, 1)).expect("prepare");
         engine
             .apply(&mut state, &[0], &ry(std::f64::consts::FRAC_PI_2))
             .expect("apply");
         engine.apply(&mut state, &[0, 1], &cnot()).expect("apply");
+        let parent_weight = engine.retained_weight(&state).expect("weight");
+        assert!(
+            (parent_weight - 0.5).abs() < 1e-12,
+            "{name}: the cap cut, {parent_weight}"
+        );
+        engine.apply(&mut state, &[1], &ry(0.3)).expect("apply");
         let fork = engine.fork(&state).expect("fork");
         let weight = engine.retained_weight(&fork).expect("weight");
-        assert!((weight - 0.5).abs() < 1e-12, "{name}: {weight}");
+        assert_eq!(weight, parent_weight, "{name}: retained weight");
+        for site in 0..2 {
+            let p_fork = engine.probability_of_one(&fork, site).expect("P(One)");
+            let p_parent = engine.probability_of_one(&state, site).expect("P(One)");
+            assert_eq!(p_fork, p_parent, "{name}: P(One) of site {site}");
+        }
+        let e_fork = engine.expectation(&fork, &observable).expect("expectation");
+        let e_parent = engine
+            .expectation(&state, &observable)
+            .expect("expectation");
+        assert_eq!(e_fork, e_parent, "{name}: expectation");
     }
 }
 
