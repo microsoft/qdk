@@ -14,7 +14,8 @@
 //!   weights, so a value of weight zero reads exactly zero, the other
 //!   exactly one, and a value of tiny weight its own ratio.
 //! - A conditional probability is the probability after its conditions,
-//!   and forks once.
+//!   and forks once. On conditions of tiny probability, in either order,
+//!   it is that or refused as impossible.
 //! - Samples are drawn from the conditional probabilities by `tensornet`'s
 //!   shared sampler, whose own rules are tested there. A sample draws from
 //!   the `SplitMix64` stream of its seed.
@@ -24,14 +25,15 @@ use crate::engine::conformance::{capacity, cnot, mixed_string, real, ry};
 use crate::engine::host_site::HostSite;
 use crate::engine::tests::spy_algebra::SpyAlgebra;
 use crate::engine::tests::{
-    both_fusions, both_fusions_and_cutoffs, circuit, spied_entangled_chain, z_string,
+    State, both_fusions, both_fusions_and_cutoffs, circuit, spied_entangled_chain, z_string,
 };
-use crate::{CanonicalMpsEngine, CanonicalMpsState, DEFAULT_CUTOFF};
+use crate::{CanonicalMpsEngine, CanonicalMpsState, CpuMpsEngine as Engine, DEFAULT_CUTOFF};
 use num_complex::Complex64;
 use std::borrow::Cow;
-use tensornet::MpsEngine;
+use std::f64::consts::FRAC_PI_2;
 use tensornet::reference::ExactReference;
 use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
+use tensornet::{MpsEngine, Refusal};
 
 /// Reads move the orthogonality centre, never the state they read; nor does
 /// a sample, which draws from forks. On a six-site circuit, reads of sites
@@ -194,6 +196,71 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
             }
         }
     }
+}
+
+/// Three sites: B (site 1) reads One with probability s², A (site 0) reads
+/// One only with B, with probability s² again, and C (site 2) is fair and
+/// independent of both, with s = 2⁻³⁰⁰. Given A and B One, in either order,
+/// C reads One with probability 1/2, or the read is refused as impossible
+/// (`ZeroProbabilityOutcome`); never another value or another error.
+///
+/// Today it is refused in both orders. The Schmidt value between A and B,
+/// about s² relative to 1, is below rounding, so the split keeps one value
+/// on their bond even at cutoff 0, and A and B are never One together in
+/// the engine's own normalised state. So the refusal is the contract's for
+/// a condition of probability zero, not one of a probability that
+/// underflows. Neither outcome is pinned alone: the refusal comes from the
+/// representation's precision, and an engine that kept the Schmidt value
+/// would answer 1/2.
+#[test]
+fn a_conditional_read_on_improbable_conditions_is_right_or_impossible_in_either_order() {
+    let (site_a, site_b, site_c) = (0, 1, 2);
+    for (engine, name) in both_fusions_and_cutoffs() {
+        let state = improbable_pair_and_fair_site(&engine, site_a, site_b, site_c);
+        for given in [
+            [(site_a, true), (site_b, true)],
+            [(site_b, true), (site_a, true)],
+        ] {
+            let read = engine.conditional_probability_of_one(&state, site_c, &given);
+            assert!(
+                matches!(read, Ok(p) if (p - 0.5).abs() < 1e-12)
+                    || read == Err(Refusal::ZeroProbabilityOutcome.into()),
+                "{name}, given {given:?}: {read:?}"
+            );
+        }
+    }
+}
+
+/// The state of the test above: `site_b` turned to amplitude s = 2⁻³⁰⁰ on
+/// One, `site_a` turned likewise when `site_b` is One (diag(I, Ry) on the
+/// pair, `site_b` the control), and `site_c` turned to an even
+/// superposition.
+fn improbable_pair_and_fair_site(
+    engine: &Engine,
+    site_a: usize,
+    site_b: usize,
+    site_c: usize,
+) -> State {
+    let s = 2f64.powi(-300);
+    let turn_by_s = ry(2.0 * s);
+    let mut turn_by_s_if_one = vec![real(0.0); 16];
+    turn_by_s_if_one[0] = real(1.0);
+    turn_by_s_if_one[5] = real(1.0);
+    // The row-major 4×4 entries of the lower right 2×2 block.
+    for (entry, value) in [10, 11, 14, 15].into_iter().zip(&turn_by_s) {
+        turn_by_s_if_one[entry] = *value;
+    }
+    let mut state = engine.prepare(&capacity(3, 4)).expect("prepare");
+    engine
+        .apply(&mut state, &[site_b], &turn_by_s)
+        .expect("B turned to amplitude s on One");
+    engine
+        .apply(&mut state, &[site_b, site_a], &turn_by_s_if_one)
+        .expect("A turned to amplitude s on One when B is One");
+    engine
+        .apply(&mut state, &[site_c], &ry(FRAC_PI_2))
+        .expect("C made fair");
+    state
 }
 
 /// A measurement of one qubit of a GHZ state leaves a product state, whose
