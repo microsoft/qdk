@@ -88,7 +88,7 @@ once, with background in [Further reading](#further-reading):
 
   An MPS is therefore approximate only for some states, not by nature. A
   state whose Schmidt ranks fit within the capacity, or whose dropped
-  values were of rounding's size, stays exact. Its retained weight
+  values were of rounding's size, stays exact up to rounding. Its retained weight
   (below) says which: 1, up to rounding, when nothing more was dropped,
   and less by the share dropped otherwise.
 

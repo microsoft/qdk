@@ -8,10 +8,11 @@
 //! A read of a site and a split of two neighbours need the centre on their
 //! sites. There, the rest of the chain drops out of the read, and the split
 //! is the state's Schmidt decomposition (the crate README's Concepts). A move
-//! truncates nothing, so it changes the tensors, and the state only by
-//! rounding: an amplitude below rounding relative to the state's may be
-//! lost. A window applied as a matrix product operator ([`mpo`](super::mpo))
-//! uses the same moves to make the sites of its span isometries again.
+//! truncates nothing: it rewrites the state's representation without
+//! changing the state. It rounds, so an amplitude below rounding relative to
+//! the state's may be lost. A window applied as a matrix product operator
+//! ([`mpo`](super::mpo)) uses the same moves to make the sites of its span
+//! isometries again.
 //!
 //! ```text
 //!  before:   Q → C ← Q ← Q ← Q      C: the centre
