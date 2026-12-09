@@ -14,21 +14,24 @@
 //! applied. The rules, stated for callers on [`MpsEngine`]'s methods:
 //!
 //! - **The state is kept.** A read changes the state only by applying a
-//!   truncation a gate deferred. It moves the centre, which changes the
-//!   tensors, not the state. It applies the window that fusion left
-//!   pending, which truncates as any other operation's application of it
-//!   would ([`fusion`](super::fusion)). A read with conditions projects
-//!   them on a fork, so the caller's state is not projected.
+//!   truncation a gate deferred, and by rounding. It moves the centre,
+//!   which changes the tensors, and the state only by the move's rounding:
+//!   an amplitude below rounding relative to the state's may be lost. It
+//!   applies the window that fusion left pending, which truncates as any
+//!   other operation's application of it would
+//!   ([`fusion`](super::fusion)). A read with conditions projects them on
+//!   a fork, so the caller's state is not projected.
 //! - **Each value from its own weight.** A value's weight at the centre is
 //!   the squared norm of the centre's elements for that value. A
 //!   probability is that weight over the sum of both values' weights, not
 //!   one minus the other's. So, when the other value's weight is positive
 //!   and finite, a value of weight exactly zero reads exactly 0, and the
-//!   other exactly 1. A rare value whose complement rounds to one is not
-//!   refused. Each weight is a sum of squares, scaled where the plain sum
-//!   would lose digits or overflow, so it is accurate to rounding relative
-//!   to itself for finite elements at any scale, as BLAS's `dznrm2`
-//!   computes a norm ([`ScaledWeight`](super::host_site::ScaledWeight)).
+//!   other exactly 1. A rare value is not refused for its complement
+//!   rounding to one. Each weight is a sum of squares, scaled where the
+//!   plain sum would lose digits or overflow, so it is accurate to rounding
+//!   relative to itself for finite elements at any scale, as BLAS's
+//!   `dznrm2` computes a norm
+//!   ([`ScaledWeight`](super::host_site::ScaledWeight)).
 //! - **Projections.** A projection refuses a value of probability exactly
 //!   zero, or NaN, before it projects. It divides the site by the norm of
 //!   what it kept, computed scaled rather than as `√p`. It uploads the
