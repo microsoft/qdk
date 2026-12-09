@@ -95,11 +95,13 @@ fn entangled() -> ReferenceState {
     state
 }
 
-/// Ian's state, on sites A = 0, B = 1 and C = 2: with s = 2⁻³⁰⁰,
-/// |B0 A0⟩ + s|B1 A0⟩ + s²|B1 A1⟩, up to rounding, with C in |+⟩. Taken
-/// alone, P(A One) = 2⁻¹²⁰⁰ is below the smallest normal `f64`; B One
-/// first, then A One given B One, are each 2⁻⁶⁰⁰. C is independent of
-/// both, so P(C One) is ½ under any condition of positive probability.
+/// A state where a condition's probability, taken alone, is below the
+/// smallest normal `f64`, but each step is above it in another order. On
+/// sites A = 0, B = 1 and C = 2, with s = 2⁻³⁰⁰: |B0 A0⟩ + s|B1 A0⟩ +
+/// s²|B1 A1⟩, up to rounding, with C in |+⟩. Taken alone, P(A One) =
+/// 2⁻¹²⁰⁰; B One first, then A One given B One, are each 2⁻⁶⁰⁰. C is
+/// independent of both, so P(C One) is ½ under any condition of positive
+/// probability.
 fn tiny_conditions() -> ReferenceState {
     let capacity = MpsShape::qubit_chain(3, usize::MAX).expect("three sites form a chain");
     let mut state = REFERENCE.prepare(&capacity).expect("three sites are held");

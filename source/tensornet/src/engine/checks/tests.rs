@@ -286,10 +286,11 @@ fn with_coefficients(identity: Complex64, terms: &[Complex64]) -> PauliSum {
     PauliSum::new(identity, terms).expect("coefficients with finite parts")
 }
 
-/// An observable's coefficients are refused exactly when their moduli, the
-/// identity's included, sum past `f64::MAX`, whatever their signs and
-/// order: on |0⟩, Z terms of `[M, M, −M, −M]` have the value 0, but a
-/// plain sum of their terms overflows, while `[M, −M, M, −M]` does not.
+/// An observable's coefficients are refused when the sum of their moduli,
+/// the identity's included, computed in `f64`, is not finite, whatever
+/// their signs and order: on |0⟩, Z terms of `[M, M, −M, −M]` have the
+/// value 0, but a plain sum of their terms overflows, while
+/// `[M, −M, M, −M]` does not.
 /// The rows partition such observables: a sum of moduli of exactly `MAX`
 /// (accepted, from one term, two, or a term and the identity), the same
 /// with one coefficient raised to the next `f64` (refused), past it with
