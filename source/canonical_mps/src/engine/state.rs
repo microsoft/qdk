@@ -15,8 +15,8 @@ use std::cell::RefCell;
 /// with the bond each cut may grow to.
 ///
 /// Every method that takes the state by shared reference may change its
-/// chain. The reads move the centre, which changes the tensors but not the
-/// state they describe. The reads and
+/// chain. The reads move the centre, which changes the tensors, and the
+/// state they describe only by rounding. The reads and
 /// [`MpsEngine::fork`](tensornet::MpsEngine::fork) apply the window that
 /// fusion left pending, with the truncation its gates deferred. So the
 /// chain sits in a [`RefCell`]. The state is `Send` when its algebra's
