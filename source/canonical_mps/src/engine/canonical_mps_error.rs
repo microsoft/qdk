@@ -33,7 +33,9 @@ pub enum CanonicalMpsError<E> {
     ///   is refused after the engine applied its pending window, as a read
     ///   does;
     /// - a read of a state whose norm is zero or not finite is refused,
-    ///   rather than answered with NaN.
+    ///   rather than answered with NaN;
+    /// - an expectation whose computed value is not finite is refused after
+    ///   the engine applied its pending window, as a read does.
     ///
     /// It displays as the refusal, word for word.
     #[error(transparent)]
