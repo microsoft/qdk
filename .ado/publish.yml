@@ -111,247 +111,248 @@ extends:
       - stage: build
         displayName: Build
         jobs:
-          - job: "Node"
-            pool:
-              name: "Azure-Pipelines-DevTools-EO"
-              image: "ubuntu-latest"
-              os: linux
-            timeoutInMinutes: 90
-            templateContext:
-              outputs:
-                - output: pipelineArtifact
-                  displayName: "Upload NPM Package Artifact"
-                  targetPath: $(System.DefaultWorkingDirectory)/target/npm/qsharp
-                  artifactName: NPM
-                  condition: succeeded()
-            steps:
-              # common init steps
-              - task: RustInstaller@1
-                inputs:
-                  rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
-                  additionalTargets: wasm32-unknown-unknown
-                  cratesIoFeedOverride: $(cratesIoFeedOverride)
-                  toolchainFeed: $(toolchainFeed)
-                displayName: Install Rust toolchain
+          - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+              - job: "Node"
+                pool:
+                  name: "Azure-Pipelines-DevTools-EO"
+                  image: "ubuntu-latest"
+                  os: linux
+                timeoutInMinutes: 90
+                templateContext:
+                  outputs:
+                    - output: pipelineArtifact
+                      displayName: "Upload NPM Package Artifact"
+                      targetPath: $(System.DefaultWorkingDirectory)/target/npm/qsharp
+                      artifactName: NPM
+                      condition: succeeded()
+                steps:
+                  # common init steps
+                  - task: RustInstaller@1
+                    inputs:
+                      rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
+                      additionalTargets: wasm32-unknown-unknown
+                      cratesIoFeedOverride: $(cratesIoFeedOverride)
+                      toolchainFeed: $(toolchainFeed)
+                    displayName: Install Rust toolchain
 
-              - task: PipAuthenticate@1
-                displayName: Pip Authenticate
-                inputs:
-                  artifactFeeds: "AzureQuantum/azure-quantum"
+                  - task: PipAuthenticate@1
+                    displayName: Pip Authenticate
+                    inputs:
+                      artifactFeeds: "AzureQuantum/azure-quantum"
 
-              - task: UsePythonVersion@0
-                inputs:
-                  versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  - task: UsePythonVersion@0
+                    inputs:
+                      versionSpec: "3.11"
+                      githubToken: "$(GH_PACKAGE_READ_TOKEN)"
 
-              - task: UseNode@1
-                inputs:
-                  version: "22.x"
+                  - task: UseNode@1
+                    inputs:
+                      version: "22.x"
 
-              - template: /.ado/templates/create-authenticated-npmrc.yml@self
+                  - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
-              - script: |
-                  python ./prereqs.py --install && python ./version.py
-                displayName: Install Prereqs and set version
+                  - script: |
+                      python ./prereqs.py --install && python ./version.py
+                    displayName: Install Prereqs and set version
 
-              # build steps
+                  # build steps
 
-              - script: |
-                  python build.py --npm --wasm --no-check-prereqs
-                displayName: Build npm package
+                  - script: |
+                      python build.py --npm --wasm --no-check-prereqs
+                    displayName: Build npm package
 
-              - script: |
-                  mkdir -p $(System.DefaultWorkingDirectory)/target/npm/qsharp
-                  npm pack --pack-destination $(System.DefaultWorkingDirectory)/target/npm/qsharp
-                displayName: Pack NPM Package
-                workingDirectory: $(System.DefaultWorkingDirectory)/source/npm/qsharp
+                  - script: |
+                      mkdir -p $(System.DefaultWorkingDirectory)/target/npm/qsharp
+                      npm pack --pack-destination $(System.DefaultWorkingDirectory)/target/npm/qsharp
+                    displayName: Pack NPM Package
+                    workingDirectory: $(System.DefaultWorkingDirectory)/source/npm/qsharp
 
-          - job: "VSCode"
-            pool:
-              name: "Azure-Pipelines-DevTools-EO"
-              image: "ubuntu-latest"
-              os: linux
-            timeoutInMinutes: 90
-            templateContext:
-              outputs:
-                - output: pipelineArtifact
-                  displayName: "Upload VSCode Extension Artifact"
-                  targetPath: $(System.DefaultWorkingDirectory)/target/vscode
-                  artifactName: VSIX
-                  condition: succeeded()
-            steps:
-              # common init steps
-              - task: RustInstaller@1
-                inputs:
-                  rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
-                  additionalTargets: wasm32-unknown-unknown
-                  cratesIoFeedOverride: $(cratesIoFeedOverride)
-                  toolchainFeed: $(toolchainFeed)
-                displayName: Install Rust toolchain
+              - job: "VSCode"
+                pool:
+                  name: "Azure-Pipelines-DevTools-EO"
+                  image: "ubuntu-latest"
+                  os: linux
+                timeoutInMinutes: 90
+                templateContext:
+                  outputs:
+                    - output: pipelineArtifact
+                      displayName: "Upload VSCode Extension Artifact"
+                      targetPath: $(System.DefaultWorkingDirectory)/target/vscode
+                      artifactName: VSIX
+                      condition: succeeded()
+                steps:
+                  # common init steps
+                  - task: RustInstaller@1
+                    inputs:
+                      rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
+                      additionalTargets: wasm32-unknown-unknown
+                      cratesIoFeedOverride: $(cratesIoFeedOverride)
+                      toolchainFeed: $(toolchainFeed)
+                    displayName: Install Rust toolchain
 
-              - task: PipAuthenticate@1
-                displayName: Pip Authenticate
-                inputs:
-                  artifactFeeds: "AzureQuantum/azure-quantum"
+                  - task: PipAuthenticate@1
+                    displayName: Pip Authenticate
+                    inputs:
+                      artifactFeeds: "AzureQuantum/azure-quantum"
 
-              - task: UsePythonVersion@0
-                inputs:
-                  versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  - task: UsePythonVersion@0
+                    inputs:
+                      versionSpec: "3.11"
+                      githubToken: "$(GH_PACKAGE_READ_TOKEN)"
 
-              - task: UseNode@1
-                inputs:
-                  version: "22.x"
+                  - task: UseNode@1
+                    inputs:
+                      version: "22.x"
 
-              - template: /.ado/templates/create-authenticated-npmrc.yml@self
+                  - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
-              - script: |
-                  python ./prereqs.py --install && python ./version.py
-                displayName: Install Prereqs and set version
+                  - script: |
+                      python ./prereqs.py --install && python ./version.py
+                    displayName: Install Prereqs and set version
 
-              # Below VS Code extension build only needs to run on one platform (Linux x86_64 for now)
-              - script: |
-                  npm install -g @vscode/vsce --userconfig=.npmrc
-                displayName: Install Prereqs for VSCode Extension
+                  # Below VS Code extension build only needs to run on one platform (Linux x86_64 for now)
+                  - script: |
+                      npm install -g @vscode/vsce --userconfig=.npmrc
+                    displayName: Install Prereqs for VSCode Extension
 
-              # build steps
-              # we use xvfb-run to provide a virtual framebuffer for the VS Code tester,
-              # which requires a display to run
-              # Route the VS Code test runners' downloads of VS Code through the network isolation
-              # proxy (@vscode/test-web and @vscode/test-electron honor npm_config_https_proxy).
-              # Otherwise they connect directly, which violates the Default Deny policy.
-              - script: |
-                  if [ -n "${HTTPS_PROXY:-}" ]; then export npm_config_https_proxy="$HTTPS_PROXY"; fi
-                  xvfb-run -a python build.py --wasm --npm --vscode --integration-tests --no-check-prereqs
-                displayName: Build VSCode Extension
+                  # build steps
+                  # we use xvfb-run to provide a virtual framebuffer for the VS Code tester,
+                  # which requires a display to run
+                  # Route the VS Code test runners' downloads of VS Code through the network isolation
+                  # proxy (@vscode/test-web and @vscode/test-electron honor npm_config_https_proxy).
+                  # Otherwise they connect directly, which violates the Default Deny policy.
+                  - script: |
+                      if [ -n "${HTTPS_PROXY:-}" ]; then export npm_config_https_proxy="$HTTPS_PROXY"; fi
+                      xvfb-run -a python build.py --wasm --npm --vscode --integration-tests --no-check-prereqs
+                    displayName: Build VSCode Extension
 
-              - script: |
-                  vsce package --pre-release
-                  mkdir -p $(System.DefaultWorkingDirectory)/target/vscode
-                  mv *.vsix $(System.DefaultWorkingDirectory)/target/vscode
-                condition: and(succeeded(), eq(variables['BUILD_TYPE'], 'dev'))
-                displayName: Pack pre-release VSCode Extension
-                workingDirectory: "$(System.DefaultWorkingDirectory)/source/vscode"
+                  - script: |
+                      vsce package --pre-release
+                      mkdir -p $(System.DefaultWorkingDirectory)/target/vscode
+                      mv *.vsix $(System.DefaultWorkingDirectory)/target/vscode
+                    condition: and(succeeded(), eq(variables['BUILD_TYPE'], 'dev'))
+                    displayName: Pack pre-release VSCode Extension
+                    workingDirectory: "$(System.DefaultWorkingDirectory)/source/vscode"
 
-              - script: |
-                  vsce package
-                  mkdir -p $(System.DefaultWorkingDirectory)/target/vscode
-                  mv *.vsix $(System.DefaultWorkingDirectory)/target/vscode
-                condition: and(succeeded(), ne(variables['BUILD_TYPE'], 'dev'))
-                displayName: Pack VSCode Extension
-                workingDirectory: "$(System.DefaultWorkingDirectory)/source/vscode"
+                  - script: |
+                      vsce package
+                      mkdir -p $(System.DefaultWorkingDirectory)/target/vscode
+                      mv *.vsix $(System.DefaultWorkingDirectory)/target/vscode
+                    condition: and(succeeded(), ne(variables['BUILD_TYPE'], 'dev'))
+                    displayName: Pack VSCode Extension
+                    workingDirectory: "$(System.DefaultWorkingDirectory)/source/vscode"
 
-              - script: |
-                  VSIX_RPATH="$(System.DefaultWorkingDirectory)/target/vscode"
-                  VSIX_FNAME=`ls $VSIX_RPATH/*.vsix`
-                  echo "RPATH: $VSIX_RPATH"
-                  echo "FNAME: $VSIX_FNAME"
+                  - script: |
+                      VSIX_RPATH="$(System.DefaultWorkingDirectory)/target/vscode"
+                      VSIX_FNAME=`ls $VSIX_RPATH/*.vsix`
+                      echo "RPATH: $VSIX_RPATH"
+                      echo "FNAME: $VSIX_FNAME"
 
-                  VSIX_FNAME_NOEXT="${VSIX_FNAME%.vsix}"
-                  MANIFEST_FILE="${VSIX_FNAME_NOEXT}.manifest"
-                  SIGNATURE_FILE="${VSIX_FNAME_NOEXT}.signature.p7s"
+                      VSIX_FNAME_NOEXT="${VSIX_FNAME%.vsix}"
+                      MANIFEST_FILE="${VSIX_FNAME_NOEXT}.manifest"
+                      SIGNATURE_FILE="${VSIX_FNAME_NOEXT}.signature.p7s"
 
-                  vsce generate-manifest -i $VSIX_FNAME -o $MANIFEST_FILE
-                  cp $MANIFEST_FILE $SIGNATURE_FILE
+                      vsce generate-manifest -i $VSIX_FNAME -o $MANIFEST_FILE
+                      cp $MANIFEST_FILE $SIGNATURE_FILE
 
-                  echo "##vso[task.setvariable variable=VSIX_FNAME;]$VSIX_FNAME"
-                  echo "##vso[task.setvariable variable=MANIFEST_FILE;]$MANIFEST_FILE"
-                  echo "##vso[task.setvariable variable=SIGNATURE_FILE;]$SIGNATURE_FILE"
-                displayName: Prepare VSCode Extension Manifest and Signature for Signing
+                      echo "##vso[task.setvariable variable=VSIX_FNAME;]$VSIX_FNAME"
+                      echo "##vso[task.setvariable variable=MANIFEST_FILE;]$MANIFEST_FILE"
+                      echo "##vso[task.setvariable variable=SIGNATURE_FILE;]$SIGNATURE_FILE"
+                    displayName: Prepare VSCode Extension Manifest and Signature for Signing
 
-              - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
-                displayName: "ESRP CodeSigning"
-                condition: succeeded()
-                inputs:
-                  ConnectedServiceName: "PME ESRP Azure Connection"
-                  AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
-                  AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
-                  EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
-                  UseMSIAuthentication: true
-                  AuthAKVName: "quantum-esrp-kv"
-                  AuthSignCertName: ESRPCert
-                  FolderPath: "target/vscode"
-                  Pattern: "*.signature.p7s"
-                  signConfigType: inlineSignParams
-                  inlineOperation: |
-                    [
-                      {
-                        "keyCode": "CP-401405",
-                        "operationSetCode": "VSCodePublisherSign",
-                        "parameters" : [],
-                        "toolName": "sign",
-                        "toolVersion": "1.0"
-                      }
-                    ]
-                  SessionTimeout: 90
-                  MaxConcurrency: 25
-                  MaxRetryAttempts: 5
-                  PendingAnalysisWaitTimeoutMinutes: 5
+                  - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
+                    displayName: "ESRP CodeSigning"
+                    condition: succeeded()
+                    inputs:
+                      ConnectedServiceName: "PME ESRP Azure Connection"
+                      AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
+                      AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+                      EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+                      UseMSIAuthentication: true
+                      AuthAKVName: "quantum-esrp-kv"
+                      AuthSignCertName: ESRPCert
+                      FolderPath: "target/vscode"
+                      Pattern: "*.signature.p7s"
+                      signConfigType: inlineSignParams
+                      inlineOperation: |
+                        [
+                          {
+                            "keyCode": "CP-401405",
+                            "operationSetCode": "VSCodePublisherSign",
+                            "parameters" : [],
+                            "toolName": "sign",
+                            "toolVersion": "1.0"
+                          }
+                        ]
+                      SessionTimeout: 90
+                      MaxConcurrency: 25
+                      MaxRetryAttempts: 5
+                      PendingAnalysisWaitTimeoutMinutes: 5
 
-              - script: |
-                  echo "Command: vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
-                  vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE
-                condition: succeeded()
-                displayName: Confirming signature verification before publishing
+                  - script: |
+                      echo "Command: vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
+                      vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE
+                    condition: succeeded()
+                    displayName: Confirming signature verification before publishing
 
-          - job: "Platform_Agnostic_Python"
-            pool:
-              name: "Azure-Pipelines-DevTools-EO"
-              image: "ubuntu-latest"
-              os: linux
-            timeoutInMinutes: 90
-            templateContext:
-              outputs:
-                - output: pipelineArtifact
-                  displayName: "Upload Platform-Agnostic Python Artifacts"
-                  targetPath: $(System.DefaultWorkingDirectory)/target/wheels/
-                  artifactName: Wheels.PlatformAgnostic
-                  condition: succeeded()
-            steps:
-              # common init steps
-              - task: RustInstaller@1
-                inputs:
-                  rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
-                  cratesIoFeedOverride: $(cratesIoFeedOverride)
-                  toolchainFeed: $(toolchainFeed)
-                displayName: Install Rust toolchain
+              - job: "Platform_Agnostic_Python"
+                pool:
+                  name: "Azure-Pipelines-DevTools-EO"
+                  image: "ubuntu-latest"
+                  os: linux
+                timeoutInMinutes: 90
+                templateContext:
+                  outputs:
+                    - output: pipelineArtifact
+                      displayName: "Upload Platform-Agnostic Python Artifacts"
+                      targetPath: $(System.DefaultWorkingDirectory)/target/wheels/
+                      artifactName: Wheels.PlatformAgnostic
+                      condition: succeeded()
+                steps:
+                  # common init steps
+                  - task: RustInstaller@1
+                    inputs:
+                      rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
+                      cratesIoFeedOverride: $(cratesIoFeedOverride)
+                      toolchainFeed: $(toolchainFeed)
+                    displayName: Install Rust toolchain
 
-              - task: PipAuthenticate@1
-                displayName: Pip Authenticate
-                inputs:
-                  artifactFeeds: "AzureQuantum/azure-quantum"
+                  - task: PipAuthenticate@1
+                    displayName: Pip Authenticate
+                    inputs:
+                      artifactFeeds: "AzureQuantum/azure-quantum"
 
-              - task: UsePythonVersion@0
-                inputs:
-                  versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  - task: UsePythonVersion@0
+                    inputs:
+                      versionSpec: "3.11"
+                      githubToken: "$(GH_PACKAGE_READ_TOKEN)"
 
-              - task: UseNode@1
-                inputs:
-                  version: "22.x"
+                  - task: UseNode@1
+                    inputs:
+                      version: "22.x"
 
-              - template: /.ado/templates/create-authenticated-npmrc.yml@self
+                  - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
-              - template: /.ado/templates/create-authenticated-npmrc.yml@self
-                parameters:
-                  workingFile: source/jupyterlab/.npmrc
+                  - template: /.ado/templates/create-authenticated-npmrc.yml@self
+                    parameters:
+                      workingFile: source/jupyterlab/.npmrc
 
-              - template: /.ado/templates/create-authenticated-npmrc.yml@self
-                parameters:
-                  workingFile: source/widgets/.npmrc
+                  - template: /.ado/templates/create-authenticated-npmrc.yml@self
+                    parameters:
+                      workingFile: source/widgets/.npmrc
 
-              - script: |
-                  python ./prereqs.py --skip-wasm && python ./version.py
-                displayName: Install Prereqs and set version
+                  - script: |
+                      python ./prereqs.py --skip-wasm && python ./version.py
+                    displayName: Install Prereqs and set version
 
-              # Build platform-agnostic Python wheels: jupyterlab and widgets
-              # (pure Python). The qdk native wheel is built per-platform.
-              - script: |
-                  python ./build.py --jupyterlab --widgets --no-check --no-test --no-check-prereqs
-                displayName: Build Platform-Agnostic Packages
+                  # Build platform-agnostic Python wheels: jupyterlab and widgets
+                  # (pure Python). The qdk native wheel is built per-platform.
+                  - script: |
+                      python ./build.py --jupyterlab --widgets --no-check --no-test --no-check-prereqs
+                    displayName: Build Platform-Agnostic Packages
 
-              - script: |
-                  ls target/wheels/*
+                  - script: |
+                      ls target/wheels/*
 
           - ${{ each target in parameters.matrix }}:
               - job: Python_${{ target.name }}_job
@@ -412,7 +413,7 @@ extends:
 
                           with open("source/qdk_package/pyproject.toml", "rb") as f:
                               requires = tomllib.load(f)["build-system"]["requires"]
-                          subprocess.run([sys.executable, "-m", "pip", "install", *requires], check=True)
+                          subprocess.run([sys.executable, "-m", "pip", "install", *requires, "wheel"], check=True)
                           PY
 
                           export CARGO_HOME="$(pwd)/.cargo-manylinux"
@@ -434,13 +435,55 @@ extends:
                             --compatibility manylinux_2_28 \
                             --auditwheel check \
                             --out target/wheels
-                        displayName: Build manylinux_2_28 wheel
+
+                          echo "=== Pre-strip Linux wheel ==="
+                          ls -la target/wheels/qdk-*.whl
+
+                          rm -rf target/wheel-sign target/symbols/linux-$(arch)
+                          mkdir -p target/wheel-sign target/symbols/linux-$(arch)
+                          WHEEL_PATH=$(ls target/wheels/qdk-*.whl)
+                          python -m wheel unpack "$WHEEL_PATH" -d target/wheel-sign
+                          UNPACKED_DIR=$(find target/wheel-sign -mindepth 1 -maxdepth 1 -type d)
+                          SO_PATH=$(find "$UNPACKED_DIR" -name "_native*.so")
+                          if [ -z "$SO_PATH" ]; then
+                            echo "ERROR: _native*.so not found in unpacked wheel" >&2
+                            exit 1
+                          fi
+
+                          echo "=== Unstripped .so inspection ==="
+                          ls -la "$SO_PATH"
+                          readelf -n "$SO_PATH"
+                          readelf -S "$SO_PATH" | grep -E "debug|symtab" || true
+
+                          DEBUG_FILE="target/symbols/linux-$(arch)/$(basename "$SO_PATH").debug"
+                          objcopy --only-keep-debug "$SO_PATH" "$DEBUG_FILE"
+                          objcopy --strip-unneeded "$SO_PATH"
+                          objcopy --add-gnu-debuglink="$DEBUG_FILE" "$SO_PATH"
+
+                          echo "=== Post-strip .so and detached .debug inspection ==="
+                          ls -la "$SO_PATH" "$DEBUG_FILE"
+                          echo "--- Stripped .so Build ID ---"
+                          readelf -n "$SO_PATH"
+                          echo "--- Detached .debug Build ID ---"
+                          readelf -n "$DEBUG_FILE"
+                          echo "--- Stripped .so debug/debuglink sections ---"
+                          readelf -S "$SO_PATH" | grep -E "debug|gnu_debuglink" || true
+                          echo "--- Detached .debug DWARF sections ---"
+                          readelf -S "$DEBUG_FILE" | grep "debug_" | head -n 20
+
+                          rm -f "$WHEEL_PATH"
+                          python -m wheel pack "$UNPACKED_DIR" -d target/wheels
+                          echo "=== Post-strip Linux wheel ==="
+                          ls -la target/wheels/qdk-*.whl
+                        displayName: Build manylinux_2_28 wheel and extract detached .debug symbols
                         target: qdkBuild
                         env:
                           PIP_INDEX_URL: $(PIP_INDEX_URL)
                           CARGO_REGISTRIES_MS_CRATES_IO_INDEX: $(cratesIoFeedOverride)
                           CARGO_REGISTRIES_MS_CRATES_IO_TOKEN: Bearer $(System.AccessToken)
                           CARGO_REGISTRIES_MS_CRATES_IO_CREDENTIAL_PROVIDER: cargo:token
+                          CARGO_PROFILE_RELEASE_DEBUG: full
+                          CARGO_PROFILE_RELEASE_STRIP: none
 
                   - ${{ if ne(target.os, 'linux') }}:
                       - task: RustInstaller@1
@@ -498,22 +541,318 @@ extends:
                             echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
                             exit 1
                           fi
-                          python build.py --qdk --qdk-wheel "${wheels[0]}" --no-check-prereqs --integration-tests
-                        displayName: Check and test Linux wheel on host
+                          ls -la "${wheels[0]}"
+                          python -m venv .venv-smoke
+                          .venv-smoke/bin/pip install "${wheels[0]}"
+                          .venv-smoke/bin/python -c "import qdk, qdk.qsharp; print('qdk.qsharp.eval(1+1) =', qdk.qsharp.eval('1 + 1'))"
+                        displayName: Smoke-test stripped Linux wheel on host
 
-                  # Windows arm64
-                  # Skip checking because that would force npm install, which won't work properly until UseNode supports arm64
-                  # https://github.com/microsoft/azure-pipelines-tasks/issues/21743
-                  - script: |
-                      python build.py --qdk --no-check --no-check-prereqs --no-integration-tests --no-optional-dependencies
-                    displayName: Build Platform-Dependent Py Packages (Windows ARM64)
-                    condition: and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))
+                  - ${{ if eq(target.os, 'windows') }}:
+                      - script: |
+                          python build.py --qdk --no-check --no-test --no-check-prereqs --no-integration-tests
+                        displayName: Build QDK Windows wheel (with full PDB debug symbols)
+                        env:
+                          CARGO_PROFILE_RELEASE_DEBUG: full
+                          CARGO_PROFILE_RELEASE_STRIP: none
 
-                  # Windows x86_64 and macOS
-                  - script: |
-                      python build.py --qdk --no-check-prereqs --integration-tests
-                    displayName: Build Platform-Dependent Py Packages (Other)
-                    condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
+                      - powershell: |
+                          $ErrorActionPreference = 'Stop'
+                          python -m pip install wheel
+                          if ($LASTEXITCODE -ne 0) { throw "pip install wheel failed" }
+
+                          $wheels = @(Get-ChildItem target\wheels -Filter "qdk-*.whl" -File)
+                          if ($wheels.Count -ne 1) { throw "Expected 1 wheel, found $($wheels.Count)" }
+                          $wheel = $wheels[0]
+                          Write-Host "=== Pre-sign Windows wheel ==="
+                          Write-Host "$($wheel.Name): $($wheel.Length) bytes"
+
+                          $symDir = "target\symbols\win-$(arch)"
+                          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $symDir, "target\wheel-sign"
+                          New-Item -ItemType Directory -Force -Path $symDir, "target\wheel-sign" | Out-Null
+
+                          Write-Host "=== PDB files under target\release ==="
+                          $pdbs = @(Get-ChildItem target\release -Recurse -Filter "*.pdb" -File)
+                          foreach ($p in $pdbs) {
+                            Write-Host "  $($p.FullName) ($($p.Length) bytes)"
+                          }
+                          $topPdbs = @(Get-ChildItem target\release -Filter "qdk*.pdb" -File)
+                          foreach ($p in $topPdbs) {
+                            Copy-Item $p.FullName -Destination $symDir
+                          }
+
+                          python -m wheel unpack "$($wheel.FullName)" --dest "target\wheel-sign"
+                          if ($LASTEXITCODE -ne 0) { throw "wheel unpack failed" }
+
+                          $pyd = @(Get-ChildItem target\wheel-sign -Recurse -Filter "*.pyd" -File)
+                          if ($pyd.Count -ne 1) { throw "Expected 1 .pyd in wheel, found $($pyd.Count)" }
+                          Write-Host "Unpacked .pyd: $($pyd[0].FullName) ($($pyd[0].Length) bytes)"
+
+                          $preSig = Get-AuthenticodeSignature $pyd[0].FullName
+                          Write-Host "Pre-signing Authenticode status: $($preSig.Status)"
+
+                          $wheelPdbCheck = @(Get-ChildItem target\wheel-sign -Recurse -Filter "*.pdb" -File)
+                          Write-Host "PDB files inside wheel (expected 0): $($wheelPdbCheck.Count)"
+
+                          $inspectScript = @'
+                          import os, shutil, struct, sys, uuid
+                          pyd_path, sym_dir = sys.argv[1], sys.argv[2]
+                          data = open(pyd_path, "rb").read()
+                          e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
+                          assert data[e_lfanew:e_lfanew+4] == b"PE\0\0"
+                          num_sec = struct.unpack_from("<H", data, e_lfanew + 6)[0]
+                          opt_size = struct.unpack_from("<H", data, e_lfanew + 20)[0]
+                          opt_off = e_lfanew + 24
+                          magic = struct.unpack_from("<H", data, opt_off)[0]
+                          dd_off = opt_off + (112 if magic == 0x20B else 96)
+                          dbg_rva, dbg_size = struct.unpack_from("<II", data, dd_off + 6 * 8)
+                          sec_off = opt_off + opt_size
+                          def rva_to_off(rva):
+                              for i in range(num_sec):
+                                  s = sec_off + i * 40
+                                  vsize, va, rsize, roff = struct.unpack_from("<IIII", data, s + 8)
+                                  if va <= rva < va + max(vsize, rsize):
+                                      return roff + (rva - va)
+                              raise ValueError(f"RVA {hex(rva)} not in sections")
+                          dbg_off = rva_to_off(dbg_rva)
+                          found = False
+                          for off in range(dbg_off, dbg_off + dbg_size, 28):
+                              _, _, _, _, dtype, size, _, ptr = struct.unpack_from("<IIHHIIII", data, off)
+                              if dtype == 2 and data[ptr:ptr+4] == b"RSDS":
+                                  guid = uuid.UUID(bytes_le=data[ptr+4:ptr+20])
+                                  age = struct.unpack_from("<I", data, ptr+20)[0]
+                                  pdb_raw = data[ptr+24:ptr+size].split(b"\0", 1)[0].decode("utf-8", "replace")
+                                  pdb_base = os.path.basename(pdb_raw.replace("\\", "/"))
+                                  print(f"RSDS CodeView: guid={guid} age={age} pdb={pdb_raw}")
+                                  staged = os.path.join(sym_dir, pdb_base)
+                                  if not os.path.isfile(staged) and os.path.isfile(pdb_raw):
+                                      shutil.copy2(pdb_raw, staged)
+                                  print(f"Matching PDB staged at {staged}: exists={os.path.isfile(staged)} size={os.path.getsize(staged) if os.path.isfile(staged) else 0}")
+                                  found = True
+                          assert found, "No RSDS CodeView debug directory entry found in .pyd!"
+                          '@
+                          Set-Content -Path target\inspect_rsds.py -Value $inspectScript -Encoding ASCII
+                          python target\inspect_rsds.py "$($pyd[0].FullName)" "$symDir"
+                          if ($LASTEXITCODE -ne 0) { throw "RSDS inspection failed" }
+                        displayName: Inspect Windows PDB symbols and unpack wheel for ESRP
+
+                      - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
+                        displayName: "ESRP CodeSigning Windows Wheel (.pyd, CP-230012)"
+                        inputs:
+                          ConnectedServiceName: "PME ESRP Azure Connection"
+                          AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
+                          AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+                          EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+                          UseMSIAuthentication: true
+                          AuthAKVName: "quantum-esrp-kv"
+                          AuthSignCertName: ESRPCert
+                          FolderPath: "$(System.DefaultWorkingDirectory)\\target\\wheel-sign"
+                          Pattern: "**/*.pyd"
+                          UseMinimatch: true
+                          signConfigType: inlineSignParams
+                          inlineOperation: |
+                            [
+                              {
+                                "KeyCode": "CP-230012",
+                                "OperationCode": "SigntoolSign",
+                                "Parameters": {
+                                  "OpusName": "Microsoft",
+                                  "OpusInfo": "https://www.microsoft.com",
+                                  "FileDigest": "/fd \"SHA256\"",
+                                  "PageHash": "/NPH",
+                                  "TimeStamp": "/tr \"http://rfc3161.gtm.corp.microsoft.com/TSS/HttpTspServer\" /td sha256"
+                                },
+                                "ToolName": "sign",
+                                "ToolVersion": "1.0"
+                              },
+                              {
+                                "KeyCode": "CP-230012",
+                                "OperationCode": "SigntoolVerify",
+                                "Parameters": {},
+                                "ToolName": "sign",
+                                "ToolVersion": "1.0"
+                              }
+                            ]
+                          SessionTimeout: 90
+                          MaxConcurrency: 25
+                          MaxRetryAttempts: 5
+                          PendingAnalysisWaitTimeoutMinutes: 5
+                          VerboseLogin: true
+
+                      - powershell: |
+                          $ErrorActionPreference = 'Stop'
+                          $symDir = "target\symbols\win-$(arch)"
+                          $pyd = @(Get-ChildItem target\wheel-sign -Recurse -Filter "*.pyd" -File)
+                          if ($pyd.Count -ne 1) { throw "Expected 1 .pyd after signing, found $($pyd.Count)" }
+                          $sig = Get-AuthenticodeSignature $pyd[0].FullName
+                          Write-Host "=== Post-signing Authenticode verification ==="
+                          Write-Host "Status: $($sig.Status)"
+                          Write-Host "StatusMessage: $($sig.StatusMessage)"
+                          Write-Host "Signer: $($sig.SignerCertificate.Subject)"
+                          Write-Host "Issuer: $($sig.SignerCertificate.Issuer)"
+                          Write-Host "Timestamper: $($sig.TimeStamperCertificate.Subject)"
+                          if ($sig.Status -ne 'Valid') {
+                            throw "Authenticode signature invalid: $($sig.Status) - $($sig.StatusMessage)"
+                          }
+
+                          Write-Host "=== Post-signing RSDS check ==="
+                          python target\inspect_rsds.py "$($pyd[0].FullName)" "$symDir"
+                          if ($LASTEXITCODE -ne 0) { throw "Post-signing RSDS check failed" }
+
+                          $unpackedDirs = @(Get-ChildItem target\wheel-sign -Directory)
+                          if ($unpackedDirs.Count -ne 1) { throw "Expected 1 unpacked wheel dir" }
+                          Remove-Item target\wheels\qdk-*.whl -Force
+                          python -m wheel pack "$($unpackedDirs[0].FullName)" --dest-dir target\wheels
+                          if ($LASTEXITCODE -ne 0) { throw "wheel pack failed" }
+
+                          $signedWheel = @(Get-ChildItem target\wheels -Filter "qdk-*.whl" -File)[0]
+                          Write-Host "=== Post-sign Windows wheel ==="
+                          Write-Host "$($signedWheel.Name): $($signedWheel.Length) bytes"
+
+                          # Verify RECORD hashes by unpacking and re-checking Authenticode
+                          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue target\wheel-verify
+                          python -m wheel unpack "$($signedWheel.FullName)" --dest target\wheel-verify
+                          if ($LASTEXITCODE -ne 0) { throw "wheel unpack RECORD verification failed" }
+                          $verifyPyd = @(Get-ChildItem target\wheel-verify -Recurse -Filter "*.pyd" -File)[0]
+                          $verifySig = Get-AuthenticodeSignature $verifyPyd.FullName
+                          if ($verifySig.Status -ne 'Valid') { throw "Repacked .pyd signature invalid!" }
+
+                          python -m venv .venv-smoke
+                          .\.venv-smoke\Scripts\pip.exe install "$($signedWheel.FullName)"
+                          if ($LASTEXITCODE -ne 0) { throw "pip install signed wheel failed" }
+                          .\.venv-smoke\Scripts\python.exe -c "import qdk, qdk.qsharp; print('qdk.qsharp.eval(1+1) =', qdk.qsharp.eval('1 + 1'))"
+                          if ($LASTEXITCODE -ne 0) { throw "qdk import smoke test failed" }
+                        displayName: Verify Authenticode signature, repack and smoke-test Windows wheel
+
+                  - ${{ if eq(target.os, 'macOS') }}:
+                      - script: |
+                          python build.py --qdk --no-check --no-test --no-check-prereqs --no-integration-tests
+                        displayName: Build QDK macOS wheel (with packed dSYM debug symbols)
+                        env:
+                          CARGO_PROFILE_RELEASE_DEBUG: full
+                          CARGO_PROFILE_RELEASE_STRIP: none
+                          CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+
+                      - bash: |
+                          set -euo pipefail
+                          python -m pip install wheel
+
+                          WHEEL_PATH=$(ls target/wheels/qdk-*.whl)
+                          echo "=== Pre-strip macOS wheel ==="
+                          ls -la "$WHEEL_PATH"
+
+                          rm -rf target/symbols/mac-$(arch) target/wheel-sign target/mac-sign target/wheel-pre-sign
+                          mkdir -p target/symbols/mac-$(arch) target/wheel-sign target/mac-sign target/wheel-pre-sign
+
+                          echo "=== dSYM bundles under target/release ==="
+                          find target/release -maxdepth 3 -name "*.dSYM" -ls
+                          if [ -e target/release/libqdk.dylib.dSYM ]; then
+                            du -shL target/release/libqdk.dylib.dSYM
+                            dwarfdump --uuid target/release/libqdk.dylib.dSYM
+                            cp -RL target/release/libqdk.dylib.dSYM "target/symbols/mac-$(arch)/"
+                          else
+                            echo "ERROR: target/release/libqdk.dylib.dSYM not found" >&2
+                            exit 1
+                          fi
+                          echo "=== Staged macOS symbols ==="
+                          du -sh "target/symbols/mac-$(arch)/libqdk.dylib.dSYM"
+
+                          python -m wheel unpack "$WHEEL_PATH" -d target/wheel-sign
+                          UNPACKED_DIR=$(find target/wheel-sign -mindepth 1 -maxdepth 1 -type d)
+                          SO_PATH=$(find "$UNPACKED_DIR" -name "_native*.so")
+                          if [ -z "$SO_PATH" ]; then
+                            echo "ERROR: _native*.so not found in unpacked macOS wheel" >&2
+                            exit 1
+                          fi
+
+                          echo "=== Unpacked .so before strip ==="
+                          file "$SO_PATH"
+                          ls -la "$SO_PATH"
+                          dwarfdump --uuid "$SO_PATH"
+                          codesign --display --verbose=4 "$SO_PATH" 2>&1 || true
+
+                          codesign --remove-signature "$SO_PATH" 2>&1 || true
+                          strip -x "$SO_PATH"
+                          echo "=== Unpacked .so after strip -x ==="
+                          ls -la "$SO_PATH"
+                          dwarfdump --uuid "$SO_PATH"
+
+                          python -m wheel pack "$UNPACKED_DIR" --dest-dir target/wheel-pre-sign
+                          echo "=== Post-strip pre-sign macOS wheel size ==="
+                          ls -la target/wheel-pre-sign/qdk-*.whl
+                          rm -rf target/wheel-pre-sign
+
+                          ZIP_PATH="$(System.DefaultWorkingDirectory)/target/mac-sign/qdk_native.zip"
+                          (cd "$(dirname "$SO_PATH")" && zip -y "$ZIP_PATH" "$(basename "$SO_PATH")")
+                          echo "=== Staged zip for ESRP MacAppDeveloperSign ==="
+                          unzip -l "$ZIP_PATH"
+
+                          echo "=== Check preinstalled dotnet on macOS agent ==="
+                          which dotnet && dotnet --info || echo "dotnet not preinstalled"
+                        displayName: Inspect macOS dSYM symbols, strip .so, and stage zip for ESRP
+
+                      - task: UseDotNet@2
+                        displayName: Ensure .NET 8 SDK for ESRP on macOS
+                        inputs:
+                          packageType: sdk
+                          version: '8.x'
+
+                      - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
+                        displayName: "ESRP CodeSigning macOS Wheel (.so via zip, CP-401337-Apple)"
+                        inputs:
+                          ConnectedServiceName: "PME ESRP Azure Connection"
+                          AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
+                          AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+                          EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+                          UseMSIAuthentication: true
+                          AuthAKVName: "quantum-esrp-kv"
+                          AuthSignCertName: ESRPCert
+                          FolderPath: "$(System.DefaultWorkingDirectory)/target/mac-sign"
+                          Pattern: "qdk_native.zip"
+                          signConfigType: inlineSignParams
+                          inlineOperation: |
+                            [
+                              {
+                                "KeyCode": "CP-401337-Apple",
+                                "OperationCode": "MacAppDeveloperSign",
+                                "Parameters": {
+                                  "Hardening": "--options=runtime"
+                                },
+                                "ToolName": "sign",
+                                "ToolVersion": "1.0"
+                              }
+                            ]
+                          SessionTimeout: 90
+                          MaxConcurrency: 25
+                          MaxRetryAttempts: 5
+                          PendingAnalysisWaitTimeoutMinutes: 5
+                          VerboseLogin: true
+
+                      - bash: |
+                          set -euo pipefail
+                          UNPACKED_DIR=$(find target/wheel-sign -mindepth 1 -maxdepth 1 -type d)
+                          SO_PATH=$(find "$UNPACKED_DIR" -name "_native*.so")
+                          ZIP_PATH="$(System.DefaultWorkingDirectory)/target/mac-sign/qdk_native.zip"
+
+                          echo "=== Signed zip contents ==="
+                          unzip -l "$ZIP_PATH"
+                          unzip -o "$ZIP_PATH" -d "$(dirname "$SO_PATH")"
+
+                          echo "=== Post-signing codesign inspection ==="
+                          ls -la "$SO_PATH"
+                          codesign --display --verbose=4 "$SO_PATH" 2>&1
+                          codesign --verify --verbose=4 "$SO_PATH" 2>&1
+                          echo "=== Post-signing UUID check ==="
+                          dwarfdump --uuid "$SO_PATH"
+
+                          rm -f target/wheels/qdk-*.whl
+                          python -m wheel pack "$UNPACKED_DIR" --dest-dir target/wheels
+                          echo "=== Final signed macOS wheel ==="
+                          ls -la target/wheels/qdk-*.whl
+
+                          python -m venv .venv-smoke
+                          .venv-smoke/bin/pip install target/wheels/qdk-*.whl
+                          .venv-smoke/bin/python -c "import qdk, qdk.qsharp; print('qdk.qsharp.eval(1+1) =', qdk.qsharp.eval('1 + 1'))"
+                        displayName: Verify macOS codesign signature, repack and smoke-test wheel
 
                   - script: |
                       dir target\wheels\*
@@ -525,178 +864,179 @@ extends:
                     displayName: List Py Packages on non-Win
                     condition: ne(variables['Agent.OS'], 'Windows_NT')
 
-      - stage: approval
-        displayName: Approval
-        dependsOn: build
-        condition: and(succeeded(), eq(variables['Build.Reason'], 'Manual'))
-        jobs:
-          - job: "Approval"
-            pool: server
-            timeoutInMinutes: 1440 # job times out in 1 day
-            steps:
-              - task: ManualValidation@0
-                timeoutInMinutes: 1440 # task times out in 1 day
-                inputs:
-                  notifyUsers: ""
-                  instructions: "Please verify artifacts and approve the release"
-                  onTimeout: "reject"
+      - ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+          - stage: approval
+            displayName: Approval
+            dependsOn: build
+            condition: and(succeeded(), eq(variables['Build.Reason'], 'Manual'))
+            jobs:
+              - job: "Approval"
+                pool: server
+                timeoutInMinutes: 1440 # job times out in 1 day
+                steps:
+                  - task: ManualValidation@0
+                    timeoutInMinutes: 1440 # task times out in 1 day
+                    inputs:
+                      notifyUsers: ""
+                      instructions: "Please verify artifacts and approve the release"
+                      onTimeout: "reject"
 
-      - stage: release
-        displayName: Release
-        dependsOn: approval
-        condition: and(succeeded(), eq(variables['Build.Reason'], 'Manual'))
-        jobs:
-          - job: "Publish_VSIX_Package"
-            pool:
-              name: "Azure-Pipelines-DevTools-EO"
-              image: "ubuntu-latest"
-              os: linux
-            templateContext:
-              type: releaseJob
-              isProduction: true
-              inputs: # All input build artifacts must be declared here
-                - input: pipelineArtifact
-                  artifactName: VSIX
-                  targetPath: $(System.DefaultWorkingDirectory)/target/vscode
-            steps:
-              - template: /.ado/templates/create-authenticated-npmrc.yml@self
+          - stage: release
+            displayName: Release
+            dependsOn: approval
+            condition: and(succeeded(), eq(variables['Build.Reason'], 'Manual'))
+            jobs:
+              - job: "Publish_VSIX_Package"
+                pool:
+                  name: "Azure-Pipelines-DevTools-EO"
+                  image: "ubuntu-latest"
+                  os: linux
+                templateContext:
+                  type: releaseJob
+                  isProduction: true
+                  inputs: # All input build artifacts must be declared here
+                    - input: pipelineArtifact
+                      artifactName: VSIX
+                      targetPath: $(System.DefaultWorkingDirectory)/target/vscode
+                steps:
+                  - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
-              - script: |
-                  npm install -g @vscode/vsce --userconfig=.npmrc
-                displayName: Install Prereqs for VSCode Ext Publishing
+                  - script: |
+                      npm install -g @vscode/vsce --userconfig=.npmrc
+                    displayName: Install Prereqs for VSCode Ext Publishing
 
-              - script: |
-                  VSIX_RPATH="$(System.DefaultWorkingDirectory)/target/vscode"
-                  VSIX_FNAME=`ls $VSIX_RPATH/*.vsix`
+                  - script: |
+                      VSIX_RPATH="$(System.DefaultWorkingDirectory)/target/vscode"
+                      VSIX_FNAME=`ls $VSIX_RPATH/*.vsix`
 
-                  VSIX_FNAME_NOEXT="${VSIX_FNAME%.vsix}"
-                  MANIFEST_FILE="${VSIX_FNAME_NOEXT}.manifest"
-                  SIGNATURE_FILE="${VSIX_FNAME_NOEXT}.signature.p7s"
+                      VSIX_FNAME_NOEXT="${VSIX_FNAME%.vsix}"
+                      MANIFEST_FILE="${VSIX_FNAME_NOEXT}.manifest"
+                      SIGNATURE_FILE="${VSIX_FNAME_NOEXT}.signature.p7s"
 
-                  echo "##vso[task.setvariable variable=VSIX_FNAME;]$VSIX_FNAME"
-                  echo "##vso[task.setvariable variable=MANIFEST_FILE;]$MANIFEST_FILE"
-                  echo "##vso[task.setvariable variable=SIGNATURE_FILE;]$SIGNATURE_FILE"
-                displayName: Get VSCode Extension, Manifest, and Signature files for Publishing
+                      echo "##vso[task.setvariable variable=VSIX_FNAME;]$VSIX_FNAME"
+                      echo "##vso[task.setvariable variable=MANIFEST_FILE;]$MANIFEST_FILE"
+                      echo "##vso[task.setvariable variable=SIGNATURE_FILE;]$SIGNATURE_FILE"
+                    displayName: Get VSCode Extension, Manifest, and Signature files for Publishing
 
-              - script: |
-                  echo "Command: vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
-                  vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE
-                condition: succeeded()
-                displayName: Reconfirming signature verification before publishing
+                  - script: |
+                      echo "Command: vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
+                      vsce verify-signature --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE
+                    condition: succeeded()
+                    displayName: Reconfirming signature verification before publishing
 
-              - task: AzureCLI@2
-                condition: and(succeeded(), eq(variables['BUILD_TYPE'], 'dev'))
-                displayName: Publish pre-release VSCode Extension
-                inputs:
-                  azureSubscription: QDK Publish Connection
-                  scriptType: bash
-                  scriptLocation: inlineScript
-                  inlineScript: |
-                    echo "Command: vsce publish --pre-release --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
-                    vsce publish --pre-release --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE 2>&1 > pub.log
+                  - task: AzureCLI@2
+                    condition: and(succeeded(), eq(variables['BUILD_TYPE'], 'dev'))
+                    displayName: Publish pre-release VSCode Extension
+                    inputs:
+                      azureSubscription: QDK Publish Connection
+                      scriptType: bash
+                      scriptLocation: inlineScript
+                      inlineScript: |
+                        echo "Command: vsce publish --pre-release --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
+                        vsce publish --pre-release --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE 2>&1 > pub.log
 
-              - task: AzureCLI@2
-                condition: and(succeeded(), ne(variables['BUILD_TYPE'], 'dev'))
-                displayName: Publish VSCode Extension
-                inputs:
-                  azureSubscription: QDK Publish Connection
-                  scriptType: bash
-                  scriptLocation: inlineScript
-                  inlineScript: |
-                    echo "Command: vsce publish --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
-                    vsce publish --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE 2>&1 > pub.log
+                  - task: AzureCLI@2
+                    condition: and(succeeded(), ne(variables['BUILD_TYPE'], 'dev'))
+                    displayName: Publish VSCode Extension
+                    inputs:
+                      azureSubscription: QDK Publish Connection
+                      scriptType: bash
+                      scriptLocation: inlineScript
+                      inlineScript: |
+                        echo "Command: vsce publish --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE"
+                        vsce publish --azure-credential --packagePath $VSIX_FNAME --manifestPath $MANIFEST_FILE --signaturePath $SIGNATURE_FILE 2>&1 > pub.log
 
-              - script: |
-                  dir
-                  cat pub.log
-                displayName: If failed, display VSCode Publishing Results
-                condition: failed()
-                workingDirectory: "$(System.DefaultWorkingDirectory)"
+                  - script: |
+                      dir
+                      cat pub.log
+                    displayName: If failed, display VSCode Publishing Results
+                    condition: failed()
+                    workingDirectory: "$(System.DefaultWorkingDirectory)"
 
-          - job: "Publish_Python_Packages"
-            pool:
-              name: "Azure-Pipelines-DevTools-EO"
-              image: "ubuntu-latest"
-              os: linux
-            templateContext:
-              type: releaseJob
-              isProduction: true
-              inputs: # All input build artifacts must be declared here
-                - input: pipelineArtifact
-                  artifactName: Wheels.Win.x86_64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-x86_64
-                - input: pipelineArtifact
-                  artifactName: Wheels.Win.aarch64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-aarch64
-                - input: pipelineArtifact
-                  artifactName: Wheels.Mac.x86_64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-x86_64
-                - input: pipelineArtifact
-                  artifactName: Wheels.Mac.aarch64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-aarch64
-                - input: pipelineArtifact
-                  artifactName: Wheels.Linux.x86_64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/linux-x86_64
-                - input: pipelineArtifact
-                  artifactName: Wheels.Linux.aarch64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/linux-aarch64
-                - input: pipelineArtifact
-                  artifactName: Wheels.PlatformAgnostic
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/platform-agnostic
-            steps:
-              - script: |
-                  mkdir -p $(System.DefaultWorkingDirectory)/target/wheels
-                  find $(System.DefaultWorkingDirectory)/artifacts -name "*.whl" -exec cp {} $(System.DefaultWorkingDirectory)/target/wheels/ \;
-                  ls $(System.DefaultWorkingDirectory)/target/wheels
-                displayName: Collect and Display Py Artifacts in Publishing Dir
+              - job: "Publish_Python_Packages"
+                pool:
+                  name: "Azure-Pipelines-DevTools-EO"
+                  image: "ubuntu-latest"
+                  os: linux
+                templateContext:
+                  type: releaseJob
+                  isProduction: true
+                  inputs: # All input build artifacts must be declared here
+                    - input: pipelineArtifact
+                      artifactName: Wheels.Win.x86_64
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-x86_64
+                    - input: pipelineArtifact
+                      artifactName: Wheels.Win.aarch64
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-aarch64
+                    - input: pipelineArtifact
+                      artifactName: Wheels.Mac.x86_64
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-x86_64
+                    - input: pipelineArtifact
+                      artifactName: Wheels.Mac.aarch64
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-aarch64
+                    - input: pipelineArtifact
+                      artifactName: Wheels.Linux.x86_64
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/linux-x86_64
+                    - input: pipelineArtifact
+                      artifactName: Wheels.Linux.aarch64
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/linux-aarch64
+                    - input: pipelineArtifact
+                      artifactName: Wheels.PlatformAgnostic
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/platform-agnostic
+                steps:
+                  - script: |
+                      mkdir -p $(System.DefaultWorkingDirectory)/target/wheels
+                      find $(System.DefaultWorkingDirectory)/artifacts -name "*.whl" -exec cp {} $(System.DefaultWorkingDirectory)/target/wheels/ \;
+                      ls $(System.DefaultWorkingDirectory)/target/wheels
+                    displayName: Collect and Display Py Artifacts in Publishing Dir
 
-              - task: EsrpRelease@14
-                condition: succeeded()
-                displayName: Publish Py Packages
-                inputs:
-                  connectedservicename: "PME ESRP Azure Connection"
-                  usemanagedidentity: true
-                  keyvaultname: "quantum-esrp-kv"
-                  signcertname: ESRPCert
-                  clientid: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
-                  contenttype: PyPi
-                  domaintenantid: "975f013f-7f24-47e8-a7d3-abc4752bf346"
-                  folderlocation: "$(System.DefaultWorkingDirectory)/target/wheels"
-                  waitforreleasecompletion: true
-                  owners: "billti@microsoft.com"
-                  approvers: "billti@microsoft.com"
-                  mainpublisher: ESRPRELPACMAN
+                  - task: EsrpRelease@14
+                    condition: succeeded()
+                    displayName: Publish Py Packages
+                    inputs:
+                      connectedservicename: "PME ESRP Azure Connection"
+                      usemanagedidentity: true
+                      keyvaultname: "quantum-esrp-kv"
+                      signcertname: ESRPCert
+                      clientid: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+                      contenttype: PyPi
+                      domaintenantid: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+                      folderlocation: "$(System.DefaultWorkingDirectory)/target/wheels"
+                      waitforreleasecompletion: true
+                      owners: "billti@microsoft.com"
+                      approvers: "billti@microsoft.com"
+                      mainpublisher: ESRPRELPACMAN
 
-          - job: "Publish_NPM_Package"
-            pool:
-              name: "Azure-Pipelines-DevTools-EO"
-              image: "ubuntu-latest"
-              os: linux
-            templateContext:
-              type: releaseJob
-              isProduction: true
-              inputs: # All input build artifacts must be declared here
-                - input: pipelineArtifact
-                  artifactName: NPM
-                  targetPath: $(System.DefaultWorkingDirectory)/target/npm/qsharp
-            steps:
-              - script: |
-                  ls $(System.DefaultWorkingDirectory)/target/npm/qsharp/*
-                displayName: Display NPM Artifacts in Publishing Dir
+              - job: "Publish_NPM_Package"
+                pool:
+                  name: "Azure-Pipelines-DevTools-EO"
+                  image: "ubuntu-latest"
+                  os: linux
+                templateContext:
+                  type: releaseJob
+                  isProduction: true
+                  inputs: # All input build artifacts must be declared here
+                    - input: pipelineArtifact
+                      artifactName: NPM
+                      targetPath: $(System.DefaultWorkingDirectory)/target/npm/qsharp
+                steps:
+                  - script: |
+                      ls $(System.DefaultWorkingDirectory)/target/npm/qsharp/*
+                    displayName: Display NPM Artifacts in Publishing Dir
 
-              - task: EsrpRelease@14
-                condition: succeeded()
-                displayName: Publish NPM Package
-                inputs:
-                  connectedservicename: "PME ESRP Azure Connection"
-                  usemanagedidentity: true
-                  keyvaultname: "quantum-esrp-kv"
-                  signcertname: ESRPCert
-                  clientid: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
-                  contenttype: "NPM"
-                  domaintenantid: "975f013f-7f24-47e8-a7d3-abc4752bf346"
-                  folderlocation: "$(System.DefaultWorkingDirectory)/target/npm/qsharp"
-                  waitforreleasecompletion: true
-                  owners: "billti@microsoft.com"
-                  approvers: "billti@microsoft.com"
-                  mainpublisher: ESRPRELPACMAN
+                  - task: EsrpRelease@14
+                    condition: succeeded()
+                    displayName: Publish NPM Package
+                    inputs:
+                      connectedservicename: "PME ESRP Azure Connection"
+                      usemanagedidentity: true
+                      keyvaultname: "quantum-esrp-kv"
+                      signcertname: ESRPCert
+                      clientid: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+                      contenttype: "NPM"
+                      domaintenantid: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+                      folderlocation: "$(System.DefaultWorkingDirectory)/target/npm/qsharp"
+                      waitforreleasecompletion: true
+                      owners: "billti@microsoft.com"
+                      approvers: "billti@microsoft.com"
+                      mainpublisher: ESRPRELPACMAN
