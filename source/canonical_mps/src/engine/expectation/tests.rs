@@ -123,8 +123,8 @@ fn an_expectation_reads_the_value_wherever_the_centre_and_the_terms_lie() {
 }
 
 /// The identity coefficient is added as it is, not divided by the state's
-/// norm. An observable of no terms is its identity coefficient, whatever
-/// the state. One with terms is its identity coefficient plus their value.
+/// norm. An observable of no terms is its identity coefficient, on any
+/// state with a normalised form. One with terms is its identity coefficient plus their value.
 /// The state's norm drifted from 1, grown by the gate (1 + 1e-10)·I, which
 /// the unitarity check accepts.
 #[test]
