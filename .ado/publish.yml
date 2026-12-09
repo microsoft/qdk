@@ -368,11 +368,6 @@ extends:
                 variables:
                   arch: ${{ target.arch }}
                   additionalRustTargets: ${{ target.additionalRustTargets }}
-                  ${{ if eq(target.os, 'windows') }}:
-                    ${{ if eq(target.arch, 'aarch64') }}:
-                      PYTHON315T_NUGET_PACKAGE: pythonarm64-freethreaded
-                    ${{ else }}:
-                      PYTHON315T_NUGET_PACKAGE: python-freethreaded
                   ${{ if target.envVars }}:
                     ${{ each envVar in target.envVars }}:
                       ${{ envVar.key }}: ${{ envVar.value }}
@@ -557,27 +552,16 @@ extends:
                     condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
 
                   - ${{ if ne(target.os, 'linux') }}:
-                      - ${{ if eq(target.os, 'windows') }}:
-                          # Use the CFS feed rather than the python.org MSI downloads blocked by network isolation.
-                          - task: NuGetCommand@2
-                            displayName: Download Python 3.15 free-threaded
-                            inputs:
-                              command: custom
-                              arguments: >-
-                                install $(PYTHON315T_NUGET_PACKAGE)
-                                -Version $(PYTHON_FREETHREADED_VERSION)
-                                -ExcludeVersion
-                                -OutputDirectory "$(Agent.TempDirectory)\python315t"
-                                -Source "$(toolchainFeed)"
+                      - powershell: |
+                          $ErrorActionPreference = "Stop"
+                          $abi3Wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp310-abi3-*.whl" -File)
+                          if ($abi3Wheels.Count -ne 1) {
+                            throw "Expected exactly one QDK ABI3 wheel, found $($abi3Wheels.Count)."
+                          }
+                          Write-Host "Built ABI3 wheel: $($abi3Wheels[0].FullName)"
+                        displayName: Check QDK ABI3 wheel
 
-                          - powershell: |
-                              $ErrorActionPreference = "Stop"
-                              $tools = (Resolve-Path (Join-Path "$(Agent.TempDirectory)" "python315t\$(PYTHON315T_NUGET_PACKAGE)\tools")).Path
-                              Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$tools"
-                            name: Python315t
-                            displayName: Locate Python 3.15 free-threaded
-
-                      - ${{ else }}:
+                      - ${{ if eq(target.os, 'macOS') }}:
                           # UsePythonVersion@0 rejects free-threaded architectures:
                           # https://github.com/microsoft/azure-pipelines-tasks/pull/22752
                           - pwsh: |
@@ -625,16 +609,161 @@ extends:
                               ${{ else }}:
                                 PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_X64_SHA256)
 
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $pythonLocation = "$(Python315t.pythonLocation)"
+                              Write-Host "pythonLocation: $pythonLocation"
+                              $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                                Join-Path $pythonLocation "python.exe"
+                              }
+                              else {
+                                Join-Path $pythonLocation "bin/python"
+                              }
+
+                              @'
+                              import sys, sysconfig; print(sys.executable); print(sys.version); gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED"); print(gil_disabled); assert sys.version_info[:2] == (3, 15); assert gil_disabled == 1
+                              '@ | & $pythonExecutable -
+                              if ($LASTEXITCODE -ne 0) {
+                                throw "Python 3.15 free-threaded interpreter verification failed."
+                              }
+                            displayName: Verify Python 3.15 free-threaded
+
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                                Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                              }
+                              else {
+                                Join-Path "$(Python315t.pythonLocation)" "bin/python"
+                              }
+
+                              @'
+                              import subprocess
+                              import sys
+                              import tomllib
+
+                              with open("source/qdk_package/pyproject.toml", "rb") as f:
+                                  requires = tomllib.load(f)["build-system"]["requires"]
+                              subprocess.run([sys.executable, "-m", "pip", "install", *requires], check=True)
+                              '@ | python -
+                              if ($LASTEXITCODE -ne 0) { throw "Failed to install QDK build dependencies." }
+
+                              python -m maturin build `
+                                --manifest-path source/qdk_package/Cargo.toml `
+                                --release `
+                                --interpreter $pythonExecutable `
+                                --out target/wheels
+                              if ($LASTEXITCODE -ne 0) { throw "Failed to build the QDK ABI3T wheel." }
+                            displayName: Build QDK ABI3T wheel
+
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp315-abi3.abi3t-*.whl" -File)
+                              if ($wheels.Count -ne 1) {
+                                throw "Expected exactly one QDK ABI3T wheel, found $($wheels.Count)."
+                              }
+                              Write-Host "Built ABI3T wheel: $($wheels[0].FullName)"
+
+                              $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                                Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                              }
+                              else {
+                                Join-Path "$(Python315t.pythonLocation)" "bin/python"
+                              }
+                              $venv = Join-Path "$(Agent.TempDirectory)" "qdk-abi3t"
+                              & $pythonExecutable -m venv $venv
+                              if ($LASTEXITCODE -ne 0) { throw "Failed to create the QDK ABI3T test environment." }
+                              $bin = Join-Path $venv $(if ($env:AGENT_OS -eq "Windows_NT") { "Scripts" } else { "bin" })
+                              $python = Join-Path $bin $(if ($env:AGENT_OS -eq "Windows_NT") { "python.exe" } else { "python" })
+                              $env:VIRTUAL_ENV = $venv
+                              $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
+
+                              & $python build.py --qdk --qdk-wheel $wheels[0].FullName --no-check --no-check-prereqs --no-integration-tests
+                              if ($LASTEXITCODE -ne 0) { throw "QDK ABI3T wheel tests failed." }
+                            displayName: Check and test QDK ABI3T wheel
+
+                  - script: |
+                      dir target\wheels\*
+                    displayName: List Py Packages on Win
+                    condition: eq(variables['Agent.OS'], 'Windows_NT')
+
+                  - script: |
+                      ls target/wheels/*
+                    displayName: List Py Packages on non-Win
+                    condition: ne(variables['Agent.OS'], 'Windows_NT')
+
+              # Windows ABI3T work runs independently of the ordinary-wheel job.
+              - ${{ if eq(target.os, 'windows') }}:
+                  - job: Python_${{ target.name }}_abi3t_job
+                    pool:
+                      name: ${{ target.poolName }}
+                      image: ${{ target.imageName }}
+                      os: ${{ target.os }}
+                    variables:
+                      arch: ${{ target.arch }}
+                      ${{ if eq(target.arch, 'aarch64') }}:
+                        PYTHON315T_NUGET_PACKAGE: pythonarm64-freethreaded
+                      ${{ else }}:
+                        PYTHON315T_NUGET_PACKAGE: python-freethreaded
+                      ${{ if target.envVars }}:
+                        ${{ each envVar in target.envVars }}:
+                          ${{ envVar.key }}: ${{ envVar.value }}
+                    timeoutInMinutes: 180
+                    templateContext:
+                      outputs:
+                        - output: pipelineArtifact
+                          displayName: Upload Python ABI3T Artifacts Win
+                          condition: succeeded()
+                          targetPath: $(System.DefaultWorkingDirectory)/target/wheels
+                          artifactName: Wheels.Win.ABI3T.${{ target.arch }}
+                    steps:
+                      - task: RustInstaller@1
+                        inputs:
+                          rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
+                          cratesIoFeedOverride: $(cratesIoFeedOverride)
+                          toolchainFeed: $(toolchainFeed)
+                        displayName: Install Rust toolchain
+
+                      - task: PipAuthenticate@1
+                        displayName: Pip Authenticate
+                        inputs:
+                          artifactFeeds: "AzureQuantum/azure-quantum"
+
+                      - task: UsePythonVersion@0
+                        inputs:
+                          versionSpec: "3.11"
+                          githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                          ${{ if eq(target.arch, 'aarch64') }}:
+                            architecture: "arm64"
+
+                      - script: |
+                          python ./version.py
+                        displayName: Set version
+
+                      # Use the same CFS-provisioned interpreter as the sequential build.
+                      - task: NuGetCommand@2
+                        displayName: Download Python 3.15 free-threaded
+                        inputs:
+                          command: custom
+                          arguments: >-
+                            install $(PYTHON315T_NUGET_PACKAGE)
+                            -Version $(PYTHON_FREETHREADED_VERSION)
+                            -ExcludeVersion
+                            -OutputDirectory "$(Agent.TempDirectory)\python315t"
+                            -Source "$(toolchainFeed)"
+
+                      - powershell: |
+                          $ErrorActionPreference = "Stop"
+                          $tools = (Resolve-Path (Join-Path "$(Agent.TempDirectory)" "python315t\$(PYTHON315T_NUGET_PACKAGE)\tools")).Path
+                          Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$tools"
+                        name: Python315t
+                        displayName: Locate Python 3.15 free-threaded
+
                       - powershell: |
                           $ErrorActionPreference = "Stop"
                           $pythonLocation = "$(Python315t.pythonLocation)"
                           Write-Host "pythonLocation: $pythonLocation"
-                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
-                            Join-Path $pythonLocation "python.exe"
-                          }
-                          else {
-                            Join-Path $pythonLocation "bin/python"
-                          }
+                          $pythonExecutable = Join-Path $pythonLocation "python.exe"
 
                           @'
                           import sys, sysconfig; print(sys.executable); print(sys.version); gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED"); print(gil_disabled); assert sys.version_info[:2] == (3, 15); assert gil_disabled == 1
@@ -646,12 +775,7 @@ extends:
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
-                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
-                            Join-Path "$(Python315t.pythonLocation)" "python.exe"
-                          }
-                          else {
-                            Join-Path "$(Python315t.pythonLocation)" "bin/python"
-                          }
+                          $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "python.exe"
 
                           @'
                           import subprocess
@@ -674,44 +798,24 @@ extends:
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
-                          $abi3Wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp310-abi3-*.whl" -File)
-                          if ($abi3Wheels.Count -ne 1) {
-                            throw "Expected exactly one QDK ABI3 wheel, found $($abi3Wheels.Count)."
-                          }
                           $wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp315-abi3.abi3t-*.whl" -File)
                           if ($wheels.Count -ne 1) {
                             throw "Expected exactly one QDK ABI3T wheel, found $($wheels.Count)."
                           }
-                          Write-Host "Built ABI3 wheel: $($abi3Wheels[0].FullName)"
                           Write-Host "Built ABI3T wheel: $($wheels[0].FullName)"
 
-                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
-                            Join-Path "$(Python315t.pythonLocation)" "python.exe"
-                          }
-                          else {
-                            Join-Path "$(Python315t.pythonLocation)" "bin/python"
-                          }
+                          $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "python.exe"
                           $venv = Join-Path "$(Agent.TempDirectory)" "qdk-abi3t"
                           & $pythonExecutable -m venv $venv
                           if ($LASTEXITCODE -ne 0) { throw "Failed to create the QDK ABI3T test environment." }
-                          $bin = Join-Path $venv $(if ($env:AGENT_OS -eq "Windows_NT") { "Scripts" } else { "bin" })
-                          $python = Join-Path $bin $(if ($env:AGENT_OS -eq "Windows_NT") { "python.exe" } else { "python" })
+                          $bin = Join-Path $venv "Scripts"
+                          $python = Join-Path $bin "python.exe"
                           $env:VIRTUAL_ENV = $venv
                           $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
 
                           & $python build.py --qdk --qdk-wheel $wheels[0].FullName --no-check --no-check-prereqs --no-integration-tests
                           if ($LASTEXITCODE -ne 0) { throw "QDK ABI3T wheel tests failed." }
                         displayName: Check and test QDK ABI3T wheel
-
-                  - script: |
-                      dir target\wheels\*
-                    displayName: List Py Packages on Win
-                    condition: eq(variables['Agent.OS'], 'Windows_NT')
-
-                  - script: |
-                      ls target/wheels/*
-                    displayName: List Py Packages on non-Win
-                    condition: ne(variables['Agent.OS'], 'Windows_NT')
 
       - stage: approval
         displayName: Approval
@@ -816,6 +920,12 @@ extends:
                 - input: pipelineArtifact
                   artifactName: Wheels.Win.aarch64
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-aarch64
+                - input: pipelineArtifact
+                  artifactName: Wheels.Win.ABI3T.x86_64
+                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-abi3t-x86_64
+                - input: pipelineArtifact
+                  artifactName: Wheels.Win.ABI3T.aarch64
+                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-abi3t-aarch64
                 - input: pipelineArtifact
                   artifactName: Wheels.Mac.x86_64
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-x86_64
