@@ -107,7 +107,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 /// the smallest normal `f64`, or on a `fraction` outside (0, 1] or NaN,
 /// which breaks [`GateSplitOutcome`]'s contract.
 fn retained_weight_after<E>(weight: f64, fraction: f64) -> Result<f64, CanonicalMpsError<E>> {
-    // Written so that NaN, failing both comparisons, is refused too.
+    // Written so that NaN, failing both comparisons, fails too.
     if !(fraction > 0.0 && fraction <= 1.0) {
         return Err(CanonicalMpsError::RetainedFractionOutOfRange { fraction });
     }
