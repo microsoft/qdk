@@ -565,8 +565,12 @@ extends:
                     condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
                     env:
                       CARGO_PROFILE_RELEASE_DEBUG: full
-                      CARGO_PROFILE_RELEASE_STRIP: none
+                      ${{ if eq(target.os, 'windows') }}:
+                        CARGO_PROFILE_RELEASE_STRIP: none
                       ${{ if eq(target.os, 'macOS') }}:
+                        # Keep Cargo.toml's strip = "symbols": rustc runs dsymutil before
+                        # rust-objcopy --discard-all, so the .dSYM gets full DWARF while
+                        # the shipped .so is cleanly stripped without repacking the wheel.
                         CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
 
                   - ${{ if eq(target.os, 'windows') }}:
@@ -650,45 +654,44 @@ extends:
                           dwarf_dst="target/symbols/_native.abi3.so.dwarf"
                           cp -L "$dwarf_src" "$dwarf_dst"
 
+                          if ! otool -l "$dwarf_dst" | grep -q "segname __DWARF"; then
+                            echo "Expected __DWARF segment in $dwarf_dst" >&2
+                            exit 1
+                          fi
+
                           wheels=(target/wheels/qdk-*.whl)
                           if [ "${#wheels[@]}" -ne 1 ]; then
                             echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
                             exit 1
                           fi
 
-                          python -m pip install wheel
-                          python -m wheel unpack "${wheels[0]}" -d target/wheel-symbols
-                          unpacked_dir=$(find target/wheel-symbols -mindepth 1 -maxdepth 1 -type d)
-                          so_path=$(find "$unpacked_dir" -name "_native*.so")
-                          if [ -z "$so_path" ]; then
-                            echo "Expected _native*.so inside unpacked macOS wheel" >&2
-                            exit 1
-                          fi
-
-                          # Strip local symbols without altering LC_UUID, then restore an ad-hoc
-                          # signature required for loading on Apple Silicon.
-                          codesign --remove-signature "$so_path" 2>&1 || true
-                          strip -x "$so_path"
-                          codesign --force --sign - "$so_path"
-                          codesign --verify --verbose=4 "$so_path"
+                          # Verify the wheel contains no debug symbol artifacts and its shipped
+                          # _native*.so LC_UUID matches the staged .dwarf payload.
+                          so_path="target/wheel-symbols/extracted_native.so"
+                          python - "${wheels[0]}" "$so_path" <<'PY'
+                          import os, sys, zipfile
+                          wheel_path, out_path = sys.argv[1], sys.argv[2]
+                          with zipfile.ZipFile(wheel_path) as zf:
+                              names = zf.namelist()
+                              leaked = [n for n in names if ".dSYM" in n or n.endswith(".dwarf")]
+                              assert not leaked, f"Unexpected debug symbols bundled in wheel: {leaked}"
+                              sos = [n for n in names if os.path.basename(n).startswith("_native") and n.endswith(".so")]
+                              assert len(sos) == 1, f"Expected 1 _native*.so in wheel, found {sos}"
+                              with open(out_path, "wb") as f:
+                                  f.write(zf.read(sos[0]))
+                          PY
 
                           so_uuid=$(dwarfdump --uuid "$so_path" | awk '{print $2}')
                           dwarf_uuid=$(dwarfdump --uuid "$dwarf_dst" | awk '{print $2}')
+                          echo "Verified macOS LC_UUID: .so=$so_uuid .dwarf=$dwarf_uuid"
                           if [ -z "$so_uuid" ] || [ "$so_uuid" != "$dwarf_uuid" ]; then
                             echo "UUID mismatch: .so=$so_uuid .dwarf=$dwarf_uuid" >&2
                             exit 1
                           fi
 
-                          rm -f "${wheels[0]}"
-                          python -m wheel pack "$unpacked_dir" -d target/wheels
                           rm -rf target/wheel-symbols
-
-                          python -m venv .venv-symbol-smoke
-                          .venv-symbol-smoke/bin/pip install --no-deps target/wheels/qdk-*.whl
-                          .venv-symbol-smoke/bin/python -c "import qdk._native; print('Loaded:', qdk._native.__file__)"
-                          rm -rf .venv-symbol-smoke
                           ls -lh target/wheels/qdk-*.whl "$dwarf_dst"
-                        displayName: Stage macOS DWARF debug symbols and strip wheel
+                        displayName: Stage and verify macOS DWARF debug symbols
 
                   - script: |
                       dir target\wheels\*
