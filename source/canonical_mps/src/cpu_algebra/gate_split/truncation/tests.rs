@@ -21,10 +21,8 @@ fn values_of(weights: &[f64]) -> Vec<f64> {
 }
 
 /// The cutoff drops the longest tail whose squares sum to at most its
-/// share of the values' weight, but never the largest value. The rows
-/// partition the tails: above, below and exactly at the cutoff's share;
-/// every value but the largest within the share; and, at a cutoff of 0,
-/// zeros, a value whose square underflows and one whose square does not.
+/// share of the values' weight, but never the largest value. At a cutoff
+/// of 0, it drops only the zeros and the values whose squares underflow.
 /// Each row: the values, the cutoff, and the bond kept.
 #[test]
 fn the_cutoff_discards_the_tail_within_its_share() {
@@ -73,9 +71,11 @@ fn the_cutoff_discards_the_tail_within_its_share() {
     }
 }
 
-/// The cap applies to the bond the cutoff keeps. The Schmidt weights 0.81,
-/// 0.09, 0.09 and 0.01 at a cutoff of 0.095 and a cap of 2: the cutoff
-/// keeps three, then the cap two, a retained fraction of 0.9.
+/// The Schmidt weights 0.81, 0.09, 0.09 and 0.01 (two pairs, each 0.9 and
+/// 0.1, cut together) at a cutoff of 0.095 and a cap of 2. The cutoff
+/// keeps three, then the cap two, a retained fraction of 0.9. The cap
+/// applied first would leave the cutoff to drop a 0.09: a bond of 1 and a
+/// retained fraction of 0.81.
 #[test]
 fn the_capacity_caps_the_bond_the_cutoff_keeps() {
     let truncation = Truncation::of(&values_of(&[0.81, 0.09, 0.09, 0.01]), 0.095, 2);
@@ -86,11 +86,9 @@ fn the_capacity_caps_the_bond_the_cutoff_keeps() {
 
 /// The retained fraction is the share of the squares kept, and exactly 1
 /// when only zeros were dropped, so that the state's retained weight does
-/// not move by a rounding error at every such split. The rows partition
-/// the drops: by the cap, by the cutoff, nothing, and only zeros (with
-/// kept values large or near rounding's size). Each row: the values, the
-/// cutoff, the cap, the bond kept (a precondition), the expected fraction,
-/// and how far from it the fraction may round.
+/// not move by a rounding error at every such split. Each row: the values,
+/// the cutoff, the cap, the bond kept (a precondition), the expected
+/// fraction, and how far from it the fraction may round.
 #[test]
 fn the_retained_fraction_is_that_of_the_kept_squares() {
     type Row = (&'static str, Vec<f64>, f64, usize, usize, f64, f64);
@@ -167,8 +165,8 @@ fn the_kept_values_are_divided_by_their_norm() {
     }
 }
 
-/// Values so small their squares would underflow truncate as at scale 1,
-/// to the last bit, since the truncation divides them by the largest.
+/// Values scaled by 2⁻¹⁰⁰⁰, whose squares (about 1e-603) would underflow
+/// to zero: the same truncation as at scale 1, to the last bit.
 #[test]
 fn tiny_values_truncate_as_at_scale_one() {
     let values = [0.9, 0.3, 0.1, 0.01];
@@ -181,8 +179,12 @@ fn tiny_values_truncate_as_at_scale_one() {
 }
 
 /// The values of a zero gated pair, all zero (`Svd::of` gives one): one
-/// value, 0, with a retained fraction of 1 and no NaN, as whenever the
-/// dropped values are all zero.
+/// value, 0, with a retained fraction of 1 and no NaN. The fraction, the
+/// kept weight over the whole, is 0 over 0 here; the truncation answers 1,
+/// as it does whenever the dropped values are all zero, rather than fail
+/// on a NaN. The engine does not reach it, since its states have a norm of
+/// 1 to rounding (a gate may drift from it within the unitarity check's
+/// tolerance, `tensornet::checks::UNITARITY_TOLERANCE`).
 #[test]
 fn the_zero_spectrum_keeps_one_zero_value() {
     let truncation = Truncation::of(&[0.0, 0.0, 0.0], 0.5, usize::MAX);

@@ -11,26 +11,33 @@
 //! site, the rest of the chain drops out of the site's reads. So a read
 //! moves the centre there ([`centre_moves`](super::centre_moves)). It then
 //! reads the site alone, through [`SiteAlgebra::read`], its pending gate
-//! applied. What callers rely on is stated on [`MpsEngine`]'s methods; in
-//! short:
+//! applied. The rules, stated for callers on [`MpsEngine`]'s methods:
 //!
-//! - **The state is kept.** A read moves the centre, which changes the
-//!   tensors, not the state, and applies the window that fusion left
-//!   pending ([`fusion`](super::fusion)). A read with conditions projects
+//! - **The state is kept.** A read changes the state only by applying a
+//!   truncation a gate deferred. It moves the centre, which changes the
+//!   tensors, not the state. It applies the window that fusion left
+//!   pending, which truncates as any other operation's application of it
+//!   would ([`fusion`](super::fusion)). A read with conditions projects
 //!   them on a fork, so the caller's state is not projected.
-//! - **Each value from its own weight.** The current implementation reads
-//!   a probability as that value's weight over the sum of both values'
-//!   weights, not as one minus the other's, so that a rare value keeps its
-//!   digits. Each weight is a sum of squares, scaled where the plain sum
-//!   would lose digits or overflow, as BLAS's `dznrm2` computes a norm
-//!   ([`ScaledWeight`](super::host_site::ScaledWeight)).
-//! - **Projections.** A projection refuses a value of probability zero
-//!   or NaN before it projects. It divides the site by the norm of what
-//!   it kept, computed scaled rather than as `√p`, and uploads the result
-//!   as the site's new tensor.
+//! - **Each value from its own weight.** A value's weight at the centre is
+//!   the squared norm of the centre's elements for that value. A
+//!   probability is that weight over the sum of both values' weights, not
+//!   one minus the other's. So, when the other value's weight is positive
+//!   and finite, a value of weight exactly zero reads exactly 0, and the
+//!   other exactly 1. A rare value whose complement rounds to one is not
+//!   refused. Each weight is a sum of squares, scaled where the plain sum
+//!   would lose digits or overflow, so it is accurate to rounding relative
+//!   to itself for finite elements at any scale, as BLAS's `dznrm2`
+//!   computes a norm ([`ScaledWeight`](super::host_site::ScaledWeight)).
+//! - **Projections.** A projection refuses a value of probability exactly
+//!   zero, or NaN, before it projects. It divides the site by the norm of
+//!   what it kept, computed scaled rather than as `√p`. It uploads the
+//!   result as the site's new tensor. It leaves the retained weight as it
+//!   is and drops no singular value of its own.
 //! - **Reads of a probability.** A probability, conditional or not, and so
-//!   a sample, refuses a probability of NaN, as a norm of zero or not
-//!   finite gives, even when no condition is given.
+//!   a sample, refuses a probability of NaN as a projection does. So a
+//!   state whose norm is zero or not finite is refused even when no
+//!   condition is given.
 //!
 //! A read at the centre `C`, every other site an isometry `iso`. A
 //! value's weight is the state, top, contracted with its conjugate,
@@ -124,13 +131,15 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 }
 
 /// P(Zero) and P(One) read from the centre site `centre`: each value's own
-/// weight over the sum of both weights.
-///
-/// The current implementation brings both weights ([`ScaledWeight`]) to
-/// the larger one's scale, so that their sum neither overflows nor
-/// underflows, and scales each quotient back last, so that a small
-/// probability keeps its digits. Where neither weight needed a scale, it
-/// is the plain quotient.
+/// weight over the sum of both weights. Each weight comes at its own scale
+/// ([`ScaledWeight`]). Both are brought to the larger scale. There the
+/// weight at the larger scale is from 2⁻⁹⁶⁰ to `f64::MAX`/2 when unscaled,
+/// and at least 1 when scaled. So, for finite elements not all zero, their
+/// sum neither overflows nor underflows. Each quotient is scaled back last.
+/// So, for finite elements, a probability is accurate to rounding relative
+/// to itself, wherever it is a normal `f64`; one below the normal range
+/// keeps the bits it has there. Where neither weight needed a scale, it is
+/// the plain quotient.
 ///
 /// [`ScaledWeight`]: super::host_site::ScaledWeight
 #[inline]
