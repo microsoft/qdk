@@ -276,7 +276,7 @@ $$P(b) = \frac{w_b}{w_0 + w_1}.$$
 
 [`measurement.rs`](../src/engine/measurement.rs) states the rules a
 read keeps: each value's probability comes from its own weight, and the
-state is unchanged.
+state is unchanged up to rounding.
 
 **A gate's drift.** A checked gate may drift from norm 1 within the
 unitarity check's tolerance (`tensornet::checks::UNITARITY_TOLERANCE`).
