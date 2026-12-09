@@ -82,7 +82,7 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
 
 - [`Matrix`](src/matrix.rs) owns a dense complex matrix, column-major.
   [`MatrixRef`](src/matrix.rs) borrows one. `Matrix::product(a, b)` is
-  `a·b`, up to rounding of its terms' moduli, and
+  `a·b`, within the bound [its doc](src/matrix.rs) states, and
   `MatrixRef::adjoint` the conjugate transpose.
   `Matrix::multiply_columns_by` and `multiply_rows_by` multiply each column
   or row by its own value, as `u·diag(s)` and `diag(s)·v†` do.

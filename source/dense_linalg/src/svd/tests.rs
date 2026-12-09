@@ -48,7 +48,7 @@ mod decomposition {
     /// - `U·diag(√½, …, √½, 0, …)·V`, a repeated value: √½ `rank` times;
     /// - a product of random `rows × rank` and `rank × cols` factors, up to
     ///   128 × 128 of rank 64, a split of an MPS at bond 64: `rank` values;
-    /// - rank 2 with genuine entries of size 1e-8
+    /// - rank 2 with genuine parts of size 1e-8
     ///   ([`with_small_genuine_entries`]): √½ twice.
     #[test]
     fn gives_back_a_rank_deficient_matrix_with_exactly_its_rank_values() {
@@ -144,9 +144,10 @@ mod decomposition {
     /// `(u₁·v₁ᵀ + u₂·v₂ᵀ)/√2`, 4 × 4, with `u₁ = (.36, .48, .48, .64)`,
     /// `u₂ = (−.8, 0, .6, 0)`, `v₁ = (.6, .8, 0, 0)` and
     /// `v₂ = (−.8t, .6t, √(1 − t²), 0)`: both pairs orthonormal, so its
-    /// singular values are √½ twice and 0 twice. Its entries of size `t`
-    /// are genuine, not rounding: an outside reviewer's case, on which a
-    /// rank counted from elimination pivots goes wrong.
+    /// singular values are √½ twice and 0 twice. The parts of size `t` of
+    /// its columns 0 and 1, along `u₂`, are genuine, not rounding: an
+    /// outside reviewer's case, on which a rank counted from elimination
+    /// pivots goes wrong.
     fn with_small_genuine_entries(t: f64) -> Matrix {
         let left = [[0.36, 0.48, 0.48, 0.64], [-0.8, 0.0, 0.6, 0.0]];
         let right = [
