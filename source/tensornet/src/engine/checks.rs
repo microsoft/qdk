@@ -1,9 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The argument checks of the [`MpsEngine`](crate::MpsEngine) methods that
-//! can refuse a call, one function per method: all but `fork`, `shape` and
-//! `retained_weight`, which take no argument to check.
+//! The checks of the [`MpsEngine`](crate::MpsEngine) methods that can
+//! refuse a call: one function per method for its arguments, all but
+//! `fork`, `shape` and `retained_weight`, which take no argument to check,
+//! and [`computed_expectation`] for the value `expectation` computes.
 //!
 //! They exist so that every engine refuses a faulty call with the same
 //! [`Refusal`]: an engine calls the method's check before it changes the
@@ -11,13 +12,13 @@
 //! refusal but [`Refusal::ZeroProbabilityOutcome`], which reads the state:
 //! the method makes that one itself, once its check passes.
 //!
-//! Each function takes the method's arguments in the method's order, with
-//! the state's site count in place of the state, and returns the refusal
-//! of a fault it finds. Which refusal a call with several faults gets is
-//! unspecified, except where a function states the order it checks in
-//! (`apply`, `sample` and `conditional_probability_of_one`): for a list of
-//! sites, a site out of range first, then one named twice. An engine
-//! passes the refusal on with `?`:
+//! Each function of a method takes its arguments in the method's order,
+//! with the state's site count in place of the state, and returns the
+//! refusal of a fault it finds. Which refusal a call with several faults
+//! gets is unspecified, except where a function states the order it
+//! checks in (`apply`, `sample`, `conditional_probability_of_one` and
+//! `expectation`): for a list of sites, a site out of range first, then
+//! one named twice. An engine passes the refusal on with `?`:
 //!
 //! ```
 //! use num_complex::Complex64;
@@ -199,19 +200,53 @@ pub fn sample(site_count: usize, sites: &[usize]) -> Result<(), Refusal> {
     distinct_sites(site_count, sites, |&site| site)
 }
 
-/// The refusal of [`MpsEngine::expectation`](crate::MpsEngine::expectation)
-/// on a state of `site_count` sites: a factor, of any term, on a site out
-/// of range.
+/// The refusals of
+/// [`MpsEngine::expectation`](crate::MpsEngine::expectation) that its
+/// arguments alone decide, on a state of `site_count` sites: a factor, of
+/// any term, on a site out of range, or coefficients whose moduli, the
+/// identity's included, do not sum to a finite `f64`. It checks in that
+/// order: an observable with both faults is refused for the site.
+///
+/// The bound on the sum exists so that a value the engine computes in
+/// `f64` stays finite: every expectation of a Pauli term lies in [−1, 1],
+/// so the observable's value is at most that sum in modulus. Rounding near
+/// `f64::MAX` may still carry a partial sum past it, so the method checks
+/// the value too, with [`computed_expectation`].
 ///
 /// # Errors
 ///
-/// [`Refusal::SiteOutOfRange`].
+/// [`Refusal::SiteOutOfRange`] and [`Refusal::CoefficientsTooLarge`].
 pub fn expectation(site_count: usize, observable: &PauliSum) -> Result<(), Refusal> {
-    observable
-        .terms()
-        .iter()
-        .flat_map(|term| term.factors().iter().map(|&(site, _)| site))
-        .try_for_each(|site| in_range(site_count, site))
+    let mut moduli = observable.identity_coefficient().norm();
+    for term in observable.terms() {
+        for &(site, _) in term.factors() {
+            in_range(site_count, site)?;
+        }
+        moduli += term.coefficient().norm();
+    }
+    if moduli.is_finite() {
+        Ok(())
+    } else {
+        Err(Refusal::CoefficientsTooLarge)
+    }
+}
+
+/// The refusal of the value
+/// [`MpsEngine::expectation`](crate::MpsEngine::expectation) computes,
+/// once [`expectation`] has passed: a value with a component that is not
+/// finite, which rounding near `f64::MAX` can make. An engine calls it on
+/// its value before returning it, since the method's contract promises a
+/// finite value.
+///
+/// # Errors
+///
+/// [`Refusal::CoefficientsTooLarge`].
+pub fn computed_expectation(value: Complex64) -> Result<(), Refusal> {
+    if value.re.is_finite() && value.im.is_finite() {
+        Ok(())
+    } else {
+        Err(Refusal::CoefficientsTooLarge)
+    }
 }
 
 /// `site` out of range.

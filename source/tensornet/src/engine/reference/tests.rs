@@ -237,6 +237,52 @@ fn an_expectation_adds_the_identity_and_each_terms_weighted_value() {
     }
 }
 
+/// On |0⟩, Z terms of `[M, M, −M, −M]` and of `[M, −M, M, −M]`, with
+/// `M = f64::MAX`, have the value 0, but a plain sum of the first order's
+/// terms overflows to infinity. The reference refuses both orders alike,
+/// for coefficients too large, rather than answer one and return infinity
+/// for the other.
+#[test]
+fn an_expectation_is_refused_in_every_order_of_coefficients_too_large() {
+    let m = f64::MAX;
+    let orders = [[m, m, -m, -m], [m, -m, m, -m]];
+    for order in orders {
+        let terms: Vec<(Complex64, &[(usize, Pauli)])> = order
+            .iter()
+            .map(|&coefficient| (c(coefficient, 0.0), &[(0, Pauli::Z)][..]))
+            .collect();
+        let refused = ENGINE.expectation(&prepared(1), &observable(c(0.0, 0.0), &terms));
+        assert_eq!(
+            refused.map_err(|error| error.refusal().cloned()),
+            Err(Some(Refusal::CoefficientsTooLarge)),
+            "{order:?}"
+        );
+    }
+}
+
+/// A value that rounding carries past `f64::MAX` is refused, though the
+/// coefficients pass their check: X with coefficient `M = f64::MAX`, real
+/// or imaginary, on `a|0⟩ + b|1⟩` with `a` one step below 1/√2 and `b` one
+/// step above. ⟨X⟩ / ⟨ψ|ψ⟩ = 2ab / (a² + b²) is at most 1 exactly, but
+/// computed in `f64` it is 1 + 2⁻⁵², so the value rounds to infinity in
+/// the coefficient's part.
+#[test]
+fn an_expectation_whose_computed_value_is_not_finite_is_refused() {
+    let below = f64::from_bits(FRAC_1_SQRT_2.to_bits() - 1);
+    let above = f64::from_bits(FRAC_1_SQRT_2.to_bits() + 1);
+    let state = ReferenceState::from_amplitudes(&[c(below, 0.0), c(above, 0.0)]);
+    for coefficient in [c(f64::MAX, 0.0), c(0.0, f64::MAX)] {
+        let x = observable(c(0.0, 0.0), &[(coefficient, &[(0, Pauli::X)])]);
+        assert_eq!(
+            ENGINE
+                .expectation(&state, &x)
+                .map_err(|error| error.refusal().cloned()),
+            Err(Some(Refusal::CoefficientsTooLarge)),
+            "{coefficient}"
+        );
+    }
+}
+
 /// (|0…0⟩ + i|1…1⟩)/√2 on `sites` sites.
 fn phased_ghz(sites: usize) -> ReferenceState {
     let mut state = prepared(sites);

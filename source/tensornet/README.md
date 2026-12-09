@@ -45,9 +45,11 @@ Today the crate holds:
   - [`Refusal`](src/engine/refusal.rs) is why an engine refused a call, the
     same on every engine: its arguments break the contract, or name an
     outcome of probability zero or NaN (for a condition, also one below
-    the smallest normal `f64`), or read a state with no normalized form;
+    the smallest normal `f64`), or read a state with no normalized form,
+    or ask for an expectation too large for `f64`;
   - [`checks`](src/engine/checks.rs) holds one function per method that can
-    refuse a call, which makes the refusals of its arguments;
+    refuse a call, which makes the refusals of its arguments, and the check
+    of an expectation's value;
   - [`sampling`](src/engine/sampling.rs) is what an engine's `sample` may
     share. `sample_by_conditionals` draws the values from the engine's
     conditional probabilities, so an engine that draws them itself writes
@@ -168,7 +170,8 @@ sampler and a default `conditional_probability_of_one`:
   built from a `Refusal`;
 - start each method that can refuse a call with its function of
   [`checks`](src/engine/checks.rs), so that the engine refuses what every
-  engine refuses;
+  engine refuses, and end `expectation` with `checks::computed_expectation`
+  on its value;
 - where the engine draws the values itself from its conditional
   probabilities, build `sample` on
   [`sample_by_conditionals`](src/engine/sampling.rs), which keeps `sample`'s
@@ -199,7 +202,7 @@ global allocator, so it is a test binary of its own.
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/lib.rs`                                  | the crate's public surface and its role                                                                                                   |
 | `src/engine.rs`                               | `MpsEngine`, what an engine does                                                                                                          |
-| `src/engine/checks.rs`                        | the argument checks of every method that can refuse a call, which make every refusal but `ZeroProbabilityOutcome`                         |
+| `src/engine/checks.rs`                        | the checks of every method that can refuse a call, which make every refusal but `ZeroProbabilityOutcome`                                  |
 | `src/engine/mps_engine_error.rs`              | `MpsEngineError`, how an engine's error exposes a refusal                                                                                 |
 | `src/engine/reference.rs`                     | `ExactReference`, the exact engine, with `ReferenceState` and `ReferenceError` (feature `conformance`)                                    |
 | `src/engine/reference/singular_values.rs`     | `singular_values`, by the one-sided Jacobi method: the values the reference's Schmidt ranks count                                         |

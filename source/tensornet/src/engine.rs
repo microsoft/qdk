@@ -64,9 +64,10 @@ use num_complex::Complex64;
 /// A call whose arguments break the contract is refused, with the
 /// [`Refusal`] its method's `# Errors` section names. The method's
 /// [`checks`] function makes the refusal before the method changes
-/// anything, so the state is unchanged. The one refusal that reads the
-/// state, [`Refusal::ZeroProbabilityOutcome`], comes after the checks and
-/// also leaves the state unchanged. Any other error is the engine's own
+/// anything, so the state is unchanged. The refusals that read the state,
+/// [`Refusal::ZeroProbabilityOutcome`] and, for the value `expectation`
+/// computes, [`Refusal::CoefficientsTooLarge`], come after the checks and
+/// also leave the state unchanged. Any other error is the engine's own
 /// failure; [`MpsEngineError::refusal`] tells the two apart. After a
 /// failure the state is unspecified and the caller must drop it; no engine
 /// undoes what a failed call began (`docs/design.md` says why).
@@ -302,12 +303,21 @@ pub trait MpsEngine {
     /// coefficient c stands outside the division, so the identity's part is
     /// c exactly, even where ⟨ψ|ψ⟩ has drifted from 1.
     ///
+    /// A value it returns is finite. The moduli of the coefficients, c's
+    /// included, must sum to a finite `f64`; that sum bounds the
+    /// observable's value. Near `f64::MAX`, rounding may still carry the
+    /// computed value past the range, and the call is then refused: there,
+    /// one order of the terms, or one engine, may be refused where another
+    /// answers.
+    ///
     /// # Errors
     ///
     /// Refused as [`checks::expectation`] states, and with
     /// [`Refusal::ZeroProbabilityOutcome`] on a state whose ⟨ψ|ψ⟩ is zero or
     /// not finite, which has no normalized form, whether the observable has
-    /// terms or not. Fails as any method may.
+    /// terms or not. Refused with [`Refusal::CoefficientsTooLarge`] when the
+    /// value computed is not finite, as [`checks::computed_expectation`]
+    /// states. Fails as any method may.
     fn expectation(
         &self,
         state: &Self::State,

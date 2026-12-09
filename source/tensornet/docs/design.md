@@ -99,7 +99,7 @@ another. So the refusals are the crate's (`Refusal`), made in one place
 error holds one and displays as it (`MpsEngineError`). Which refusal a call
 with several faults gets is unspecified, so no caller relies on it, except
 where [`checks`](../src/engine/checks.rs) states an order: for `apply`,
-`sample` and `conditional_probability_of_one`.
+`sample`, `conditional_probability_of_one` and `expectation`.
 
 A refusal leaves the state unchanged, since the caller may go on. A failure
 leaves it unspecified (`MpsEngine` states both), and the caller drops the
@@ -112,6 +112,14 @@ method compares a uniform draw with P(One), draws Zero against a NaN, and
 fails only at its next projection, or never if it only displays the
 probability. ITensor stops too: its `expect` on an MPS of zero norm, its
 `sample` on one that is not normalized.
+
+An expectation is refused, not returned as an infinity, when its observable's
+coefficients are too large for `f64`. Their moduli must sum to a finite
+`f64`, which bounds the value, so the check needs no state; a plain sum of
+terms whose value is 0 can otherwise overflow. Near `f64::MAX`, rounding may
+still carry a partial sum past the range, so each engine also checks the
+value it computes (`checks::computed_expectation`), and there one order of the
+terms or one engine may be refused where another answers.
 
 A conditional read may also refuse a condition whose probability, in the
 engine's own state and given the conditions before it, is positive but below

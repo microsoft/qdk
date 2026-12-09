@@ -5,8 +5,9 @@
 
 /// Why an engine refused a call: its arguments break the contract of
 /// [`MpsEngine`](crate::MpsEngine), or name an outcome of probability zero
-/// or NaN, or read a state with no normalized form. Each variant names the
-/// methods that make it.
+/// or NaN, or read a state with no normalized form, or ask for an
+/// expectation too large for `f64`. Each variant names the methods that
+/// make it.
 ///
 /// A refusal leaves the state unchanged. A refusal of the arguments is a
 /// bug in the caller. An engine's error exposes a refusal through
@@ -81,6 +82,17 @@ pub enum Refusal {
         /// The sum of the magnitudes of the entries of `M·M† − I`.
         deviation: f64,
     },
+
+    /// An observable whose coefficients are too large in modulus for its
+    /// expectation to be computed in `f64`: the sum of their moduli, the
+    /// identity's included, is not finite, or the value computed is not
+    /// finite. Made by `expectation`: before it reads the state for the
+    /// sum, after for the value.
+    #[error(
+        "the observable's coefficients are too large for its expectation \
+         to be computed in f64"
+    )]
+    CoefficientsTooLarge,
 
     /// An outcome whose probability the engine computes as zero, or NaN, in
     /// the normalized state: the value `project` projects a site on, or the

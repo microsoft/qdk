@@ -589,7 +589,8 @@ impl MpsEngine for ExactReference {
 
     /// The observable's value on the normalized state, with the accuracy
     /// the module doc states. It refuses a state whose ⟨ψ|ψ⟩ is zero or not
-    /// finite, terms or no terms, as the trait states.
+    /// finite, terms or no terms, and coefficients too large for the value
+    /// to be computed in `f64`, as the trait states.
     ///
     /// The current implementation decides that as the projection does, by
     /// the state's squared norm, scaled when small. It then divides each
@@ -607,21 +608,21 @@ impl MpsEngine for ExactReference {
         if !whole.is_positive() || !norm.is_finite() {
             return Err(Refusal::ZeroProbabilityOutcome.into());
         }
-        Ok(observable
-            .terms()
-            .iter()
-            .fold(observable.identity_coefficient(), |sum, term| {
-                let (mut x, mut z) = (0usize, 0usize);
-                for &(site, pauli) in term.factors() {
-                    let bit = 1 << site;
-                    match pauli {
-                        Pauli::X => x |= bit,
-                        Pauli::Y => (x, z) = (x | bit, z | bit),
-                        Pauli::Z => z |= bit,
-                    }
+        let mut value = observable.identity_coefficient();
+        for term in observable.terms() {
+            let (mut x, mut z) = (0usize, 0usize);
+            for &(site, pauli) in term.factors() {
+                let bit = 1 << site;
+                match pauli {
+                    Pauli::X => x |= bit,
+                    Pauli::Y => (x, z) = (x | bit, z | bit),
+                    Pauli::Z => z |= bit,
                 }
-                sum + term.coefficient() * (state.pauli_expectation(x, z) / norm)
-            }))
+            }
+            value += term.coefficient() * (state.pauli_expectation(x, z) / norm);
+        }
+        checks::computed_expectation(value)?;
+        Ok(value)
     }
 
     /// The state's chain, as the module doc states.

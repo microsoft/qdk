@@ -271,6 +271,130 @@ fn expectation_accepts_factors_in_range_and_the_identity_alone() {
     assert_eq!(checks::expectation(1, &z_terms(&[])), Ok(()));
 }
 
+/// `f64::MAX`, the largest finite coefficient a part may have.
+const MAX: f64 = f64::MAX;
+
+/// An observable on site 0 with the identity's coefficient `identity` and
+/// one Z term per coefficient of `terms`.
+fn with_coefficients(identity: Complex64, terms: &[Complex64]) -> PauliSum {
+    let terms = terms
+        .iter()
+        .map(|&coefficient| {
+            PauliTerm::new(coefficient, vec![(0, Pauli::Z)]).expect("a term on one site")
+        })
+        .collect();
+    PauliSum::new(identity, terms).expect("coefficients with finite parts")
+}
+
+/// An observable's coefficients are refused exactly when their moduli, the
+/// identity's included, sum past `f64::MAX`, whatever their signs and
+/// order: on |0⟩, Z terms of `[M, M, −M, −M]` have the value 0, but a
+/// plain sum of their terms overflows, while `[M, −M, M, −M]` does not.
+/// The rows partition such observables: a sum of moduli of exactly `MAX`
+/// (accepted, from one term, two, or a term and the identity), the same
+/// with one coefficient raised to the next `f64` (refused), past it with
+/// signs that cancel (refused in both orders), past it only through the
+/// identity's coefficient (refused), and past it only through a complex
+/// coefficient whose parts are finite (refused).
+#[test]
+fn expectation_refuses_coefficients_whose_moduli_sum_past_f64_max() {
+    let real = |re| c(re, 0.0);
+    let refused = Err(Refusal::CoefficientsTooLarge);
+    let rows = [
+        ("one term of MAX", real(0.0), vec![real(MAX)], Ok(())),
+        (
+            "two halves of MAX",
+            real(0.0),
+            vec![real(MAX / 2.0), real(MAX / 2.0)],
+            Ok(()),
+        ),
+        (
+            "the identity and a term, each half of MAX",
+            real(MAX / 2.0),
+            vec![real(-MAX / 2.0)],
+            Ok(()),
+        ),
+        (
+            "one coefficient raised to the next f64",
+            real(0.0),
+            vec![real(MAX / 2.0), real((MAX / 2.0).next_up())],
+            refused.clone(),
+        ),
+        (
+            "signs that cancel, an overflowing order",
+            real(0.0),
+            vec![real(MAX), real(MAX), real(-MAX), real(-MAX)],
+            refused.clone(),
+        ),
+        (
+            "signs that cancel, an alternating order",
+            real(0.0),
+            vec![real(MAX), real(-MAX), real(MAX), real(-MAX)],
+            refused.clone(),
+        ),
+        (
+            "past MAX through the identity",
+            real((MAX / 2.0).next_up()),
+            vec![real(MAX / 2.0)],
+            refused.clone(),
+        ),
+        (
+            "a modulus past MAX from finite parts",
+            real(0.0),
+            vec![c(MAX, MAX)],
+            refused,
+        ),
+    ];
+    for (observable, identity, terms, expected) in rows {
+        let checked = checks::expectation(1, &with_coefficients(identity, &terms));
+        assert_eq!(checked, expected, "{observable}");
+    }
+}
+
+/// An observable with a factor out of range and coefficients too large is
+/// refused for the site, even where the coefficients overflow before the
+/// term that names it: a caller's bug in its sites is reported first.
+#[test]
+fn expectation_refuses_a_site_out_of_range_before_coefficients_too_large() {
+    let terms = vec![
+        PauliTerm::new(c(MAX, 0.0), vec![(0, Pauli::Z)]).expect("a term on one site"),
+        PauliTerm::new(c(MAX, 0.0), vec![(0, Pauli::Z)]).expect("a term on one site"),
+        PauliTerm::new(c(1.0, 0.0), vec![(7, Pauli::Z)]).expect("a term on one site"),
+    ];
+    let observable = PauliSum::new(c(0.0, 0.0), terms).expect("finite coefficients");
+    assert_eq!(
+        checks::expectation(2, &observable),
+        Err(Refusal::SiteOutOfRange { site: 7, sites: 2 })
+    );
+}
+
+/// An expectation's value is refused exactly when a part of it is not
+/// finite, so no engine returns one. The rows partition values: finite,
+/// up to `MAX` in each part (accepted); an infinite real or imaginary part,
+/// of either sign (refused); a NaN real or imaginary part (refused).
+#[test]
+fn computed_expectation_refuses_a_value_with_a_part_not_finite() {
+    let refused = Err(Refusal::CoefficientsTooLarge);
+    let rows = [
+        ("finite", c(MAX, -MAX), Ok(())),
+        (
+            "an infinite real part",
+            c(f64::INFINITY, 0.0),
+            refused.clone(),
+        ),
+        (
+            "an infinite imaginary part",
+            c(0.0, f64::NEG_INFINITY),
+            refused.clone(),
+        ),
+        ("a NaN real part", c(f64::NAN, 0.0), refused.clone()),
+        ("a NaN imaginary part", c(0.0, f64::NAN), refused),
+    ];
+    for (value, computed, expected) in rows {
+        assert_eq!(checks::computed_expectation(computed), expected, "{value}");
+    }
+}
+
 /// Every method that names sites refuses one past the chain, wherever it
 /// names it, and takes the chain's last site: a gate on a qubit the
 /// program never allocated; a measurement's read or projection one past
