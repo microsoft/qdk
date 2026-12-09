@@ -55,6 +55,7 @@ const LABEL_FILLS: Record<LabelKind, string> = {
   argument: GATE_TEXT_COLOR,
   ket: KET_TEXT_COLOR,
   basis: MEASURE_TEXT_COLOR,
+  observable: MEASURE_TEXT_COLOR,
   group: "currentColor",
   control: "currentColor",
   qubit: "currentColor",
@@ -246,8 +247,14 @@ function layoutLabel(
     return undefined;
   }
 
-  // As on screen, where the circuit stylesheet centers every label except group labels.
-  const left = label.kind === "group" ? x : x - advance / 2;
+  // As on screen, where the circuit stylesheet centers every label except group labels, and an
+  // observable's inline style aligns it to the right.
+  const left =
+    label.kind === "group"
+      ? x
+      : label.kind === "observable"
+        ? x - advance
+        : x - advance / 2;
   for (const glyph of glyphs) {
     glyph.x += left;
   }

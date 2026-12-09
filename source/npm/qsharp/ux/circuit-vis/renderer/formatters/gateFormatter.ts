@@ -25,7 +25,7 @@ import {
   dashedLine,
   dashedBox,
 } from "./formatUtils.js";
-import { gateLabelRuns } from "./labelFormatter.js";
+import { gateLabelRuns, type LabelRun } from "./labelFormatter.js";
 import { screenTarget, type RenderTarget } from "../renderTarget.js";
 
 import { mathChars } from "../../utils.js";
@@ -66,7 +66,18 @@ const formatGate = (
   switch (type) {
     case GateType.Measure:
       return _createGate(
-        [_measure(label, x, controlsY[0], controlsY, target)],
+        [
+          controlsY.length > 1
+            ? _jointMeasure(
+                label,
+                x,
+                controlsY,
+                target,
+                renderData.measuredQubits,
+                renderData.measuredQubitGroupsY,
+              )
+            : _measure(label, x, controlsY, target),
+        ],
         renderData,
         target,
       );
@@ -333,41 +344,52 @@ const _gateBoundingBox = (
 };
 
 /**
- * Creates a measurement gate at position (x, y).
+ * Creates a measurement gate spanning the wires at `wireYs`: a single wire gives the standard box;
+ * several (adjacent) wires give one tall box with the meter centred between them.
  *
  * @param label measurement gate label.
  * @param x  x coord of measurement gate.
- * @param y  y coord of measurement gate.
- * @param wireYs y coords of wires connected to the measurement gate.
+ * @param wireYs y coords of wires covered by the measurement box.
  * @param target Where the gate is drawn.
+ * @param iconOffsetY vertical shift of the meter arc and needle, e.g. to make room for a longer
+ *   basis label underneath.
  *
  * @returns SVG representation of measurement gate.
  */
 const _measure = (
   label: string,
   x: number,
-  y: number,
   wireYs: number[],
   target: RenderTarget,
+  iconOffsetY: number = 0,
 ): SVGElement => {
+  const minY = Math.min(...wireYs);
+  const maxY = Math.max(...wireYs);
+  // The meter icon and basis label are laid out around the box centre.
+  const y = (minY + maxY) / 2;
   x -= minGateWidth / 2;
   const width: number = minGateWidth,
     height = gateHeight;
   // Draw measurement box
   const mBox: SVGElement = box(
     x,
-    y - height / 2,
+    minY - height / 2,
     width,
-    height,
+    maxY - minY + height,
     "gate-measure",
   );
-  const mArc: SVGElement = arc(x + 5, y + 2, width / 2 - 5, height / 2 - 8);
+  const mArc: SVGElement = arc(
+    x + 5,
+    y + 2 + iconOffsetY,
+    width / 2 - 5,
+    height / 2 - 8,
+  );
   mArc.style.pointerEvents = "none";
   const meter: SVGElement = line(
     x + width / 2,
-    y + 8,
+    y + 8 + iconOffsetY,
     x + width - 8,
-    y - height / 2 + 8,
+    y - height / 2 + 8 + iconOffsetY,
     "qs-line-measure",
   );
   meter.style.pointerEvents = "none";
@@ -396,6 +418,86 @@ const _measure = (
     mBox.setAttribute("data-width", `${width}`);
   }
   return group(elements);
+};
+
+/**
+ * Creates a joint measurement. Each contiguous run of measured wires in `groupsY` is drawn as one
+ * meter box (a tall box when the wires are adjacent), and separate boxes are joined by a solid
+ * connector. Every box carries the full observable label, e.g. `Z₀Y₁` for `MZY` on qubits 0 and 1.
+ *
+ * @param label    measurement gate label, e.g. `MZY` (one basis letter per measured qubit).
+ * @param x        x coord of the measurement gate.
+ * @param wireYs   y coords of the measured wires, in operand order.
+ * @param target   Where the gate is drawn.
+ * @param qubitIds IDs of the measured qubits, in operand order.
+ * @param groupsY  `wireYs` grouped into contiguous runs, top to bottom. Defaults to one box per wire.
+ *
+ * @returns SVG representation of the joint measurement.
+ */
+const _jointMeasure = (
+  label: string,
+  x: number,
+  wireYs: number[],
+  target: RenderTarget,
+  qubitIds: number[] = [],
+  groupsY: number[][] = [...wireYs].sort((a, b) => a - b).map((y) => [y]),
+): SVGElement => {
+  const elements: SVGElement[] = [];
+  if (groupsY.length > 1) {
+    const connector = line(
+      x,
+      Math.max(...groupsY[0]) + gateHeight / 2,
+      x,
+      Math.min(...groupsY[groupsY.length - 1]) - gateHeight / 2,
+      "measurement-connector",
+    );
+    connector.style.pointerEvents = "none";
+    elements.push(connector);
+  }
+
+  const bases = label.startsWith("M") ? Array.from(label.slice(1)) : [];
+  // We check whether a gate can safely show the observable label, custom @Measurement gates do not get the observable label
+  const hasObservable =
+    bases.length === wireYs.length && qubitIds.length === wireYs.length;
+
+  // Lift the arc and needle so they clear the observable label, which is wider than a single basis.
+  const iconOffsetY = hasObservable ? -5 : 0;
+  for (const groupY of groupsY) {
+    const meter = _measure(label, x, groupY, target, iconOffsetY);
+    if (hasObservable) {
+      const centreY = (Math.min(...groupY) + Math.max(...groupY)) / 2;
+      meter.appendChild(_observableLabel(bases, qubitIds, x, centreY, target));
+    }
+    elements.push(meter);
+  }
+
+  return group(elements);
+};
+
+/**
+ * Creates the observable label of a joint measurement (e.g. `Z₀Y₁`), right-aligned in the
+ * bottom-right corner of the meter box on wire `y`, at the same height as a single-qubit basis
+ * label. Each basis is subscripted with its qubit ID.
+ */
+const _observableLabel = (
+  bases: string[],
+  qubitIds: number[],
+  x: number,
+  y: number,
+  target: RenderTarget,
+): SVGElement => {
+  const label = target.drawLabel({
+    kind: "observable",
+    x: x + minGateWidth / 2 - 3,
+    y: y + 5 + argsFontSize / 2,
+    fontSize: argsFontSize,
+    runs: bases.flatMap((basis, i): LabelRun[] => [
+      { text: basis, style: "plain" },
+      { text: String(qubitIds[i]), style: "subscript" },
+    ]),
+  });
+  label.style.pointerEvents = "none";
+  return label;
 };
 
 function createLinkElement(href: string, title: string) {

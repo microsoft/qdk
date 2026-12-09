@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { JSDOM } from "jsdom";
 import { h, render } from "preact";
 import { draw } from "../dist/ux/circuit-vis/index.js";
+import { KATEX_MAIN_REGULAR_GLYPHS } from "../dist/ux/circuit-vis/renderer/circuitSvgGlyphs.js";
 import { Circuit } from "../dist/ux/circuit.js";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const exportCoverageCircuit = JSON.parse(
@@ -316,6 +317,57 @@ test("measurement basis labels export as white KaTeX outlines", async () => {
         ["Z", "#fff", "#qdk-glyph-main-5a"],
       ],
     );
+  });
+});
+
+test("joint measurement labels export as outlines that end where the screen aligns them", async () => {
+  await withDom(async (document) => {
+    const { renderer, container } = drawCircuit(document, {
+      qubits: [{ id: 0 }, { id: 1 }, { id: 2, numResults: 1 }],
+      componentGrid: [
+        {
+          components: [
+            {
+              kind: "measurement",
+              gate: "MZY",
+              qubits: [{ qubit: 0 }, { qubit: 2 }],
+              results: [{ qubit: 2, result: 0 }],
+            },
+          ],
+        },
+      ],
+    });
+    const exported = renderer.exportSvg();
+    const parsed = parseSvg(exported);
+
+    assert.deepEqual(exported.missingGlyphs, []);
+    assert.equal(parsed.querySelector("text"), null);
+    assert.ok(parsed.querySelector(".measurement-connector"));
+    const labels = Array.from(parsed.querySelectorAll("g.measurement-basis"));
+    assert.deepEqual(
+      labels.map((label) => label.querySelector("desc")?.textContent),
+      ["Z0Y2", "Z0Y2"],
+    );
+    // On screen each label is right-aligned on its x, so its last glyph must end there.
+    const anchors = Array.from(
+      container.querySelectorAll("text.measurement-basis"),
+      (text) => Number(text.getAttribute("x")),
+    );
+    labels.forEach((label, i) => {
+      const last = Array.from(label.querySelectorAll("use")).at(-1);
+      const [scale, , , , x] = (last?.getAttribute("transform") ?? "")
+        .match(/[-\d.]+/g)
+        ?.map(Number) ?? [NaN];
+      const codePoint = parseInt(
+        last?.getAttributeNS(XLINK_NS, "href")?.split("-").at(-1) ?? "",
+        16,
+      );
+      const end = x + KATEX_MAIN_REGULAR_GLYPHS.glyphs[codePoint][0] * scale;
+      assert.ok(
+        Math.abs(end - anchors[i]) < 0.01,
+        `label ${i} ends at ${end}, not ${anchors[i]}`,
+      );
+    });
   });
 });
 

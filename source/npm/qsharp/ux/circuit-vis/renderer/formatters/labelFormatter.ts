@@ -12,6 +12,7 @@ import { createSvgElement, text } from "./formatUtils.js";
  * - `argument`: the argument under a gate name, such as `π/2`
  * - `ket`: the state in a ket box, such as `|0⟩`
  * - `basis`: the basis letter in a measurement box
+ * - `observable`: the observable in a joint measurement box, such as `Z₀Y₁`
  * - `group`: the name at the top of an expanded group
  * - `control`: the result in a classical control circle, such as `c₀`
  * - `qubit`: the qubit at the start of a wire, such as `|ψ₀⟩`
@@ -21,6 +22,7 @@ export type LabelKind =
   | "argument"
   | "ket"
   | "basis"
+  | "observable"
   | "group"
   | "control"
   | "qubit";
@@ -58,6 +60,7 @@ export const labelClasses: Record<LabelKind, string> = {
   argument: "arg-button",
   ket: "qs-maintext ket-text",
   basis: "measurement-basis",
+  observable: "measurement-basis",
   group: "qs-maintext qs-group-label",
   control: "qs-maintext",
   qubit: "qs-maintext qs-qubit-label",
@@ -143,6 +146,11 @@ export function formatLabel(label: LabelRenderData): SVGTextElement {
   if (label.kind === "control" || label.kind === "qubit") {
     el.setAttribute("text-anchor", "start");
     el.setAttribute("dominant-baseline", "middle");
+  }
+  if (label.kind === "observable") {
+    // Inline style, because the circuit stylesheet centres all `text` and would override an
+    // attribute.
+    el.style.textAnchor = "end";
   }
   for (const [attr, val] of Object.entries(label.dataAttributes ?? {})) {
     el.setAttribute(`data-${attr}`, val);
