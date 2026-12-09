@@ -12,7 +12,7 @@ To try the quizzes, open a fresh folder in VS Code, go to Microsoft Quantum > St
 
 ### Quantum error correction course in QDK Learning
 
-We've expanded QDK Learning with "Develop and Test a QEC Protocol with QDK", an 11-unit notebook course on quantum error correction, with course content developed by Matt Zanner and subject-matter review from Adam Paetznick.
+We've expanded QDK Learning with "Develop and Test a QEC Protocol with QDK", an 11-unit notebook course on quantum error correction, with course content developed by Adam Paetznick and Matt Zanner.
 
 Learners can define stabilizer codes, build and audit QEC protocols, compile logical experiments from Q# and OpenQASM, and simulate them under noise. Hands-on exercises include hints and progress tracking, leading to a capstone with custom gadgets and hardware noise.
 
