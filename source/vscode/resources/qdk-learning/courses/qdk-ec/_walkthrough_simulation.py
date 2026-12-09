@@ -35,11 +35,51 @@ _codec: qodec.Qodec | None = None
 _Sweep = dict[str, list[tuple[float, Counter[str]]]]
 _Pooled = dict[str, dict[float, Counter[str]]]
 HAS_DEQ = importlib.util.find_spec("deq") is not None
+# QDK Brand 2026 chart colors per theme. Series: ink, Medium Purple, Teal.
+_PLOT_THEMES = {
+    "light": {"bg": "#ffffff", "fg": "#091f2c", "series": ("#091f2c", "#9568e0", "#297071")},
+    "dark": {"bg": "#1f1f1f", "fg": "#ffffff", "series": ("#ffffff", "#9568e0", "#49c5b1")},
+}
+# Show the light chart by default and the dark chart when VS Code or Jupyter reports a dark theme.
+_DARK_HOSTS = (
+    'body[data-vscode-theme-kind="vscode-dark"]',
+    'body[data-vscode-theme-kind="vscode-high-contrast"]',
+    'body[data-jp-theme-light="false"]',
+    'body[data-theme="dark"]',
+)
+_PLOT_THEME_CSS = (
+    ".qdk-plot-dark { display: none; } "
+    + ", ".join(f"{host} .qdk-plot-light" for host in _DARK_HOSTS)
+    + " { display: none; } "
+    + ", ".join(f"{host} .qdk-plot-dark" for host in _DARK_HOSTS)
+    + " { display: block; }"
+)
+
+
+# QDK Brand 2026 circuit palette; dark values apply when VS Code or Jupyter reports a dark theme.
+_STIM_SVG_STYLE = (
+    ".qdk-stim { --bg: var(--vscode-editor-background, var(--jp-layout-color0, #ffffff)); --fg: #091f2c; "
+    "--wire: #858585; --u-fill: #b9dcd2; --u-stroke: #225b62; --u-txt: #091f2c; --m-fill: #225b62; "
+    '--m-txt: #ffffff; --border: #d9d9d6; font-family: system-ui, "Segoe UI", sans-serif; } '
+    'body[data-vscode-theme-kind="vscode-dark"] .qdk-stim, body[data-vscode-theme-kind="vscode-high-contrast"] .qdk-stim, '
+    'body[data-jp-theme-light="false"] .qdk-stim, body[data-theme="dark"] .qdk-stim { '
+    "--bg: var(--vscode-editor-background, var(--jp-layout-color0, #1f1f1f)); --fg: #ffffff; --wire: #858585; "
+    "--u-fill: #225b62; --u-stroke: #49c5b1; --u-txt: #ffffff; --m-fill: #49c5b1; --m-txt: #091f2c; --border: #454142; } "
+    ".qdk-stim .q-lbl { fill: var(--fg); font-size: 13px; font-weight: 600; } "
+    ".qdk-stim .wire { stroke: var(--wire); stroke-width: 1.4; } "
+    ".qdk-stim .ctrl-line { stroke: var(--fg); stroke-width: 1.8; } "
+    ".qdk-stim .ctrl-dot { fill: var(--fg); } "
+    ".qdk-stim .tgt-ring { fill: var(--bg); stroke: var(--fg); stroke-width: 1.8; } "
+    ".qdk-stim .gate-u { fill: var(--u-fill); stroke: var(--u-stroke); stroke-width: 1.6; } "
+    ".qdk-stim .gate-u-txt { fill: var(--u-txt); font-size: 13px; font-weight: 700; } "
+    ".qdk-stim .gate-m { fill: var(--m-fill); stroke: var(--m-fill); stroke-width: 1.6; } "
+    ".qdk-stim .gate-m-txt { fill: var(--m-txt); font-size: 12.5px; font-weight: 700; }"
+)
 
 
 def _render_stim_timeline_svg(source: str) -> str:
-    """Render an inline SVG circuit timeline diagram when native stim is unavailable."""
-    ops: list[tuple[str, list[int]]] = []
+    """Render a Stim circuit as an inline SVG timeline that follows the notebook's light or dark theme."""
+    columns: list[list[tuple[str, list[int]]]] = []
     max_q = 0
     for raw in source.splitlines():
         line = raw.split("#", 1)[0].strip()
@@ -49,47 +89,55 @@ def _render_stim_timeline_svg(source: str) -> str:
         gate, args = parts[0], [int(x) for x in parts[1:]]
         if gate in ("DETECTOR", "OBSERVABLE_INCLUDE", "TICK", "QUBIT_COORDS", "SHIFT_COORDS"):
             continue
-        arity = 2 if gate in ("CX", "CNOT", "CZ", "SWAP") else 1
-        for i in range(0, len(args), arity):
-            chunk = args[i : i + arity]
-            ops.append((gate, chunk))
-            if chunk:
-                max_q = max(max_q, max(chunk))
+        max_q = max([max_q, *args])
+        if gate in ("CX", "CNOT", "CZ", "SWAP"):
+            columns.extend([(gate, args[i : i + 2])] for i in range(0, len(args), 2))
+            continue
+        # One column per single-qubit instruction; a repeated target starts a new column.
+        column: list[tuple[str, list[int]]] = []
+        for q in args:
+            if any(q in targets for _, targets in column):
+                columns.append(column)
+                column = []
+            column.append((gate, [q]))
+        if column:
+            columns.append(column)
     n_qubits = max_q + 1
-    col_w, row_h, pad_l, pad_t = 48, 36, 64, 28
-    width = pad_l + max(len(ops), 1) * col_w + 32
-    height = pad_t + n_qubits * row_h + 16
+    col_w, row_h, pad_l, pad_t = 50, 38, 66, 30
+    width = pad_l + max(len(columns), 1) * col_w + 18
+    height = pad_t + n_qubits * row_h + 14
     svg = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        'style="background:#ffffff;border:1px solid #d0d7de;border-radius:6px;font-family:monospace;font-size:12px">'
+        f'<svg class="qdk-stim" xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" '
+        'style="background:var(--bg);border:1px solid var(--border);border-radius:8px">'
+        f"<style>{_STIM_SVG_STYLE}</style>"
     ]
     for q in range(n_qubits):
         y = pad_t + q * row_h
-        svg.append(f'<text x="14" y="{y + 4}" fill="#24292f" font-weight="bold">q{q}</text>')
-        svg.append(f'<line x1="{pad_l - 12}" y1="{y}" x2="{width - 16}" y2="{y}" stroke="#8c959f" stroke-width="1.5"/>')
-    for col, (gate, targets) in enumerate(ops):
-        x = pad_l + col * col_w + 14
-        if len(targets) == 2:
-            q0, q1 = targets[0], targets[1]
-            y0, y1 = pad_t + q0 * row_h, pad_t + q1 * row_h
-            svg.append(f'<line x1="{x}" y1="{y0}" x2="{x}" y2="{y1}" stroke="#0969da" stroke-width="2"/>')
-            svg.append(f'<circle cx="{x}" cy="{y0}" r="5" fill="#0969da"/>')
-            if gate in ("CX", "CNOT"):
-                svg.append(f'<circle cx="{x}" cy="{y1}" r="9" fill="#ffffff" stroke="#0969da" stroke-width="2"/>')
-                svg.append(f'<line x1="{x - 6}" y1="{y1}" x2="{x + 6}" y2="{y1}" stroke="#0969da" stroke-width="2"/>')
-                svg.append(f'<line x1="{x}" y1="{y1 - 6}" x2="{x}" y2="{y1 + 6}" stroke="#0969da" stroke-width="2"/>')
-            else:
-                svg.append(f'<circle cx="{x}" cy="{y1}" r="5" fill="#0969da"/>')
-        elif len(targets) == 1:
-            q0 = targets[0]
-            y0 = pad_t + q0 * row_h
-            fill = "#dafbe1" if gate == "R" else ("#fff8c5" if gate == "M" else "#ddf4ff")
-            stroke = "#1a7f37" if gate == "R" else ("#9a6700" if gate == "M" else "#0969da")
-            svg.append(
-                f'<rect x="{x - 12}" y="{y0 - 11}" width="24" height="22" rx="4" '
-                f'fill="{fill}" stroke="{stroke}" stroke-width="1.5"/>'
-            )
-            svg.append(f'<text x="{x}" y="{y0 + 4}" text-anchor="middle" fill="#24292f" font-weight="bold">{html.escape(gate)}</text>')
+        svg.append(f'<text class="q-lbl" x="14" y="{y + 4}">q{q}</text>')
+        svg.append(f'<line class="wire" x1="44" y1="{y}" x2="{width - 16}" y2="{y}"/>')
+    for col, ops in enumerate(columns):
+        x = pad_l + col * col_w + 15
+        for gate, targets in ops:
+            if len(targets) == 2:
+                y0, y1 = (pad_t + q * row_h for q in targets)
+                svg.append(f'<line class="ctrl-line" x1="{x}" y1="{y0}" x2="{x}" y2="{y1}"/>')
+                svg.append(f'<circle class="ctrl-dot" cx="{x}" cy="{y0}" r="4.5"/>')
+                if gate in ("CX", "CNOT"):
+                    svg.append(f'<circle class="tgt-ring" cx="{x}" cy="{y1}" r="10"/>')
+                    svg.append(f'<line class="ctrl-line" x1="{x - 10}" y1="{y1}" x2="{x + 10}" y2="{y1}"/>')
+                    svg.append(f'<line class="ctrl-line" x1="{x}" y1="{y1 - 10}" x2="{x}" y2="{y1 + 10}"/>')
+                else:
+                    svg.append(f'<circle class="ctrl-dot" cx="{x}" cy="{y1}" r="4.5"/>')
+            elif len(targets) == 1:
+                y0 = pad_t + targets[0] * row_h
+                # Resets and measurements share the measurement style, matching QDK circuit diagrams.
+                kind = "m" if gate[0] in "MR" else "u"
+                label = "|0\u27e9" if gate in ("R", "RZ") else gate
+                svg.append(f'<rect class="gate-{kind}" x="{x - 15}" y="{y0 - 13}" width="30" height="26" rx="6"/>')
+                svg.append(
+                    f'<text class="gate-{kind}-txt" x="{x}" y="{y0 + 4.5}" text-anchor="middle">{html.escape(label)}</text>'
+                )
     svg.append("</svg>")
     return "".join(svg)
 
@@ -159,21 +207,10 @@ ensure_stim_parser()
 
 
 def show_stim_diagram(source: str) -> None:
-    """Display a Stim circuit timeline diagram on a high-contrast card safe for dark and light themes."""
-    import stim
+    """Display a Stim circuit timeline in the QDK style, following the notebook's light or dark theme."""
     from IPython.display import HTML, display
 
-    if getattr(stim, "_is_qdk_ec_shim", False):
-        display(HTML(_render_stim_timeline_svg(source)))
-        return
-    svg = str(stim.Circuit(source).diagram("timeline-svg"))
-    display(
-        HTML(
-            '<div style="background:#ffffff;color:#1f2328;padding:10px 14px;'
-            "border-radius:6px;border:1px solid #d0d7de;display:inline-block;"
-            f'max-width:100%;overflow-x:auto">{svg}</div>'
-        )
-    )
+    display(HTML(_render_stim_timeline_svg(source)))
 
 
 def make_c4() -> qodec.Code:
@@ -431,8 +468,10 @@ def sample_sweep(
 
 
 def plot_sweep(sweep: _Sweep, *, title: str) -> None:
-    """Pool X/Z counts and plot probabilities with approximate 95% Wilson intervals."""
-    import matplotlib.pyplot as plt
+    """Pool X/Z counts and plot probabilities with approximate 95% Wilson intervals in the notebook's theme."""
+    import base64
+
+    from IPython.display import HTML, display
 
     if not sweep or any(not points for points in sweep.values()):
         raise ValueError("Cannot plot an empty sweep.")
@@ -444,27 +483,56 @@ def plot_sweep(sweep: _Sweep, *, title: str) -> None:
     for points in pooled.values():
         for counts in points.values():
             counts["rejected"] = counts["attempted"] - counts["accepted"]
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.5), layout="constrained")
-    _plot_rates(axes[0], pooled, ("wrong", "accepted"))
-    _plot_rates(axes[1], pooled, ("rejected", "attempted"))
-    probabilities = list(next(iter(pooled.values())))
-    axes[0].plot(
-        probabilities, probabilities, "k--", linewidth=1, label="Break-even (p_L = p)"
+    images = "".join(
+        f'<img class="qdk-plot-{theme}" alt="{html.escape(title)}" style="width:100%;max-width:1300px" '
+        f'src="data:image/png;base64,{base64.b64encode(_render_sweep_png(pooled, title, colors)).decode()}">'
+        for theme, colors in _PLOT_THEMES.items()
     )
-    axes[0].legend(loc="upper left", fontsize="small")
-    axes[0].set_title("Conditional logical error rate\nArrows: 95% upper bounds")
-    axes[1].set(title="Shot rejection rate\nArrows: 95% upper bounds", ylim=(None, 1))
-    axes[1].legend(loc="lower right", fontsize="small")
-    fig.suptitle(title)
-    plt.show()
+    display(HTML(f"<style>{_PLOT_THEME_CSS}</style>{images}"))
 
 
-def _plot_rates(axis: Axes, pooled: _Pooled, ratio: tuple[str, str]) -> None:
+def _render_sweep_png(pooled: _Pooled, title: str, colors: dict) -> bytes:
+    import io
+
+    import matplotlib.pyplot as plt
+
+    style = {
+        "text.color": colors["fg"],
+        "axes.labelcolor": colors["fg"],
+        "axes.titlecolor": colors["fg"],
+        "axes.edgecolor": colors["fg"],
+        "xtick.color": colors["fg"],
+        "ytick.color": colors["fg"],
+        "grid.color": "#858585",
+        "legend.facecolor": colors["bg"],
+        "legend.edgecolor": "#858585",
+        "legend.labelcolor": colors["fg"],
+    }
+    with plt.rc_context(style):
+        fig, axes = plt.subplots(1, 2, figsize=(13, 4.5), layout="constrained")
+        _plot_rates(axes[0], pooled, ("wrong", "accepted"), colors)
+        _plot_rates(axes[1], pooled, ("rejected", "attempted"), colors)
+        probabilities = list(next(iter(pooled.values())))
+        axes[0].plot(
+            probabilities, probabilities, "--", color=colors["fg"], linewidth=1, label="Break-even (p_L = p)"
+        )
+        axes[0].legend(loc="upper left", fontsize="small")
+        axes[0].set_title("Conditional logical error rate\nArrows: 95% upper bounds")
+        axes[1].set(title="Shot rejection rate\nArrows: 95% upper bounds", ylim=(None, 1))
+        axes[1].legend(loc="lower right", fontsize="small")
+        fig.suptitle(title)
+        buffer = io.BytesIO()
+        fig.savefig(buffer, format="png", dpi=144, transparent=True)
+        plt.close(fig)
+    return buffer.getvalue()
+
+
+def _plot_rates(axis: Axes, pooled: _Pooled, ratio: tuple[str, str], colors: dict) -> None:
     import numpy as np
     from scipy.stats import binomtest
 
     numerator, denominator = ratio
-    for (name, points), marker in zip(pooled.items(), cycle("os^vDPX*")):
+    for (name, points), marker, color in zip(pooled.items(), cycle("os^vDPX*"), cycle(colors["series"])):
         tests = [binomtest(c[numerator], c[denominator]) for c in points.values()]
         rates = np.array([test.statistic for test in tests])
         bounds = np.array([test.proportion_ci(method="wilson") for test in tests]).T
@@ -475,6 +543,7 @@ def _plot_rates(axis: Axes, pooled: _Pooled, ratio: tuple[str, str]) -> None:
             yerr=np.where(zeros, 0, [rates - bounds[0], bounds[1] - rates]),
             uplims=zeros,
             fmt=marker,
+            color=color,
             capsize=3,
             label=name,
         )
