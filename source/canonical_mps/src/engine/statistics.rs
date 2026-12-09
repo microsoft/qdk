@@ -13,8 +13,10 @@
 /// at every cut. A largest bond at rest below `χ` says the capacity cut
 /// nothing. One at `χ` says it may have, so a smaller `χ` would cut more.
 /// A window applied as a matrix product operator grows the bonds of its
-/// span before its splits compress them, which
-/// [`MpsEngine::shape`](tensornet::MpsEngine::shape) does not show. The
+/// span, before its splits compress them. They grow up to the capacity's
+/// times the operator's bond (Sites far apart on
+/// [`CanonicalMpsEngine`](super::CanonicalMpsEngine)).
+/// [`MpsEngine::shape`](tensornet::MpsEngine::shape) never shows them. The
 /// larger of the two figures is the largest bond the state held.
 ///
 /// With fusion, the window's gates count when the window is applied.
@@ -59,9 +61,10 @@ impl CanonicalMpsStatistics {
     }
 
     /// The largest bond a window applied as a matrix product operator grew
-    /// a cut of its span to, before its splits compressed it: the
-    /// capacity's largest bond times the operator's, at most. It is 1 for a
-    /// state without such windows.
+    /// a cut of its span to, before its splits compressed it. It is at most
+    /// the capacity's largest bond times the operator's (at most 4 for a
+    /// window of two or three sites). It is 1 for a state without such
+    /// windows.
     #[must_use]
     pub fn largest_transient_bond(&self) -> usize {
         self.largest_transient_bond.max(1)

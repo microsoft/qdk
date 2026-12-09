@@ -147,7 +147,9 @@ fn x_string(sites: &[usize]) -> PauliSum {
 /// and 0.02, at a cutoff of 0.015 that no cut of the state reaches in the
 /// caller's order; then a Z⊗Z on sites 0 and 3, which changes no Schmidt
 /// value at any of the caller's cuts. The MPO's splits are all at the
-/// caller's cuts, so none drops the 0.02 and the weight stays 1.
+/// caller's cuts, so none drops the 0.02 and the weight stays 1. A route by
+/// SWAPs would end near 0.98: its outbound split sees half of each pair, and
+/// it drops about 0.01 at each of two of its splits.
 #[test]
 fn an_mpo_truncates_only_at_the_callers_cuts() {
     let cutoff = 0.015;
@@ -198,11 +200,15 @@ fn transient_bond_of_a_gate_on_sites_0_and_2(engine: &Engine, gate: &[Complex64]
 /// A gate on sites 0 and 2 of six, sites 2 and 3 entangled (a bond of 2 at
 /// rest just right of the span): the span's bonds grow to the operator's
 /// rank; only the cuts inside the span count, not the bond of 2 beside it.
-/// Each row: the gate and the bond. The rows partition the operators by
-/// rank: Z⊗Z (1) leaves them at 1; the CNOT (2), and a rotation by `1e-12`
-/// controlled by site 0 (2, its second singular value far below the
-/// first), grow them to 2; the entangler, a partial iSWAP with a phase
-/// (4), to 4.
+/// Each row: the gate and the bond.
+///
+/// - The CNOT, of operator rank 2, grows them to 2.
+/// - The entangler, a partial iSWAP with a phase, of rank 4, grows them
+///   to 4.
+/// - Z⊗Z, of rank 1, leaves them at 1.
+/// - A rotation by `1e-12` controlled by site 0, of rank 2, grows them to
+///   2, though its operator's second singular value is far below the
+///   first.
 #[test]
 fn an_mpo_grows_the_span_by_the_operators_rank() {
     let rows = [

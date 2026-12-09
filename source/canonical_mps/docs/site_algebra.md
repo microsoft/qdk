@@ -186,5 +186,5 @@ $\theta / \lVert \theta \rVert_F$. Each other rule of the tables is
 checked as written, and so are the storage calls and a read past a new
 site's end, which must be refused. The latitude above is
 not checked. [`conformance.rs`](../src/site_algebra/conformance.rs)'s
-header says what the cases run on, and each case gives an example of the
-failure it reports.
+header lists the pairs, caps and cutoffs the cases run on, and each case
+gives an example of the failure it reports.

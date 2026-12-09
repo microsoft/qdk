@@ -24,12 +24,25 @@ use tensornet::MpsEngine;
 /// contract's [`Refusal`]. The other variants are failures.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum CanonicalMpsError<E> {
-    /// A call the contract refuses; every read still sees the state
-    /// unchanged. It displays as the refusal.
+    /// A call the contract refuses. In each case, the state every read sees
+    /// is unchanged:
+    ///
+    /// - a call whose arguments break the contract is refused before any
+    ///   call of the algebra;
+    /// - a projection or condition on a value of probability zero (or NaN)
+    ///   is refused after the engine applied its pending window, as a read
+    ///   does;
+    /// - a read of a state whose norm is zero or not finite is refused,
+    ///   rather than answered with NaN.
+    ///
+    /// It displays as the refusal, word for word.
     #[error(transparent)]
     Refused(#[from] Refusal),
 
     /// A call of the algebra failed ([`SiteAlgebra::Error`], its source).
+    /// A failed application of the pending window may have lost its gates.
+    /// A read applies a pending window too. The state is then unspecified
+    /// ([`CanonicalMpsEngine`](super::CanonicalMpsEngine)'s Failures).
     #[error("the site algebra failed")]
     Algebra(#[source] E),
 
@@ -43,8 +56,9 @@ pub enum CanonicalMpsError<E> {
     },
 
     /// A split whose truncation would take the retained weight below the
-    /// normal range of `f64`, where it loses precision, which
-    /// [`MpsEngine::retained_weight`]'s contract makes a failure.
+    /// smallest normal `f64` ([`f64::MIN_POSITIVE`]), which
+    /// [`MpsEngine::retained_weight`]'s contract makes a failure. Below it,
+    /// the weight loses precision, down to zero.
     #[error("a truncation would take the retained weight below the smallest normal f64")]
     WeightUnderflow,
 
@@ -59,10 +73,12 @@ pub enum CanonicalMpsError<E> {
         fraction: f64,
     },
 
-    /// The host's SVD of a pending window's operator, which factors it into
-    /// a matrix product operator, failed ([`SvdError`](crate::SvdError), its
-    /// source). It is not expected: a window holds only gates checked
-    /// finite and unitary.
+    /// The factorisation of a pending window's operator into a matrix
+    /// product operator failed. The host's SVD of the operator
+    /// ([`SvdError`](crate::SvdError), its source) did not converge or
+    /// failed its checks. It is not expected. A window holds only gates
+    /// checked finite and unitary, whose SVD converges. So only a fault of
+    /// the host's SVD would reach it.
     #[error("the factorisation of a window's operator failed")]
     OperatorDecomposition(#[source] crate::SvdError),
 }

@@ -1,9 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! What the CPU algebra's gate split adds to `SiteAlgebra`'s contract: it
-//! reports a failed SVD, and a pair's power-of-two scale does not change
-//! its outcome beyond rounding.
+//! What the CPU algebra's gate split promises beyond `SiteAlgebra`'s
+//! contract: it reports a failed SVD, and a pair multiplied by a power of
+//! two gives the same outcome, to rounding, while the product of the
+//! sites and the gate neither overflows nor loses digits to underflow.
 
 use crate::cpu_algebra::tests::c;
 use crate::site_algebra::conformance::inputs::{identity_gate, random};
@@ -49,11 +50,16 @@ fn a_split_whose_svd_fails_reports_the_failure() {
 }
 
 /// A gated pair of a norm far from 1, as a caller outside the engine may
-/// pass: the pair multiplied by a power of two splits as the pair itself,
-/// to rounding. The scales are the two ends of `f64`'s range: the smallest
-/// `f64` and the largest power of two. The pair's elements are 0, ±1 and
-/// ±i times the scale, and its right site is the identity, so the gated
-/// pair is exact at either scale.
+/// pass: the pair multiplied by a power of two gives the outcome of the
+/// pair itself, to rounding. The split keeps only the ratios of the pair's
+/// singular values, and dividing by a power of two keeps the pair's
+/// digits, so its scale cannot matter beyond rounding. The scales are the
+/// smallest `f64`, 2⁻¹⁰⁷⁴, whose singular values the SVD alone could not
+/// check, and 2¹⁰²³, whose largest singular value, √5 times larger, it
+/// could not store. The pair's elements are 0, ±1 and ±i times the scale,
+/// all exact, and its right site is the identity, so the gated pair is the
+/// left site, computed without overflow or loss to underflow at either
+/// scale.
 #[test]
 fn a_split_gives_the_same_outcome_at_any_power_of_two_scale() {
     let at_one = split_of_scaled_pair(1.0);

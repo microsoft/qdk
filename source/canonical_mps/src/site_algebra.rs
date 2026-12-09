@@ -56,7 +56,8 @@
 //! `docs/site_algebra.md` draws both.
 //!
 //! The calls' outputs are packed: a site of extents `[left, 2, right]`
-//! holds exactly `left·2·right` elements.
+//! holds exactly `left·2·right` elements. So a read of one more is
+//! refused.
 //!
 //! # Further reading
 //!
@@ -100,9 +101,13 @@ use std::borrow::Cow;
 /// # Errors
 ///
 /// Each method fails, with [`SiteAlgebra::Error`], when the backend's own
-/// computation fails (a copy, a library call). An implementation whose
-/// tensors belong to one instance may also refuse another instance's
-/// tensor, which the caller cannot check, as tensors are opaque to it.
+/// computation fails (a copy, a library call). An implementation's doc
+/// says which of its allocations fail so; the others abort the process
+/// when the memory cannot hold them, as Rust's do. It never fails for
+/// arguments that meet the preconditions above, with one exception. An
+/// implementation whose tensors belong to one instance may refuse another
+/// instance's tensor. The caller cannot check that, as tensors are opaque
+/// to it.
 pub trait SiteAlgebra {
     /// Where one site tensor's elements live.
     type Tensor;
@@ -125,9 +130,12 @@ pub trait SiteAlgebra {
     /// span), so reads are frequent.
     ///
     /// Returns the first `len` elements of `tensor`, borrowed where they
-    /// already live on the host. A read past the tensor's end is refused,
-    /// with an error or a panic, so that a length the caller got wrong (a
-    /// bond misread) fails rather than computes on other memory.
+    /// already live on the host: a backend whose tensors live there borrows
+    /// them rather than copying. `tensor` holds at least `len` elements. A
+    /// read of more is refused, with an error or a panic. It is never
+    /// answered with elements that are not the tensor's. So a length the
+    /// caller got wrong (a bond misread) fails rather than computes on other
+    /// memory.
     fn read<'t>(
         &self,
         tensor: &'t Self::Tensor,
@@ -168,8 +176,9 @@ pub trait SiteAlgebra {
     /// - `retained_fraction` is the share of the squared values kept. It
     ///   is exactly 1 when every dropped value is zero.
     ///
-    /// The bond need not be the smallest that meets the cutoff: a backend
-    /// whose library decides it keeps its own rule.
+    /// The bond need not be the smallest that meets the cutoff. A tail
+    /// whose squares sum to exactly the cutoff's share may be kept or
+    /// dropped. A backend whose library decides these keeps its own rule.
     fn gate_split(
         &self,
         call: &GateSplitCall<'_, Self::Tensor>,

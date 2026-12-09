@@ -105,40 +105,48 @@ use tensornet::{MpsEngine, MpsShape, PauliSum, checks, sampling};
 ///
 /// Beyond the contract, a caller may rely on three things, the same on
 /// every backend: the bounds its truncations stay within, how it defers
-/// gates, and how it applies a gate to sites far apart. The engine's files
-/// say how it does it, and the crate's `docs/engine.md` gives the numerics.
+/// gates, and how it applies a gate to sites far apart. The paragraphs
+/// below say what each gives a caller. The engine's files say how it does
+/// it, and the crate's `docs/engine.md` gives the numerics.
 ///
-/// **Truncation.** Every split keeps the largest singular value and at
-/// most the capacity's bond at its cut (the `χ` a caller asks for in
-/// [`MpsEngine::prepare`]). Unless that bond cuts, the squares it drops
-/// stay within the engine's cutoff, as [`SiteAlgebra::gate_split`]'s contract
-/// bounds every backend. A split normalises the values it keeps, so the
-/// chain keeps a norm of about 1. On success it multiplies the state's
-/// retained weight ([`MpsEngine::retained_weight`]) by the share they held;
-/// it fails with [`CanonicalMpsError::WeightUnderflow`] when that weight
-/// would leave the normal range.
+/// **Truncation.** Every split drops a tail of singular values within the
+/// engine's cutoff, never the largest value. It keeps at most the
+/// capacity's bond at its cut (the `χ` of the chain a caller asks for in
+/// [`MpsEngine::prepare`]), and so may drop more than the cutoff.
+/// [`SiteAlgebra::gate_split`]'s contract sets those bounds for every
+/// backend. A split normalises the values it keeps, so the chain keeps a
+/// norm of about 1. It multiplies the state's retained weight, which
+/// [`MpsEngine::retained_weight`] reports, by the share of the squared
+/// values they held. A split that would take it below the smallest normal
+/// `f64` fails with [`CanonicalMpsError::WeightUnderflow`], as that
+/// method's contract says.
 ///
 /// **Fusion.** The engine defers gates until an operation needs the
-/// tensors they change: two-site gates on up to three sites gather into
-/// one pending window, and a one-site gate waits on its site. So the
-/// backend sees one application for a run of gates. A read always sees
-/// every gate applied. Fusion moves where the truncations fall, so a
-/// truncated run may differ from one that applies each gate at once. The
-/// engine's `fusion.rs` gives the rules.
+/// tensors they change. Two-site gates on up to three sites, neighbours or
+/// not, gather into one pending window, and a one-site gate waits on its
+/// site. So the backend sees one application for a run of gates. A read
+/// always sees every gate applied. Fusion moves where the truncations
+/// fall. So a truncated run's values may differ from those of a run that
+/// applies each gate at once, within the truncation error. Without
+/// truncation, up to rounding, they agree. The engine's `fusion.rs` gives
+/// the rules: which gates join the window, which operations apply it, and
+/// where it leaves the centre.
 ///
 /// **Sites far apart.** A window on two neighbours is applied by one split.
-/// Any other is applied as a matrix product operator (MPO) across its span,
-/// the sites from its first to its last. So the chain stays in the
-/// caller's order, and every split is at a caller's cut, where the state
-/// must fit the capacity anyway. While the span is multiplied, each of
-/// its bonds grows to the chain's bond times the operator's;
-/// [`CanonicalMpsState::statistics`] reports them apart from the bonds at
-/// rest. The crate's `docs/engine.md` gives the cost, and compares this
-/// with routing the sites together by SWAP gates.
+/// Any other, on sites further apart or on three sites, is applied as a
+/// matrix product operator (MPO) across its span, the sites from its first
+/// to its last. So the chain stays in the caller's order, and every split
+/// is at a caller's cut, where the state must fit the capacity anyway.
+/// While the span is multiplied, its bonds reach up to the capacity's times
+/// the operator's bond (at most 4). [`CanonicalMpsState::statistics`]
+/// reports them apart from the bonds at rest. The engine's `mpo.rs` gives
+/// the steps. The crate's `docs/engine.md` gives their cost, and compares
+/// this with routing the sites together by SWAP gates.
 ///
 /// **Failures.** After a failure the state is unspecified, as
 /// [`MpsEngine`] says, and the caller must drop it. [`CanonicalMpsError`]
-/// lists the failures.
+/// lists the failures. An application of the pending window that fails may
+/// lose its gates.
 #[derive(Clone, Debug)]
 pub struct CanonicalMpsEngine<A> {
     algebra: A,
@@ -156,22 +164,28 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         }
     }
 
-    /// The same engine, at `cutoff`: each split may drop a tail of singular
-    /// values whose squares sum to at most `cutoff` of their total
-    /// ([`GateSplitCall::cutoff`](crate::site_algebra::GateSplitCall::cutoff)),
-    /// and the capacity's bond may cut more.
+    /// The same engine, at `cutoff`. Each split keeps its largest singular
+    /// value. It drops values whose squares sum to at most `cutoff` times
+    /// the sum of all their squares, and beyond it values of rounding's size
+    /// ([`GateSplitCall::cutoff`](crate::site_algebra::GateSplitCall::cutoff)
+    /// says how small). The capacity's bond may cut more: every split keeps
+    /// at most that bond (Truncation on [`CanonicalMpsEngine`]). These are
+    /// the bounds of [`SiteAlgebra::gate_split`]'s contract. Within them,
+    /// the algebra chooses which values a split drops.
     ///
     /// The cutoff and the capacity's bond `χ` are the two settings that
     /// trade time for accuracy. The cutoff bounds the weight a split may
     /// drop, so it keeps a bond as small as the state allows. `χ` bounds the
-    /// bond, whatever the weight it drops. The weight the splits drop adds
-    /// up over a run, and [`MpsEngine::retained_weight`] reports what they
-    /// kept.
+    /// bond, whatever the weight it drops. Whichever binds first sets a
+    /// split's bond, and the bonds set the time. The weight the splits drop
+    /// adds up over a run. So a run of `N` splits drops up to about
+    /// `N · cutoff` of the state's weight, plus whatever `χ` cuts.
+    /// [`MpsEngine::retained_weight`] reports what they kept.
     ///
     /// # Panics
     ///
-    /// When `cutoff` is not in `[0, 1)`: it is a fraction of a split's
-    /// weight.
+    /// When `cutoff` is not in `[0, 1)`, NaN included. It is a fraction of a
+    /// split's weight, and a cutoff of 1 or more would drop every value.
     #[must_use]
     pub fn with_cutoff(self, cutoff: f64) -> Self {
         assert!(
@@ -187,8 +201,9 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     type Error = CanonicalMpsError<A::Error>;
 
     /// Prepares the state |0…0⟩ within `capacity`: one site per qubit,
-    /// each uploaded to the algebra with bonds of extent 1. The bonds grow,
-    /// up to the capacity's, as gates entangle.
+    /// each uploaded to the algebra with bonds of extent 1, the centre on
+    /// site 0 and a retained weight of 1. The bonds grow, up to the
+    /// capacity's, only as gates entangle.
     ///
     /// Fails when the algebra fails to upload a site.
     fn prepare(&self, capacity: &MpsShape) -> Result<Self::State, Self::Error> {
@@ -202,11 +217,15 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     }
 
     /// Applies `matrix` to `sites`, deferred until an operation needs the
-    /// tensors it changes (Fusion on [`CanonicalMpsEngine`]). When the
-    /// pending window cannot take a two-site gate, the window is applied
-    /// first and the gate opens a new one.
+    /// tensors it changes (Fusion on [`CanonicalMpsEngine`]). A one-site
+    /// gate joins its site's pending gate, or the pending window when its
+    /// site is in it. A two-site gate joins the pending window; when the
+    /// window cannot take it, the window is applied first and the gate
+    /// opens a new one.
     ///
-    /// Fails as an application of the pending window may.
+    /// Fails only when it applies a pending window, as an application may
+    /// (Failures on [`CanonicalMpsEngine`]): in the algebra's moves,
+    /// splits, reads or uploads, or in the factorisation of its operator.
     fn apply(
         &self,
         state: &mut Self::State,
@@ -225,15 +244,15 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
         }
     }
 
-    /// The probability that `site` reads One. The centre is moved onto the
-    /// site and the site read; the rest of the chain drops out there.
+    /// The probability that `site` reads One. Any pending window is
+    /// applied toward the site, the centre moved onto it, and the site
+    /// read; the rest of the chain drops out there.
     ///
-    /// The current implementation reads P(One) from the value's own weight
-    /// at the centre, not as one minus the other's, so that a rare value
-    /// keeps its digits and a value of weight zero reads 0 when the other
-    /// value's weight is positive. Refuses an answer of NaN, as from a
-    /// state whose norm is zero or not finite, as the conditional read
-    /// without conditions does.
+    /// Reads P(One) from the value's own weight at the centre, not as one
+    /// minus the other's. So, when the other value's weight is positive and
+    /// finite, a value of weight exactly zero reads exactly 0. Refuses an
+    /// answer of NaN, as from a state whose norm is zero or not finite, as
+    /// the conditional read without conditions does.
     fn probability_of_one(&self, state: &Self::State, site: usize) -> Result<f64, Self::Error> {
         checks::probability_of_one(state.chain.borrow().sites.len(), site)?;
         Ok(self.conditional_probabilities(state, site, &[])?[1])
@@ -243,11 +262,12 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// `given` read the value beside it (`true` for One), leaving `state`
     /// unprojected.
     ///
-    /// The current implementation forks once, when `given` is not empty,
-    /// and projects every condition on that fork, reading each condition's
-    /// probability from its value's own weight, so that a rare condition
-    /// is not refused. Refuses an answer of NaN, as from a state whose norm
-    /// is zero or not finite. Fails as [`fork`](Self::fork) does.
+    /// Forks once, when `given` is not empty, and projects every condition
+    /// on that fork. Reads each condition's probability from its value's
+    /// own weight, not as one minus the other's. So a rare value whose
+    /// complement rounds to one is not refused. Refuses an answer of NaN,
+    /// which a state whose norm is zero or not finite gives even when
+    /// `given` is empty. Fails as [`fork`](Self::fork) does.
     fn conditional_probability_of_one(
         &self,
         state: &Self::State,
@@ -264,16 +284,16 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// probability `p`. The centre is moved onto the site first, as for a
     /// probability.
     ///
-    /// The current implementation reads `p` from the value's own weight at
-    /// the centre site, and divides the site by the norm of what it kept,
-    /// computed scaled rather than as `√p`, so that the state's norm stays
-    /// about 1 however few digits `p` holds.
+    /// Reads `p` from the value's own weight at the centre site, not as one
+    /// minus the other's. Divides the site by the norm of what it kept,
+    /// computed scaled rather than as `√p`. So, up to rounding, the state's
+    /// norm is 1, however few digits `p` holds.
     ///
-    /// A projection does not compress the chain again, so the bonds
-    /// [`MpsEngine::shape`] reports after it may exceed the state's Schmidt
-    /// ranks (the crate README's Concepts): on the chemistry circuits
-    /// measured, recompressing cost more than it saved, and the gates that
-    /// follow regrow the bonds it shrinks.
+    /// Drops no singular value of its own. A projection does not compress
+    /// the chain again. So the bonds [`MpsEngine::shape`] reports after it
+    /// may exceed the state's Schmidt ranks. On the chemistry circuits
+    /// measured, recompressing cost more than it saved, at the same accuracy.
+    /// The gates that follow regrow the bonds it shrinks.
     fn project(&self, state: &mut Self::State, site: usize, one: bool) -> Result<f64, Self::Error> {
         let chain = state.chain.get_mut();
         checks::project(chain.sites.len(), site)?;
@@ -300,16 +320,16 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// Draws `shots` samples, each the values of `sites`, from the state's
     /// distribution, seeded by `seed`, leaving `state` unprojected.
     ///
-    /// The current implementation draws by `tensornet`'s shared sampler,
+    /// Draws by `tensornet`'s shared sampler,
     /// [`sample_by_conditionals`](sampling::sample_by_conditionals), from the
-    /// [conditional probabilities](Self::conditional_probability_of_one),
-    /// each prefix projected on a fork, so the state is not projected.
-    ///
-    /// Fails with [`CanonicalMpsError::OutOfMemory`] when the samples'
-    /// storage, or what the draw keeps, cannot be reserved, even mid-draw,
-    /// and as [`fork`](Self::fork) fails. Refuses, as the conditional read
-    /// does, a state whose norm is zero or not finite, when it draws a
-    /// value.
+    /// [conditional probabilities](Self::conditional_probability_of_one).
+    /// Each new nonempty prefix of values projects them on a fork, so the
+    /// state is not projected. A value of probability exactly zero is never
+    /// drawn, and a probability of NaN is refused, as
+    /// [`conditional_probability_of_one`](Self::conditional_probability_of_one)
+    /// refuses it. Fails with [`CanonicalMpsError::OutOfMemory`] when the
+    /// sample does not fit in memory, possibly during the draw, and as
+    /// [`fork`](Self::fork) fails.
     fn sample(
         &self,
         state: &Self::State,
