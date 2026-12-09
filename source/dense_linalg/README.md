@@ -52,7 +52,7 @@ SVD's steps and the kernels.
 - **Only rounding left out.** The values left out
   (`r < min(rows, cols)`) are of rounding's size. The zero matrix gives one
   value, 0.
-- **Any scale.** It answers down to subnormal entries while its largest
+- **Wide range.** It answers down to subnormal entries while its largest
   singular value is in `f64`'s normal range, short of rounding at its top.
   Beyond the range, it refuses an answer once the values' rounding takes
   `u·diag(s)·v†` beyond the checks' bound.
