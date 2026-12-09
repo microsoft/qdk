@@ -57,16 +57,29 @@ fn a_fork_applies_the_pending_window_once() {
 
 /// A gate left pending, then a read of one site: the read applies the
 /// window toward its site, so the centre ends on the window's end nearer
-/// the read and makes no move it would not make to reach the read. The
-/// rows partition the windows by how they are applied:
+/// the read and makes no move it would not make to reach the read.
 ///
-/// - by one split (a gate on sites 1 and 2 of 4), with the centre below,
-///   above and on the pair, read by `probability_of_one` and by a
-///   conditional read with no conditions;
-/// - as a matrix product operator (a CNOT on sites 0 and 4 of 6), read
-///   beyond either end of its span;
-/// - displaced by a gate that does not fit (a gate on sites 2 and 3 of 6
-///   with the centre on site 5, then one on sites 0 and 1), then read.
+/// - A gate on sites 1 and 2 of 4, applied by one split: with the centre
+///   on site 0, a read of site 2; with the centre on site 3, where a read
+///   of site 3 had left it, a read of site 1. The read moves the centre
+///   onto the pair's site nearer it, one move, and splits the pair toward
+///   the site it reads, which leaves the centre there, so the centre makes
+///   no other move. With the centre already on site 1, where a read of
+///   site 1 had left it, a read of site 2 makes no move before the split.
+///   A conditional read with no conditions forks nothing and reads as
+///   `probability_of_one` does, with the same moves; its rows are the two
+///   where a flush toward the centre would take one move more.
+/// - A CNOT on sites 0 and 4 of 6, every site turned, applied as a matrix
+///   product operator from the centre on site 0, then a read of site 5 or
+///   of site 0. The operator's splits leave the centre on the span's end
+///   nearer the read, site 4 or site 0. So the read of site 5 takes one
+///   move more than the span's 3, and the read of site 0 none.
+/// - A gate on sites 2 and 3 of 6 with the centre on site 5, then a gate
+///   on sites 0 and 1, which does not fit, then a read of site 0. The
+///   window on 2 and 3 takes two moves to reach site 3, then is applied
+///   toward the second gate's lower site, which leaves the centre on
+///   site 2. The read takes one move to reach the new pair. Applied toward
+///   the centre, the first window would leave it on site 3, one move more.
 #[test]
 fn a_read_applies_the_pending_window_toward_its_site() {
     struct Row {
@@ -206,8 +219,10 @@ fn retained_weight(engine: &Engine, state: &State) {
 /// had left it, then an operation that names no site: an expectation, a
 /// conditional read with a condition (which forks), a shape or the
 /// retained weight. Or, without fusion, the gate alone, applied at once.
-/// Each applies the window toward the centre, which leaves it on site 2,
-/// so a read of site 2 after the operation makes no move.
+/// Each applies the window toward the centre, which leaves it on site 2.
+/// Applied toward site 0, toward the gate's lower site, or, for the
+/// conditional read, toward the site read, it would leave it on site 1.
+/// So a read of site 2 after the operation makes no move.
 #[test]
 fn every_operation_that_names_no_site_applies_the_window_toward_the_centre() {
     let rows: [(&str, bool, Operation); 5] = [
@@ -238,7 +253,9 @@ fn every_operation_that_names_no_site_applies_the_window_toward_the_centre() {
 /// A CNOT with site 1 the control and site 0 the target opens a window on
 /// sites 0 and 1, ascending, the gate laid out on them, site 0 the most
 /// significant bit: it sends `[a, b]` to `[a ⊕ b, b]`, so the basis states
-/// 0, 1, 2 and 3 to 0, 3, 2 and 1.
+/// 0, 1, 2 and 3 to 0, 3, 2 and 1. The engine applies a window's operator
+/// on its sites in that order, so a window that kept its operands' order
+/// would act on the wrong sites.
 #[test]
 fn a_window_opens_on_its_gates_sites_ascending() {
     let window = Window::of(&cnot(), &[1, 0]);
@@ -361,6 +378,9 @@ fn permutation_on_three_sites(map: fn([usize; 3]) -> [usize; 3]) -> Vec<Complex6
 ///            → [a ⊕ c, b ⊕ a ⊕ c, c]       the CNOT on (0, 1)
 ///            → [a ⊕ c, ¬(b ⊕ a ⊕ c), c]    the X on 1
 /// ```
+///
+/// In the reverse order, the gates would map `[0, 0, 1]` to `[1, 1, 1]`,
+/// not to `[1, 0, 1]`.
 #[test]
 fn the_windows_operator_is_its_gates_product_in_the_callers_order() {
     let mut window = Window::of(&cnot(), &[2, 0]);
@@ -414,10 +434,14 @@ fn a_window_leaves_the_centre_on_its_end_nearer_the_site_named() {
 /// A two-site gate that does not fit applies the window toward the gate's
 /// lower site, whichever operand comes first and wherever the centre is.
 /// Each row: the CNOTs that made the window, the gate's sites, and the end
-/// the centre is left on. The rows partition such gates: the lower site
-/// first or second (a window on sites 1 and 4, a gate on 5 and 2, then on
-/// 2 and 5), and the lower site farther from the window than the higher
-/// (a window on sites 2 and 4, a gate on 5 and 0).
+/// the centre is left on.
+///
+/// - A window on sites 1 and 4, a gate on sites 5 and 2, then on 2 and 5:
+///   site 1, the end nearer site 2. Toward site 5, the first operand of
+///   one and the higher site of both, it would be site 4.
+/// - A window on sites 2 and 4, a gate on sites 5 and 0: site 2, the end
+///   nearer site 0. Toward site 5, the gate's site nearer the window, it
+///   would be site 4.
 #[test]
 fn a_gate_that_does_not_fit_applies_the_window_toward_its_lower_site() {
     let rows: [(Cnots, [usize; 2], usize); 3] = [

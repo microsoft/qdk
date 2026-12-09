@@ -25,14 +25,15 @@ use tensornet::{MpsEngine, MpsEngineError, MpsShape, PauliSum, Refusal};
 use zero_uploading_fake_algebra::ZeroUploadingFakeAlgebra;
 
 /// The contract (`Refusal::ZeroProbabilityOutcome`) refuses a condition or
-/// a projection on a value of probability zero or NaN, a condition on the
-/// site read included, and every read of a state whose norm is zero or not
-/// finite. The rows partition such values. Zero: an exact zero
-/// (|00⟩'s One), and a weight whose square underflows (site 0 turned by
-/// 2e-200). NaN: reads that come back NaN, as a device's may after an
-/// overflow; a state of norm zero; reads that turn NaN only after a
-/// possible condition's projection; a NaN in One alone, so its Zero,
-/// of weight 1, must not read 1; and an infinite One, a norm not finite.
+/// a projection on a value of probability exactly zero, or NaN, a
+/// condition on the site read included, and every read of a state whose
+/// norm is zero or not finite. Zero: |00⟩'s One, and the One of
+/// site 0 turned by 2e-200, whose squared weight underflows to zero. NaN:
+/// a backend whose reads come back NaN, as a device's may after an
+/// overflow; one that stores zeros, so the state's norm is zero; one
+/// whose reads turn NaN only after a possible condition's projection;
+/// a site 0 whose One alone holds a NaN, so its Zero, of weight 1, must
+/// not read 1; and a site 0 whose One is infinite, a norm not finite.
 #[test]
 fn a_value_of_zero_or_nan_probability_is_refused() {
     for (scenario, turn) in [("|00⟩", 0.0), ("a turn by 2e-200", 2e-200)] {

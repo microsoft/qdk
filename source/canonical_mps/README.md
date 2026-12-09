@@ -337,23 +337,29 @@ part under [`src/engine/`](src/engine).
 ### When each guarantee holds
 
 [`CanonicalMpsError`](src/engine/canonical_mps_error.rs) tells a refused
-call, after which the state can still be used, from a failure, after
-which the caller drops the state. The rustdoc of
-[`CanonicalMpsEngine`](src/engine.rs) and its methods states each
-guarantee:
+call, after which the state can still be used, from a failure. The
+rustdoc of [`CanonicalMpsEngine`](src/engine.rs) and its methods states
+each guarantee in full:
 
+- **At construction:** `with_cutoff` panics on a cutoff outside `[0, 1)`.
 - **At each call, before any backend call:** the contract's checks refuse
-  a malformed call, so the backend sees only well-formed ones.
+  a malformed call, so the backend never sees one.
 - **At each projection or condition:** a value of probability zero or
-  NaN is refused, leaving what reads see unchanged (the centre may have
-  moved).
+  NaN is refused, leaving what every read sees unchanged.
 - **At each read of a state with no normalised form:** a state whose norm
   is zero or not finite is refused by every read of the normalised state
   (`probability_of_one`, the conditional, `project`, `sample`,
   `expectation`), rather than answered with NaN.
-- **At each split:** the truncation stays within the cap, and within the
-  cutoff unless the cap cuts. On success, the retained weight records
-  what it dropped.
+- **At each split:** the bounds of its Truncation paragraph hold. A
+  retained weight below the smallest normal `f64` gives
+  `CanonicalMpsError::WeightUnderflow` instead. A backend's retained
+  fraction outside `(0, 1]` gives
+  `CanonicalMpsError::RetainedFractionOutOfRange`.
+- **At each window applied as an MPO:** the host's factorisation of its
+  operator may fail, with `CanonicalMpsError::OperatorDecomposition`.
+  Checked gates are not expected to reach it.
+- **After a failure:** the state is unspecified (its Failures paragraph),
+  and the caller drops it.
 
 ### State, settings and statistics
 

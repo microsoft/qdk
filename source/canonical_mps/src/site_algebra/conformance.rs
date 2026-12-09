@@ -39,11 +39,15 @@
 //! - `storage.rs`: [`upload`](SiteAlgebra::upload),
 //!   [`read`](SiteAlgebra::read) and
 //!   [`duplicate`](SiteAlgebra::duplicate).
-//! - `gate_split.rs`: [`gate_split`](SiteAlgebra::gate_split), on pairs
-//!   from the smallest to some larger than the engine's usual ones, at
-//!   several caps and cutoffs, on either side.
-//! - `qr_move.rs`: [`qr_move`](SiteAlgebra::qr_move), on the same pairs,
-//!   and on bonds larger than the side of the site the centre leaves.
+//! - `gate_split.rs`: [`gate_split`](SiteAlgebra::gate_split). The pairs
+//!   run from one whose extents are all one (`θ` of 2 × 2) to a gated
+//!   pair of 32 × 16. They run at caps of 1, 2, 3 and none, at cutoffs of
+//!   0, 0.05 and just below 1, on either side. One more case is a gated
+//!   pair of 64 × 64 without truncation. The bond's case also runs on
+//!   pairs whose bond exceeds a side of `θ`.
+//! - `qr_move.rs`: [`qr_move`](SiteAlgebra::qr_move). It runs on the same
+//!   pairs, and on bonds larger than the side of the site the centre
+//!   leaves, with and without a gate, either way.
 //!
 //! Each split and each move reads its input tensors back too. A case of
 //! each method checks they are unchanged. Another reads its new sites one
@@ -55,11 +59,13 @@
 //! failure of its case. The latitude the contract leaves is not checked: a
 //! bond larger than the cutoff needs, and the side of a tie a split takes.
 //!
-//! The kit's own code does not panic on what an algebra returns, so a
+//! The kit's own code never panics on what an algebra returns. So a
 //! failing algebra reports every case it fails. A panic inside the
-//! algebra's own call is the algebra's failure, and it stops the kit,
-//! except where the case expects the refusal of a read past a new site's
-//! end.
+//! algebra's own call is the algebra's failure, for instance a read of a
+//! tensor shorter than the bond the algebra reported. The test harness
+//! reports it, and it stops the kit. The exception is the read past a new
+//! site's end: there a panic is the refusal the case expects, and the kit
+//! catches it.
 //!
 //! The kit needs the `conformance` feature, so it costs nothing in a build
 //! that does not test a backend.
@@ -82,9 +88,10 @@ use num_complex::Complex64;
 use std::fmt;
 
 /// How far a product, a retained fraction or an isometry may be from its
-/// formula, in the Frobenius norm of the normalised pair, or the largest
-/// entry. A backend in double precision rounds far below it, while a fault
-/// in the layout errs by about one.
+/// formula. It is measured in the Frobenius norm of the normalised pair, or
+/// the largest entry. A backend in double precision rounds far below it on
+/// the kit's largest pair (64 × 64). A fault in the layout errs by about
+/// one.
 pub const TOLERANCE: f64 = 1e-10;
 
 /// The kit's seed of [`check`].

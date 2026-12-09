@@ -70,12 +70,14 @@ pub(super) fn gated_pair(
 ///
 /// It exists so that a split of a `θ` far from norm 1 succeeds, as LAPACK's
 /// `zgesvd` scales a matrix whose largest entry is out of its range. The
-/// SVD scales such a `θ` too, but scales its singular values back, where
-/// they keep too few bits to pass its checks, or overflow. The split keeps
-/// only the values' ratios ([`Truncation`](truncation::Truncation) divides
-/// them by the largest, then by their norm) and the singular vectors, so
-/// dividing `θ` by a power of two changes its outcome by no more than
-/// rounding.
+/// SVD scales such a `θ` too, but scales its singular values back. Below
+/// the normal range (2⁻¹⁰²²) they keep too few bits to pass its checks,
+/// and above `f64::MAX` they are infinite. The split keeps only the
+/// values' ratios ([`Truncation`](truncation::Truncation) divides them by
+/// the largest, then by their norm), and the singular vectors, so dividing
+/// `θ` changes its outcome by no more than rounding. Dividing by a power
+/// of two is exact, unless it takes an entry below the normal range: one
+/// more than 2¹⁰²² times smaller than that power of two.
 pub(super) fn near_one(gated_pair: Matrix) -> Matrix {
     let largest = largest_part(gated_pair.elements());
     if largest == 0.0 || !largest.is_finite() || UNSCALED.contains(&largest) {
@@ -90,9 +92,9 @@ pub(super) fn near_one(gated_pair: Matrix) -> Matrix {
     Matrix::new(rows, cols, elements)
 }
 
-/// The largest parts [`near_one`] leaves as they are: the range in which
-/// the SVD scales nothing either, so a pair in it splits as without the
-/// step.
+/// The largest parts [`near_one`] leaves as they are, 2⁻¹⁰⁰ to 2¹⁰⁰: the
+/// range in which the SVD scales nothing either. So the split of a pair in
+/// it is the same, bit for bit, as without the step.
 const UNSCALED: RangeInclusive<f64> = power_of_two(-100)..=power_of_two(100);
 
 /// 2^`exponent`, for an exponent of a normal `f64`.

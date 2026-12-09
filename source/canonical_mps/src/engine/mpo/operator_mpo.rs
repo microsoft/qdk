@@ -21,10 +21,12 @@ impl OperatorMpo {
     /// first, by `site_count − 1` thin SVDs on the host.
     ///
     /// Each SVD keeps, as the operator bond, as many singular values as the
-    /// operator needs. The current implementation drops the values at or
-    /// below [`operator_rank_cutoff`] times the largest, because they are
-    /// rounding that the SVD's own trim kept. A CNOT has an operator bond
-    /// of 2.
+    /// operator needs. Each already leaves out the values its trim finds to
+    /// be rounding errors (`dense_linalg`'s SVD). The factoring also drops
+    /// the values at or below [`operator_rank_cutoff`] times the largest:
+    /// rounding the trim kept. A CNOT has an operator bond of 2, a general
+    /// two-site gate at most 4, and a controlled rotation by an angle as
+    /// small as `1e-12` still 2.
     ///
     /// ```text
     ///  a CNOT on sites 1 and 4, one index per site:
