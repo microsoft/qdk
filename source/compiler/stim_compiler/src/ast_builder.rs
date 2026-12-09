@@ -6,13 +6,15 @@
 use qsc::ast;
 use qsc::ast::builder::{
     build_arg_pat, build_assignment_statement, build_attr, build_binary_expr, build_block,
-    build_call_args_expr, build_call_expr, build_conjugate_expr, build_continue_stmt,
-    build_expr_array_expr, build_if_expr_then_block, build_implicit_return_stmt, build_index_expr,
-    build_lit_bool_expr, build_lit_int_expr, build_lit_result_expr, build_local_decl,
-    build_operation_with_stmts, build_path_ident_expr, build_path_ident_ty,
-    build_stmt_semi_from_expr, build_unary_op_expr, wrap_ty_in_array,
+    build_call_args_expr, build_call_expr, build_call_with_params, build_conjugate_expr,
+    build_continue_stmt, build_expr_array_expr, build_if_expr_then_block,
+    build_implicit_return_stmt, build_index_expr, build_lit_bool_expr, build_lit_int_expr,
+    build_lit_result_expr, build_local_decl, build_operation_with_stmts, build_path_ident_expr,
+    build_path_ident_ty, build_range_expr, build_stmt_semi_from_expr, build_unary_op_expr,
+    build_wrapped_block_expr, create_unit_expr, wrap_ty_in_array,
 };
 use qsc_data_structures::span::Span;
+use std::ops::Range;
 
 use crate::compiler::{QSharpOp, QUBIT_REGISTER, QubitId, ResultId};
 
@@ -20,6 +22,125 @@ use crate::compiler::{QSharpOp, QUBIT_REGISTER, QubitId, ResultId};
 pub(crate) fn build_main(stmts: Vec<ast::Stmt>, circuit_span: Span) -> ast::Item {
     let result_array_ty = wrap_ty_in_array(build_path_ident_ty("Result"));
     build_operation_with_stmts("Main", vec![], result_array_ty, stmts, circuit_span, true)
+}
+
+/// `for _ in 1..count { stmts };`. The range is inclusive; the STIM body has no iteration index.
+pub(crate) fn build_counted_repeat(count: u32, stmts: Vec<ast::Stmt>, span: Span) -> ast::Stmt {
+    let iter = build_range_expr(
+        Some(build_lit_int_expr(1, span)),
+        None,
+        Some(build_lit_int_expr(i64::from(count), span)),
+        span,
+    );
+    build_stmt_semi_from_expr(ast::Expr {
+        span,
+        kind: Box::new(ast::ExprKind::For(
+            Box::new(ast::Pat {
+                span,
+                kind: Box::new(ast::PatKind::Discard(None)),
+                ..Default::default()
+            }),
+            Box::new(iter),
+            Box::new(build_block(stmts, span)),
+        )),
+        ..Default::default()
+    })
+}
+
+/// `() => { stmts }`. A gate sequence returns `Unit`; a measurement round ends in `[r_i, ...]`
+/// and returns `Result[]`. The latter intentionally inlines when compiled to QIR.
+pub(crate) fn build_operation_lambda(stmts: Vec<ast::Stmt>, span: Span) -> ast::Expr {
+    build_operation_lambda_with_params(std::iter::empty(), stmts, span)
+}
+
+/// `() => { stmts }`, `param => { stmts }`, or `(param1, param2, ...) => { stmts }`.
+/// A single `Result` input is a scalar, not a one-element tuple.
+pub(crate) fn build_operation_lambda_with_params(
+    names: impl Iterator<Item = String>,
+    stmts: Vec<ast::Stmt>,
+    span: Span,
+) -> ast::Expr {
+    let mut params: Vec<_> = names
+        .map(|name| {
+            Box::new(ast::Pat {
+                kind: Box::new(ast::PatKind::Bind(
+                    Box::new(ast::Ident {
+                        name: name.into(),
+                        span,
+                        ..Default::default()
+                    }),
+                    None,
+                )),
+                span,
+                ..Default::default()
+            })
+        })
+        .collect();
+    let input = if params.len() == 1 {
+        params.pop().expect("one parameter")
+    } else {
+        Box::new(ast::Pat {
+            span,
+            kind: Box::new(ast::PatKind::Tuple(params.into_boxed_slice())),
+            ..Default::default()
+        })
+    };
+    let body = ast::Expr {
+        span,
+        kind: Box::new(ast::ExprKind::Block(Box::new(build_block(stmts, span)))),
+        ..Default::default()
+    };
+    ast::Expr {
+        span,
+        kind: Box::new(ast::ExprKind::Lambda(
+            ast::CallableKind::Operation,
+            input,
+            Box::new(body),
+        )),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn qubit_alias(id: QubitId) -> String {
+    format!("q_{id}")
+}
+
+/// `operation name(q_a : Qubit, q_b : Qubit, ...) : Unit { gates }` and
+/// `name(q_a, q_b, ...);`. Explicit scalar inputs let a caller share overlapping operands
+/// across two gate runs without capturing two independent closure environments.
+pub(crate) fn build_named_gate_run(
+    name: &str,
+    qubits: impl Iterator<Item = QubitId>,
+    gates: Vec<ast::Stmt>,
+    span: Span,
+) -> (ast::Stmt, ast::Stmt) {
+    let (params, args) = qubits
+        .map(|id| {
+            let alias = qubit_alias(id);
+            let arg = build_path_ident_expr(&alias, span, span);
+            (
+                build_arg_pat(alias, span, build_path_ident_ty("Qubit")),
+                arg,
+            )
+        })
+        .unzip();
+    let operation = build_operation_with_stmts(
+        name,
+        params,
+        build_path_ident_ty("Unit"),
+        gates,
+        span,
+        false,
+    );
+    let declaration = ast::Stmt {
+        kind: Box::new(ast::StmtKind::Item(Box::new(operation))),
+        span,
+        ..Default::default()
+    };
+    (
+        declaration,
+        build_intrinsic_call_stmt(name, args, span, span),
+    )
 }
 
 /// `@{attr}() operation {name}(arg0 : {param_tys[0]}, …) : {output} { body intrinsic; }`
@@ -134,12 +255,108 @@ pub(crate) fn build_record_assign_stmt(
     build_assignment_statement(build_record_expr(result_id, span), value, span)
 }
 
-/// `[r_0, …, r_{count-1}]` as `Main`'s return value.
-pub(crate) fn build_records_return_stmt(count: u32, span: Span) -> ast::Stmt {
-    let records = (0..count)
-        .map(|result_id| build_record_expr(result_id, span))
-        .collect();
-    build_implicit_return_stmt(build_expr_array_expr(records, span))
+/// `[r_start, ..., r_{end-1}]` for a contiguous run of individually bound results.
+pub(crate) fn build_scalar_records(ids: Range<ResultId>, span: Span) -> ast::Expr {
+    build_expr_array_expr(ids.map(|id| build_record_expr(id, span)).collect(), span)
+}
+
+fn chunk_name(start: ResultId) -> String {
+    format!("records_{start}")
+}
+
+/// ```qsharp
+/// let records_start = {
+///     mutable collected = [];
+///     for _ in 1..count { set collected += round(); }
+///     collected
+/// };
+/// ```
+/// For a fused boundary, initialize `collected` with the first round's results and run
+/// `between();` before each remaining `round()`. Calling the round directly avoids a
+/// separate higher-order `ForEach` specialization per collection site.
+pub(crate) fn build_round_results(
+    start: ResultId,
+    boundary: Option<(ast::Expr, ast::Stmt)>,
+    round: ast::Expr,
+    count: u32,
+    span: Span,
+) -> ast::Stmt {
+    let (initial, mut body) = match boundary {
+        Some((first, between)) => (first, vec![between]),
+        None => (build_expr_array_expr(vec![], span), vec![]),
+    };
+    let collected = build_path_ident_expr("collected", span, span);
+    body.push(build_stmt_semi_from_expr(build_binary_expr(
+        true,
+        ast::BinOp::Add,
+        collected.clone(),
+        build_call_expr(round, create_unit_expr(span), span),
+        span,
+    )));
+    let block = build_block(
+        vec![
+            build_local_decl("collected", ast::Mutability::Mutable, initial, span, span),
+            build_counted_repeat(count, body, span),
+            build_implicit_return_stmt(collected),
+        ],
+        span,
+    );
+    build_local_decl(
+        chunk_name(start),
+        ast::Mutability::Immutable,
+        build_wrapped_block_expr(block),
+        span,
+        span,
+    )
+}
+
+/// `Std.Arrays.Flattened(arrays)`.
+fn build_flattened(arrays: ast::Expr, span: Span) -> ast::Expr {
+    build_call_with_params("Flattened", &["Std", "Arrays"], vec![arrays], span, span)
+}
+
+/// `records_start[id - start]` (literal index) if the record is in a chunk, otherwise `r_id`.
+pub(crate) fn build_record_read(id: ResultId, chunks: &[Range<ResultId>], span: Span) -> ast::Expr {
+    let next = chunks.partition_point(|chunk| chunk.end <= id);
+    if let Some(chunk) = chunks.get(next).filter(|chunk| chunk.start <= id) {
+        build_index_expr(
+            build_path_ident_expr(chunk_name(chunk.start), span, span),
+            build_lit_int_expr(i64::from(id - chunk.start), span),
+            span,
+        )
+    } else {
+        build_record_expr(id, span)
+    }
+}
+
+/// Return the flat chronological record, e.g. `Std.Arrays.Flattened([[r_0], records_1, [r_9]])`.
+/// A single segment is returned directly, including the scalar-only `[r_0, ...]` case.
+pub(crate) fn build_records_return_stmt(
+    count: ResultId,
+    chunks: &[Range<ResultId>],
+    span: Span,
+) -> ast::Stmt {
+    if chunks.is_empty() {
+        return build_implicit_return_stmt(build_scalar_records(0..count, span));
+    }
+    let mut segments = Vec::new();
+    let mut next = 0;
+    for chunk in chunks {
+        if next < chunk.start {
+            segments.push(build_scalar_records(next..chunk.start, span));
+        }
+        segments.push(build_path_ident_expr(chunk_name(chunk.start), span, span));
+        next = chunk.end;
+    }
+    if next < count {
+        segments.push(build_scalar_records(next..count, span));
+    }
+    let value = if segments.len() == 1 {
+        segments.pop().expect("one segment")
+    } else {
+        build_flattened(build_expr_array_expr(segments, span), span)
+    };
+    build_implicit_return_stmt(value)
 }
 
 /// `r_k == value`

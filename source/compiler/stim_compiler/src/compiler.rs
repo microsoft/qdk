@@ -1,8 +1,11 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+mod decomposition;
 #[cfg(test)]
 mod tests;
+
+use decomposition::{Gate, count_gate_uses, rotation_to_z};
 
 use miette::Diagnostic;
 use qdk_simulators::noise_config::{
@@ -10,22 +13,27 @@ use qdk_simulators::noise_config::{
 };
 use qsc::ast;
 use qsc::ast::builder::{
-    build_binary_expr, build_block, build_break_stmt, build_expr_array_expr,
-    build_if_expr_then_block, build_lit_bool_expr, build_lit_double_expr, build_local_decl,
-    build_path_ident_expr, build_stmt_semi_from_expr, build_top_level_ns_with_items,
-    build_while_stmt, managed_qubit_alloc_array, wrap_expr_in_parens,
+    build_binary_expr, build_block, build_break_stmt, build_call_expr, build_expr_array_expr,
+    build_if_expr_then_block, build_implicit_return_stmt, build_lit_bool_expr,
+    build_lit_double_expr, build_local_decl, build_path_ident_expr, build_stmt_semi_from_expr,
+    build_top_level_ns_with_items, build_while_stmt, create_unit_expr, managed_qubit_alloc_array,
+    wrap_expr_in_parens,
 };
 use qsc_data_structures::span::Span;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use thiserror::Error;
 
 use crate::ast_builder::{
     build_any_loss_expr, build_continue_if_stmt, build_controlled_qsharp_op_call_stmt,
-    build_intrinsic_call_expr, build_intrinsic_call_stmt, build_intrinsic_decl, build_main,
-    build_qsharp_op_call_expr, build_qubit_expr, build_record_assign_stmt,
-    build_record_equals_expr, build_record_expr, build_record_let_stmt,
-    build_record_mutable_decl_stmt, build_records_return_stmt, build_within_apply_expr,
-    build_within_apply_stmts, fold_exprs_with_op,
+    build_counted_repeat, build_intrinsic_call_expr, build_intrinsic_call_stmt,
+    build_intrinsic_decl, build_main, build_named_gate_run, build_operation_lambda,
+    build_operation_lambda_with_params, build_qsharp_op_call_expr, build_qubit_expr,
+    build_record_assign_stmt, build_record_equals_expr, build_record_expr, build_record_let_stmt,
+    build_record_mutable_decl_stmt, build_record_read, build_records_return_stmt,
+    build_round_results, build_scalar_records, build_within_apply_expr, build_within_apply_stmts,
+    fold_exprs_with_op, qubit_alias,
 };
 use crate::parser::Pauli::{self, X, Y, Z};
 use crate::semantic::{self, Angle, InstructionSpans, Probability, Qubit};
@@ -142,6 +150,12 @@ const TWO_QUBIT_PAULIS: [&str; 15] = [
 
 #[derive(Clone, Debug, Error, Diagnostic)]
 pub enum Error {
+    #[error("the compiled circuit exceeds the maximum of 4294967295 measurement records")]
+    #[diagnostic(code("Qdk.Stim.Compiler.TooManyRecords"))]
+    TooManyRecords {
+        #[label]
+        span: Span,
+    },
     #[error("unsupported instruction: {name}")]
     #[diagnostic(code("Qdk.Stim.Compiler.UnsupportedInstruction"))]
     UnsupportedInstruction {
@@ -179,13 +193,15 @@ struct SymbolTable {
     qubit_map: FxHashMap<StimQubitId, QubitId>,
     name_counters: FxHashMap<&'static str, u32>,
     record_count: u32,
+    /// Ordered, disjoint ranges bound as flat `Result[]` chunks instead of individual `r_k`s.
+    record_chunks: Vec<Range<ResultId>>,
     /// The records produced by PEEK_LOSS, which NOTLEAKED may not reference.
     peek_loss_record_ids: FxHashSet<ResultId>,
     hoisted_record_ids: Vec<ResultId>,
     /// Whether we are inside a SELECT loop that can restart. Records measured there are declared
     /// `mutable` at the top of `Main`, since the loop may reassign them.
     hoist_records: bool,
-    declared_intrinsics: FxHashMap<String, ast::Item>,
+    declarations: BTreeMap<String, ast::Item>,
 }
 
 impl SymbolTable {
@@ -194,10 +210,11 @@ impl SymbolTable {
             qubit_map: FxHashMap::default(),
             name_counters: FxHashMap::default(),
             record_count: 0,
+            record_chunks: Vec::new(),
             peek_loss_record_ids: FxHashSet::default(),
             hoisted_record_ids: Vec::new(),
             hoist_records: false,
-            declared_intrinsics: FxHashMap::default(),
+            declarations: BTreeMap::new(),
         }
     }
 
@@ -206,12 +223,6 @@ impl SymbolTable {
         let id = *counter;
         *counter += 1;
         format!("{prefix}_{id}")
-    }
-
-    fn allocate_record(&mut self) -> ResultId {
-        let id = self.record_count;
-        self.record_count += 1;
-        id
     }
 
     fn allocate_qubit(&mut self, stim_qubit: StimQubitId) -> QubitId {
@@ -409,18 +420,143 @@ impl<'noise> NoiseAccumulator<'noise> {
     }
 }
 
+struct GateCall {
+    name: String,
+    first_cursor: ResultId,
+    /// One scalar input per distinct lookback, in the same order as the lambda parameters.
+    lookbacks: BTreeMap<u32, Span>,
+}
+
+fn lookback_name(offset: u32) -> String {
+    format!("lookback_{offset}")
+}
+
+impl GateCall {
+    /// `feedback_k(r_current, records_start[i], ...);`, or `gates_k();` for a gate-only run.
+    fn at(&self, cursor: ResultId, chunks: &[Range<ResultId>]) -> ast::Stmt {
+        let args = self
+            .lookbacks
+            .iter()
+            .map(|(&offset, &span)| {
+                let id = cursor
+                    .checked_sub(offset)
+                    .expect("lookback was in bounds on the first iteration");
+                build_record_read(id, chunks, span)
+            })
+            .collect();
+        build_intrinsic_call_stmt(&self.name, args, GENERATED_SPAN, GENERATED_SPAN)
+    }
+}
+
+struct GateRun {
+    call: GateCall,
+    gates: Vec<ast::Stmt>,
+    qubits: BTreeSet<QubitId>,
+}
+
+impl GateRun {
+    /// `let gates_k = () => { gates };` or `let feedback_k = (lookback_1, ...) => { gates };`.
+    /// Qubits can be captured, but measurement inputs must be rebound at each call site.
+    fn into_lambda(self) -> (ast::Stmt, GateCall) {
+        let params = self
+            .call
+            .lookbacks
+            .keys()
+            .map(|&offset| lookback_name(offset));
+        let decl = build_local_decl(
+            &self.call.name,
+            ast::Mutability::Immutable,
+            build_operation_lambda_with_params(params, self.gates, GENERATED_SPAN),
+            GENERATED_SPAN,
+            GENERATED_SPAN,
+        );
+        (decl, self.call)
+    }
+
+    /// `operation gates_k(q_a : Qubit, ...) : Unit { gates }` and `gates_k(q_a, ...);`.
+    fn into_named_operation(self) -> (ast::Stmt, ast::Stmt) {
+        debug_assert!(
+            self.call.lookbacks.is_empty(),
+            "boundary gates have no record inputs"
+        );
+        build_named_gate_run(
+            &self.call.name,
+            self.qubits.into_iter(),
+            self.gates,
+            GENERATED_SPAN,
+        )
+    }
+
+    fn worth_joining(&self, suffix: &Self, count: u32) -> bool {
+        if !self.call.lookbacks.is_empty() || !suffix.call.lookbacks.is_empty() {
+            return false;
+        }
+        let shared = self.qubits.intersection(&suffix.qubits).count() as u64;
+        let separate = self.qubits.len() as u64 + suffix.qubits.len() as u64;
+        let union = separate - shared;
+        // Each interior boundary saves `shared` call operands. Charge for the bridge signature,
+        // its two calls and fixed function overhead, with headroom for LLVM bitcode encoding.
+        // A shorter text module is not necessarily a smaller binary for short repeats.
+        u64::from(count - 1) * shared > 4 * (separate + union) + 128
+    }
+}
+
+enum RepeatSection {
+    Gates(GateRun),
+    Inline(Vec<ast::Stmt>),
+}
+
+#[derive(PartialEq, Eq)]
+enum SectionKind {
+    Gates,
+    Feedback,
+    Inline,
+}
+
+fn feedback_control(item: &semantic::Item) -> Option<semantic::MeasurementRecord> {
+    match item {
+        semantic::Item::Instruction(semantic::Instruction {
+            kind: semantic::InstructionKind::ClassicallyControlledPauli { control, .. },
+            ..
+        }) => Some(*control),
+        _ => None,
+    }
+}
+
+fn section_kind(item: &semantic::Item) -> SectionKind {
+    if is_gate_run_item(item) {
+        SectionKind::Gates
+    } else if feedback_control(item).is_some() {
+        SectionKind::Feedback
+    } else {
+        SectionKind::Inline
+    }
+}
+
+fn repeat_sections(body: &[semantic::Item]) -> impl Iterator<Item = &[semantic::Item]> {
+    body.chunk_by(|a, b| section_kind(a) == section_kind(b))
+}
+
 struct Compiler<'noise> {
+    decomposition_uses: FxHashMap<Gate, u32>,
     errors: Vec<Error>,
     symbols: SymbolTable,
     noise_accumulator: NoiseAccumulator<'noise>,
+    /// Active while outlining. Qubits used by the body are captured by alias; feedback
+    /// reads refer to scalar lookback parameters instead of capturing surrounding records.
+    gate_qubits: Option<BTreeSet<QubitId>>,
+    captured_qubits: BTreeSet<QubitId>,
 }
 
 impl<'noise> Compiler<'noise> {
     fn new(noise: &'noise mut NoiseConfig<f64, f64>) -> Self {
         Self {
+            decomposition_uses: FxHashMap::default(),
             errors: Vec::new(),
             symbols: SymbolTable::new(),
             noise_accumulator: NoiseAccumulator::new(noise),
+            gate_qubits: None,
+            captured_qubits: BTreeSet::new(),
         }
     }
 
@@ -434,6 +570,7 @@ impl<'noise> Compiler<'noise> {
     }
 
     fn compile_circuit(&mut self, circuit: &semantic::Circuit) -> ast::Package {
+        count_gate_uses(&circuit.items, 1, &mut self.decomposition_uses);
         // Compiled first, because it determines the qubits and records to declare.
         let body = self.compile_block_body(&circuit.items);
 
@@ -442,11 +579,12 @@ impl<'noise> Compiler<'noise> {
         stmts.extend(body);
         stmts.push(build_records_return_stmt(
             self.symbols.record_count,
+            &self.symbols.record_chunks,
             GENERATED_SPAN,
         ));
 
         let mut items = vec![build_main(stmts, circuit.span)];
-        items.extend(self.sorted_intrinsic_declarations());
+        items.extend(std::mem::take(&mut self.symbols.declarations).into_values());
 
         ast::Package {
             nodes: Box::new([build_top_level_ns_with_items(circuit.span, "Stim", items)]),
@@ -454,8 +592,8 @@ impl<'noise> Compiler<'noise> {
         }
     }
 
-    /// `use qs = Qubit[N];` (if any qubits are used), then `mutable r_k = Zero;` for each hoisted
-    /// record.
+    /// `use qs = Qubit[N];` when qubits are used, then `let q_k = qs[k];` for each qubit
+    /// captured by a gate lambda, and `mutable r_j = Zero;` for each hoisted SELECT record.
     fn variable_declarations(&self) -> Vec<ast::Stmt> {
         let mut stmts = Vec::new();
         let num_qubits = self.symbols.num_qubits();
@@ -469,19 +607,19 @@ impl<'noise> Compiler<'noise> {
                 ast::QubitSource::Fresh,
             ));
         }
+        for &id in &self.captured_qubits {
+            stmts.push(build_local_decl(
+                qubit_alias(id),
+                ast::Mutability::Immutable,
+                build_qubit_expr(id, GENERATED_SPAN),
+                GENERATED_SPAN,
+                GENERATED_SPAN,
+            ));
+        }
         for &result_id in &self.symbols.hoisted_record_ids {
             stmts.push(build_record_mutable_decl_stmt(result_id, GENERATED_SPAN));
         }
         stmts
-    }
-
-    fn sorted_intrinsic_declarations(&mut self) -> Vec<ast::Item> {
-        let mut declarations: Vec<_> = self.symbols.declared_intrinsics.drain().collect();
-        declarations.sort_by(|(a, _), (b, _)| a.cmp(b));
-        declarations
-            .into_iter()
-            .map(|(_, declaration)| declaration)
-            .collect()
     }
 
     /// Compiles the items, then ends any pending correlated error chain, since chains can't leave
@@ -508,8 +646,8 @@ impl<'noise> Compiler<'noise> {
         // Chains can't enter a block either.
         stmts.extend(self.finish_correlated_noise());
         stmts.extend(match block {
-            semantic::Block::RepeatBlock { count, body, .. } => {
-                self.compile_repeat_block(*count, body)
+            semantic::Block::RepeatBlock { span, count, body } => {
+                self.compile_repeat_block(*count, body, *span)
             }
             semantic::Block::SelectBlock {
                 span: block_span,
@@ -519,18 +657,226 @@ impl<'noise> Compiler<'noise> {
         stmts
     }
 
-    /// Unrolls the block `count` times.
-    fn compile_repeat_block(&mut self, count: u32, body: &[semantic::Item]) -> Vec<ast::Stmt> {
+    /// Emit `for _ in 1..count { body };` when iterations neither append records nor restart
+    /// a SELECT. Larger independent measured rounds return `[r_start, ...]` from a local
+    /// operation, appended to a flat result chunk by a counted loop. Gate lambdas stay outside
+    /// that operation so their bodies remain shared even when the round is inlined in QIR.
+    /// Other measured repeats keep scalar bindings in the enclosing scope. For example, repeating the sequence
+    /// `H 0`, `S 0`, `X 0`, `M 0` twice builds:
+    ///
+    /// ```qsharp
+    /// let gates_0 = () => { H(q_0); S(q_0); X(q_0); };
+    /// gates_0();
+    /// let r_0 = M(qs[0]);
+    /// gates_0();
+    /// let r_1 = M(qs[0]);
+    /// ```
+    ///
+    /// The caller can thus return both results without a mutable array. A one-trip repeat
+    /// emits just its body; an empty lowered body needs no loop.
+    fn compile_repeat_block(
+        &mut self,
+        count: u32,
+        body: &[semantic::Item],
+        block_span: Span,
+    ) -> Vec<ast::Stmt> {
+        // Parsed STIM rejects zero, but callers can also supply a semantic circuit directly.
+        if count == 0 {
+            return vec![];
+        }
+        if count == 1 {
+            return self.compile_block_body(body);
+        }
+        if body.iter().all(can_loop_without_records) {
+            let stmts = self.compile_block_body(body);
+            if stmts.is_empty() {
+                return vec![];
+            }
+            return vec![build_counted_repeat(count, stmts, block_span)];
+        }
+
+        enum Part<'a> {
+            Call(GateCall),
+            Inline(&'a [semantic::Item]),
+        }
+        let start = self.symbols.record_count;
+        let chunk_end = if !self.symbols.hoist_records
+            && let Some(width) = independent_round_width(body)
+            // Avoid adding a round operation and collector loop to save just a few bindings.
+            && u64::from(width) * u64::from(count - 1) >= 8
+        {
+            let Some(end) = width
+                .checked_mul(count)
+                .and_then(|len| start.checked_add(len))
+            else {
+                self.push_error(Error::TooManyRecords { span: block_span });
+                return vec![];
+            };
+            Some(end)
+        } else {
+            None
+        };
         let error_count_before_repeat = self.errors.len();
         let mut stmts = Vec::new();
-        for _ in 0..count {
-            stmts.extend(self.compile_block_body(body));
-            // Report each error once, not once per iteration.
+        let mut parts = Vec::new();
+        let sections = repeat_sections(body);
+        if let Some(end) = chunk_end {
+            let sections = sections
+                .filter_map(|items| self.compile_repeat_section(items, count))
+                .collect();
+            debug_assert_eq!(end - start, count * (self.symbols.record_count - start));
+            let code = self.collect_round_results(start, count, block_span, sections);
+            self.symbols.record_chunks.push(start..end);
+            self.symbols.record_count = end;
+            return code;
+        }
+        for items in sections {
+            let Some(section) = self.compile_repeat_section(items, count) else {
+                continue;
+            };
+            match section {
+                RepeatSection::Gates(run) => {
+                    let (decl, call) = run.into_lambda();
+                    stmts.push(decl);
+                    stmts.push(call.at(call.first_cursor, &self.symbols.record_chunks));
+                    parts.push(Part::Call(call));
+                }
+                RepeatSection::Inline(body) => {
+                    stmts.extend(body);
+                    parts.push(Part::Inline(items));
+                }
+            }
+        }
+        for _ in 1..count {
             if self.errors.len() > error_count_before_repeat {
                 break;
             }
+            for part in &parts {
+                match part {
+                    Part::Call(call) => {
+                        stmts.push(call.at(self.symbols.record_count, &self.symbols.record_chunks))
+                    }
+                    Part::Inline(items) => stmts.extend(self.compile_block_body(items)),
+                }
+            }
         }
         stmts
+    }
+
+    /// Lower a consecutive group to inline statements or an outlineable body using `q_k`
+    /// operands. Feedback runs additionally take `lookback_k` inputs. Omit an outlined gate
+    /// run that lowers to no operations (e.g. identities).
+    fn compile_repeat_section(
+        &mut self,
+        items: &[semantic::Item],
+        count: u32,
+    ) -> Option<RepeatSection> {
+        let first_cursor = self.symbols.record_count;
+        let mut lookbacks = BTreeMap::new();
+        let prefix = match section_kind(&items[0]) {
+            SectionKind::Gates if worth_outlining(items) => "gates",
+            // Avoid a helper and argument passing for just a few duplicated branch sites.
+            SectionKind::Feedback
+                if u64::from(count - 1).saturating_mul(items.len() as u64) >= 16 =>
+            {
+                for control in items.iter().filter_map(feedback_control) {
+                    if !(1..=first_cursor).contains(&control.offset) {
+                        // Direct compiler callers may bypass semantic record validation.
+                        return Some(RepeatSection::Inline(self.compile_block_body(items)));
+                    }
+                    lookbacks.entry(control.offset).or_insert(control.span);
+                }
+                "feedback"
+            }
+            _ => return Some(RepeatSection::Inline(self.compile_block_body(items))),
+        };
+        self.gate_qubits = Some(BTreeSet::new());
+        let gates = self.compile_block_body(items);
+        let qubits = self.gate_qubits.take().expect("gate run is active");
+        self.captured_qubits.extend(&qubits);
+        (!gates.is_empty()).then(|| {
+            RepeatSection::Gates(GateRun {
+                call: GateCall {
+                    name: self.symbols.fresh_name(prefix),
+                    first_cursor,
+                    lookbacks,
+                },
+                gates,
+                qubits,
+            })
+        })
+    }
+
+    /// Normally emit `round = () => { P; M; S; results }` and collect `count` invocations.
+    /// For profitable gate boundaries rewrite `(P M S)^n` as `P M (S P M)^(n-1) S`.
+    /// P and S are already lowered: correlated noise chains are never joined across a round.
+    /// `first = round()` collects the initial M; each subsequent iteration executes
+    /// `between(); collected += round();`, applying S then P before the next M.
+    fn collect_round_results(
+        &mut self,
+        start: ResultId,
+        count: u32,
+        block_span: Span,
+        sections: Vec<RepeatSection>,
+    ) -> Vec<ast::Stmt> {
+        let mut code = Vec::new();
+        let mut middle = Vec::new();
+        let mut sections = sections.into_iter();
+        let (first, last, boundary) = match (sections.next(), sections.next_back()) {
+            (Some(RepeatSection::Gates(prefix)), Some(RepeatSection::Gates(suffix)))
+                if prefix.worth_joining(&suffix, count) =>
+            {
+                let (p_decl, p_call) = prefix.into_named_operation();
+                let (s_decl, s_call) = suffix.into_named_operation();
+                code.extend([p_decl, s_decl]);
+                (None, None, Some((p_call, s_call)))
+            }
+            (first, last) => (first, last, None),
+        };
+        for section in first.into_iter().chain(sections).chain(last) {
+            match section {
+                RepeatSection::Inline(stmts) => middle.extend(stmts),
+                RepeatSection::Gates(run) => {
+                    let (decl, call) = run.into_lambda();
+                    code.push(decl);
+                    middle.push(call.at(call.first_cursor, &self.symbols.record_chunks));
+                }
+            }
+        }
+        middle.push(build_implicit_return_stmt(build_scalar_records(
+            start..self.symbols.record_count,
+            GENERATED_SPAN,
+        )));
+        let (round, decl) = self.bind_local("round", build_operation_lambda(middle, block_span));
+        code.push(decl);
+        if let Some((prefix, suffix)) = boundary {
+            let call =
+                |callee| build_call_expr(callee, create_unit_expr(GENERATED_SPAN), GENERATED_SPAN);
+            let (between, decl) = self.bind_local(
+                "between",
+                build_operation_lambda(vec![suffix.clone(), prefix.clone()], GENERATED_SPAN),
+            );
+            code.extend([decl, prefix]);
+            let (first, decl) = self.bind_local("first", call(round.clone()));
+            code.push(decl);
+            code.push(build_round_results(
+                start,
+                Some((first, build_stmt_semi_from_expr(call(between)))),
+                round,
+                count - 1,
+                GENERATED_SPAN,
+            ));
+            code.push(suffix);
+        } else {
+            code.push(build_round_results(
+                start,
+                None,
+                round,
+                count,
+                GENERATED_SPAN,
+            ));
+        }
+        code
     }
 
     /// `while true { …; break; }` if the block can restart, where REQUIRE and NOTLEAKED restart it
@@ -582,10 +928,10 @@ impl<'noise> Compiler<'noise> {
                 self.compile_single_qubit_gate(*q, *gate, source_spans)
             }
             semantic::InstructionKind::TwoQubitGate { q0, q1, gate } => {
-                self.compile_two_qubit_gate(*q0, *q1, *gate, source_spans)
+                self.compile_two_qubit_gate([*q0, *q1], *gate, source_spans)
             }
             semantic::InstructionKind::ThreeQubitGate { q0, q1, q2, gate } => {
-                self.compile_three_qubit_gate(*q0, *q1, *q2, *gate, source_spans)
+                self.compile_three_qubit_gate([*q0, *q1, *q2], *gate, source_spans)
             }
             semantic::InstructionKind::PauliProductGate { product, gate } => {
                 self.compile_pauli_product_gate(product, *gate, source_spans)
@@ -721,21 +1067,27 @@ impl<'noise> Compiler<'noise> {
             G::H_XY => &[Op::X, Op::S],              // H 0; S 0; S 0; H 0; S 0
             G::H_YZ => &[Op::SX, Op::Z],             // H 0; S 0; H 0; S 0; S 0
         };
-        self.decomposition_stmts(decomposition, qubit, source_spans)
+        self.compile_gate_recipe(
+            Gate::Single(gate),
+            [qubit],
+            decomposition.iter().map(|&op| (op, &[0][..])),
+            source_spans,
+        )
     }
 
     fn compile_two_qubit_gate(
         &mut self,
-        q0: Qubit,
-        q1: Qubit,
+        qubits: [Qubit; 2],
         gate: semantic::TwoQubitGateKind,
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
         use QSharpOp as Op;
         use semantic::TwoQubitGateKind as G;
 
+        // Operand positions in STIM order, independent of the actual wires at the call site.
+        let [q0, q1] = [0, 1];
         // Decompositions are Stim's (into H, S, CX, M, R), with `S S S` written as `SAdj`.
-        let decomposition: &[(Op, &[Qubit])] = match gate {
+        let decomposition: &[(Op, &[usize])] = match gate {
             G::II => &[],
             G::CX => &[(Op::CNOT, &[q0, q1])],
             G::CY => &[(Op::CY, &[q0, q1])],
@@ -850,17 +1202,25 @@ impl<'noise> Compiler<'noise> {
             ],
             G::YCZ => &[(Op::SAdj, &[q0]), (Op::CNOT, &[q1, q0]), (Op::S, &[q0])],
             G::CH => {
-                return vec![self.controlled_op_call_stmt(Op::H, &[q0], q1, source_spans)];
+                return vec![self.controlled_op_call_stmt(
+                    Op::H,
+                    &qubits[..1],
+                    qubits[1],
+                    source_spans,
+                )];
             }
         };
-        self.multi_qubit_decomposition_stmts(decomposition, source_spans)
+        self.compile_gate_recipe(
+            Gate::Two(gate),
+            qubits,
+            decomposition.iter().copied(),
+            source_spans,
+        )
     }
 
     fn compile_three_qubit_gate(
         &mut self,
-        q0: Qubit,
-        q1: Qubit,
-        q2: Qubit,
+        qubits: [Qubit; 3],
         gate: semantic::ThreeQubitGateKind,
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
@@ -868,11 +1228,17 @@ impl<'noise> Compiler<'noise> {
         use semantic::ThreeQubitGateKind as G;
 
         // CCZ uses Clifft's decomposition: H 2; CCX 0 1 2; H 2
-        let decomposition: &[(Op, &[Qubit])] = match gate {
+        let [q0, q1, q2] = [0, 1, 2];
+        let decomposition: &[(Op, &[usize])] = match gate {
             G::CCX => &[(Op::CCNOT, &[q0, q1, q2])],
             G::CCZ => &[(Op::H, &[q2]), (Op::CCNOT, &[q0, q1, q2]), (Op::H, &[q2])],
         };
-        self.multi_qubit_decomposition_stmts(decomposition, source_spans)
+        self.compile_gate_recipe(
+            Gate::Three(gate),
+            qubits,
+            decomposition.iter().copied(),
+            source_spans,
+        )
     }
 
     fn compile_pauli_product_gate(
@@ -966,6 +1332,8 @@ impl<'noise> Compiler<'noise> {
         self.conjugate_rotation(product, angle, source_spans)
     }
 
+    /// `if record == One { Pauli(target); }`. In an outlined run `record` is a
+    /// `lookback_k` parameter; otherwise it is the resolved scalar or chunk element.
     fn compile_classical_control(
         &mut self,
         control: semantic::MeasurementRecord,
@@ -977,7 +1345,11 @@ impl<'noise> Compiler<'noise> {
             return vec![];
         };
 
-        let record = build_record_expr(result_id, control.span);
+        let record = if self.gate_qubits.is_some() {
+            build_path_ident_expr(lookback_name(control.offset), control.span, control.span)
+        } else {
+            build_record_read(result_id, &self.symbols.record_chunks, control.span)
+        };
         vec![self.conditional_pauli_stmt(pauli, record, target, source_spans)]
     }
 
@@ -1084,7 +1456,7 @@ impl<'noise> Compiler<'noise> {
         qubit: Qubit,
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
-        let basis_change = self.rotate_to_z_basis(observable, qubit, source_spans);
+        let basis_change = self.decomposition_stmts(rotation_to_z(observable), qubit, source_spans);
         self.compile_measurement(
             basis_change,
             qubit,
@@ -1181,7 +1553,7 @@ impl<'noise> Compiler<'noise> {
         if product.factors.is_empty() {
             return vec![];
         }
-        let basis_change = self.map_pauli_product_to_z(&product.factors, source_spans);
+        let basis_change = self.compile_mpp_basis(&product.factors, source_spans);
         let qubit = product.factors[0].q;
         self.compile_measurement(
             basis_change,
@@ -1231,8 +1603,11 @@ impl<'noise> Compiler<'noise> {
             build_within_apply_expr(basis_change, flip, measure, source_spans.instruction_span)
         };
 
-        let (result_id, record_stmt) =
-            self.record_result(measurement, source_spans.instruction_span);
+        let Some((result_id, record_stmt)) =
+            self.record_result(measurement, source_spans.instruction_span)
+        else {
+            return stmts;
+        };
         stmts.push(record_stmt);
         stmts.extend(self.readout_noise_stmt(readout_noise, result_id, source_spans));
         stmts
@@ -1245,7 +1620,9 @@ impl<'noise> Compiler<'noise> {
         source_spans: InstructionSpans,
     ) -> Vec<ast::Stmt> {
         let mut stmts = Vec::new();
-        let (result_id, peek_loss_call) = self.peek_loss(qubit, source_spans);
+        let Some((result_id, peek_loss_call)) = self.peek_loss(qubit, source_spans) else {
+            return stmts;
+        };
         stmts.push(peek_loss_call);
         stmts.extend(self.readout_noise_stmt(readout_noise, result_id, source_spans));
         stmts
@@ -1270,7 +1647,9 @@ impl<'noise> Compiler<'noise> {
         let loss_terms = result_ids
             .iter()
             .zip(records)
-            .map(|(&r, record)| build_record_expr(r, record.record.span))
+            .map(|(&r, record)| {
+                build_record_read(r, &self.symbols.record_chunks, record.record.span)
+            })
             .collect();
         let loss_expr = build_any_loss_expr(
             loss_terms,
@@ -1289,7 +1668,7 @@ impl<'noise> Compiler<'noise> {
                     ast::Result::One
                 };
                 let term = build_record_equals_expr(
-                    build_record_expr(r, record.record.span),
+                    build_record_read(r, &self.symbols.record_chunks, record.record.span),
                     expected,
                     source_spans.instruction_span,
                 );
@@ -1353,7 +1732,7 @@ impl<'noise> Compiler<'noise> {
         let loss_terms = result_ids
             .iter()
             .zip(records)
-            .map(|(&r, record)| build_record_expr(r, record.span))
+            .map(|(&r, record)| build_record_read(r, &self.symbols.record_chunks, record.span))
             .collect();
         let loss_expr = build_any_loss_expr(
             loss_terms,
@@ -1443,7 +1822,11 @@ impl<'noise> Compiler<'noise> {
         });
     }
 
-    fn peek_loss(&mut self, qubit: Qubit, source_spans: InstructionSpans) -> (ResultId, ast::Stmt) {
+    fn peek_loss(
+        &mut self,
+        qubit: Qubit,
+        source_spans: InstructionSpans,
+    ) -> Option<(ResultId, ast::Stmt)> {
         let args = self.qubit_args(&[qubit]);
         self.declare_intrinsic(PEEK_LOSS_INTRINSIC, "Measurement", &["Qubit"], "Result");
         let peek_loss_call = build_intrinsic_call_expr(
@@ -1453,9 +1836,9 @@ impl<'noise> Compiler<'noise> {
             source_spans.instruction_span,
         );
         let (result_id, assignment) =
-            self.record_result(peek_loss_call, source_spans.instruction_span);
+            self.record_result(peek_loss_call, source_spans.instruction_span)?;
         self.symbols.peek_loss_record_ids.insert(result_id);
-        (result_id, assignment)
+        Some((result_id, assignment))
     }
 
     /// `within { <product to Z on its first qubit> } apply { op(q_0); }`
@@ -1481,41 +1864,6 @@ impl<'noise> Compiler<'noise> {
         let apply =
             vec![self.rotation_stmt(QSharpOp::Rz, angle, &[product.factors[0].q], source_spans)];
         build_within_apply_stmts(within, apply, source_spans.instruction_span)
-    }
-
-    /// Rotates each factor to the Z basis, then folds their parity onto the first qubit with
-    /// CNOTs, so that the product acts as Z on the first qubit.
-    fn map_pauli_product_to_z(
-        &mut self,
-        factors: &[semantic::PauliFactor],
-        source_spans: InstructionSpans,
-    ) -> Vec<ast::Stmt> {
-        let focus = factors[0].q;
-        let mut stmts: Vec<ast::Stmt> = factors
-            .iter()
-            .flat_map(|factor| self.rotate_to_z_basis(factor.pauli, factor.q, source_spans))
-            .collect();
-        stmts.extend(
-            factors[1..]
-                .iter()
-                .map(|factor| self.op_call_stmt(QSharpOp::CNOT, &[factor.q, focus], source_spans)),
-        );
-        stmts
-    }
-
-    fn rotate_to_z_basis(
-        &mut self,
-        pauli: Pauli,
-        qubit: Qubit,
-        source_spans: InstructionSpans,
-    ) -> Vec<ast::Stmt> {
-        use QSharpOp as Op;
-        let basis_change: &[Op] = match pauli {
-            X => &[Op::H],
-            Y => &[Op::SAdj, Op::H],
-            Z => &[],
-        };
-        self.decomposition_stmts(basis_change, qubit, source_spans)
     }
 
     /// `{op}(qs[a], qs[b], …)`
@@ -1653,21 +2001,32 @@ impl<'noise> Compiler<'noise> {
     }
 
     /// `let r_k = value;` for a new record `r_k`, or `r_k = value;` when records are hoisted.
-    fn record_result(&mut self, value: ast::Expr, instruction_span: Span) -> (ResultId, ast::Stmt) {
-        let result_id = self.symbols.allocate_record();
+    fn record_result(
+        &mut self,
+        value: ast::Expr,
+        instruction_span: Span,
+    ) -> Option<(ResultId, ast::Stmt)> {
+        let result_id = self.symbols.record_count;
+        let Some(next) = result_id.checked_add(1) else {
+            self.push_error(Error::TooManyRecords {
+                span: instruction_span,
+            });
+            return None;
+        };
+        self.symbols.record_count = next;
         let stmt = if self.symbols.hoist_records {
             self.symbols.hoisted_record_ids.push(result_id);
             build_record_assign_stmt(result_id, value, instruction_span)
         } else {
             build_record_let_stmt(result_id, value, instruction_span)
         };
-        (result_id, stmt)
+        Some((result_id, stmt))
     }
 
     /// Declares the intrinsic `@{attr}() operation {name}(…: {param_tys}) : {output}`, once.
     fn declare_intrinsic(&mut self, name: &str, attr: &str, param_tys: &[&str], output: &str) {
         self.symbols
-            .declared_intrinsics
+            .declarations
             .entry(name.to_string())
             .or_insert(build_intrinsic_decl(
                 name,
@@ -1707,12 +2066,20 @@ impl<'noise> Compiler<'noise> {
         ))
     }
 
-    /// `qs[k]` for the Stim qubit, allocating it on first use.
+    /// `qs[k]`, or `q_k` inside a gate lambda. Both refer to the same first-use qubit index;
+    /// requesting `q_k` also arranges for `let q_k = qs[k];` at the start of `Main`.
     fn qubit_arg(&mut self, qubit: Qubit) -> ast::Expr {
-        build_qubit_expr(self.symbols.allocate_qubit(qubit.id), qubit.span)
+        let id = self.symbols.allocate_qubit(qubit.id);
+        if let Some(qubits) = &mut self.gate_qubits {
+            qubits.insert(id);
+            build_path_ident_expr(qubit_alias(id), qubit.span, qubit.span)
+        } else {
+            build_qubit_expr(id, qubit.span)
+        }
     }
 
-    /// `qs[k]` for each Stim qubit, allocating it on first use.
+    /// The operands of a call, in STIM target order: `qs[a], qs[b], ...` in the circuit
+    /// or `q_a, q_b, ...` in an outlined gate run.
     fn qubit_args(&mut self, qubits: &[Qubit]) -> Vec<ast::Expr> {
         qubits.iter().map(|&q| self.qubit_arg(q)).collect()
     }
@@ -1737,6 +2104,101 @@ impl<'noise> Compiler<'noise> {
 
     fn push_error(&mut self, error: Error) {
         self.errors.push(error);
+    }
+}
+
+/// Can this item be lowered inside a shared gate lambda? Its emitted code must not read or
+/// append measurement records or transfer control to an enclosing SELECT. Ignored annotations
+/// stay in the run because even an annotation can terminate a correlated-error chain.
+fn is_gate_run_item(item: &semantic::Item) -> bool {
+    use semantic::InstructionKind as I;
+    let semantic::Item::Instruction(instruction) = item else {
+        return false;
+    };
+    match instruction.kind {
+        I::Annotation(semantic::Annotation::MeasurementPadding { .. })
+        | I::Noise(
+            semantic::Noise::HeraldedErase { .. } | semantic::Noise::HeraldedPauliChannel1 { .. },
+        ) => false,
+        I::Reset { .. }
+        | I::SingleQubitGate { .. }
+        | I::TwoQubitGate { .. }
+        | I::ThreeQubitGate { .. }
+        | I::PauliProductGate { .. }
+        | I::Noise(_)
+        | I::Annotation(_)
+        | I::SingleQubitRotation { .. }
+        | I::TwoQubitRotation { .. }
+        | I::U3 { .. }
+        | I::PauliProductRotation { .. } => true,
+        I::ClassicallyControlledPauli { .. }
+        | I::SingleQubitMeasurement { .. }
+        | I::TwoQubitMeasurement { .. }
+        | I::PauliProductMeasurement { .. }
+        | I::PeekLoss { .. }
+        | I::Require { .. }
+        | I::NotLeaked { .. } => false,
+    }
+}
+
+/// Outline a gate run only at three or more non-annotation instructions (after broadcasting).
+/// Shorter runs stay inline rather than paying for a definition and a call per iteration.
+fn worth_outlining(items: &[semantic::Item]) -> bool {
+    items
+        .iter()
+        .filter(|item| {
+            !matches!(
+                item,
+                semantic::Item::Instruction(semantic::Instruction {
+                    kind: semantic::InstructionKind::Annotation(_),
+                    ..
+                })
+            )
+        })
+        .nth(2)
+        .is_some()
+}
+
+/// Number of results in one straight-line round with no executable lookback before its start.
+/// Annotations emit no reads. Blocks, SELECT restarts, unsupported producers and PEEK_LOSS
+/// (whose provenance NOTLEAKED checks later) retain scalar lowering.
+fn independent_round_width(body: &[semantic::Item]) -> Option<u32> {
+    use semantic::InstructionKind as I;
+    body.iter().try_fold(0_u32, |width, item| {
+        let semantic::Item::Instruction(inst) = item else {
+            return None;
+        };
+        match &inst.kind {
+            I::SingleQubitMeasurement { .. } | I::TwoQubitMeasurement { .. } => {
+                width.checked_add(1)
+            }
+            I::PauliProductMeasurement { product, .. } if !product.factors.is_empty() => {
+                width.checked_add(1)
+            }
+            I::ClassicallyControlledPauli { control, .. }
+                if (1..=width).contains(&control.offset) =>
+            {
+                Some(width)
+            }
+            _ if is_gate_run_item(item) => Some(width),
+            _ => None,
+        }
+    })
+}
+
+/// Unlike a gate lambda, a counted loop may read an earlier result: if the whole body appends
+/// no records, `rec[-k]` names the same result on every iteration. Reject restart instructions
+/// even inside nested blocks so the new loop cannot become the target of a SELECT `continue`.
+fn can_loop_without_records(item: &semantic::Item) -> bool {
+    match item {
+        semantic::Item::Block(
+            semantic::Block::RepeatBlock { body, .. } | semantic::Block::SelectBlock { body, .. },
+        ) => body.iter().all(can_loop_without_records),
+        semantic::Item::Instruction(semantic::Instruction {
+            kind: semantic::InstructionKind::ClassicallyControlledPauli { .. },
+            ..
+        }) => true,
+        _ => is_gate_run_item(item),
     }
 }
 

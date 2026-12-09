@@ -22,6 +22,27 @@ pub mod semantic;
 
 /// Compiles a Stim circuit to a Q# AST whose `Main` returns the measurement records. The noise
 /// channels it uses are added to `noise` as intrinsics.
+///
+/// A repeat that neither appends results nor restarts a SELECT can become a Q# `for` loop;
+/// a `rec[-k]` read in that loop refers to the same preceding measurement on every iteration.
+/// A sufficiently large straight-line measured repeat with only round-local feedback can
+/// call the round directly in a fixed-count loop and append its results in order. Only the
+/// loop's local accumulator is mutable; later lookbacks index the immutable flat chunk.
+/// Repeats with cross-round feedback, loss peeks, or SELECT
+/// retries keep their scalar record bindings. Both paths can share gate sequences via
+/// a `Unit => Unit` operation capturing individual qubits. For long immutable repeats with
+/// overlapping gate operands at both ends, one shared call applies a round's trailing gates
+/// followed by the next round's leading gates. The first prefix and last suffix run separately.
+/// Repeated runs of measurement-controlled Pauli corrections can share a helper too: each
+/// call passes the actual `Result` for each distinct `rec[-k]`, rather than capturing the
+/// first round's measurements. This keeps correction order and loss handling unchanged.
+/// Reused composite gates may share a named operation with scalar qubit arguments. Its body
+/// contains the original primitive gates in order; identities and direct mappings stay inline.
+/// Repeated `MPP` measurements can likewise share an adjointable basis change for the same
+/// ordered Pauli axes. The existing `within`/`apply` still handles inversion and uncomputation;
+/// each site produces its own result and applies readout noise after uncomputation.
+/// The target profile determines whether loops and calls survive in QIR. `Main` always returns
+/// the full measurement record in order, not just results referenced by detectors or feedback.
 pub fn compile_to_qsharp_ast(
     src: &str,
     noise: &mut NoiseConfig<f64, f64>,
