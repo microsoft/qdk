@@ -350,6 +350,8 @@ each guarantee in full:
   is zero or not finite is refused by every read of the normalised state
   (`probability_of_one`, the conditional, `project`, `sample`,
   `expectation`), rather than answered with NaN.
+- **At each expectation:** a computed value that is not finite is refused
+  with `CoefficientsTooLarge`, leaving what every read sees unchanged.
 - **At each split:** the bounds of its Truncation paragraph hold. A
   retained weight below the smallest normal `f64` gives
   `CanonicalMpsError::WeightUnderflow` instead. A backend's retained

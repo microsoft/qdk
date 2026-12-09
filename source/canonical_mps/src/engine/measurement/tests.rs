@@ -210,10 +210,9 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
 /// - improbable alone: A reads Zero with amplitude s = 2⁻⁶⁰, below
 ///   rounding relative to 1, and B is fair, the centre on A.
 ///
-/// Today the first row is refused in both orders. The Schmidt value
-/// between A and B, about s² relative to 1, is below rounding, so the
-/// split keeps one value on their bond even at cutoff 0, and A and B are
-/// never One together in the engine's own normalised state. The second row
+/// Today the first row is refused in both orders: the split rounds A's One
+/// amplitude, about s³ relative to 1, to 0, so A and B are never One
+/// together in the engine's own normalised state. The second row
 /// answers when A is read first; otherwise the move of the centre off A,
 /// to read B, rounds A's Zero amplitude to 0, and the read is refused. The
 /// trait permits both refusals, for a condition of probability zero and
