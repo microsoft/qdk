@@ -55,6 +55,7 @@ pub struct SampleOutOfMemory {
 ///
 /// [`SampleOutOfMemory`], converted into `E`, when the sample does not fit
 /// in memory, and an error of `conditional_probability_of_one` as it is.
+/// Either may come mid-draw, after some probabilities were asked.
 ///
 /// ```
 /// use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};

@@ -256,10 +256,10 @@ pub trait MpsEngine {
     /// number of shots give the same values. The contract promises no more:
     /// a shot is not a draw of its own, so a method that must replay a shot
     /// alone draws it per shot (see the trait's documentation). Any `u64`
-    /// is a seed, and every bit of it feeds the draw. Engines
-    /// agree with one another only in distribution, not value for value. An
-    /// empty list of sites, or zero shots, gives no values; the sites are
-    /// checked all the same.
+    /// is a seed, and every bit of it feeds the draw. Engines agree with
+    /// one another only in distribution, not value for value. An empty list
+    /// of sites, or zero shots, gives no values; the sites are checked all
+    /// the same.
     ///
     /// An engine that draws from its conditional probabilities may use
     /// [`sample_by_conditionals`](crate::sampling::sample_by_conditionals).
