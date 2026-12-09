@@ -55,7 +55,13 @@ use num_complex::Complex64;
 /// Every method takes `&self`, so one engine serves many states. Every
 /// method may fail, because a state may live on a device that runs out of
 /// memory. Only [`apply`](Self::apply) and [`project`](Self::project)
-/// change the state. The reads take it by shared reference: an engine that
+/// change the state. To serve any call, an engine may rewrite the state's
+/// representation without changing the state: for example, an MPS engine
+/// may move its canonical centre to the site a read asks about. A rewrite
+/// rounds, so it may lose amplitudes below rounding relative to the
+/// state's: ones too small, beside the state's largest, to survive the
+/// rewrite's rounding. A later projection or condition on them may then be
+/// refused. The reads take the state by shared reference: an engine that
 /// evaluates lazily keeps its pending operators behind interior
 /// mutability, and a read may first apply the operators pending since the
 /// last one. Neither the engine nor its state need be `Send`; an engine
@@ -182,9 +188,9 @@ pub trait MpsEngine {
     ///
     /// Likewise, an engine may refuse, or answer, a condition whose
     /// amplitudes, given those before it, are below rounding relative to
-    /// the state's: an engine whose reads round the state's representation,
-    /// as moving an MPS's canonical centre does, may lose them. That refusal
-    /// may depend on the order too.
+    /// the state's: an engine that rewrites the state's representation, as
+    /// the trait's doc says, may lose them. That refusal may depend on the
+    /// order too.
     ///
     /// The default checks the arguments, with the site count read from
     /// [`shape`](Self::shape). It then forks the state,
@@ -244,6 +250,8 @@ pub trait MpsEngine {
     /// Refused as [`checks::project`] states, and with
     /// [`Refusal::ZeroProbabilityOutcome`] when p is zero or NaN, as on a
     /// state whose ⟨ψ|ψ⟩ is zero or not finite, leaving the state unchanged.
+    /// It may also be refused with it when the value's amplitudes are below
+    /// rounding relative to the state's, as the trait's doc says.
     /// Fails as any method may.
     fn project(&self, state: &mut Self::State, site: usize, one: bool) -> Result<f64, Self::Error>;
 

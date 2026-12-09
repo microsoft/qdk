@@ -133,9 +133,9 @@ itself, as the reference does.
 
 Rounding gives a second such refusal: a conditional read may refuse a condition
 whose amplitudes, given the conditions before it, are below rounding relative
-to the state's. An engine whose reads round the state's representation, as
-moving an MPS's canonical centre does, may lose them, and that may depend on
-the order. An MPS loses such amplitudes anyway when a gate's split rounds them
+to the state's. An engine that rewrites the state's representation without
+changing the state, as moving an MPS's canonical centre does, may lose them,
+and that may depend on the order. An MPS loses such amplitudes anyway when a gate's split rounds them
 away, so a read that kept them would not, in general, let the engine answer.
 
 ## What every library offers, and what one needs
