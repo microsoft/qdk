@@ -197,9 +197,11 @@ fn the_default_conditional_probability_refuses_a_condition_whose_probability_rou
 /// purpose. The rows partition its verdicts: a refusal the reference does
 /// not make, permitted (a step below the threshold) or not (every step
 /// above it, a Zero step of 2⁻⁹⁸ among them); a refusal the reference also
-/// makes; an answer where the reference refuses; and an answer equal to the
+/// makes; an answer where the reference refuses; an answer equal to the
 /// reference's or off by 10⁻¹³ of it, above the tolerance though below
-/// the absolute `1e-12` once used.
+/// the absolute `1e-12` once used; and, beside a subnormal answer of the
+/// reference (P(One) = 2⁻¹⁰⁶⁰ on amplitudes [1, 2⁻⁵³⁰]), an answer one
+/// subnormal spacing off it, or one of 2·`MIN_POSITIVE`.
 #[test]
 fn the_conditional_judge_passes_the_reference_and_permitted_refusals_alone() {
     let entangled = entangled();
@@ -212,6 +214,14 @@ fn the_conditional_judge_passes_the_reference_and_permitted_refusals_alone() {
     let exact = REFERENCE
         .conditional_probability_of_one(&entangled, 0, &[(1, true)])
         .expect("no value of the state is certain");
+    let subnormal_one = ReferenceState::from_amplitudes(&[c(1.0, 0.0), c(2f64.powi(-530), 0.0)]);
+    let subnormal = REFERENCE
+        .conditional_probability_of_one(&subnormal_one, 0, &[])
+        .expect("One has a positive probability");
+    assert!(
+        0.0 < subnormal && subnormal < f64::MIN_POSITIVE,
+        "a subnormal P(One): {subnormal}"
+    );
     let cases = [
         (
             "step below the threshold",
@@ -267,6 +277,22 @@ fn the_conditional_judge_passes_the_reference_and_permitted_refusals_alone() {
             0,
             &[(1, true)],
             Ok(exact * (1.0 + 1e-13)),
+            false,
+        ),
+        (
+            "a subnormal answer, a spacing off",
+            &subnormal_one,
+            0,
+            &[],
+            Ok(f64::from_bits(subnormal.to_bits() + 1)),
+            true,
+        ),
+        (
+            "a subnormal answer, far off",
+            &subnormal_one,
+            0,
+            &[],
+            Ok(2.0 * f64::MIN_POSITIVE),
             false,
         ),
     ];
@@ -354,14 +380,18 @@ fn the_default_conditional_probability_refuses_a_condition_of_probability_zero_o
 /// refusal, and any other value.
 ///
 /// Answers are compared relative to the reference's, so a small answer is
-/// judged as closely as a large one; an answer of 0 must be 0. With N the
-/// state's amplitudes, k the conditions and u = 2⁻⁵³ the unit roundoff,
-/// the tolerance is (4N + 2k + 8)·u, on a state of moderate scale. Each
-/// side's answer is a ratio of two sums of at most N squares, within
-/// (2N + 3)·u of the exact one. Before it, the engine's k projections
-/// divide the kept amplitudes by one root each, which scales both sums
-/// alike but rounds each amplitude: 2·u per projection on its square. The
-/// rest is slack.
+/// judged as closely as a large one. With N the state's amplitudes, k the
+/// conditions and u = 2⁻⁵³ the unit roundoff, the tolerance is
+/// (4N + 2k + 8)·u, on a state of moderate scale. Each side's answer is a
+/// ratio of two sums of at most N squares, within (2N + 3)·u of the exact
+/// one. Before it, the engine's k projections divide the kept amplitudes
+/// by one root each, which scales both sums alike but rounds each
+/// amplitude: 2·u per projection on its square. The rest is slack. Below
+/// `MIN_POSITIVE`, a rounding errs by up to u·`MIN_POSITIVE` absolute, not
+/// u relative, so the scale is floored there and the same unit count
+/// bounds the difference: beside a subnormal answer of the reference, an
+/// answer up to 2N + k + 4 subnormal spacings (2u·`MIN_POSITIVE` each)
+/// away passes.
 ///
 /// Near the threshold, the step's own rounding decides nothing: a refusal
 /// passes when the computed step is below `MIN_POSITIVE` widened by
@@ -381,7 +411,7 @@ fn judge_conditional(
     let fits = match (actual, &expected) {
         (Ok(actual), Ok(expected)) => {
             let tolerance = units_of_rounding(4 * amplitudes + 2 * given.len() + 8);
-            (actual - expected).abs() <= tolerance * expected
+            (actual - expected).abs() <= tolerance * expected.max(f64::MIN_POSITIVE)
         }
         (Err(Some(Refusal::ZeroProbabilityOutcome)), Ok(_)) => {
             smallest_step(state, given) < f64::MIN_POSITIVE * (1.0 + step_rounding(amplitudes))
