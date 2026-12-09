@@ -199,12 +199,11 @@ fn zero_of_each_shape() -> Vec<Matrix> {
 /// - random entries with one column `2⁻⁵³³` times the others, which the
 ///   QR does not scale. With more than one row, its reflector at step 1
 ///   scales that column, whose squared norm, about `2⁻¹⁰⁶⁶`, is subnormal;
-/// - entries all subnormal, about `2⁻¹⁰²⁶`, whose `R` is subnormal too:
-///   scaled back, each of its entries is rounded to a subnormal, not
-///   flushed to zero;
+/// - entries all subnormal, about `2⁻¹⁰²⁶`;
 /// - entries about `2¹⁰¹⁹`, whose squares overflow;
-/// - `[t + it, 1]ᵀ`, `t` the smallest subnormal `f64`: a first entry whose
-///   phase is a subnormal's, with no scaling;
+/// - `[t + it, 1]ᵀ`, `t` the smallest subnormal `f64`, which needs no
+///   scaling. A reflector that took the phase of `t + it` to be `1 + i`
+///   gave back `4/3` in place of the `1`;
 /// - the 2 × 2 of entries `0.9·2¹⁰²³`, whose columns' norm is about
 ///   `0.64·f64::MAX`: entries near the top of the range.
 pub(crate) fn scenarios_at_each_scale() -> [(&'static str, Vec<Matrix>); 7] {

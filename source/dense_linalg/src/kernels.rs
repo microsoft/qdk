@@ -30,7 +30,7 @@ pub(crate) trait Kernels {
     /// its `Q` (for instance, its reflectors).
     type Q;
 
-    /// The product `a·b`, as [`Matrix::product`] states it. `a.cols()`
+    /// The product `a·b`, within [`Matrix::product`]'s bound. `a.cols()`
     /// equals `b.rows()`, and the product's element count fits `usize`.
     fn product(a: MatrixRef<'_>, b: MatrixRef<'_>) -> Matrix;
 
@@ -42,11 +42,16 @@ pub(crate) trait Kernels {
     fn qr(a: MatrixRef<'_>) -> Qr;
 
     /// Up to rounding, the thin column-pivoted QR decomposition `a·P = Q·R`
-    /// of `a`, at the scales the SVD's scaling leaves
-    /// ([`PowerOfTwoScaling`]). `a` has elements. The SVD's trim reads the
-    /// rank from `R`, so the pivot of each step is the remaining column of
-    /// largest norm, up to the rounding a norm downdate allows (as in
-    /// LAPACK's `zgeqp3`); columns of negligible norm may come in any order.
+    /// of `a`. It holds at the scales the SVD's scaling leaves
+    /// ([`PowerOfTwoScaling`]): entries far below the largest may be
+    /// rounded to 0. The pivot of each step is the remaining column of
+    /// largest norm. So, to within about `√ε/2` of the pivot times a factor
+    /// that grows with the number of rows (the allowance a norm downdate
+    /// may need), `|R_kk| ≥ ‖R[k.., j]‖` for every `j > k`.
+    /// Columns whose squared norms underflow to 0 or to a subnormal, far
+    /// below rounding at those scales, may come in any order among
+    /// themselves.
+    /// The SVD's trim reads the rank from `R`. `a` has elements.
     ///
     /// [`PowerOfTwoScaling`]: crate::scaling::PowerOfTwoScaling
     fn pivoted_qr(a: MatrixRef<'_>) -> PivotedQr<Self::Q>;

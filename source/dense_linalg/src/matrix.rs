@@ -236,8 +236,8 @@ impl<'a> MatrixRef<'a> {
 ///
 /// # Panics
 ///
-/// When it overflows `usize`, so that a wrapped count cannot match a
-/// shorter `elements`.
+/// When it overflows `usize`. Unchecked, in a build without overflow
+/// checks, it would wrap to a count that a shorter `elements` could match.
 fn element_count(rows: usize, cols: usize) -> usize {
     let Some(count) = rows.checked_mul(cols) else {
         panic!("a {rows} × {cols} matrix has more elements than `usize` counts");

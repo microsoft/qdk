@@ -32,7 +32,8 @@ fn from_fn_lays_entries_out_column_major() {
 /// - `2⁶³ × 2` on a 64-bit target (`2³¹ × 2` on 32 bits) has more elements
 ///   than `usize` counts: owned or borrowed, built element by element
 ///   (before its first element is computed), or as the product of two
-///   empty matrices, `2⁶³ × 0` and `0 × 2`.
+///   empty matrices, `2⁶³ × 0` and `0 × 2`. Unchecked, the count would
+///   wrap to 0, which an empty vector matches.
 #[test]
 fn a_matrix_is_refused_unless_it_holds_rows_times_cols_elements() {
     type Row = (&'static str, fn(), Vec<String>);

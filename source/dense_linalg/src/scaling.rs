@@ -7,11 +7,15 @@
 //! underflow, far below rounding of the largest.
 //!
 //! The SVD and the thin QR decomposition scale their input by it when its
-//! largest entry is far from 1, and scale back the factors that carry the
-//! magnitude: the singular values, `R`. A Householder reflector likewise
-//! scales its column when its squares may have underflowed or overflowed.
-//! A power of two is used because multiplying by it is exact, except for
-//! entries it takes below the normal range.
+//! largest entry is far from 1 ([`PowerOfTwoScaling::of`] says how far).
+//! They scale back the factors that carry the magnitude: the singular
+//! values, `R`. Otherwise they leave the matrix as it is, so their results
+//! are those of the unscaled matrix. A Householder reflector likewise
+//! scales its column when squares in the column's squared norm may have
+//! underflowed or overflowed, and scales back the entry it leaves in `R`.
+//! Multiplying by a power of two is exact, with one exception. It rounds
+//! an entry it takes below the normal range (more than about 2¹⁰²² times
+//! smaller than the largest).
 //!
 //! [`largest_part`], the entry the scaling reads, also sets the scale of
 //! the SVD's checks.
