@@ -2,7 +2,8 @@
 
 ## v1.35.0
 
-The 1.35 release of the QDK adds interactive quizzes and a quantum error correction course to QDK Learning. It also introduces native measurement operations and earlier diagnostics for repeated qubits, along with improvements to circuit visualization, resource estimation, compiler performance, and simulator reliability.
+The 1.35 release of the QDK adds interactive quizzes and a quantum error correction course to QDK Learning. It also introduces
+earlier diagnostics for repeated qubits, along with improvements to circuit visualization, resource estimation, compiler performance, and simulator reliability.
 
 ### Interactive quizzes in QDK Learning
 
