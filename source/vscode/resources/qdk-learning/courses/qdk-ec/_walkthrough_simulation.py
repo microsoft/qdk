@@ -35,8 +35,25 @@ _codec: qodec.Qodec | None = None
 _Sweep = dict[str, list[tuple[float, Counter[str]]]]
 _Pooled = dict[str, dict[float, Counter[str]]]
 HAS_DEQ = importlib.util.find_spec("deq") is not None
-# QDK Brand 2026 series colors: Dark Teal, Purple, Blue, Grey 500.
-_SERIES_COLORS = ("#225b62", "#6e48ac", "#0078d3", "#858585")
+# QDK Brand 2026 chart colors per theme. Series: ink, Medium Purple, Teal.
+_PLOT_THEMES = {
+    "light": {"bg": "#ffffff", "fg": "#091f2c", "series": ("#091f2c", "#9568e0", "#297071")},
+    "dark": {"bg": "#1f1f1f", "fg": "#ffffff", "series": ("#ffffff", "#9568e0", "#49c5b1")},
+}
+# Show the light chart by default and the dark chart when VS Code or Jupyter reports a dark theme.
+_DARK_HOSTS = (
+    'body[data-vscode-theme-kind="vscode-dark"]',
+    'body[data-vscode-theme-kind="vscode-high-contrast"]',
+    'body[data-jp-theme-light="false"]',
+    'body[data-theme="dark"]',
+)
+_PLOT_THEME_CSS = (
+    ".qdk-plot-dark { display: none; } "
+    + ", ".join(f"{host} .qdk-plot-light" for host in _DARK_HOSTS)
+    + " { display: none; } "
+    + ", ".join(f"{host} .qdk-plot-dark" for host in _DARK_HOSTS)
+    + " { display: block; }"
+)
 
 
 # QDK Brand 2026 circuit palette; dark values apply when VS Code or Jupyter reports a dark theme.
@@ -451,8 +468,10 @@ def sample_sweep(
 
 
 def plot_sweep(sweep: _Sweep, *, title: str) -> None:
-    """Pool X/Z counts and plot probabilities with approximate 95% Wilson intervals."""
-    import matplotlib.pyplot as plt
+    """Pool X/Z counts and plot probabilities with approximate 95% Wilson intervals in the notebook's theme."""
+    import base64
+
+    from IPython.display import HTML, display
 
     if not sweep or any(not points for points in sweep.values()):
         raise ValueError("Cannot plot an empty sweep.")
@@ -464,27 +483,56 @@ def plot_sweep(sweep: _Sweep, *, title: str) -> None:
     for points in pooled.values():
         for counts in points.values():
             counts["rejected"] = counts["attempted"] - counts["accepted"]
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.5), layout="constrained")
-    _plot_rates(axes[0], pooled, ("wrong", "accepted"))
-    _plot_rates(axes[1], pooled, ("rejected", "attempted"))
-    probabilities = list(next(iter(pooled.values())))
-    axes[0].plot(
-        probabilities, probabilities, "--", color="#454142", linewidth=1, label="Break-even (p_L = p)"
+    images = "".join(
+        f'<img class="qdk-plot-{theme}" alt="{html.escape(title)}" style="width:100%;max-width:1300px" '
+        f'src="data:image/png;base64,{base64.b64encode(_render_sweep_png(pooled, title, colors)).decode()}">'
+        for theme, colors in _PLOT_THEMES.items()
     )
-    axes[0].legend(loc="upper left", fontsize="small")
-    axes[0].set_title("Conditional logical error rate\nArrows: 95% upper bounds")
-    axes[1].set(title="Shot rejection rate\nArrows: 95% upper bounds", ylim=(None, 1))
-    axes[1].legend(loc="lower right", fontsize="small")
-    fig.suptitle(title)
-    plt.show()
+    display(HTML(f"<style>{_PLOT_THEME_CSS}</style>{images}"))
 
 
-def _plot_rates(axis: Axes, pooled: _Pooled, ratio: tuple[str, str]) -> None:
+def _render_sweep_png(pooled: _Pooled, title: str, colors: dict) -> bytes:
+    import io
+
+    import matplotlib.pyplot as plt
+
+    style = {
+        "text.color": colors["fg"],
+        "axes.labelcolor": colors["fg"],
+        "axes.titlecolor": colors["fg"],
+        "axes.edgecolor": colors["fg"],
+        "xtick.color": colors["fg"],
+        "ytick.color": colors["fg"],
+        "grid.color": "#858585",
+        "legend.facecolor": colors["bg"],
+        "legend.edgecolor": "#858585",
+        "legend.labelcolor": colors["fg"],
+    }
+    with plt.rc_context(style):
+        fig, axes = plt.subplots(1, 2, figsize=(13, 4.5), layout="constrained")
+        _plot_rates(axes[0], pooled, ("wrong", "accepted"), colors)
+        _plot_rates(axes[1], pooled, ("rejected", "attempted"), colors)
+        probabilities = list(next(iter(pooled.values())))
+        axes[0].plot(
+            probabilities, probabilities, "--", color=colors["fg"], linewidth=1, label="Break-even (p_L = p)"
+        )
+        axes[0].legend(loc="upper left", fontsize="small")
+        axes[0].set_title("Conditional logical error rate\nArrows: 95% upper bounds")
+        axes[1].set(title="Shot rejection rate\nArrows: 95% upper bounds", ylim=(None, 1))
+        axes[1].legend(loc="lower right", fontsize="small")
+        fig.suptitle(title)
+        buffer = io.BytesIO()
+        fig.savefig(buffer, format="png", dpi=144, transparent=True)
+        plt.close(fig)
+    return buffer.getvalue()
+
+
+def _plot_rates(axis: Axes, pooled: _Pooled, ratio: tuple[str, str], colors: dict) -> None:
     import numpy as np
     from scipy.stats import binomtest
 
     numerator, denominator = ratio
-    for (name, points), marker, color in zip(pooled.items(), cycle("os^vDPX*"), cycle(_SERIES_COLORS)):
+    for (name, points), marker, color in zip(pooled.items(), cycle("os^vDPX*"), cycle(colors["series"])):
         tests = [binomtest(c[numerator], c[denominator]) for c in points.values()]
         rates = np.array([test.statistic for test in tests])
         bounds = np.array([test.proportion_ci(method="wilson") for test in tests]).T
