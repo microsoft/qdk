@@ -189,8 +189,8 @@ pub trait MpsEngine {
     /// Likewise, an engine may refuse, or answer, a condition whose
     /// amplitudes, given those before it, are below rounding relative to
     /// the state's: an engine that rewrites the state's representation, as
-    /// the trait's doc says, may lose them. That refusal may depend on the
-    /// order too.
+    /// the trait's doc says, may round those amplitudes to zero. Whether it
+    /// does may depend on the order of the conditions too.
     ///
     /// The default checks the arguments, with the site count read from
     /// [`shape`](Self::shape). It then forks the state,
