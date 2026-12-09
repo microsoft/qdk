@@ -180,6 +180,12 @@ pub trait MpsEngine {
     /// probability only as an `f64`, which may round to 0 there; so
     /// whether such a `given` is refused may depend on its order.
     ///
+    /// Likewise, an engine may refuse, or answer, a condition whose
+    /// amplitudes, given those before it, are below rounding relative to
+    /// the state's: an engine whose reads round the state's representation,
+    /// as moving an MPS's canonical centre does, may lose them. That refusal
+    /// may depend on the order too.
+    ///
     /// The default checks the arguments, with the site count read from
     /// [`shape`](Self::shape). It then forks the state,
     /// [`project`](Self::project)s the fork on each `(site, value)` of
@@ -200,7 +206,8 @@ pub trait MpsEngine {
     /// zero or NaN, or the state's ⟨ψ|ψ⟩ is zero or not finite, `given`
     /// empty or not. It may also be refused with it when a condition's
     /// probability, given those before it, is positive but below
-    /// [`f64::MIN_POSITIVE`], as above. Fails as any method may.
+    /// [`f64::MIN_POSITIVE`], or whose amplitudes are below rounding
+    /// relative to the state's, as above. Fails as any method may.
     fn conditional_probability_of_one(
         &self,
         state: &Self::State,

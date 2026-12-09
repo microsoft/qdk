@@ -98,7 +98,8 @@ pub enum Refusal {
     /// the normalized state: the value `project` projects a site on, or the
     /// values a condition names jointly. A condition whose probability,
     /// given the conditions before it, is positive but below
-    /// [`f64::MIN_POSITIVE`] may be refused too, as
+    /// [`f64::MIN_POSITIVE`], or whose amplitudes are below rounding
+    /// relative to the state's, may be refused too, as
     /// [`MpsEngine::conditional_probability_of_one`] states. Also a read of
     /// a state with no normalized form, one whose ⟨ψ|ψ⟩ is zero or not
     /// finite, which no outcome has a probability in. Made by

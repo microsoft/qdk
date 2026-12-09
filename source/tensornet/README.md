@@ -45,8 +45,8 @@ Today the crate holds:
   - [`Refusal`](src/engine/refusal.rs) is why an engine refused a call, the
     same on every engine: its arguments break the contract, or name an
     outcome of probability zero or NaN (for a condition, also one below
-    the smallest normal `f64`), or read a state with no normalized form,
-    or ask for an expectation too large for `f64`;
+    the smallest normal `f64` or below rounding), or read a state with no
+    normalized form, or ask for an expectation too large for `f64`;
   - [`checks`](src/engine/checks.rs) holds one function per method that can
     refuse a call, which makes the refusals of its arguments, and the check
     of an expectation's value;
