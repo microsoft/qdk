@@ -357,9 +357,9 @@ impl SiteAlgebra for CudaAlgebra {
     /// 3. the QR's small factor contracted into the other site, the new
     ///    centre (`contract` again).
     ///
-    /// A QR truncates nothing, so the move changes the state only by
-    /// rounding. The contractions run on cuTensorNet contraction networks.
-    /// A network costs a path search
+    /// A QR truncates nothing: the move rewrites the state's representation
+    /// without changing the state, apart from its rounding. The contractions
+    /// run on cuTensorNet contraction networks. A network costs a path search
     /// (`optimize_contraction`, `cutensornetContractionOptimize`) and a
     /// preparation (`prepare_contraction`,
     /// `cutensornetNetworkPrepareContraction`), so the algebra keeps one

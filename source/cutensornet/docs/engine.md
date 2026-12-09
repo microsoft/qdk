@@ -94,7 +94,7 @@ its row names. Of its arguments, it checks only the tensors it reads
 | `read`               | bind; copy                                                                                             | the first `len` elements copied to a host vector; refused when the tensor holds fewer                                                                                                              | the engine contracts on the host the sites a read needs; the check keeps the device from reading memory the tensor does not own                                                                  |
 | `duplicate`          | bind; copy                                                                                             | a new device buffer, the first `len` elements copied into it on the device; refused as `read` is                                                                                                   | a fork's sites change apart from its parent's, with no round trip through the host                                                                                                               |
 | `gate_split`         | bind; describe; copy (the gate); lend; factor; release                                                 | one `GateSplit`, its report checked ([`gate_split.rs`](../src/engine/cuda_algebra/gate_split.rs), [Numerics](#numerics))                                                                           | one native call contracts the gate and splits the pair; a reported bond or discarded weight outside the contract's bounds is `CudaAlgebraError::InvalidNativeResult`, never passed to the engine |
-| `qr_move`            | bind; copy, prepare and contract (a one-site gate); describe; lend; factor; prepare; contract; release | the gate, if any, contracted into the site the centre leaves; one `TensorQR` of that site; its small factor contracted into the other site ([`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs)) | a QR moves the centre exactly; a network costs a path search and a preparation, so each shape's is made once, as a run's moves repeat their shapes                                               |
+| `qr_move`            | bind; copy, prepare and contract (a one-site gate); describe; lend; factor; prepare; contract; release | the gate, if any, contracted into the site the centre leaves; one `TensorQR` of that site; its small factor contracted into the other site ([`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs)) | a QR moves the centre without truncating; a network costs a path search and a preparation, so each shape's is made once, as a run's moves repeat their shapes                                    |
 
 Dropping a tensor or the algebra releases what it holds, outside the
 `SiteAlgebra` methods. A `Drop` cannot return an error;
@@ -287,11 +287,12 @@ may report $w$ just below 0. The upper end is strict: the split keeps at
 least the largest singular value, so a true $w$ is at most $1 - 1/n$ for
 $n$ values.
 
-**A move of the centre** is exact. The site the centre leaves, gated
-first if the call says so, is factored by one `TensorQR`. Its small
-factor is contracted into the other site, the new centre.
-[`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs) gives the tensors'
-extents. The gate and the product with the small factor are pairwise
+**A move of the centre** truncates nothing: it rewrites the state's
+representation without changing the state, apart from its rounding. The
+site the centre leaves, gated first if the call says so, is factored by one
+`TensorQR`. Its small factor is contracted into the other site, the new
+centre. [`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs) gives the
+tensors' extents. The gate and the product with the small factor are pairwise
 contractions. Each contraction network is prepared once per shape (its
 inputs' extents and the three tensors' mode labels) and kept, up to the
 bound of [`settings.rs`](../src/engine/cuda_algebra/settings.rs). Beyond it,
