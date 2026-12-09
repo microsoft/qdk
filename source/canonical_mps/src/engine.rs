@@ -264,8 +264,11 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     ///
     /// Forks once, when `given` is not empty, and projects every condition
     /// on that fork. Reads each condition's probability from its value's
-    /// own weight, not as one minus the other's. So a rare value whose
-    /// complement rounds to one is not refused. Refuses an answer of NaN,
+    /// own weight, not as one minus the other's. So a rare value is not
+    /// refused for its complement rounding to one. A condition whose
+    /// amplitudes are below rounding relative to the state's may still be
+    /// refused, as the trait permits: moving the centre between conditions
+    /// may round them to 0. Refuses an answer of NaN,
     /// which a state whose norm is zero or not finite gives even when
     /// `given` is empty. Fails as [`fork`](Self::fork) does.
     fn conditional_probability_of_one(
