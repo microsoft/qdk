@@ -46,6 +46,8 @@ parameters:
     displayName: Azure Container Registry server
     type: string
     default: "qdkacr-cfgqhwddajdaebhg.azurecr.io"
+  # Pinned by immutable digest so unreviewed branch builds of build-images.yml cannot
+  # overwrite the container used by main releases. See .ado/images/README.md to update.
   - name: qdkBuildTag
     displayName: Tag for the qdk-build container image
     type: string
@@ -154,6 +156,8 @@ extends:
 
               - template: /.ado/templates/install-wasm-tools.yml@self
 
+              # wasm-bindgen and binaryen are installed above from Azure Artifacts (not --install).
+              # If this check fails after a prereqs.py change, update .ado/templates/install-wasm-tools.yml.
               - script: |
                   python ./prereqs.py && python ./version.py
                 displayName: Check prereqs and set version
@@ -211,6 +215,8 @@ extends:
 
               - template: /.ado/templates/install-wasm-tools.yml@self
 
+              # wasm-bindgen and binaryen are installed above from Azure Artifacts (not --install).
+              # If this check fails after a prereqs.py change, update .ado/templates/install-wasm-tools.yml.
               - script: |
                   python ./prereqs.py && python ./version.py
                 displayName: Check prereqs and set version
