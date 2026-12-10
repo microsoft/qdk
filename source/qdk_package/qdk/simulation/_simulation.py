@@ -627,6 +627,8 @@ class DecomposeMeasurementsPass(pyqir.QirModuleVisitor):
     s_func: Function
     sadj_func: Function
     mz_func: Function
+    cx_func: Function
+    cy_func: Function
 
     def __init__(self) -> None:
         super().__init__()
@@ -646,6 +648,10 @@ class DecomposeMeasurementsPass(pyqir.QirModuleVisitor):
                     self.sadj_func = func
                 case "__quantum__qis__m__body":
                     self.mz_func = func
+                case "__quantum__qis__cx__body":
+                    self.cx_func = func
+                case "__quantum__qis__cy__body":
+                    self.cy_func = func
         if not hasattr(self, "h_func"):
             self.h_func = Function(
                 FunctionType(void, [qubit_ty]),
@@ -674,6 +680,20 @@ class DecomposeMeasurementsPass(pyqir.QirModuleVisitor):
                 "__quantum__qis__m__body",
                 module,
             )
+        if not hasattr(self, "cx_func"):
+            self.cx_func = Function(
+                FunctionType(void, [qubit_ty, qubit_ty]),
+                Linkage.EXTERNAL,
+                "__quantum__qis__cx__body",
+                module,
+            )
+        if not hasattr(self, "cy_func"):
+            self.cy_func = Function(
+                FunctionType(void, [qubit_ty, qubit_ty]),
+                Linkage.EXTERNAL,
+                "__quantum__qis__cy__body",
+                module,
+            )
         super()._on_module(module)
 
     def _on_call_instr(self, call: Call) -> None:
@@ -682,9 +702,20 @@ class DecomposeMeasurementsPass(pyqir.QirModuleVisitor):
             self._on_qis_mx(call, call.args[0], call.args[1])
         elif name == "__quantum__qis__my__body":
             self._on_qis_my(call, call.args[0], call.args[1])
-        # TODO(pranavijain): Handle joint measurements for GPU simulator
         elif name in JOINT_MEASUREMENTS:
-            raise ValueError("GPU simulator does not support joint measurements.")
+            # Each joint measurement is measured on `qubit2`: the gates before the `mz` map the joint
+            # observable onto Z of `qubit2`, and the gates after it undo that mapping, so both qubits keep
+            # the post-measurement state of a native joint measurement. No ancilla is needed.
+            # TODO(pjain): Handle noise for joint measurements
+            match name:
+                case "__quantum__qis__mxx__body":
+                    self._on_qis_mxx(call, call.args[0], call.args[1], call.args[2])
+                case "__quantum__qis__myy__body":
+                    self._on_qis_myy(call, call.args[0], call.args[1], call.args[2])
+                case "__quantum__qis__mzz__body":
+                    self._on_qis_mzz(call, call.args[0], call.args[1], call.args[2])
+                case "__quantum__qis__mzy__body":
+                    self._on_qis_mzy(call, call.args[0], call.args[1], call.args[2])
         else:
             super()._on_call_instr(call)
 
@@ -702,6 +733,44 @@ class DecomposeMeasurementsPass(pyqir.QirModuleVisitor):
         self.builder.call(self.mz_func, [target, result])
         self.builder.call(self.h_func, [target])
         self.builder.call(self.s_func, [target])
+        call.erase()
+
+    def _on_qis_mxx(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.cx_func, [q2, q1])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.cx_func, [q2, q1])
+        call.erase()
+
+    def _on_qis_myy(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.cy_func, [q2, q1])
+        self.builder.call(self.sadj_func, [q2])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.s_func, [q2])
+        self.builder.call(self.cy_func, [q2, q1])
+        call.erase()
+
+    def _on_qis_mzz(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.cx_func, [q1, q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.cx_func, [q1, q2])
+        call.erase()
+
+    def _on_qis_mzy(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.sadj_func, [q2])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.cx_func, [q1, q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.cx_func, [q1, q2])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.s_func, [q2])
         call.erase()
 
 

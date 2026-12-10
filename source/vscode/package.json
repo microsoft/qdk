@@ -35,6 +35,17 @@
     "ui"
   ],
   "contributes": {
+    "notebookRenderer": [
+      {
+        "id": "qsharp-vscode.qdkLearningRenderer",
+        "displayName": "QDK Learning",
+        "entrypoint": "./out/renderer/qdkLearning.js",
+        "requiresMessaging": "optional",
+        "mimeTypes": [
+          "application/vnd.qdk.learning+json"
+        ]
+      }
+    ],
     "walkthroughs": [
       {
         "id": "qsharp-vscode.welcome",
@@ -1383,7 +1394,7 @@
         ],
         "toolReferenceName": "qdkLearningGetState",
         "displayName": "QDK Learning: Get State",
-        "modelDescription": "Read the current learning position and progress without opening the active learning surface or requiring initialization. Returns { initialized: false } if the workspace is not yet set up. Use at startup to check status before calling show.",
+        "modelDescription": "Read the current learning position and progress without opening the active learning surface or requiring initialization. Includes quiz context if a saved submission matches the selected quiz. Returns { initialized: false } if the workspace is not yet set up. Use at startup to check status before calling show.",
         "canBeReferencedInPrompt": true,
         "icon": "./resources/file-icon-light.svg",
         "inputSchema": {
@@ -1743,11 +1754,13 @@
     "build:watch": "node build.mjs --watch",
     "start": "npm exec --no -- @vscode/test-web --extensionDevelopmentPath . ../../samples",
     "test": "node ./test/runTests.mjs -- ",
+    "test:renderer-contract": "node --test ./test/rendererContract.test.mjs",
     "pretest": "npm exec --no playwright install chromium && node ./test/buildTests.mjs",
     "tsc:check:main": "node ../../node_modules/typescript/bin/tsc -p ./tsconfig.json",
     "tsc:check:view": "node ../../node_modules/typescript/bin/tsc -p ./src/webview/tsconfig.json",
     "tsc:check:learning": "node ../../node_modules/typescript/bin/tsc -p ./src/learning/webview/tsconfig.json",
-    "tsc:check": "npm run tsc:check:main && npm run tsc:check:view && npm run tsc:check:learning",
+    "tsc:check:renderer": "node ../../node_modules/typescript/bin/tsc -p ./src/notebookRenderer/tsconfig.json",
+    "tsc:check": "npm run tsc:check:main && npm run tsc:check:view && npm run tsc:check:learning && npm run tsc:check:renderer",
     "tsc:watch": "node ../../node_modules/typescript/bin/tsc -p ./tsconfig.json --watch --preserveWatchOutput",
     "tsc:watch:view": "node ../../node_modules/typescript/bin/tsc -p ./src/webview/tsconfig.json --watch --preserveWatchOutput"
   },
