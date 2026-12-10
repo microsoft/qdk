@@ -14,7 +14,6 @@ const SENSITIVE_HEADERS = new Set([
   "set-cookie",
 ]);
 const SENSITIVE_HEADER_RE = /token|secret|password|credential|apikey|api-key/i;
-const SAFE_ERROR_CODE_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export function redactAuthSession(
   session?: {
@@ -63,20 +62,7 @@ export function redactUriQuery(uri: string | null | undefined): string {
   }
 }
 
-export function formatSafeError(error: unknown): string {
-  if (!(error instanceof Error)) return `NonError(${typeof error})`;
-  const parts = [error.name || "Error"];
-  const { status, code } = error as { status?: unknown; code?: unknown };
-  if (typeof status === "number" && Number.isFinite(status)) {
-    parts.push(`status=${status}`);
-  }
-  if (typeof code === "string" && SAFE_ERROR_CODE_RE.test(code)) {
-    parts.push(`code=${code}`);
-  }
-  return parts.join(" ");
-}
-
-export function summarizeWorkspace(workspace: {
+export function redactWorkspace(workspace: {
   id: string;
   name: string;
   endpointUri: string;

@@ -4,7 +4,7 @@
 import { log } from "qsharp-lang";
 import { EventType, getUserAgent, sendTelemetryEvent } from "../telemetry";
 import * as vscode from "vscode";
-import { formatSafeError, redactHeaders, redactUriQuery } from "./logRedaction";
+import { redactHeaders, redactUriQuery } from "./logRedaction";
 
 export async function azureRequest(
   uri: string,
@@ -27,7 +27,7 @@ export async function azureRequest(
   }
 
   try {
-    log.debug(`Fetching ${redactUriQuery(uri)} with method ${method}`);
+    log.debug(`Fetching ${uri} with method ${method}`);
     if (log.getLogLevel() >= 5) {
       log.trace("Request headers & body length: ", redactHeaders(headers), {
         bodyLength: body?.length ?? 0,
@@ -40,10 +40,7 @@ export async function azureRequest(
     });
 
     if (!response.ok) {
-      log.error("Azure request failed", {
-        status: response.status,
-        url: redactUriQuery(response.url),
-      });
+      log.error("Azure request failed", response);
       if (associationId) {
         sendTelemetryEvent(
           EventType.AzureRequestFailed,
@@ -57,7 +54,7 @@ export async function azureRequest(
       throw await getAzureQuantumError(response);
     }
 
-    log.debug(`Got response ${response.status}`);
+    log.debug(`Got response ${response.status} ${response.statusText}`);
 
     if (expectResponse) {
       const result = await response.json();
@@ -75,7 +72,7 @@ export async function azureRequest(
         {},
       );
     }
-    log.error(`Failed to fetch ${redactUriQuery(uri)}: ${formatSafeError(e)}`);
+    log.error(`Failed to fetch ${uri}: ${e}`);
     // Preserve the typed AzureError (including its status code) so callers can
     // branch on it directly rather than string-matching the message.
     if (e instanceof AzureError) throw e;
@@ -119,6 +116,7 @@ export async function storageRequest(
     if (!response.ok) {
       log.error("Storage request failed", {
         status: response.status,
+        statusText: response.statusText,
         url: redactUriQuery(response.url),
       });
       if (associationId) {
@@ -133,10 +131,10 @@ export async function storageRequest(
       }
       throw await getAzureStorageError(response);
     }
-    log.debug(`Got response ${response.status}`);
+    log.debug(`Got response ${response.status} ${response.statusText}`);
     return response;
   } catch (e) {
-    log.error(`Failed to fetch ${redactUriQuery(uri)}: ${formatSafeError(e)}`);
+    log.error(`Failed to fetch ${redactUriQuery(uri)}: ${e}`);
     if (associationId) {
       sendTelemetryEvent(
         EventType.StorageRequestFailed,
@@ -159,8 +157,6 @@ export class AzureError extends Error {
     message: string,
     /** The HTTP status code of the failed response, if available. */
     public readonly status?: number,
-    /** The service error code from the response payload, if available. */
-    public readonly code?: string,
   ) {
     super(message);
   }
@@ -169,15 +165,12 @@ export class AzureError extends Error {
 async function getAzureQuantumError(response: Response): Promise<AzureError> {
   const requestId = response.headers.get("x-ms-request-id") || "";
   let detail = "";
-  let errorCode: string | undefined = undefined;
 
   try {
     const json = await response.json();
     // Extract the error data if it conforms to the Azure Quantum error schema defined in
     // https://github.com/Azure/azure-rest-api-specs/blob/957fd518388828b31126417415b04f859b95c586/specification/quantum/data-plane/Microsoft.Quantum/preview/2022-09-12-preview/quantum.json#L1186
     if (json.error?.code && json.error?.message) {
-      errorCode =
-        typeof json.error.code === "string" ? json.error.code : undefined;
       detail = `${json.error.code}: ${json.error.message}`;
     }
   } catch {
@@ -187,7 +180,7 @@ async function getAzureQuantumError(response: Response): Promise<AzureError> {
   let message = `Azure Quantum request failed with status ${response.status} (${response.statusText}).`;
   if (detail) message += `\n${detail}`;
   if (requestId) message += `\nRequest ID: ${requestId}`;
-  return new AzureError(message, response.status, errorCode);
+  return new AzureError(message, response.status);
 }
 
 function getAzureStorageError(response: Response): AzureError {

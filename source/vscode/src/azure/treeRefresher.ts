@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 import { log } from "qsharp-lang";
-import { formatSafeError } from "./logRedaction";
 import { WorkspaceConnection, WorkspaceTreeProvider } from "./treeView";
 
 // To ensure that for a given workspace, we don't have multiple refreshes running
@@ -87,10 +86,7 @@ export function startRefreshCycle(
       await treeProvider.refreshWorkspace(workspace);
       workspace.lastRequestError = undefined;
     } catch (e: any) {
-      log.error(
-        "Error refreshing in workspace refresh cycle: ",
-        formatSafeError(e),
-      );
+      log.error("Error refreshing in workspace refresh cycle: ", e);
       workspace.lastRequestError = e.message || "Unexpected request failure";
       treeProvider.updateWorkspace(workspace); // Manually update to reflect the failure status
       // Errors could throw due to transient network errors, ApiKey being disabled temporarily, etc. so just keep trying next time

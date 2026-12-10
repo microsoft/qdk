@@ -7,7 +7,7 @@ import { log } from "qsharp-lang";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getRandomGuid } from "../utils";
 import { azureRequest, AzureUris, ResponseTypes } from "./networkRequests";
-import { formatSafeError, redactAuthSession } from "./logRedaction";
+import { redactAuthSession } from "./logRedaction";
 import { EndEventProperties } from "./workspaceActions";
 
 export const scopes = {
@@ -56,7 +56,7 @@ export async function getAuthSession(
       },
       { timeToCompleteMs: performance.now() - start },
     );
-    log.error("Exception occurred in getAuthSession: ", formatSafeError(e));
+    log.error("Exception occurred in getAuthSession: ", e);
     throw e;
   }
 }
@@ -87,7 +87,7 @@ export async function getTenantIdAndToken(
     firstToken,
     associationId,
   );
-  log.trace(`Got ${tenants?.value?.length ?? 0} tenants`);
+  log.trace(`Got tenants: ${JSON.stringify(tenants, null, 2)}`);
   if (!tenants?.value?.length) {
     log.error("No tenants returned");
     endEventProperties.reason = "no tenants exist for account";

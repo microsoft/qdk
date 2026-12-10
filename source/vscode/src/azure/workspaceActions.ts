@@ -24,11 +24,7 @@ import {
 import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
-import {
-  formatSafeError,
-  redactUriQuery,
-  summarizeWorkspace,
-} from "./logRedaction";
+import { redactUriQuery } from "./logRedaction";
 
 function getQuantumOsRoot(): string {
   return (
@@ -139,7 +135,7 @@ export async function getTenantIdForSubscription(
     log.error(
       "Failed to discover tenant ID for subscription",
       subscriptionId,
-      formatSafeError(e),
+      e,
     );
     throw Error(
       `Unable to discover Entra tenant for subscription "${subscriptionId}"`,
@@ -183,9 +179,9 @@ export async function queryWorkspaces(): Promise<
       default:
         throw Error("Unexpected connection type");
     }
-  } catch (e: unknown) {
+  } catch (e: any) {
     // Handle exceptions in Azure requests, etc.
-    endEventProperties.reason = formatSafeError(e);
+    endEventProperties.reason = e.message || "Unexpected exception occurred";
     endEventProperties.flowStatus = UserFlowStatus.Failed;
   } finally {
     sendTelemetryEvent(EventType.QueryWorkspaceEnd, endEventProperties, {
@@ -359,16 +355,7 @@ async function getWorkspaceWithConnectionString(
       if (action === "Retry") {
         continue;
       } else {
-        const cause = e instanceof Error ? e.cause : undefined;
-        const status =
-          e instanceof AzureError
-            ? e.status
-            : cause instanceof AzureError
-              ? cause.status
-              : undefined;
-        endEventProperties.reason = status
-          ? `workspace query failed with status ${status}`
-          : "workspace query failed";
+        endEventProperties.reason = errorText;
         endEventProperties.flowStatus = UserFlowStatus.Aborted;
         return;
       }
@@ -387,7 +374,9 @@ async function chooseWorkspaceFromSubscription(
     token,
     endEventProperties.associationId,
   );
-  log.trace(`Got ${workspaces.value.length} workspaces`);
+  if (log.getLogLevel() >= 5) {
+    log.trace(`Got workspaces: ${JSON.stringify(workspaces, null, 2)}`);
+  }
   if (!workspaces.value.length) {
     log.info("No workspaces returned for the subscription");
     endEventProperties.reason = "no quantum workspaces in azure subscription";
@@ -431,7 +420,7 @@ async function chooseSubscriptionFromTenant(
     tenantToken,
     endEventProperties.associationId,
   );
-  log.trace(`Got ${subs?.value?.length ?? 0} subscriptions`);
+  log.trace(`Got subscriptions: ${JSON.stringify(subs, null, 2)}`);
   if (!subs?.value?.length) {
     log.info("No subscriptions returned for the AAD account and tenant");
     vscode.window.showErrorMessage(
@@ -498,9 +487,7 @@ async function getWorkspaceWithAzureAD(
     jobs: [],
   };
   if (log.getLogLevel() >= 5) {
-    log.trace(
-      `Workspace object: ${JSON.stringify(summarizeWorkspace(result), null, 2)}`,
-    );
+    log.trace(`Workspace object: ${JSON.stringify(result, null, 2)}`);
   }
 
   return result;
@@ -533,7 +520,11 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
       token,
       associationId,
     );
-    log.trace(`Got ${providerStatus.value.length} providers`);
+    if (log.getLogLevel() >= 5) {
+      log.trace(
+        `Got provider status: ${JSON.stringify(providerStatus, null, 2)}`,
+      );
+    }
 
     // Update the providers with the target list
     workspace.providers = providerStatus.value.map((provider) => {
@@ -582,7 +573,7 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
       { timeToCompleteMs: performance.now() - start },
     );
   } catch (e: unknown) {
-    log.debug("Workspace connection error", formatSafeError(e));
+    log.debug("Workspace connection error", e);
     // e.g. check for 401 (invalid key / no access), 403 (no access), 404 (invalid
     // workspace), failed network requests (invalid endpoint), or a failed/cancelled
     // interactive sign-in when authenticating via Entra ID (tenant id).
