@@ -6,6 +6,13 @@ export const REDACTED = "[REDACTED]";
 const SENSITIVE_HEADER_RE =
   /^(authorization|x-ms-quantum-api-key)$|api[-_]?key|token|secret/i;
 
+const SAS_URI_FIELDS = new Set([
+  "sasUri",
+  "containerUri",
+  "inputDataUri",
+  "outputDataUri",
+]);
+
 export function redactAuthSession(
   session?: {
     id: string;
@@ -37,6 +44,26 @@ export function redactUriQuery(uri: string): string {
   try {
     const u = new URL(uri);
     return u.search.length > 1 ? `${u.origin}${u.pathname}?${REDACTED}` : uri;
+  } catch {
+    return REDACTED;
+  }
+}
+
+export function redactPayload(value: unknown, space?: number): string {
+  return JSON.stringify(
+    value,
+    (key, val) =>
+      SAS_URI_FIELDS.has(key) && typeof val === "string"
+        ? redactUriQuery(val)
+        : val,
+    space,
+  );
+}
+
+export function redactJsonBody(body?: string): string | undefined {
+  if (!body) return body;
+  try {
+    return redactPayload(JSON.parse(body));
   } catch {
     return REDACTED;
   }

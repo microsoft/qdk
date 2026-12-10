@@ -4,6 +4,8 @@
 import { assert } from "chai";
 import {
   redactHeaders,
+  redactJsonBody,
+  redactPayload,
   redactUriQuery,
 } from "../../../src/azure/logRedaction.js";
 
@@ -36,5 +38,26 @@ suite("Azure Output Channel log redaction", () => {
       "https://acct.blob.core.windows.net/job-1/outputData",
     );
     assert.strictEqual(redactUriQuery("not-a-url?sig=SECRET"), "[REDACTED]");
+  });
+
+  test("redactPayload and redactJsonBody redact SAS URI fields while keeping non-secret fields", () => {
+    const job = {
+      id: "job-1",
+      target: "ionq.simulator",
+      containerUri: "https://acct.blob.core.windows.net/job-1?sv=2023&sig=S1==",
+      outputDataUri:
+        "https://acct.blob.core.windows.net/job-1/out?sv=2023&sig=S2==",
+    };
+    assert.deepEqual(JSON.parse(redactPayload(job)), {
+      id: "job-1",
+      target: "ionq.simulator",
+      containerUri: "https://acct.blob.core.windows.net/job-1?[REDACTED]",
+      outputDataUri: "https://acct.blob.core.windows.net/job-1/out?[REDACTED]",
+    });
+    assert.deepEqual(
+      JSON.parse(redactJsonBody(JSON.stringify(job)) ?? ""),
+      JSON.parse(redactPayload(job)),
+    );
+    assert.strictEqual(redactJsonBody("not json"), "[REDACTED]");
   });
 });

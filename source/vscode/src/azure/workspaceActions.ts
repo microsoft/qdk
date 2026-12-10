@@ -24,7 +24,7 @@ import {
 import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
-import { redactUriQuery } from "./logRedaction";
+import { redactPayload, redactUriQuery } from "./logRedaction";
 
 function getQuantumOsRoot(): string {
   return (
@@ -548,6 +548,10 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
       associationId,
     );
     log.debug(`Query returned ${jobs.value.length} jobs`);
+
+    if (log.getLogLevel() >= 5) {
+      log.trace(`Got jobs: ${redactPayload(jobs, 2)}`);
+    }
 
     if (jobs.value.length === 0) {
       sendTelemetryEvent(

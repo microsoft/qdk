@@ -4,7 +4,12 @@
 import { log } from "qsharp-lang";
 import { EventType, getUserAgent, sendTelemetryEvent } from "../telemetry";
 import * as vscode from "vscode";
-import { redactHeaders, redactUriQuery } from "./logRedaction";
+import {
+  redactHeaders,
+  redactJsonBody,
+  redactPayload,
+  redactUriQuery,
+} from "./logRedaction";
 
 export async function azureRequest(
   uri: string,
@@ -29,9 +34,11 @@ export async function azureRequest(
   try {
     log.debug(`Fetching ${uri} with method ${method}`);
     if (log.getLogLevel() >= 5) {
-      log.trace("Request headers & body length: ", redactHeaders(headers), {
-        bodyLength: body?.length ?? 0,
-      });
+      log.trace(
+        "Request headers & body: ",
+        redactHeaders(headers),
+        redactJsonBody(body),
+      );
     }
     const response = await fetch(uri, {
       headers,
@@ -58,7 +65,9 @@ export async function azureRequest(
 
     if (expectResponse) {
       const result = await response.json();
-      log.trace("Got response payload");
+      if (log.getLogLevel() >= 5) {
+        log.trace("Response value: ", redactPayload(result));
+      }
 
       return result;
     } else {
