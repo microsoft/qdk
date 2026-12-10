@@ -19,7 +19,7 @@ import {
 import { getRandomGuid } from "../utils";
 import { sendMessageToPanel } from "../webviewPanel";
 import { getTokenForWorkspace } from "./auth";
-import { redactWorkspace } from "./logRedaction";
+import { redactUriQuery, redactWorkspace } from "./logRedaction";
 import { QuantumUris, StorageUris } from "./networkRequests";
 import {
   getPreferredTargetProfile,
@@ -535,7 +535,7 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
 
     const workspace = parseConnectionString(connStr);
     log.debug(
-      `Parsed workspace connection (valid=${Boolean(workspace)}, hasApiKey=${Boolean(workspace?.apiKey)})`,
+      `Parsed workspace connection: ${JSON.stringify(workspace ? redactWorkspace(workspace) : undefined)}`,
     );
 
     if (!workspace) {
@@ -563,7 +563,9 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
       vscode.window.showErrorMessage(
         "The workspace endpoint URI is not valid. It must be an HTTPS URL pointing to azure.com.",
       );
-      log.error("Invalid endpoint URI in connection string");
+      log.error(
+        `Invalid endpoint URI in connection string: ${redactUriQuery(workspace.endpointUri)}`,
+      );
       return;
     }
 

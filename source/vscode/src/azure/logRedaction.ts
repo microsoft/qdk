@@ -43,7 +43,10 @@ export function redactUriQuery(uri: string): string {
   if (!uri) return uri;
   try {
     const u = new URL(uri);
-    return u.search.length > 1 ? `${u.origin}${u.pathname}?${REDACTED}` : uri;
+    const hasAuth = Boolean(u.username || u.password);
+    const hasQuery = u.search.length > 1;
+    if (!hasAuth && !hasQuery) return uri;
+    return `${u.origin}${u.pathname}${hasQuery ? `?${REDACTED}` : ""}`;
   } catch {
     return REDACTED;
   }
@@ -79,7 +82,7 @@ export function redactWorkspace(workspace: {
   return {
     id: workspace.id,
     name: workspace.name,
-    endpointUri: workspace.endpointUri,
+    endpointUri: redactUriQuery(workspace.endpointUri),
     tenantId: workspace.tenantId,
     hasApiKey: Boolean(workspace.apiKey),
   };
