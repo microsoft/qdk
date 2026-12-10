@@ -193,6 +193,25 @@ function renderLocation(location) {
   }
 }
 
+/**
+ * Export the drawn circuit and check that its labels became glyph outlines. A label may stay as
+ * text only when it has a character the KaTeX glyph outlines lack.
+ * @param {ReturnType<typeof draw>} renderer
+ */
+function assertSvgExportOutlinesLabels(renderer) {
+  const { svg, missingGlyphs } = renderer.exportSvg();
+  const exported = new JSDOM(svg, { contentType: "image/svg+xml" });
+  for (const text of exported.window.document.querySelectorAll("text")) {
+    const label = text.textContent ?? "";
+    assert.ok(
+      missingGlyphs.some((character) => label.includes(character)),
+      `The SVG export kept the label "${label}" as text although the KaTeX glyph outlines ` +
+        "have all its characters. Draw labels with the render target's drawLabel so that the " +
+        "export can outline them.",
+    );
+  }
+}
+
 test("circuit snapshot tests - .qsc files", async (t) => {
   const files = findFilesWithExtension(getCasesDirectory(), ".qsc");
   if (files.length === 0) {
@@ -205,13 +224,14 @@ test("circuit snapshot tests - .qsc files", async (t) => {
     await t.test(relName, async (tt) => {
       const circuit = loadCircuit(file);
       const container = createContainerElement(`circuit`);
-      draw(circuit, container, {
+      const renderer = draw(circuit, container, {
         editor: {
           editCallback: () => {},
         },
         renderLocations,
         renderDepth: 999999,
       });
+      assertSvgExportOutlinesLabels(renderer);
       await checkDocumentSnapshot(tt, tt.name);
     });
   }
@@ -284,6 +304,8 @@ async function generateAndDrawCircuit(
   title.innerHTML = `<h2>${id}</h2>`;
   document.body.appendChild(title);
   const container = createContainerElement(id);
+  /** @type {ReturnType<typeof draw> | undefined} */
+  let renderer;
   try {
     // Generate the circuit from Q#
     const circuit = await compiler.getCircuit(
@@ -302,7 +324,7 @@ async function generateAndDrawCircuit(
     );
 
     // Render the circuit
-    draw(circuit, container, {
+    renderer = draw(circuit, container, {
       renderDepth,
       renderLocations,
     });
@@ -310,6 +332,9 @@ async function generateAndDrawCircuit(
     const pre = document.createElement("pre");
     pre.appendChild(document.createTextNode(`Error generating circuit: ${e}`));
     container.appendChild(pre);
+  }
+  if (renderer !== undefined) {
+    assertSvgExportOutlinesLabels(renderer);
   }
 }
 
