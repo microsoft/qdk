@@ -70,7 +70,15 @@ const toRenderData = (
     case "measurement":
       renderData.type = GateType.Measure;
       renderData.label = operation.gate;
-      renderData.controlsY = [target];
+      // One fake wire per measured qubit, stacked directly below each other. Toolbox templates
+      // have no qubits yet, so they still get one wire.
+      renderData.controlsY = Array.from(
+        { length: Math.max(1, operation.qubits.length) },
+        (_, index) => target + index * gateHeight,
+      );
+      // The fake wires are adjacent, so a joint measurement previews as one tall box.
+      renderData.measuredQubitGroupsY = [renderData.controlsY];
+      renderData.measuredQubits = operation.qubits.map((reg) => reg.qubit);
       break;
     case "ket":
       renderData.type = GateType.Ket;

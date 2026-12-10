@@ -103,6 +103,21 @@ impl OperationReceiver for TestOperationReceiver<'_> {
         );
     }
 
+    fn joint_measurement(
+        &mut self,
+        _wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    ) {
+        self.append_line(
+            call_stack,
+            &format!("measure({name}, q_{qubit1}, q_{qubit2}, c_{result})"),
+        );
+    }
+
     fn reset(&mut self, _wire_map: &WireMap, qubit: usize, call_stack: LogicalStack) {
         self.append_line(call_stack, &format!("reset(q_{qubit})"));
     }
@@ -268,6 +283,25 @@ fn toffoli() {
         "A.Main()",
         &expect![[r#"
             Main@A.qs:2:4 -> CCNOT@qsharp-library-source:Std/Intrinsic.qs:75:8 -> gate(X, targets=(q_2), controls=(q_0, q_1))
+        "#]],
+    );
+}
+
+#[test]
+fn joint_measurements() {
+    check_trace(
+        indoc! {"
+            operation Main() : Result[] {
+                use (a, b) = (Qubit(), Qubit());
+                [MXX(b, a), MYY(a, b), MZZ(b, a), MZY(a, b)]
+            }
+        "},
+        "A.Main()",
+        &expect![[r#"
+            Main@A.qs:2:5 -> MXX@qsharp-library-source:Std/Measurement.qs:248:4 -> measure(MXX, q_1, q_0, c_0)
+            Main@A.qs:2:16 -> MYY@qsharp-library-source:Std/Measurement.qs:268:4 -> measure(MYY, q_0, q_1, c_1)
+            Main@A.qs:2:27 -> MZZ@qsharp-library-source:Std/Measurement.qs:288:4 -> measure(MZZ, q_1, q_0, c_2)
+            Main@A.qs:2:38 -> MZY@qsharp-library-source:Std/Measurement.qs:308:4 -> measure(MZY, q_0, q_1, c_3)
         "#]],
     );
 }

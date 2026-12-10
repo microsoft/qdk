@@ -88,7 +88,7 @@ operation CCNOT(control1 : Qubit, control2 : Qubit, target : Qubit) : Unit is Ad
 /// ## control
 /// Control qubit for the CNOT gate.
 /// ## target
-/// Target qubit for the CNOT gate.
+/// Target qubit for the CNOT gate. Must differ from the control qubit.
 ///
 /// # Remarks
 /// $$

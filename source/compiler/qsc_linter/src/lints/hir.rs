@@ -2,10 +2,11 @@
 // Licensed under the MIT License.
 
 use qsc_data_structures::span::Span;
+use qsc_frontend::resolve::{self, NameKind};
 use qsc_hir::{
     hir::{
-        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, ItemKind, Res, SpecBody,
-        SpecDecl, Stmt, StmtKind, UnOp,
+        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, Functor, ItemId, ItemKind,
+        Lit, Res, SpecBody, SpecDecl, Stmt, StmtKind, UnOp,
     },
     ty::{Prim, Ty},
     visit::{self, Visitor},
@@ -36,6 +37,7 @@ use super::lint;
 //  in qsc_linter/lib.rs.
 declare_hir_lints! {
     (DoubleEquality, LintLevel::Warn, "strict comparison of doubles", "consider comparing them with some margin of error"),
+    (RepeatedQubit, LintLevel::Error, "this qubit is used more than once in this call", "this operation expects different qubits"),
     (NeedlessOperation, LintLevel::Allow, "operation does not contain any quantum operations", "this callable can be declared as a function instead"),
     (DeprecatedFunctionConstructor, LintLevel::Allow, "deprecated function constructors", "function constructors for struct types are deprecated, use `new` instead"),
     (DeprecatedWithOperator, LintLevel::Allow, "deprecated `w/` and `w/=` operators for structs", "`w/` and `w/=` operators for structs are deprecated, use `new` instead"),
@@ -68,6 +70,68 @@ impl HirLintPass for DoubleEquality {
         {
             buffer.push(lint!(self, expr.span));
         }
+    }
+}
+
+#[derive(Default)]
+struct RepeatedQubit {
+    level: LintLevel,
+}
+
+impl HirLintPass for RepeatedQubit {
+    fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, compilation: Compilation) {
+        if let ExprKind::Call(callee, args) = &expr.kind
+            && let ExprKind::Var(Res::Item(id), _) = without_adjoint(callee).kind
+            && id.package != compilation.compile_unit.package_id()
+            && let ExprKind::Tuple(args) = &args.kind
+            && let [control, target] = args.as_slice()
+            && control.ty == Ty::Prim(Prim::Qubit)
+            && same_operand(control, target)
+            && is_single_control_pauli_gate(id, compilation)
+        {
+            buffer.push(lint!(self, target.span));
+        }
+    }
+}
+
+// These gates are their own adjoint, so `Adjoint CX(q, q)` runs the same gate with the same
+// qubits. Controlled calls take different arguments and are not handled here.
+fn without_adjoint(mut callee: &Expr) -> &Expr {
+    while let ExprKind::UnOp(UnOp::Functor(Functor::Adj), inner) = &callee.kind {
+        callee = inner;
+    }
+    callee
+}
+
+fn is_single_control_pauli_gate(id: ItemId, compilation: Compilation) -> bool {
+    let globals = &compilation.compile_unit.ast.globals;
+    [
+        ("Canon", "CX"),
+        ("Canon", "CY"),
+        ("Canon", "CZ"),
+        ("Intrinsic", "CNOT"),
+    ]
+    .into_iter()
+    .any(|(namespace, name)| {
+        globals
+            .find_namespace(["Std", namespace], None)
+            .and_then(|ns| globals.table(NameKind::Term).get(ns))
+            .and_then(|items| items.get(name))
+            .and_then(resolve::Res::item_id)
+            == Some(id)
+    })
+}
+
+// Compare locals, integer literals, and indexed reads. Don't fold arithmetic or assume
+// two calls with identical source text return the same qubits or indices.
+fn same_operand(lhs: &Expr, rhs: &Expr) -> bool {
+    match (&lhs.kind, &rhs.kind) {
+        (ExprKind::Var(Res::Local(l), _), ExprKind::Var(Res::Local(r), _)) => l == r,
+        (ExprKind::Lit(Lit::Int(l)), ExprKind::Lit(Lit::Int(r))) => l == r,
+        (ExprKind::Index(lhs_array, lhs_index), ExprKind::Index(rhs_array, rhs_index)) => {
+            same_operand(lhs_array, rhs_array) && same_operand(lhs_index, rhs_index)
+        }
+        _ => false,
     }
 }
 

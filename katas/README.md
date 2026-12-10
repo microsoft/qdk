@@ -6,10 +6,6 @@ A Kata is a top-level container of educational items which are used to explain a
 - Exercises: problems that the user solves by writting Q# code.
 - Questions: analytical problems that have a text answer.
 
-## Run Katas Online
-
-Visit [Learn with Microsoft Quantum katas](https://quantum.microsoft.com/experience/quantum-katas) to try the new online Microsoft Quantum katas experience, with integrated assistance from Copilot in Microsoft Quantum.
-
 ## Validate Katas Locally
 
 The Quantum Katas learning experience is part of the VS Code extension. To validate kata content locally:

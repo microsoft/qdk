@@ -1806,6 +1806,44 @@ async fn doc_switches_project_on_close() {
 }
 
 #[tokio::test]
+async fn repeated_qubit_lint_updates_while_editing() {
+    let errors = RefCell::new(Vec::new());
+    let test_cases = RefCell::new(Vec::new());
+    let mut updater = new_updater(&errors, &test_cases);
+    let source = "@EntryPoint() operation Main() : Unit { use q = Qubit[2]; CX(q[0], q[0]); }";
+
+    updater
+        .update_document("single/foo.qs", 1, source, "qsharp")
+        .await;
+    expect_errors(
+        &errors,
+        &expect![[r#"
+            [
+              uri: "single/foo.qs" version: Some(1) errors: [
+                this qubit is used more than once in this call
+                  [single/foo.qs] [q[0]]
+              ],
+            ]"#]],
+    );
+
+    updater
+        .update_document(
+            "single/foo.qs",
+            2,
+            &source.replace(", q[0]", ", q[1]"),
+            "qsharp",
+        )
+        .await;
+    expect_errors(
+        &errors,
+        &expect![[r#"
+            [
+              uri: "single/foo.qs" version: Some(2) errors: [],
+            ]"#]],
+    );
+}
+
+#[tokio::test]
 async fn loading_lints_config_from_manifest() {
     let this_file_qs = "namespace Foo { operation Main() : Unit { let x = 5 / 0 + (2 ^ 4); } }";
     let fs = FsNode::Dir(
