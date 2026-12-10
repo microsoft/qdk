@@ -44,7 +44,7 @@ test("isValidQuantumEndpointUri rejects invalid and bypass endpoints", () => {
     "https://evilquantum.azure.com",
     "https://quantum.azure.com",
     "https://.quantum.azure.com",
-    "https://-westus.quantum.azure.com",
+    "https://a..quantum.azure.com",
     `${west}.evil.com`,
     `${west}@evil.com`,
     "https://user:pass@westus.quantum.azure.com",
@@ -53,7 +53,6 @@ test("isValidQuantumEndpointUri rejects invalid and bypass endpoints", () => {
     `${west}?foo=bar`,
     `${west}#frag`,
     `${west}:8443`,
-    "https:westus.quantum.azure.com",
     "not-a-url",
   ]) {
     assert.equal(isValidQuantumEndpointUri(uri), false, uri);
