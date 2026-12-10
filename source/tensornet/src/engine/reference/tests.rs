@@ -260,7 +260,7 @@ fn an_expectation_is_refused_in_every_order_of_coefficients_too_large() {
     }
 }
 
-/// A value that rounding carries past `f64::MAX` is refused, though the
+/// A computed value that is not finite is refused, though the
 /// coefficients pass their check: X with coefficient `M = f64::MAX`, real
 /// or imaginary, on `a|0⟩ + b|1⟩` with `a` one step below 1/√2 and `b` one
 /// step above. ⟨X⟩ / ⟨ψ|ψ⟩ = 2ab / (a² + b²) is at most 1 exactly, but
