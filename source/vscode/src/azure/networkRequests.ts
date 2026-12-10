@@ -4,7 +4,6 @@
 import { log } from "qsharp-lang";
 import { EventType, getUserAgent, sendTelemetryEvent } from "../telemetry";
 import * as vscode from "vscode";
-import { redactHeaders, redactUriQuery } from "./logRedaction";
 
 export async function azureRequest(
   uri: string,
@@ -29,9 +28,15 @@ export async function azureRequest(
   try {
     log.debug(`Fetching ${uri} with method ${method}`);
     if (log.getLogLevel() >= 5) {
-      log.trace("Request headers & body length: ", redactHeaders(headers), {
-        bodyLength: body?.length ?? 0,
-      });
+      log.trace(
+        "Request headers & body length: ",
+        headers.map(([k, v]) =>
+          k === "Authorization" || k === "x-ms-quantum-api-key"
+            ? [k, "[REDACTED]"]
+            : [k, v],
+        ),
+        { bodyLength: body?.length ?? 0 },
+      );
     }
     const response = await fetch(uri, {
       headers,
@@ -106,18 +111,18 @@ export async function storageRequest(
 
   if (extraHeaders?.length) headers.push(...extraHeaders);
   if (proxy) {
-    log.debug(`Setting x-proxy-to header to ${redactUriQuery(uri)}`);
+    log.debug(`Setting x-proxy-to header to ${uri.split("?")[0]}`);
     headers.push(["x-proxy-to", uri]);
     uri = proxy;
   }
   try {
-    log.debug(`Fetching ${redactUriQuery(uri)} with method ${method}`);
+    log.debug(`Fetching ${uri.split("?")[0]} with method ${method}`);
     const response = await fetch(uri, { method, headers, body });
     if (!response.ok) {
       log.error("Storage request failed", {
         status: response.status,
         statusText: response.statusText,
-        url: redactUriQuery(response.url),
+        url: response.url.split("?")[0],
       });
       if (associationId) {
         sendTelemetryEvent(
@@ -134,7 +139,7 @@ export async function storageRequest(
     log.debug(`Got response ${response.status} ${response.statusText}`);
     return response;
   } catch (e) {
-    log.error(`Failed to fetch ${redactUriQuery(uri)}: ${e}`);
+    log.error(`Failed to fetch ${uri.split("?")[0]}: ${e}`);
     if (associationId) {
       sendTelemetryEvent(
         EventType.StorageRequestFailed,
