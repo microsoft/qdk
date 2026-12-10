@@ -200,9 +200,8 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
 
 /// A conditional read on improbable conditions reads the right value, 1/2
 /// in each row, or is refused as impossible (`ZeroProbabilityOutcome`), in
-/// either order of the two conditions; never another value or another
-/// error. The rows partition such conditions, with C (site 2) fair and
-/// independent in both:
+/// either order of the two conditions. The rows partition such conditions,
+/// with C (site 2) fair and independent in both:
 ///
 /// - improbable only together: B (site 1) reads One with probability s²,
 ///   and A (site 0) reads One only with B, with probability s² again, for
