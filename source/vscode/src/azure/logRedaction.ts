@@ -72,6 +72,17 @@ export function redactJsonBody(body?: string): string | undefined {
   }
 }
 
+export function redactConnectionString(connStr: string | null): string {
+  if (!connStr) return String(connStr);
+  return connStr
+    .replace(/(api[-_]?key\s*=)[^;]+/gi, `$1${REDACTED}`)
+    .replace(
+      /(quantumendpoint\s*=)([^;]+)/gi,
+      (_m, prefix: string, uri: string) =>
+        `${prefix}${redactUriQuery(uri.trim())}`,
+    );
+}
+
 export function redactWorkspace(workspace: {
   id: string;
   name: string;

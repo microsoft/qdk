@@ -3,6 +3,7 @@
 
 import { assert } from "chai";
 import {
+  redactConnectionString,
   redactHeaders,
   redactJsonBody,
   redactPayload,
@@ -59,5 +60,21 @@ suite("Azure Output Channel log redaction", () => {
       JSON.parse(redactPayload(job)),
     );
     assert.strictEqual(redactJsonBody("not json"), "[REDACTED]");
+  });
+
+  test("redactConnectionString preserves non-secret fields and redacts ApiKey", () => {
+    assert.strictEqual(
+      redactConnectionString(
+        "SubscriptionId=sub-1;ResourceGroupName=rg-1;WorkspaceName=ws-1;ApiKey=AbCd+123/==;QuantumEndpoint=https://westus.quantum.azure.com",
+      ),
+      "SubscriptionId=sub-1;ResourceGroupName=rg-1;WorkspaceName=ws-1;ApiKey=[REDACTED];QuantumEndpoint=https://westus.quantum.azure.com",
+    );
+    assert.strictEqual(
+      redactConnectionString(
+        "SubscriptionId=sub-1;WorkspaceName=fooApiKey=SECRET==;TenantId=t-1",
+      ),
+      "SubscriptionId=sub-1;WorkspaceName=fooApiKey=[REDACTED];TenantId=t-1",
+    );
+    assert.strictEqual(redactConnectionString(null), "null");
   });
 });
