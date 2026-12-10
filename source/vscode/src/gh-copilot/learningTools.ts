@@ -336,41 +336,24 @@ export class LearningTools {
   async resetExercise(): Promise<StateSnapshot> {
     await this.ensureInitialized();
     return this.invoke(async () => {
-      // Resolve the target from the editor — the selected cell for notebook
-      // courses — rather than the stored position, matching hint/solution.
-      // A destructive reset must never silently act on a different cell, so
-      // if a workbook is focused but its selected cell can't be identified,
-      // fail loudly instead of falling back to the stored position.
-      if (this.notebookSelectionUnidentified()) {
-        throw new CopilotToolError(
-          "I couldn't tell which cell is selected — it has no stable id yet. " +
-            "Click into the exercise cell you want to reset and try again, or reset the whole unit.",
+      const editor = vscode.window.activeNotebookEditor;
+      const cell = this.selectedNotebookCell();
+      const selected = cell ? this.notebookLearningState(cell) : undefined;
+      // Unlike a context read, reset must not fall back from an unidentified notebook cell.
+      if (
+        !selected &&
+        (this.service.getActiveCourseInfo().kind === "python-notebook" ||
+          (editor && this.service.isCourseWorkbook(editor.notebook.uri)))
+      ) {
+        throw new Error(
+          "Select a code activity in a learning notebook to reset.",
         );
       }
-      const state = this.serializeState(this.selectedNotebookCell());
+      const state = selected ?? this.service.getState();
       await this.service.resetExerciseAt(state.position.location, "chat");
       await this.showActivity();
       return { state: this.serializeState(this.selectedNotebookCell()) };
     });
-  }
-
-  /**
-   * True when the learner is on a course workbook but the selected cell has no
-   * stable id, so {@link serializeState} would fall back to the stored
-   * position — unsafe for reset. Judged from the active editor's URI so a
-   * different unit's workbook is still covered.
-   */
-  private notebookSelectionUnidentified(): boolean {
-    const editor = vscode.window.activeNotebookEditor;
-    if (!editor || !this.service.isCourseWorkbook(editor.notebook.uri)) {
-      return false;
-    }
-    const selection = editor.selections[0];
-    if (!selection) {
-      return true;
-    }
-    const cellId = editor.notebook.cellAt(selection.start).metadata?.id;
-    return typeof cellId !== "string";
   }
 
   /**

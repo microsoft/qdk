@@ -23,13 +23,13 @@ import { createCourseProvider, toDescriptor } from "./courseProvider.js";
 import {
   isNotebookCourse,
   notebookCellId,
+  sourceNotebookUri,
   workbookUri,
 } from "./courseLayout.js";
 import { promptInstallPythonExtensions } from "./python/extensionUtils.js";
 import {
   materializeCourseWorkbooks,
   rematerializeUnitWorkbook,
-  restoreUnitWorkbookCell,
 } from "./python/materialization.js";
 import {
   KATAS_COURSE_ID,
@@ -1254,6 +1254,7 @@ export class LearningService {
    * `.qs` file for Q# courses, or one cell for notebook courses. Lets
    * editor-aware callers target the selected cell rather than the stored
    * position, mirroring {@link getHintContext} and {@link getAllSolutions}.
+   * Notebook resets require the active workbook and use its normal saving behavior.
    */
   async resetExerciseAt(
     location: ActivityLocation,
@@ -1273,12 +1274,52 @@ export class LearningService {
       ) {
         throw new Error("The current activity has no code cell to reset.");
       }
-      const restored = await restoreUnitWorkbookCell(unit, location.activityId);
-      if (!restored) {
+      const notebook = vscode.window.activeNotebookEditor?.notebook;
+      if (
+        !notebook ||
+        notebook.uri.toString() !== workbookUri(unit).toString()
+      ) {
+        throw new Error("Select the unit's notebook to reset an activity.");
+      }
+
+      const original = await vscode.workspace.openNotebookDocument(
+        sourceNotebookUri(unit),
+      );
+      const authored = original
+        .getCells()
+        .find((cell) => cell.metadata?.id === location.activityId);
+      if (!authored || authored.kind !== vscode.NotebookCellKind.Code) {
         throw new Error(
-          "Could not restore this cell. Reset the whole unit instead.",
+          "The current activity has no authored code cell to reset.",
         );
       }
+      if (vscode.window.activeNotebookEditor?.notebook !== notebook) {
+        throw new Error("The active notebook changed before the reset.");
+      }
+      const index = notebook
+        .getCells()
+        .findIndex((cell) => cell.metadata?.id === location.activityId);
+      if (index < 0) {
+        throw new Error("The current activity is not in the open notebook.");
+      }
+
+      const data = new vscode.NotebookCellData(
+        authored.kind,
+        authored.document.getText(),
+        authored.document.languageId,
+      );
+      data.metadata = notebook.cellAt(index).metadata;
+      const edit = new vscode.WorkspaceEdit();
+      edit.set(notebook.uri, [
+        vscode.NotebookEdit.replaceCells(
+          new vscode.NotebookRange(index, index + 1),
+          [data],
+        ),
+      ]);
+      if (!(await vscode.workspace.applyEdit(edit))) {
+        throw new Error("Could not apply the notebook activity reset.");
+      }
+
       this.markIncomplete(location);
       await this.saveProgress();
       this._onDidChangeState.fire(this.getState());
@@ -1338,16 +1379,7 @@ export class LearningService {
       );
     }
     await rematerializeUnitWorkbook(unit);
-    return this.finishUnitReset(course.id, unit, source);
-  }
-
-  /** Clear the unit's completions and persist after a unit reset. */
-  private async finishUnitReset(
-    courseId: string,
-    unit: CatalogUnit,
-    source?: TelemetrySource,
-  ): Promise<{ unitId: string; unitTitle: string }> {
-    this.markUnitIncomplete(courseId, unit);
+    this.markUnitIncomplete(course.id, unit);
     await this.saveProgress();
     this._onDidChangeState.fire(this.getState());
     if (source) {
