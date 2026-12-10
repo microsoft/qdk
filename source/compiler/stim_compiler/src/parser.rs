@@ -442,15 +442,9 @@ impl<'a> Parser<'a> {
     /// Parses items until the end of input or, inside a block, the closing brace.
     fn parse_items(&mut self, in_block: bool) -> Vec<Item> {
         let mut items = Vec::new();
-        loop {
-            // Skip blank and comment-only lines.
-            while self.peek().is_some_and(|t| t.kind == TokenKind::Newline) {
-                self.next();
-            }
-            match self.peek() {
-                None => break,
-                Some(t) if in_block && t.kind == TokenKind::Close(Brace) => break,
-                Some(_) => {}
+        while let Some(token) = self.peek_past_newlines() {
+            if in_block && token.kind == TokenKind::Close(Brace) {
+                break;
             }
             match self.parse_item() {
                 Some(item) => items.push(item),
@@ -458,6 +452,12 @@ impl<'a> Parser<'a> {
             }
         }
         items
+    }
+
+    /// Skips blank and comment-only lines and peeks at the next token.
+    fn peek_past_newlines(&mut self) -> Option<Token> {
+        while self.next_if(|t| t.kind == TokenKind::Newline).is_some() {}
+        self.peek()
     }
 
     fn parse_item(&mut self) -> Option<Item> {
