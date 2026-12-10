@@ -3,17 +3,8 @@
 
 export const REDACTED = "[REDACTED]";
 
-const SENSITIVE_HEADERS = new Set([
-  "authorization",
-  "proxy-authorization",
-  "x-ms-quantum-api-key",
-  "api-key",
-  "x-api-key",
-  "ocp-apim-subscription-key",
-  "cookie",
-  "set-cookie",
-]);
-const SENSITIVE_HEADER_RE = /token|secret|password|credential|apikey|api-key/i;
+const SENSITIVE_HEADER_RE =
+  /^(authorization|x-ms-quantum-api-key)$|api[-_]?key|token|secret/i;
 
 export function redactAuthSession(
   session?: {
@@ -35,28 +26,17 @@ export function redactAuthSession(
 export function redactHeaders(
   headers: ReadonlyArray<readonly [string, string]>,
 ): [string, string][] {
-  return headers.map(([name, value]) => {
-    const lower = name.trim().toLowerCase();
-    if (lower === "x-proxy-to") return [name, redactUriQuery(value)];
-    if (SENSITIVE_HEADERS.has(lower) || SENSITIVE_HEADER_RE.test(lower)) {
-      return [name, value ? REDACTED : value];
-    }
-    return [name, value];
-  });
+  return headers.map(([name, value]) => [
+    name,
+    SENSITIVE_HEADER_RE.test(name.trim()) && value ? REDACTED : value,
+  ]);
 }
 
-export function redactUriQuery(uri: string | null | undefined): string {
-  if (!uri) return uri ?? String(uri);
+export function redactUriQuery(uri: string): string {
+  if (!uri) return uri;
   try {
     const u = new URL(uri);
-    const hasAuth = Boolean(u.username || u.password);
-    const hasQuery = u.search.length > 1;
-    const hasSecretHash = u.hash.length > 1 && u.hash.includes("=");
-    if (!hasAuth && !hasQuery && !hasSecretHash) return uri;
-    const base = u.host
-      ? `${u.protocol}//${hasAuth ? `${REDACTED}@` : ""}${u.host}${u.pathname}`
-      : `${u.protocol}${u.pathname}`;
-    return `${base}${hasQuery ? `?${REDACTED}` : ""}${hasSecretHash ? `#${REDACTED}` : u.hash}`;
+    return u.search.length > 1 ? `${u.origin}${u.pathname}?${REDACTED}` : uri;
   } catch {
     return REDACTED;
   }
@@ -72,7 +52,7 @@ export function redactWorkspace(workspace: {
   return {
     id: workspace.id,
     name: workspace.name,
-    endpointUri: redactUriQuery(workspace.endpointUri),
+    endpointUri: workspace.endpointUri,
     tenantId: workspace.tenantId,
     hasApiKey: Boolean(workspace.apiKey),
   };
