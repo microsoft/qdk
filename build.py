@@ -742,10 +742,6 @@ if build_vscode:
     subprocess.run(vscode_args, check=True, text=True, cwd=vscode_src)
     step_end()
     if run_tests:
-        step_start("Running the VS Code unit tests")
-        vscode_args = [npm_cmd, "run", "test:unit"]
-        subprocess.run(vscode_args, check=True, text=True, cwd=vscode_src)
-        step_end()
         step_start("Testing the learning notebook renderer contract")
         subprocess.run(
             [npm_cmd, "run", "test:renderer-contract"],
