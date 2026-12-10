@@ -141,20 +141,9 @@ const processOperations = (
         const isCollapsedGroup =
           renderData.type === GateType.Group && !renderData.isExpanded;
 
-        if (
-          op != null &&
-          ([
-            GateType.Unitary,
-            GateType.Ket,
-            GateType.ControlledUnitary,
-          ].includes(renderData.type) ||
-            isCollapsedGroup)
-        ) {
-          // Split multi-wire gate bodies into segments if there is a classical register wire
-          // between them. This prevents classical wires from visually intersecting/entering gate
-          // bodies.
-
-          // Get y coordinates of classical registers in the same column as this operation
+        // y coords of classical wires already present in this column, i.e. ones a multi-wire body
+        // must not cover. Classical controls of this op (or its descendants) may pass through.
+        const classicalWiresToSplitAround = (): number[] => {
           const classicalRegY: number[] = classicalRegs
             .filter(([regCol]) => regCol <= colIndex)
             .map(([, reg]) => {
@@ -171,13 +160,33 @@ const processOperations = (
           const allowedThroughY = (renderData.classicalControlRegs ?? []).map(
             (reg) => _getRegY(reg, registers),
           );
-          const splitAroundY = classicalRegY.filter(
-            (y) => !allowedThroughY.includes(y),
-          );
+          return classicalRegY.filter((y) => !allowedThroughY.includes(y));
+        };
 
+        if (
+          op != null &&
+          ([
+            GateType.Unitary,
+            GateType.Ket,
+            GateType.ControlledUnitary,
+          ].includes(renderData.type) ||
+            isCollapsedGroup)
+        ) {
+          // Split multi-wire gate bodies into segments if there is a classical register wire
+          // between them. This prevents classical wires from visually intersecting/entering gate
+          // bodies.
           renderData.targetsY = _splitTargetsY(
             targets,
-            splitAroundY,
+            classicalWiresToSplitAround(),
+            registers,
+          );
+        } else if (op.kind === "measurement" && op.qubits.length > 1) {
+          // Same rule for joint measurements: adjacent measured wires share one tall meter box.
+          // Kept apart from `targetsY`, which holds the result wire the classical register is
+          // drawn from.
+          renderData.measuredQubitGroupsY = _splitTargetsY(
+            op.qubits,
+            classicalWiresToSplitAround(),
             registers,
           );
         }
@@ -429,6 +438,8 @@ const _opToRenderData = (
     }
   } else if (op.kind === "measurement") {
     renderData.type = GateType.Measure;
+    renderData.label = gate;
+    renderData.measuredQubits = op.qubits.map((reg) => reg.qubit);
   } else if (op.kind === "ket") {
     renderData.type = GateType.Ket;
     renderData.label = gate;

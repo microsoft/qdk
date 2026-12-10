@@ -6,10 +6,25 @@ import { getExerciseSources } from "qsharp-lang/katas-md";
 import * as vscode from "vscode";
 import { FullProgramConfig, getProgramForDocument } from "../programConfig.js";
 import { getVenvInFolder } from "../pythonEnvs.js";
+import {
+  canRestoreQuizAnswer,
+  isCorrectQuizAnswer,
+  isLearningId,
+  isQuizAnswerState,
+  isQuizOptionIds,
+  isRecord,
+  MIME_TYPE,
+  parseLearningPayload,
+  type MultipleChoicePayload,
+} from "../notebookRenderer/schema.js";
 import { ProgramRunStatus, runProgram } from "../run.js";
 import { EventType, sendTelemetryEvent } from "../telemetry.js";
 import { createCourseProvider, toDescriptor } from "./courseProvider.js";
-import { isNotebookCourse, workbookUri } from "./courseLayout.js";
+import {
+  isNotebookCourse,
+  notebookCellId,
+  workbookUri,
+} from "./courseLayout.js";
 import { promptInstallPythonExtensions } from "./python/extensionUtils.js";
 import {
   materializeCourseWorkbooks,
@@ -23,6 +38,7 @@ import {
   LEARNING_WORKSPACE_RELATIVE_PATH,
 } from "./constants.js";
 import { ensureParentDir, uriExists } from "./fsUtils.js";
+import { quizHelpContext } from "./quizHelp.js";
 import type {
   ActionGroup,
   ActivityContent,
@@ -51,6 +67,7 @@ import type {
   NotebookCatalogCourse,
   NotebookCatalogUnit,
   CodeCellContent,
+  QuizContent,
 } from "./types.js";
 
 /**
@@ -396,8 +413,8 @@ export class LearningService {
   }
 
   /**
-   * Navigate to the activity whose `id` matches the given
-   * notebook cell ID. Returns `true` if the position was updated.
+   * Navigate to the activity backed by the given notebook cell.
+   * Returns `true` when the cell belongs to an activity.
    * Only meaningful for python-notebook courses.
    *
    * Updates the position silently — does **not** fire the state-change
@@ -411,7 +428,7 @@ export class LearningService {
       return false;
     }
     const unit = this.findUnit(this.position.unitId);
-    const activity = unit.activities.find((e) => e.id === cellId);
+    const activity = unit.activities.find((a) => a.id === cellId);
     if (!activity) {
       return false;
     }
@@ -434,7 +451,8 @@ export class LearningService {
   }
 
   /**
-   * Mark the activity with the given cell ID as complete.
+   * Mark an execution-completed activity with the given cell ID as complete.
+   * Quizzes complete only through {@link recordQuizAnswer}.
    * Returns `true` if the exercise was found and marked (or already complete).
    * Fires the state-change event so the treeview updates.
    */
@@ -444,6 +462,9 @@ export class LearningService {
     }
     const unit = this.findUnit(this.position.unitId);
     const exercise = unit.activities.find((e) => e.id === cellId);
+    if (exercise?.type === "quiz") {
+      return false;
+    }
     if (!exercise) {
       log.warn(`Unable to find exercise corresponding to cell ${cellId}`);
       return false;
@@ -460,6 +481,227 @@ export class LearningService {
     await this.saveProgress();
     this._onDidChangeState.fire(this.getState());
     return true;
+  }
+
+  /** Save the checked answer and complete the quiz-cell activity only if correct. */
+  async recordQuizAnswer(
+    workbook: vscode.NotebookDocument,
+    quizId: string,
+    optionIds: string[],
+  ): Promise<boolean> {
+    const matched = this.resolveWorkbookQuiz(workbook, quizId);
+    if (!matched) {
+      return false;
+    }
+    const { location, question } = matched;
+    if (!canRestoreQuizAnswer(question, optionIds)) {
+      log.warn(`Learning: ignoring invalid choices for quiz "${quizId}".`);
+      return false;
+    }
+    const ws = this.requireWorkspace();
+    ws.progressData.quizAnswers ??= {};
+    ws.progressData.quizAnswers[this.completionKey(location)] = {
+      quizId,
+      optionIds: [...optionIds],
+    };
+    const correct = isCorrectQuizAnswer(question.options, optionIds);
+    if (correct && !this.isComplete(location)) {
+      this.markComplete(location);
+    }
+    // A checked answer can arrive after navigation has started. Save it
+    // without moving the learner back to the sending workbook.
+    const position = ws.progressData.position;
+    if (
+      vscode.window.activeNotebookEditor?.notebook === workbook &&
+      position.courseId === location.courseId &&
+      position.unitId === location.unitId
+    ) {
+      ws.progressData.position = location;
+    }
+    await this.saveProgress();
+    this._onDidChangeState.fire(this.getState());
+    return correct;
+  }
+
+  /** Read compatible checked choices without grading again for completion. */
+  getQuizAnswer(
+    workbook: vscode.NotebookDocument,
+    quizId: string,
+  ): string[] | undefined {
+    const matched = this.resolveWorkbookQuiz(workbook, quizId);
+    return matched
+      ? this.readSavedQuizAnswer(matched.location, matched.question)
+      : undefined;
+  }
+
+  /** Get chat context for the selected learner cell, without updating progress. */
+  getQuizHelpContext(cell: vscode.NotebookCell) {
+    const workbook = cell.notebook;
+    if (workbook.isClosed) {
+      return undefined;
+    }
+    const resolved = this.resolveWorkbookLocation(workbook.uri);
+    const activity = resolved?.unit.activities.find(
+      (entry) => entry.type === "quiz" && entry.id === cell.metadata.id,
+    );
+    if (!resolved || !activity) {
+      return undefined;
+    }
+    const question = this.readQuizCellOutput(cell);
+    if (!question) {
+      return undefined;
+    }
+    const optionIds = this.readSavedQuizAnswer(
+      {
+        courseId: resolved.course.id,
+        unitId: resolved.unit.id,
+        activityId: activity.id,
+      },
+      question,
+    );
+    return optionIds ? quizHelpContext(question, optionIds) : undefined;
+  }
+
+  getWorkbookQuizCell(
+    workbook: vscode.NotebookDocument,
+    quizId: string,
+  ): vscode.NotebookCell | undefined {
+    return this.resolveWorkbookQuiz(workbook, quizId)?.cell;
+  }
+
+  private readSavedQuizAnswer(
+    location: ActivityLocation,
+    question: MultipleChoicePayload,
+  ): string[] | undefined {
+    const ws = this.requireWorkspace();
+    const saved = ws.progressData.quizAnswers?.[this.completionKey(location)];
+    if (saved === undefined) {
+      return undefined;
+    }
+    if (
+      !isQuizAnswerState(saved) ||
+      saved.quizId !== question.payloadId ||
+      !canRestoreQuizAnswer(question, saved.optionIds)
+    ) {
+      log.warn(
+        `Learning: ignoring an incompatible saved answer for quiz "${question.payloadId}".`,
+      );
+      return undefined;
+    }
+    return [...saved.optionIds];
+  }
+
+  /** Try again discards the checked answer for the quiz in the sending workbook. */
+  async retryQuiz(
+    workbook: vscode.NotebookDocument,
+    quizId: string,
+  ): Promise<void> {
+    const matched = this.resolveWorkbookQuiz(workbook, quizId);
+    if (!matched) {
+      return;
+    }
+    const answers = this.requireWorkspace().progressData.quizAnswers;
+    const key = this.completionKey(matched.location);
+    if (answers && key in answers) {
+      delete answers[key];
+      await this.saveProgress();
+    }
+  }
+
+  private resolveWorkbookQuiz(
+    workbook: vscode.NotebookDocument,
+    quizId: string,
+  ):
+    | {
+        location: ActivityLocation;
+        question: MultipleChoicePayload;
+        cell: vscode.NotebookCell;
+      }
+    | undefined {
+    const resolved = this.workspace
+      ? this.resolveWorkbookLocation(workbook.uri)
+      : undefined;
+    if (!resolved) {
+      log.warn(
+        "Learning: ignoring a quiz answer outside a loaded course workbook.",
+      );
+      return undefined;
+    }
+    const { course, unit } = resolved;
+    let matched:
+      | {
+          cell: vscode.NotebookCell;
+          activityId: string;
+          question: MultipleChoicePayload;
+        }
+      | undefined;
+    for (const cell of workbook.getCells()) {
+      const activity = unit.activities.find(
+        (entry) => entry.type === "quiz" && entry.id === cell.metadata.id,
+      );
+      if (!activity) {
+        continue;
+      }
+      const question = this.readQuizCellOutput(cell);
+      if (!question || question.payloadId !== quizId) {
+        continue;
+      }
+      if (matched) {
+        log.warn(
+          `Learning: ignoring ambiguous quiz ID "${quizId}" in this workbook.`,
+        );
+        return undefined;
+      }
+      matched = { cell, activityId: activity.id, question };
+    }
+    if (!matched) {
+      log.warn(
+        `Learning: ignoring unknown quiz "${quizId}" in unit "${unit.id}".`,
+      );
+      return undefined;
+    }
+    const { activityId, cell, question } = matched;
+    const location: ActivityLocation = {
+      courseId: course.id,
+      unitId: unit.id,
+      activityId,
+    };
+    return { location, question, cell };
+  }
+
+  private readQuizCellOutput(
+    cell: vscode.NotebookCell,
+  ): MultipleChoicePayload | undefined {
+    let question: MultipleChoicePayload | undefined;
+    try {
+      for (const output of cell.outputs) {
+        for (const item of output.items) {
+          if (item.mime !== MIME_TYPE) {
+            continue;
+          }
+          const payload = parseLearningPayload(
+            JSON.parse(new TextDecoder().decode(item.data)),
+          );
+          if (
+            !isLearningId(payload.payloadId) ||
+            question !== undefined ||
+            payload.options.length < 2 ||
+            !isQuizOptionIds(payload.options.map((option) => option.id))
+          ) {
+            throw new Error(
+              "expected one quiz output with valid question and option IDs",
+            );
+          }
+          question = payload;
+        }
+      }
+    } catch (error) {
+      log.warn(
+        `Learning: ignoring malformed quiz outputs in cell ${cell.index + 1}: ${String(error)}`,
+      );
+      return undefined;
+    }
+    return question;
   }
 
   /**
@@ -608,7 +850,7 @@ export class LearningService {
     const unit = this.findUnit(this.position.unitId);
     return (
       unit.activities.some(
-        (ex) => (!type || ex.type === type) && ex.id === cellId,
+        (ex) => (!type || ex.type === type) && notebookCellId(ex) === cellId,
       ) ?? false
     );
   }
@@ -627,7 +869,7 @@ export class LearningService {
     }
     const { course, unit } = resolved;
 
-    const activity = unit.activities.find((activity) => activity.id === cellId);
+    const activity = unit.activities.find((entry) => entry.id === cellId);
 
     let content: ActivityContent;
     if (activity?.type === "exercise") {
@@ -642,6 +884,8 @@ export class LearningService {
       } satisfies ExerciseContent;
     } else if (activity?.type === "code-cell") {
       content = { type: "code-cell", id: cellId, title: activity.title };
+    } else if (activity?.type === "quiz") {
+      content = { type: "quiz", id: activity.id, title: activity.title };
     } else {
       content = {
         type: "lesson-text",
@@ -652,7 +896,7 @@ export class LearningService {
     const location: ActivityLocation = {
       courseId: course.id,
       unitId: unit.id,
-      activityId: cellId,
+      activityId: activity?.id ?? cellId,
     };
 
     const position = {
@@ -682,10 +926,7 @@ export class LearningService {
       return undefined;
     }
     const { activity } = this.findCurrentActivity();
-    // For python-notebook courses the activity ID is the cell ID.
-    return activity.type === "exercise" || activity.type === "code-cell"
-      ? activity.id
-      : undefined;
+    return notebookCellId(activity);
   }
 
   /** Enumerate all available courses. */
@@ -1549,7 +1790,7 @@ export class LearningService {
     }
   }
 
-  /** Turns a catalog activity into the typed content payload (exercise, lesson-example, or lesson-text). */
+  /** Turns a catalog activity into the typed content payload. */
   private resolveActivityContent(
     location: ActivityLocation,
     kata: CatalogUnit,
@@ -1577,12 +1818,12 @@ export class LearningService {
       } satisfies ExerciseContent;
     }
 
-    if (activity.type === "code-cell") {
+    if (activity.type === "code-cell" || activity.type === "quiz") {
       return {
-        type: "code-cell",
+        type: activity.type,
         id: activity.id,
         title: activity.title,
-      } satisfies CodeCellContent;
+      } satisfies CodeCellContent | QuizContent;
     }
 
     // Lesson with a code example
@@ -1780,6 +2021,12 @@ export class LearningService {
       throw new Error(this._progressLoadingError);
     }
 
+    if (parsed.quizAnswers !== undefined && !isRecord(parsed.quizAnswers)) {
+      this._progressLoadingError =
+        'The qdk-learning.json file has an invalid "quizAnswers" field. Fix or delete that field to continue.';
+      throw new Error(this._progressLoadingError);
+    }
+
     ws.progressData = parsed as ProgressFileData;
     ws.progressData.pythonEnvironments ??= {};
 
@@ -1917,11 +2164,16 @@ export class LearningService {
   /** Clear completion for every activity in the given unit. */
   private markUnitIncomplete(courseId: string, unit: CatalogUnit): void {
     for (const activity of unit.activities) {
-      this.markIncomplete({
+      const location = {
         courseId,
         unitId: unit.id,
         activityId: activity.id,
-      });
+      };
+      this.markIncomplete(location);
+      const answers = this.requireWorkspace().progressData.quizAnswers;
+      if (answers) {
+        delete answers[this.completionKey(location)];
+      }
     }
   }
 

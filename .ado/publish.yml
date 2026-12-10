@@ -222,7 +222,11 @@ extends:
               # build steps
               # we use xvfb-run to provide a virtual framebuffer for the VS Code tester,
               # which requires a display to run
+              # Route the VS Code test runners' downloads of VS Code through the network isolation
+              # proxy (@vscode/test-web and @vscode/test-electron honor npm_config_https_proxy).
+              # Otherwise they connect directly, which violates the Default Deny policy.
               - script: |
+                  if [ -n "${HTTPS_PROXY:-}" ]; then export npm_config_https_proxy="$HTTPS_PROXY"; fi
                   xvfb-run -a python build.py --wasm --npm --vscode --integration-tests --no-check-prereqs
                 displayName: Build VSCode Extension
 
@@ -550,6 +554,9 @@ extends:
                       python build.py --qdk --no-check-prereqs --integration-tests
                     displayName: Build Platform-Dependent Py Packages (Other)
                     condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
+                    env:
+                      # Shared npm tooling installs Playwright, but this Python-only job needs no browser.
+                      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
                   - ${{ if ne(target.os, 'linux') }}:
                       - powershell: |

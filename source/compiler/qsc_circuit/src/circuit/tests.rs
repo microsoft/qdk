@@ -46,12 +46,72 @@ fn c_reg(q_id: usize, c_id: usize) -> Register {
     Register::classical(q_id, c_id)
 }
 
-fn measurement(q_id: usize, c_id: usize) -> Operation {
+fn x_measurement(q_id: usize, c_id: usize) -> Operation {
     Operation::Measurement(Measurement {
-        gate: "Measure".to_string(),
+        gate: "MX".to_string(),
         args: vec![],
         qubits: vec![Register::quantum(q_id)],
         results: vec![Register::classical(q_id, c_id)],
+        children: vec![],
+        metadata: None,
+    })
+}
+
+fn y_measurement(q_id: usize, c_id: usize) -> Operation {
+    Operation::Measurement(Measurement {
+        gate: "MY".to_string(),
+        args: vec![],
+        qubits: vec![Register::quantum(q_id)],
+        results: vec![Register::classical(q_id, c_id)],
+        children: vec![],
+        metadata: None,
+    })
+}
+
+/// The circuits not conditionally render "M" to show as "MZ" if measurements in bases other than Z are present.
+/// Thus, this is a helper function to render "MZ".
+fn z_measurement(q_id: usize, c_id: usize) -> Operation {
+    Operation::Measurement(Measurement {
+        gate: "MZ".to_string(),
+        args: vec![],
+        qubits: vec![Register::quantum(q_id)],
+        results: vec![Register::classical(q_id, c_id)],
+        children: vec![],
+        metadata: None,
+    })
+}
+
+/// The circuits not conditionally render "M" to show as "MZ" if measurements in bases other than Z are present.
+/// Thus, this is the original helper function to render "M".
+fn measurement(q_id: usize, c_id: usize) -> Operation {
+    Operation::Measurement(Measurement {
+        gate: "M".to_string(),
+        args: vec![],
+        qubits: vec![Register::quantum(q_id)],
+        results: vec![Register::classical(q_id, c_id)],
+        children: vec![],
+        metadata: None,
+    })
+}
+
+fn mresetz_measurement(q_id: usize, c_id: usize) -> Operation {
+    Operation::Measurement(Measurement {
+        gate: "M".to_string(),
+        args: vec![],
+        qubits: vec![Register::quantum(q_id)],
+        results: vec![Register::classical(q_id, c_id)],
+        children: vec![],
+        metadata: None,
+    })
+}
+
+fn two_qubit_measurements(name: &str, q1_id: usize, q2_id: usize, c_id: usize) -> Operation {
+    let r_id = if q1_id > q2_id { q1_id } else { q2_id };
+    Operation::Measurement(Measurement {
+        gate: name.to_string(),
+        args: vec![],
+        qubits: vec![Register::quantum(q1_id), Register::quantum(q2_id)],
+        results: vec![Register::classical(r_id, c_id)],
         children: vec![],
         metadata: None,
     })
@@ -490,4 +550,85 @@ fn typescript_current_version_matches_rust() {
         .expect("TypeScript CURRENT_VERSION should be an integer");
 
     assert_eq!(typescript_current_version, CURRENT_VERSION);
+}
+
+#[test]
+fn diff_bases_measurements() {
+    let operations = vec![
+        z_measurement(0, 0),
+        x_measurement(0, 1),
+        y_measurement(0, 2),
+    ];
+    let qubits = vec![qubit_with_results(0, 3)];
+    let component_grid = operation_list_to_grid(operations, &qubits);
+    let c = Circuit {
+        qubits,
+        component_grid,
+    };
+
+    expect![[r"
+        q_0    ─ MZ ─── MX ─── MY ──
+                  ╘══════╪══════╪═══
+                         ╘══════╪═══
+                                ╘═══
+    "]]
+    .assert_eq(&c.to_string());
+}
+
+#[test]
+fn only_z_mresetz_measurements() {
+    let operations = vec![
+        mresetz_measurement(0, 0),
+        measurement(0, 1),
+        mresetz_measurement(0, 2),
+    ];
+    let qubits = vec![qubit_with_results(0, 3)];
+    let component_grid = operation_list_to_grid(operations, &qubits);
+    let c = Circuit {
+        qubits,
+        component_grid,
+    };
+
+    expect![[r"
+        q_0    ── M ──── M ──── M ──
+                  ╘══════╪══════╪═══
+                         ╘══════╪═══
+                                ╘═══
+    "]]
+    .assert_eq(&c.to_string());
+}
+
+#[test]
+fn joint_measurements_render_on_both_wires() {
+    // Each joint measurement is drawn on both of its wires, with its one result on the lower wire.
+    // `c_id` indexes the results of that lower wire.
+    let operations = vec![
+        two_qubit_measurements("MXX", 0, 1, 0),
+        two_qubit_measurements("MYY", 0, 1, 1),
+        two_qubit_measurements("MZZ", 1, 0, 2),
+        two_qubit_measurements("MZY", 2, 0, 0),
+        z_measurement(0, 0),
+    ];
+    let qubits = vec![
+        qubit_with_results(0, 1),
+        qubit_with_results(1, 3),
+        qubit_with_results(2, 1),
+    ];
+    let component_grid = operation_list_to_grid(operations, &qubits);
+    let c = Circuit {
+        qubits,
+        component_grid,
+    };
+
+    expect![[r#"
+        q_0    ─ MXX ── MYY ── MZZ ── MZY ── MZ ──
+                  │      │      │      │      ╘═══
+        q_1    ─ MXX ── MYY ── MZZ ────┼──────────
+                  ╘══════╪══════╪══════╪══════════
+                         ╘══════╪══════╪══════════
+                                ╘══════╪══════════
+        q_2    ────────────────────── MZY ────────
+                                       ╘══════════
+    "#]]
+    .assert_eq(&c.to_string());
 }

@@ -743,6 +743,7 @@ fn reset_all(shot_idx: i32) {
     // After init, start execution from the first op
     shot.next_op_idx = 0u;
 
+    shot.rng_state.counter = 0u;
     shot.rng_state.x[0] = rng_seed ^ hash_pcg(shot_id);
     shot.rng_state.x[1] = rng_seed ^ hash_pcg(shot_id + 1);
     shot.rng_state.x[2] = rng_seed ^ hash_pcg(shot_id + 2);
@@ -999,6 +1000,8 @@ fn prep_measure_reset(shot_idx: u32, op_idx: u32, qubit: u32, result_id: u32, is
             if shot.qubit_state[qubit].heat == -1.0 {
                 shot.op_type = OPID_ID;
                 shot.op_idx = op_idx;
+                // Like a Measurement, a Reset reloads the qubit, so set the heat back to 0.0
+                shot.qubit_state[qubit].heat = 0.0;
                 return;
             }
         }

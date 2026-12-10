@@ -985,3 +985,169 @@ fn source_locations_for_groups() {
     "#]]
     .assert_eq(&circuit.display_with_groups().to_string());
 }
+
+/// Traces one measurement per name on its own qubit and returns the rendered measurement gates.
+fn traced_measurement_gates(names: &[&str]) -> Vec<String> {
+    let c = FakeCompilation::default();
+    let mut builder = CircuitTracer::new(
+        TracerConfig {
+            max_operations: usize::MAX,
+            max_loop_iterations: None,
+            source_locations: false,
+            group_by_scope: false,
+            prune_classical_qubits: false,
+        },
+        &FakeCompilation::user_package_ids(),
+    );
+
+    for (id, name) in names.iter().enumerate() {
+        builder.qubit_allocate(&[], id);
+        builder.measure(&[], name, id, &id.into());
+    }
+
+    builder
+        .finish(&c)
+        .component_grid
+        .iter()
+        .flat_map(|column| &column.components)
+        .filter_map(|operation| match operation {
+            Operation::Measurement(measurement) => Some(measurement.gate.clone()),
+            Operation::Unitary(_) | Operation::Ket(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn mx_my_mz_name_is_preserved() {
+    assert_eq!(
+        traced_measurement_gates(&["MX", "MY", "MZ"]),
+        ["MX", "MY", "MZ"]
+    );
+}
+
+#[test]
+fn z_measurements_stay_m_without_other_bases() {
+    assert_eq!(traced_measurement_gates(&["M"]), ["M"]);
+    assert_eq!(traced_measurement_gates(&["MResetZ"]), ["M"]);
+}
+
+#[test]
+fn z_measurements_labeled_mz_with_other_bases() {
+    assert_eq!(traced_measurement_gates(&["MX", "M"]), ["MX", "MZ"]);
+    assert_eq!(traced_measurement_gates(&["MY", "MResetZ"]), ["MY", "MZ"]);
+}
+
+/// Traces `M` on qubit 0 followed by each joint measurement in `names_qubits` (qubits in operand
+/// order), over `num_qubits` allocated qubits, and returns the finished circuit.
+fn traced_joint_measurement(names_qubits: &[(&str, Vec<usize>)], num_qubits: usize) -> Circuit {
+    let c = FakeCompilation::default();
+    let mut builder = CircuitTracer::new(
+        TracerConfig {
+            max_operations: usize::MAX,
+            max_loop_iterations: None,
+            source_locations: false,
+            group_by_scope: false,
+            prune_classical_qubits: false,
+        },
+        &FakeCompilation::user_package_ids(),
+    );
+    for q in 0..num_qubits {
+        builder.qubit_allocate(&[], q);
+    }
+    for (result, (name, qubits)) in (1..).zip(names_qubits) {
+        if *name == "M" || *name == "MZ" {
+            builder.measure(&[], name, qubits[0], &result.into());
+            continue;
+        }
+        builder.measure_joint(&[], name, qubits[0], qubits[1], &result.into());
+    }
+    builder.finish(&c)
+}
+
+/// Returns the joint (two-qubit) measurements in `circuit`, in column order.
+fn joint_measurements(circuit: &Circuit) -> Vec<&Measurement> {
+    circuit
+        .component_grid
+        .iter()
+        .flat_map(|column| &column.components)
+        .filter_map(|operation| match operation {
+            Operation::Measurement(m) if m.qubits.len() == 2 => Some(m),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn joint_measurement_is_one_operation_with_both_qubits_and_one_result() {
+    let circuit = traced_joint_measurement(&[("MZY", vec![0, 1])], 2);
+    let measurements = joint_measurements(&circuit);
+
+    assert_eq!(measurements.len(), 1,);
+    assert_eq!(measurements[0].gate, "MZY");
+    assert_eq!(
+        measurements[0].qubits,
+        [Register::quantum(0), Register::quantum(1)]
+    );
+    assert_eq!(measurements[0].results, [Register::classical(1, 0)]);
+
+    expect![[r#"
+        q_0    ─ MZY ─
+                  │
+        q_1    ─ MZY ─
+                  ╘═══
+    "#]]
+    .assert_eq(&circuit.to_string());
+}
+
+#[test]
+fn joint_measurement_keeps_operand_order_and_links_result_to_lower_wire() {
+    let circuit = traced_joint_measurement(&[("MYY", vec![0, 1]), ("MXX", vec![2, 0])], 3);
+    let measurements = joint_measurements(&circuit);
+    assert_eq!(measurements.len(), 2);
+    let mxx = measurements[1];
+
+    // Qubits stay in operand order, since the order defines which basis acts on which qubit.
+    assert_eq!(mxx.qubits, [Register::quantum(2), Register::quantum(0)]);
+    // The result wire hangs off the bottom measured wire, whatever the operand order.
+    assert_eq!(mxx.results, [Register::classical(2, 0)]);
+    assert_eq!(
+        circuit
+            .qubits
+            .iter()
+            .map(|q| q.num_results)
+            .collect::<Vec<_>>(),
+        [0, 1, 1]
+    );
+
+    expect![[r#"
+        q_0    ─ MYY ── MXX ─
+                  │      │
+        q_1    ─ MYY ────┼───
+                  ╘══════╪═══
+        q_2    ──────── MXX ─
+                         ╘═══
+    "#]]
+    .assert_eq(&circuit.to_string());
+}
+
+#[test]
+fn joint_measurement_labels_z_measurements_mz() {
+    let circuit = traced_joint_measurement(
+        &[
+            ("M", vec![0]),
+            ("MZZ", vec![0, 1]),
+            ("MZY", vec![1, 0]),
+            ("MYY", vec![0, 1]),
+            ("MXX", vec![1, 0]),
+            ("MZ", vec![1]),
+        ],
+        2,
+    );
+    let gates: Vec<_> = circuit
+        .component_grid
+        .iter()
+        .flat_map(|column| &column.components)
+        .map(Operation::gate)
+        .collect();
+    assert_eq!(gates, ["MZ", "MZZ", "MZY", "MYY", "MXX", "MZ"]);
+}

@@ -42,6 +42,7 @@ from .._adaptive_pass import (
     AdaptiveProgram,
     Bytecode,
     OP_RECORD_OUTPUT,
+    validate_qubit_arguments,
 )
 
 if TYPE_CHECKING:
@@ -98,6 +99,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
     def _on_call_instr(self, call: Call) -> None:
         callee_name = call.callee.name
         if callee_name == "__quantum__qis__ccx__body":
+            validate_qubit_arguments(call)
             self.gates.append(
                 (
                     QirInstructionId.CCX,
@@ -107,6 +109,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__cx__body":
+            validate_qubit_arguments(call)
             self.gates.append(
                 (
                     QirInstructionId.CX,
@@ -115,6 +118,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__cy__body":
+            validate_qubit_arguments(call)
             self.gates.append(
                 (
                     QirInstructionId.CY,
@@ -123,6 +127,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__cz__body":
+            validate_qubit_arguments(call)
             self.gates.append(
                 (
                     QirInstructionId.CZ,
@@ -131,6 +136,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__swap__body":
+            validate_qubit_arguments(call)
             self.gates.append(
                 (
                     QirInstructionId.SWAP,
@@ -148,6 +154,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__rxx__body":
+            validate_qubit_arguments(call)
             angle = cast(FloatConstant, call.args[0]).value
             self.gates.append(
                 (
@@ -167,6 +174,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__ryy__body":
+            validate_qubit_arguments(call)
             angle = cast(FloatConstant, call.args[0]).value
             self.gates.append(
                 (
@@ -186,6 +194,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__rzz__body":
+            validate_qubit_arguments(call)
             angle = cast(FloatConstant, call.args[0]).value
             self.gates.append(
                 (
@@ -253,6 +262,42 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                     pyqir.ptr_id(call.args[1]),
                 )
             )
+        elif callee_name == "__quantum__qis__mxx__body":
+            self.gates.append(
+                (
+                    QirInstructionId.MXX,
+                    pyqir.ptr_id(call.args[0]),
+                    pyqir.ptr_id(call.args[1]),
+                    pyqir.ptr_id(call.args[2]),
+                )
+            )
+        elif callee_name == "__quantum__qis__myy__body":
+            self.gates.append(
+                (
+                    QirInstructionId.MYY,
+                    pyqir.ptr_id(call.args[0]),
+                    pyqir.ptr_id(call.args[1]),
+                    pyqir.ptr_id(call.args[2]),
+                )
+            )
+        elif callee_name == "__quantum__qis__mzz__body":
+            self.gates.append(
+                (
+                    QirInstructionId.MZZ,
+                    pyqir.ptr_id(call.args[0]),
+                    pyqir.ptr_id(call.args[1]),
+                    pyqir.ptr_id(call.args[2]),
+                )
+            )
+        elif callee_name == "__quantum__qis__mzy__body":
+            self.gates.append(
+                (
+                    QirInstructionId.MZY,
+                    pyqir.ptr_id(call.args[0]),
+                    pyqir.ptr_id(call.args[1]),
+                    pyqir.ptr_id(call.args[2]),
+                )
+            )
         elif callee_name == "__quantum__qis__reset__body":
             self.gates.append((QirInstructionId.RESET, pyqir.ptr_id(call.args[0])))
         elif callee_name == "__quantum__qis__move__body":
@@ -307,10 +352,10 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
             or callee_name == "__quantum__rt__begin_parallel"
             or callee_name == "__quantum__rt__end_parallel"
             or callee_name == "__quantum__qis__barrier__body"
-            # We only hit this during noiseless simulations
-            or "qdk_noise" in cast(Function, call.callee).attributes.func
         ):
             pass
+        elif "qdk_noise" in cast(Function, call.callee).attributes.func:
+            validate_qubit_arguments(call)
         else:
             raise ValueError(f"Unsupported call instruction: {callee_name}")
 
@@ -328,6 +373,7 @@ class CorrelatedNoisePass(AggregateGatesPass):
     def _on_call_instr(self, call: Call) -> None:
         callee_name = call.callee.name
         if callee_name in self.noise_intrinsics_table:
+            validate_qubit_arguments(call)
             self.gates.append(
                 (
                     QirInstructionId.CorrelatedNoise,
@@ -359,6 +405,7 @@ class GpuCorrelatedNoisePass(AggregateGatesPass):
     def _on_call_instr(self, call: Call) -> None:
         callee_name = call.callee.name
         if callee_name in self.noise_table:
+            validate_qubit_arguments(call)
             self.gates.append(
                 (
                     QirInstructionId.CorrelatedNoise,
@@ -449,6 +496,9 @@ class OutputRecordingPass(pyqir.QirModuleVisitor):
         self, call: Call, value: Value, target: Value
     ) -> None:
         assert isinstance(value, IntConstant)
+        if value.value == 0:
+            self._record_leaf("[]")
+            return
         self._output_str += "["
         self._closers.append("]")
         # if len(self._counters) > 0:
@@ -459,6 +509,9 @@ class OutputRecordingPass(pyqir.QirModuleVisitor):
         self, call: Call, value: Value, target: Value
     ) -> None:
         assert isinstance(value, IntConstant)
+        if value.value == 0:
+            self._record_leaf("()")
+            return
         self._output_str += "("
         self._closers.append(")")
         # if len(self._counters) > 0:
@@ -527,6 +580,7 @@ class DecomposeCcxPass(pyqir.QirModuleVisitor):
         ctrl2: Value,
         target: Value,
     ) -> None:
+        validate_qubit_arguments(call)
         self.builder.insert_before(call)
         self.builder.call(self.h_func, [target])
         self.builder.call(self.tadj_func, [ctrl1])
@@ -558,11 +612,23 @@ class DecomposeCcxPass(pyqir.QirModuleVisitor):
         call.erase()
 
 
-class DecomposeMxMyPass(pyqir.QirModuleVisitor):
+JOINT_MEASUREMENTS = [
+    "__quantum__qis__mxx__body",
+    "__quantum__qis__myy__body",
+    "__quantum__qis__mzz__body",
+    "__quantum__qis__mzy__body",
+]
+
+
+# Pass to decompose all measurements that are not natively supported by the GPU simulator.
+# For now, GPU simulator does not support joint measurements.
+class DecomposeMeasurementsPass(pyqir.QirModuleVisitor):
     h_func: Function
     s_func: Function
     sadj_func: Function
     mz_func: Function
+    cx_func: Function
+    cy_func: Function
 
     def __init__(self) -> None:
         super().__init__()
@@ -582,6 +648,10 @@ class DecomposeMxMyPass(pyqir.QirModuleVisitor):
                     self.sadj_func = func
                 case "__quantum__qis__m__body":
                     self.mz_func = func
+                case "__quantum__qis__cx__body":
+                    self.cx_func = func
+                case "__quantum__qis__cy__body":
+                    self.cy_func = func
         if not hasattr(self, "h_func"):
             self.h_func = Function(
                 FunctionType(void, [qubit_ty]),
@@ -610,6 +680,20 @@ class DecomposeMxMyPass(pyqir.QirModuleVisitor):
                 "__quantum__qis__m__body",
                 module,
             )
+        if not hasattr(self, "cx_func"):
+            self.cx_func = Function(
+                FunctionType(void, [qubit_ty, qubit_ty]),
+                Linkage.EXTERNAL,
+                "__quantum__qis__cx__body",
+                module,
+            )
+        if not hasattr(self, "cy_func"):
+            self.cy_func = Function(
+                FunctionType(void, [qubit_ty, qubit_ty]),
+                Linkage.EXTERNAL,
+                "__quantum__qis__cy__body",
+                module,
+            )
         super()._on_module(module)
 
     def _on_call_instr(self, call: Call) -> None:
@@ -618,6 +702,20 @@ class DecomposeMxMyPass(pyqir.QirModuleVisitor):
             self._on_qis_mx(call, call.args[0], call.args[1])
         elif name == "__quantum__qis__my__body":
             self._on_qis_my(call, call.args[0], call.args[1])
+        elif name in JOINT_MEASUREMENTS:
+            # Each joint measurement is measured on `qubit2`: the gates before the `mz` map the joint
+            # observable onto Z of `qubit2`, and the gates after it undo that mapping, so both qubits keep
+            # the post-measurement state of a native joint measurement. No ancilla is needed.
+            # TODO(pjain): Handle noise for joint measurements
+            match name:
+                case "__quantum__qis__mxx__body":
+                    self._on_qis_mxx(call, call.args[0], call.args[1], call.args[2])
+                case "__quantum__qis__myy__body":
+                    self._on_qis_myy(call, call.args[0], call.args[1], call.args[2])
+                case "__quantum__qis__mzz__body":
+                    self._on_qis_mzz(call, call.args[0], call.args[1], call.args[2])
+                case "__quantum__qis__mzy__body":
+                    self._on_qis_mzy(call, call.args[0], call.args[1], call.args[2])
         else:
             super()._on_call_instr(call)
 
@@ -637,10 +735,61 @@ class DecomposeMxMyPass(pyqir.QirModuleVisitor):
         self.builder.call(self.s_func, [target])
         call.erase()
 
+    def _on_qis_mxx(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.cx_func, [q2, q1])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.cx_func, [q2, q1])
+        call.erase()
+
+    def _on_qis_myy(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.cy_func, [q2, q1])
+        self.builder.call(self.sadj_func, [q2])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.s_func, [q2])
+        self.builder.call(self.cy_func, [q2, q1])
+        call.erase()
+
+    def _on_qis_mzz(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.cx_func, [q1, q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.cx_func, [q1, q2])
+        call.erase()
+
+    def _on_qis_mzy(self, call: Call, q1: Value, q2: Value, result: Value) -> None:
+        self.builder.insert_before(call)
+        self.builder.call(self.sadj_func, [q2])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.cx_func, [q1, q2])
+        self.builder.call(self.mz_func, [q2, result])
+        self.builder.call(self.cx_func, [q1, q2])
+        self.builder.call(self.h_func, [q2])
+        self.builder.call(self.s_func, [q2])
+        call.erase()
+
 
 Simulator: TypeAlias = Callable[
     [List[QirInstruction], int, int, int, NoiseConfig, int], str
 ]
+
+
+def _validate_noise_intrinsics(mod: Module, noise: Optional[NoiseConfig]) -> None:
+    if noise is None:
+        return
+    for function in mod.functions:
+        if (
+            function.name in noise.intrinsics
+            and "qdk_noise" not in function.attributes.func
+        ):
+            raise ValueError(
+                f"Noise table '{function.name}' does not name a noise intrinsic."
+            )
 
 
 def preprocess_simulation_input(
@@ -666,6 +815,8 @@ def preprocess_simulation_input(
         mod = Module.from_ir(context, input)
     else:
         mod = Module.from_bitcode(context, input)
+
+    _validate_noise_intrinsics(mod, noise)
 
     return (mod, shots, noise, seed)
 
@@ -743,6 +894,7 @@ def run_qir_clifford(
 ) -> List:
     mod, shots, noise, seed = preprocess_simulation_input(input, shots, noise, seed)
     DecomposeCcxPass().run(mod)
+    _validate_noise_intrinsics(mod, noise)
     if is_adaptive(mod):
         program = AdaptiveProfilePass(Bytecode.Bit64).run(mod, noise)
         return run_adaptive(run_clifford_adaptive, mod, program, shots, noise, seed)
@@ -758,6 +910,7 @@ def run_qir_cpu(
 ) -> List:
     mod, shots, noise, seed = preprocess_simulation_input(input, shots, noise, seed)
     DecomposeCcxPass().run(mod)
+    _validate_noise_intrinsics(mod, noise)
     if is_adaptive(mod):
         program = AdaptiveProfilePass(Bytecode.Bit64).run(mod, noise)
         return run_adaptive(run_cpu_adaptive, mod, program, shots, noise, seed)
@@ -775,7 +928,9 @@ def run_qir_gpu(
     # Ccx is not support in the GPU simulator, decompose it
     DecomposeCcxPass().run(mod)
     # The GPU has no native X/Y-basis measurement, so lower MX/MY to MZ.
-    DecomposeMxMyPass().run(mod)
+    # This pass also throws an error if joint measurements are present in the module.
+    DecomposeMeasurementsPass().run(mod)
+    _validate_noise_intrinsics(mod, noise)
     if is_adaptive(mod):
         program = AdaptiveProfilePass(Bytecode.Bit32).run(mod, noise)
         return run_adaptive(
@@ -795,8 +950,8 @@ def prepare_qir_with_correlated_noise(
     # Ccx is not support in the GPU simulator, decompose it
     DecomposeCcxPass().run(mod)
     # The GPU has no native X/Y-basis measurement, so lower MX/MY to MZ.
-    DecomposeMxMyPass().run(mod)
-
+    # This pass also throws an error if joint measurements are present in the module.
+    DecomposeMeasurementsPass().run(mod)
     # Extract the gates including correlated noise instructions
     return GpuCorrelatedNoisePass(noise_tables).run_and_collect(mod)
 
@@ -844,9 +999,11 @@ class GpuSimulator:
         mod, _, _, _ = preprocess_simulation_input(input, None, None, None)
         if is_adaptive(mod):
             self._is_adaptive = True
-            # Ccx and X/Y-basis measurements are not supported in the GPU simulator, decompose them
+            # Ccx is not supported in the GPU simulator, decompose it
             DecomposeCcxPass().run(mod)
-            DecomposeMxMyPass().run(mod)
+            # The GPU has no native X/Y-basis measurement, so lower MX/MY to MZ.
+            # This pass also throws an error if joint measurements are present in the module.
+            DecomposeMeasurementsPass().run(mod)
             # Build noise_intrinsics dict from loaded noise tables (if any)
             noise_intrinsics = None
             if self.tables is not None:

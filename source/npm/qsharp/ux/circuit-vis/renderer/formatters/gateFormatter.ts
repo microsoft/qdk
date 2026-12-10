@@ -56,7 +56,20 @@ const formatGate = (renderData: GateRenderData): SVGElement => {
     renderData;
   switch (type) {
     case GateType.Measure:
-      return _createGate([_measure(x, controlsY[0], controlsY)], renderData);
+      return _createGate(
+        [
+          controlsY.length > 1
+            ? _jointMeasure(
+                label,
+                x,
+                controlsY,
+                renderData.measuredQubits,
+                renderData.measuredQubitGroupsY,
+              )
+            : _measure(label, x, controlsY),
+        ],
+        renderData,
+      );
     case GateType.Unitary: {
       let bodyWidth = width;
       let bodyX = x;
@@ -302,39 +315,161 @@ const _gateBoundingBox = (
 };
 
 /**
- * Creates a measurement gate at position (x, y).
+ * Creates a measurement gate spanning the wires at `wireYs`: a single wire gives the standard box;
+ * several (adjacent) wires give one tall box with the meter centred between them.
  *
+ * @param label measurement gate label.
  * @param x  x coord of measurement gate.
- * @param y  y coord of measurement gate.
- * @param wireYs y coords of wires connected to the measurement gate.
+ * @param wireYs y coords of wires covered by the measurement box.
+ * @param iconOffsetY vertical shift of the meter arc and needle, e.g. to make room for a longer
+ *   basis label underneath.
  *
  * @returns SVG representation of measurement gate.
  */
-const _measure = (x: number, y: number, wireYs: number[]): SVGElement => {
+const _measure = (
+  label: string,
+  x: number,
+  wireYs: number[],
+  iconOffsetY: number = 0,
+): SVGElement => {
+  const minY = Math.min(...wireYs);
+  const maxY = Math.max(...wireYs);
+  // The meter icon and basis label are laid out around the box centre.
+  const y = (minY + maxY) / 2;
   x -= minGateWidth / 2;
   const width: number = minGateWidth,
     height = gateHeight;
   // Draw measurement box
   const mBox: SVGElement = box(
     x,
-    y - height / 2,
+    minY - height / 2,
     width,
-    height,
+    maxY - minY + height,
     "gate-measure",
   );
-  const mArc: SVGElement = arc(x + 5, y + 2, width / 2 - 5, height / 2 - 8);
+  const mArc: SVGElement = arc(
+    x + 5,
+    y + 2 + iconOffsetY,
+    width / 2 - 5,
+    height / 2 - 8,
+  );
   mArc.style.pointerEvents = "none";
   const meter: SVGElement = line(
     x + width / 2,
-    y + 8,
+    y + 8 + iconOffsetY,
     x + width - 8,
-    y - height / 2 + 8,
+    y - height / 2 + 8 + iconOffsetY,
     "qs-line-measure",
   );
   meter.style.pointerEvents = "none";
+  const basis =
+    label === "MX"
+      ? "X"
+      : label === "MY"
+        ? "Y"
+        : label === "MZ"
+          ? "Z"
+          : undefined;
+  const elements = [mBox, mArc, meter];
+  if (basis !== undefined) {
+    const basisLabel = text(
+      basis,
+      x + width - 8,
+      y + 8 + argsFontSize / 2,
+      argsFontSize,
+    );
+    basisLabel.classList.add("measurement-basis");
+    basisLabel.style.pointerEvents = "none";
+    elements.push(basisLabel);
+  }
   mBox.setAttribute("data-wire-ys", JSON.stringify(wireYs));
   mBox.setAttribute("data-width", `${width}`);
-  return group([mBox, mArc, meter]);
+  return group(elements);
+};
+
+/**
+ * Creates a joint measurement. Each contiguous run of measured wires in `groupsY` is drawn as one
+ * meter box (a tall box when the wires are adjacent), and separate boxes are joined by a solid
+ * connector. Every box carries the full observable label, e.g. `Z₀Y₁` for `MZY` on qubits 0 and 1.
+ *
+ * @param label    measurement gate label, e.g. `MZY` (one basis letter per measured qubit).
+ * @param x        x coord of the measurement gate.
+ * @param wireYs   y coords of the measured wires, in operand order.
+ * @param qubitIds IDs of the measured qubits, in operand order.
+ * @param groupsY  `wireYs` grouped into contiguous runs, top to bottom. Defaults to one box per wire.
+ *
+ * @returns SVG representation of the joint measurement.
+ */
+const _jointMeasure = (
+  label: string,
+  x: number,
+  wireYs: number[],
+  qubitIds: number[] = [],
+  groupsY: number[][] = [...wireYs].sort((a, b) => a - b).map((y) => [y]),
+): SVGElement => {
+  const elements: SVGElement[] = [];
+  if (groupsY.length > 1) {
+    const connector = line(
+      x,
+      Math.max(...groupsY[0]) + gateHeight / 2,
+      x,
+      Math.min(...groupsY[groupsY.length - 1]) - gateHeight / 2,
+      "measurement-connector",
+    );
+    connector.style.pointerEvents = "none";
+    elements.push(connector);
+  }
+
+  const bases = label.startsWith("M") ? Array.from(label.slice(1)) : [];
+  // We check whether a gate can safely show the observable label, custom @Measurement gates do not get the observable label
+  const hasObservable =
+    bases.length === wireYs.length && qubitIds.length === wireYs.length;
+
+  // Lift the arc and needle so they clear the observable label, which is wider than a single basis.
+  const iconOffsetY = hasObservable ? -5 : 0;
+  for (const groupY of groupsY) {
+    const meter = _measure(label, x, groupY, iconOffsetY);
+    if (hasObservable) {
+      const centreY = (Math.min(...groupY) + Math.max(...groupY)) / 2;
+      meter.appendChild(_observableLabel(bases, qubitIds, x, centreY));
+    }
+    elements.push(meter);
+  }
+
+  return group(elements);
+};
+
+/**
+ * Creates the observable label of a joint measurement (e.g. `Z₀Y₁`), right-aligned in the
+ * bottom-right corner of the meter box on wire `y`, at the same height as a single-qubit basis
+ * label. Each basis is subscripted with its qubit ID.
+ */
+const _observableLabel = (
+  bases: string[],
+  qubitIds: number[],
+  x: number,
+  y: number,
+): SVGElement => {
+  const el = text(
+    "",
+    x + minGateWidth / 2 - 3,
+    y + 5 + argsFontSize / 2,
+    argsFontSize,
+  );
+  // Inline style, because the circuit stylesheet centres all `text` and would override an attribute.
+  el.style.textAnchor = "end";
+  bases.forEach((basis, i) => {
+    el.appendChild(document.createTextNode(basis));
+    const sub = createSvgElement("tspan", {
+      "baseline-shift": "sub",
+      "font-size": "70%",
+    });
+    sub.textContent = String(qubitIds[i]);
+    el.appendChild(sub);
+  });
+  el.classList.add("measurement-basis");
+  el.style.pointerEvents = "none";
+  return el;
 };
 
 const use_katex = true;
@@ -354,31 +489,54 @@ function createLinkElement(href: string, title: string) {
 
 function _style_gate_text(gate: SVGTextElement) {
   if (!use_katex) return;
-  let label = gate.textContent || "";
+  const label = gate.textContent || "";
+
+  // Adjoint gates carry a trailing `'` appended by `process.ts` (`isAdjoint`).
+  // Strip it before splitting so it renders only as the raised dagger tspan below.
+  const hasDagger = label.endsWith("'");
+  const body = hasDagger ? label.slice(0, -1) : label;
 
   // In general, use the regular math font
   gate.classList.add("qs-maintext");
 
-  // Wrap any latin or greek letters in tspan with KaTeX_Math font Style the entire Greek + Coptic
-  // block (https://unicodeplus.com/block/0370) Note this deliberately leaves ASCII digits [0-9]
-  // non-italic
-  const italicChars = /[a-zA-Z\u{0370}-\u{03ff}]+/gu;
+  // Rebuild the label from Text nodes and <tspan>s (never `innerHTML`) so markup
+  // characters such as `<` and `&` always render as literal text.
+  gate.textContent = "";
+  const mathTextAttrs = { class: "qs-mathtext" };
+  const subscriptAttrs = { "baseline-shift": "sub", "font-size": "65%" };
+  const daggerAttrs = { dx: "2", dy: "-3", style: "font-size: 0.8em;" };
 
-  label = label.replace(italicChars, `<tspan class='qs-mathtext'>$&</tspan>`);
-
-  // Subscript any `_0`, `_1`, etc. in the label
-  label = label.replace(
-    /_(\d+)/g,
-    `<tspan baseline-shift="sub" font-size="65%">$1</tspan>`,
-  );
+  // Split plain gate/argument text into runs that need distinct SVG `<tspan>` styling:
+  //   1. `[a-zA-Z\u{0370}-\u{03ff}]+`: ASCII Latin and Greek+Coptic letters
+  //      (https://unicodeplus.com/block/0370) -> italic KaTeX math font (digits stay upright).
+  //   2. `_\d+`: underscore followed by ASCII digits (e.g. `_0`, `_12`) -> subscript.
+  //
+  // Using a single capturing group with `split()` interleaves plain text at even indices and
+  // matched styled runs at odd indices (with `""` where runs touch or sit at the edges).
+  // Example: `"Rx_0(0.5)"` -> `["", "Rx", "", "_0", "(0.5)"]`
+  //   -> italic("Rx"), sub("0"), plain("(0.5)").
+  // Because the two branches start with disjoint characters (`_` vs letters), matching is linear
+  // and `part.startsWith("_")` unambiguously identifies subscript runs.
+  const styledRun = /([a-zA-Z\u{0370}-\u{03ff}]+|_\d+)/u;
+  for (const [i, part] of body.split(styledRun).entries()) {
+    if (i % 2 === 0) {
+      if (part) gate.appendChild(document.createTextNode(part));
+    } else if (part.startsWith("_")) {
+      gate.appendChild(_tspan(part.slice(1), subscriptAttrs));
+    } else {
+      gate.appendChild(_tspan(part, mathTextAttrs));
+    }
+  }
 
   // Replace a trailing ' with the proper unicode dagger symbol
-  label = label.replace(
-    /'$/,
-    `<tspan dx="2" dy="-3" style="font-size: 0.8em;">${mathChars.dagger}</tspan>`,
-  );
+  if (hasDagger) gate.appendChild(_tspan(mathChars.dagger, daggerAttrs));
+}
 
-  gate.innerHTML = label;
+/** Creates an SVG `<tspan>` whose content is literal text, never parsed as markup. */
+function _tspan(content: string, attributes: { [attr: string]: string }) {
+  const tspan = createSvgElement("tspan", attributes);
+  tspan.textContent = content;
+  return tspan;
 }
 
 /**

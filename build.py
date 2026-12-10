@@ -324,6 +324,9 @@ def run_python_checks():
     step_end()
 
     step_start("Running pyright checks")
+    # Disable the pyright wrapper's unnecessary GitHub update check.
+    # Nice to have locally; important for network isolation in pipelines.
+    env["PYRIGHT_PYTHON_IGNORE_WARNINGS"] = "1"
     run(
         [
             python_bin,
@@ -738,6 +741,16 @@ if build_vscode:
     vscode_args = [npm_cmd, "run", "build"]
     subprocess.run(vscode_args, check=True, text=True, cwd=vscode_src)
     step_end()
+    if run_tests:
+        step_start("Testing the learning notebook renderer contract")
+        subprocess.run(
+            [npm_cmd, "run", "test:renderer-contract"],
+            check=True,
+            text=True,
+            cwd=vscode_src,
+            env={**os.environ, "QDK_TEST_PYTHON": sys.executable},
+        )
+        step_end()
     if args.integration_tests:
         step_start("Running the VS Code integration tests")
         vscode_args = [npm_cmd, "test"]

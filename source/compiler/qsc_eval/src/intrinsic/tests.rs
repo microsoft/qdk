@@ -65,6 +65,22 @@ impl Backend for CustomSim {
         self.sim.mresetz(q)
     }
 
+    fn mxx(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.mxx(q0, q1)
+    }
+
+    fn myy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.myy(q0, q1)
+    }
+
+    fn mzz(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.mzz(q0, q1)
+    }
+
+    fn mzy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        self.sim.mzy(q0, q1)
+    }
+
     fn reset(&mut self, q: usize) -> Result<(), String> {
         self.sim.reset(q)
     }
@@ -1721,6 +1737,51 @@ fn mresetz_qubit_already_released_fails() {
             QIR.Intrinsic.__quantum__qis__mresetz__body(q)
         }"},
         &expect!["qubit used after release"],
+    );
+}
+
+#[test]
+fn mxx_myy_mzz_mzy() {
+    check_intrinsic_output(
+        "",
+        indoc! {r#"{
+            use qs = Qubit[2];
+            X(qs[1]);
+            let res0 = QIR.Intrinsic.__quantum__qis__mzz__body(qs[0], qs[1]);
+            if Zero == res0 {
+                fail "Qubits parity in ZZ basis should measure One"
+            }
+            X(qs[1]);
+            let res1 = QIR.Intrinsic.__quantum__qis__mzz__body(qs[0], qs[1]);
+            if One == res1 {
+                fail "Qubits parity in ZZ basis should measure Zero"
+            }
+            H(qs[0]);
+            H(qs[1]);
+            let res2 = QIR.Intrinsic.__quantum__qis__mxx__body(qs[0], qs[1]);
+            if One == res2 {
+                fail "Qubits parity in XX basis should measure Zero"
+            }
+            S(qs[0]);
+            S(qs[1]);
+            let res3 = QIR.Intrinsic.__quantum__qis__myy__body(qs[0], qs[1]);
+            if One == res3 {
+                fail "Qubits parity in YY basis should measure Zero"
+            }
+            Adjoint S(qs[0]);
+            H(qs[0]);
+            let res4 = QIR.Intrinsic.__quantum__qis__mzy__body(qs[0], qs[1]);
+            if One == res4 {
+                fail "Qubits parity in ZY basis should measure Zero"
+            }
+            Microsoft.Quantum.Diagnostics.DumpMachine();
+            ResetAll(qs);
+        }"#},
+        &expect![[r#"
+            STATE:
+            |00⟩: 0.7071+0.0000𝑖
+            |01⟩: 0.0000+0.7071𝑖
+        "#]],
     );
 }
 
