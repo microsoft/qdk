@@ -24,6 +24,7 @@ import {
 import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
+import { redactUriQuery } from "./logRedaction";
 
 function getQuantumOsRoot(): string {
   return (
@@ -649,7 +650,7 @@ export async function getJobFiles(
     body,
   );
   const sasUri = decodeURI(sasResponse.sasUri);
-  log.trace(`Got SAS URI: ${sasUri.split("?")[0]}`);
+  log.trace(`Got SAS URI: ${redactUriQuery(sasUri)}`);
 
   const file = await storageRequest(
     sasUri,

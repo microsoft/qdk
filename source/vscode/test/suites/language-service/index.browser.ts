@@ -13,6 +13,7 @@ export function run(): Promise<void> {
       // real paths on disk at bundling time.
       require("./language-service.test"); // eslint-disable-line @typescript-eslint/no-require-imports
       require("./notebookExercises.test"); // eslint-disable-line @typescript-eslint/no-require-imports
+      require("./azureLogRedaction.test"); // eslint-disable-line @typescript-eslint/no-require-imports
     },
     { timeout: TEST_TIMEOUT_MS },
   );
