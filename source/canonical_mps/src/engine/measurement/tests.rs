@@ -212,14 +212,15 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
 ///   rounding relative to 1, and B is fair, the centre on A.
 ///
 /// Today the first row is refused in both orders. The split keeps one
-/// value on A and B's bond, even at cutoff 0: their second Schmidt value,
-/// about s² relative to 1, is below rounding. A and B are then
-/// independent, and A's probability of One, about s⁶, rounds to 0. The
-/// second row answers when A is read first; otherwise the move of the
-/// centre off A, to read B, rounds A's Zero amplitude to 0, and the read is
-/// refused. The trait permits both refusals, for a condition of
-/// probability zero and one below rounding. Neither outcome is pinned
-/// alone: an engine that kept those amplitudes would answer 1/2.
+/// Schmidt value on A and B's bond, even at cutoff 0, as the second, about
+/// s² relative to 1, is below rounding. A's One component in the kept
+/// Schmidt vector, about s³ relative to 1, rounds to 0, so A and B are
+/// never One together in the engine's own normalised state. The second row
+/// answers when A is read first; otherwise the move of the centre off A,
+/// to read B, rounds A's Zero amplitude to 0, and the read is refused. The
+/// trait permits both refusals, for a condition of probability zero and
+/// one below rounding. Neither outcome is pinned alone: an engine that
+/// kept those amplitudes would answer 1/2.
 #[test]
 fn a_conditional_read_on_improbable_conditions_is_right_or_impossible_in_either_order() {
     let (site_a, site_b, site_c) = (0, 1, 2);
