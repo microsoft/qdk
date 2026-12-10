@@ -542,6 +542,8 @@ extends:
                     displayName: Build Platform-Dependent Py Packages (Other)
                     condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
                     env:
+                      # Shared npm tooling installs Playwright, but this Python-only job needs no browser.
+                      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
                       CARGO_PROFILE_RELEASE_DEBUG: full
                       ${{ if eq(target.os, 'windows') }}:
                         CARGO_PROFILE_RELEASE_STRIP: none
