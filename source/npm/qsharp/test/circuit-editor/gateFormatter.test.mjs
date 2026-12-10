@@ -31,8 +31,16 @@ import {
 } from "../../dist/ux/circuit-vis/renderer/formatters/gateFormatter.js";
 import { mathChars } from "../../dist/ux/circuit-vis/utils.js";
 import { GateType } from "../../dist/ux/circuit-vis/renderer/gateRenderData.js";
-import { controlCircleOffset } from "../../dist/ux/circuit-vis/renderer/constants.js";
-import { _opToRenderData } from "../../dist/ux/circuit-vis/renderer/process.js";
+import {
+  controlCircleOffset,
+  gateHeight,
+} from "../../dist/ux/circuit-vis/renderer/constants.js";
+import { formatRegisters } from "../../dist/ux/circuit-vis/renderer/formatters/registerFormatter.js";
+import { toRenderData } from "../../dist/ux/circuit-vis/editor/standaloneRenderData.js";
+import {
+  _opToRenderData,
+  processOperations,
+} from "../../dist/ux/circuit-vis/renderer/process.js";
 import { RegisterType } from "../../dist/ux/circuit-vis/data/register.js";
 import { OMITTED_LOOP_ITERATIONS_GATE } from "../../dist/ux/circuit-vis/data/circuit.js";
 
@@ -50,6 +58,206 @@ beforeEach(() => {
 afterEach(() => {
   jsdom?.window.close();
   jsdom = null;
+});
+
+for (const [gateName, qubits, observable] of [
+  ["MXX", [0, 1], "X0X1"],
+  ["MYY", [0, 2], "Y0Y2"],
+  ["MZZ", [1, 2], "Z1Z2"],
+  // Operand order, not wire order: Z on q3 (lower wire), Y on q1.
+  ["MZY", [3, 1], "Z3Y1"],
+]) {
+  test(`${gateName} on qubits ${qubits} renders two connected meters labelled ${observable}`, () => {
+    const gate = formatGate(
+      makeRenderData({
+        type: GateType.Measure,
+        label: gateName,
+        controlsY: qubits.map((q) => 40 + 80 * q),
+        measuredQubits: qubits,
+      }),
+    );
+
+    assert.equal(gate.querySelectorAll(".gate-measure").length, 2);
+    const connector = gate.querySelector(".measurement-connector");
+    assert.notEqual(connector, null);
+    assert.equal(connector?.getAttribute("stroke-dasharray"), null);
+    const labels = Array.from(gate.querySelectorAll(".measurement-basis"));
+    assert.deepEqual(
+      labels.map((label) => label.textContent),
+      [observable, observable],
+    );
+    assert.deepEqual(
+      Array.from(labels[0].querySelectorAll("tspan"), (s) => s.textContent),
+      qubits.map(String),
+    );
+  });
+}
+
+test("single-qubit measurement still renders one meter with its corner basis label", () => {
+  const gate = formatGate(
+    makeRenderData({
+      type: GateType.Measure,
+      label: "MX",
+      controlsY: [40],
+      measuredQubits: [0],
+    }),
+  );
+
+  assert.equal(gate.querySelectorAll(".gate-measure").length, 1);
+  assert.equal(gate.querySelector(".measurement-connector"), null);
+  assert.equal(gate.querySelector(".measurement-basis")?.textContent, "X");
+});
+
+test("two-qubit measurement whose name isn't M plus bases renders meters without a label", () => {
+  // e.g. a custom @Measurement operation: there's no basis per qubit to show.
+  const gate = formatGate(
+    makeRenderData({
+      type: GateType.Measure,
+      label: "Parity",
+      controlsY: [40, 120],
+      measuredQubits: [0, 1],
+    }),
+  );
+
+  assert.equal(gate.querySelectorAll(".gate-measure").length, 2);
+  assert.equal(gate.querySelector(".measurement-basis"), null);
+});
+
+test("toRenderData stacks a joint measurement's preview wires as one tall box", () => {
+  const renderData = toRenderData(jointMeasurement("MZY", [3, 1], 3), 0, 0);
+
+  assert.equal(renderData.type, GateType.Measure);
+  const [top, bottom] = renderData.controlsY;
+  assert.equal(bottom - top, gateHeight);
+  assert.deepEqual(renderData.measuredQubitGroupsY, [[top, bottom]]);
+  assert.deepEqual(renderData.measuredQubits, [3, 1]);
+});
+
+test("toRenderData gives a toolbox measurement without qubits one preview wire", () => {
+  // Toolbox templates have no qubits yet; with no wire the icon would render with NaN coords.
+  const renderData = toRenderData(
+    { kind: "measurement", gate: "M", qubits: [], results: [] },
+    0,
+    0,
+  );
+
+  assert.equal(renderData.controlsY.length, 1);
+  assert.ok(Number.isFinite(renderData.controlsY[0]));
+});
+
+test("a joint measurement's result wire starts at its lower meter", () => {
+  const registers = {
+    0: { type: RegisterType.Qubit, y: 40 },
+    1: {
+      type: RegisterType.Qubit,
+      y: 120,
+      children: [{ type: RegisterType.Classical, y: 150 }],
+    },
+  };
+  const wires = formatRegisters(
+    registers,
+    [
+      makeRenderData({
+        type: GateType.Measure,
+        label: "MXX",
+        controlsY: [40, 120],
+        targetsY: [150],
+      }),
+    ],
+    300,
+  );
+
+  const verticals = Array.from(
+    wires.querySelectorAll(".register-classical"),
+  ).filter((l) => l.getAttribute("x1") === l.getAttribute("x2"));
+  assert.ok(verticals.length > 0);
+  for (const v of verticals) {
+    assert.equal(Number(v.getAttribute("y1")), 120);
+  }
+});
+
+/**
+ * Lays out `grid` on three qubit wires (y = 40, 120, 200) and renders the last operation. `results`
+ * lists the classical sub-wires each qubit has, at 30px below its wire.
+ */
+function renderLastJointMeasurement(grid, results = { 0: 0, 1: 1, 2: 0 }) {
+  const registers = {};
+  for (const q of [0, 1, 2]) {
+    const y = 40 + 80 * q;
+    registers[q] = {
+      type: RegisterType.Qubit,
+      y,
+      children: Array.from({ length: results[q] }, (_, i) => ({
+        type: RegisterType.Classical,
+        y: y + 30 * (i + 1),
+      })),
+    };
+  }
+  const { renderDataArray } = processOperations(grid, 40, 200, registers);
+  return formatGate(renderDataArray[renderDataArray.length - 1][0]);
+}
+
+const jointMeasurement = (gate, qubits, resultQubit) => ({
+  kind: "measurement",
+  gate,
+  qubits: qubits.map((qubit) => ({ qubit })),
+  results: [{ qubit: resultQubit, result: 0 }],
+});
+
+test("joint measurement on adjacent wires renders one tall meter box", () => {
+  const gate = renderLastJointMeasurement([
+    { components: [jointMeasurement("MZY", [0, 1], 1)] },
+  ]);
+
+  const boxes = gate.querySelectorAll(".gate-measure");
+  assert.equal(boxes.length, 1);
+  assert.deepEqual(
+    JSON.parse(boxes[0].getAttribute("data-wire-ys")),
+    [40, 120],
+  );
+  assert.equal(Number(boxes[0].getAttribute("height")), 120);
+  assert.equal(gate.querySelectorAll(".arc-measure").length, 1);
+  assert.equal(gate.querySelector(".measurement-connector"), null);
+  assert.deepEqual(
+    Array.from(
+      gate.querySelectorAll(".measurement-basis"),
+      (l) => l.textContent,
+    ),
+    ["Z0Y1"],
+  );
+});
+
+test("joint measurement on non-adjacent wires renders two connected meter boxes", () => {
+  const gate = renderLastJointMeasurement(
+    [{ components: [jointMeasurement("MZZ", [0, 2], 2)] }],
+    { 0: 0, 1: 0, 2: 1 },
+  );
+
+  assert.equal(gate.querySelectorAll(".gate-measure").length, 2);
+  assert.notEqual(gate.querySelector(".measurement-connector"), null);
+});
+
+test("joint measurement splits around an earlier classical wire between adjacent qubits", () => {
+  // q0's result wire from the first M runs between q0 and q1, so a tall box would cover it.
+  const gate = renderLastJointMeasurement(
+    [
+      {
+        components: [
+          {
+            kind: "measurement",
+            gate: "M",
+            qubits: [{ qubit: 0 }],
+            results: [{ qubit: 0, result: 0 }],
+          },
+        ],
+      },
+      { components: [jointMeasurement("MXX", [0, 1], 1)] },
+    ],
+    { 0: 1, 1: 1, 2: 0 },
+  );
+
+  assert.equal(gate.querySelectorAll(".gate-measure").length, 2);
+  assert.notEqual(gate.querySelector(".measurement-connector"), null);
 });
 
 // ---------------------------------------------------------------------------

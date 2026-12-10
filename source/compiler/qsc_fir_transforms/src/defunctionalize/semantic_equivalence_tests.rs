@@ -2379,6 +2379,24 @@ fn closure_retained_in_returned_callable_array_remains_executable() {
     check_callable_result(test_cases::RETURNED_CALLABLE_ARRAY, 407);
 }
 
+#[test]
+fn callable_array_slices_pass_only_selected_members() {
+    for (source, expected) in test_cases::callable_array_slice_cases() {
+        check_callable_result(&source, expected);
+    }
+}
+
+#[test]
+fn recursion_over_operation_array_slice_applies_member_once() {
+    crate::test_utils::check_semantic_equivalence_with_expected(
+        test_cases::RECURSIVE_OPERATION_ARRAY_SLICE,
+        Value::Tuple(
+            vec![Value::Int(2), Value::Result(MeasurementResult::Val(true))].into(),
+            None,
+        ),
+    );
+}
+
 fn check_callable_result(source: &str, expected: i64) {
     crate::test_utils::check_semantic_equivalence_with_expected(
         source,

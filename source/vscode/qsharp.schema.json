@@ -68,6 +68,7 @@
                   "deprecatedAssignUpdateExpr",
                   "deprecatedUpdateExpr",
                   "doubleEquality",
+                  "repeatedQubit",
                   "needlessOperation",
                   "deprecatedFunctionConstructor",
                   "deprecatedWithOperator",
