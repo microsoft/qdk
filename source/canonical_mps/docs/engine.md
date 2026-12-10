@@ -274,10 +274,11 @@ $w_b = \sum_{a,c} \lvert T[a, b, c] \rvert^2$, and
 
 $$P(b) = \frac{w_b}{w_0 + w_1}.$$
 
-[`measurement.rs`](../src/engine/measurement.rs) states the rules a
-read keeps: each value's probability comes from its own weight, and a read
-rewrites only the state's representation, apart from applying the
-truncation a pending gate deferred.
+[`measurement.rs`](../src/engine/measurement.rs) states the rules for
+reading a site's probabilities. Each value's probability comes from its
+own weight. The read moves the centre to the site, which rewrites the
+state's representation without changing the state. It changes the state
+only by applying a truncation that a pending gate deferred.
 
 **A gate's drift.** A checked gate may drift from norm 1 within the
 unitarity check's tolerance (`tensornet::checks::UNITARITY_TOLERANCE`).
