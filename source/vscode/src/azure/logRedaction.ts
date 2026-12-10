@@ -6,6 +6,9 @@ export const REDACTED = "[REDACTED]";
 const SENSITIVE_HEADER_RE =
   /^(authorization|x-ms-quantum-api-key)$|api[-_]?key|token|secret/i;
 
+const SENSITIVE_QUERY_PARAM_RE =
+  /^(sig|code|password)$|api[-_]?key|token|secret/i;
+
 const SAS_URI_FIELDS = new Set([
   "sasUri",
   "containerUri",
@@ -44,9 +47,19 @@ export function redactUriQuery(uri: string): string {
   try {
     const u = new URL(uri);
     const hasAuth = Boolean(u.username || u.password);
-    const hasQuery = u.search.length > 1;
-    if (!hasAuth && !hasQuery) return uri;
-    return `${u.origin}${u.pathname}${hasQuery ? `?${REDACTED}` : ""}`;
+    let queryChanged = false;
+    const params: string[] = [];
+    u.searchParams.forEach((v, k) => {
+      if (SENSITIVE_QUERY_PARAM_RE.test(k) && v) {
+        queryChanged = true;
+        params.push(`${encodeURIComponent(k)}=${REDACTED}`);
+      } else {
+        params.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+      }
+    });
+    if (!hasAuth && !queryChanged) return uri;
+    const query = params.length > 0 ? `?${params.join("&")}` : "";
+    return `${u.origin}${u.pathname}${query}${u.hash}`;
   } catch {
     return REDACTED;
   }
@@ -83,18 +96,12 @@ export function redactConnectionString(connStr: string | null): string {
     );
 }
 
-export function redactWorkspace(workspace: {
-  id: string;
-  name: string;
-  endpointUri: string;
-  tenantId: string;
-  apiKey?: string;
-}) {
+export function redactWorkspace<
+  T extends { endpointUri: string; apiKey?: string },
+>(workspace: T): T {
   return {
-    id: workspace.id,
-    name: workspace.name,
+    ...workspace,
     endpointUri: redactUriQuery(workspace.endpointUri),
-    tenantId: workspace.tenantId,
-    hasApiKey: Boolean(workspace.apiKey),
+    ...(workspace.apiKey ? { apiKey: REDACTED } : {}),
   };
 }
