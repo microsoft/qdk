@@ -189,7 +189,7 @@ fn an_expectation_is_finite_whenever_its_normalised_value_is() {
     }
 }
 
-/// A value that rounding carries past `f64::MAX` is refused, though the
+/// A computed value that is not finite is refused, though the
 /// coefficients pass their check. The rule is
 /// `tensornet::checks::computed_expectation`'s, tested there; this test
 /// pins that the engine applies it. The input is the one `tensornet`'s
