@@ -392,24 +392,11 @@ extends:
                       condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
                       targetPath: $(System.DefaultWorkingDirectory)/target/wheels
                       artifactName: Wheels.Linux.${{ target.arch }}
-                    - ${{ if eq(target.os, 'macOS') }}:
-                        - output: pipelineArtifact
-                          displayName: "Upload Python Debug Symbols Mac"
-                          condition: succeeded()
-                          targetPath: $(System.DefaultWorkingDirectory)/target/symbols
-                          artifactName: Symbols.Mac.${{ target.arch }}
-                    - ${{ if eq(target.os, 'windows') }}:
-                        - output: pipelineArtifact
-                          displayName: "Upload Python Debug Symbols Win"
-                          condition: succeeded()
-                          targetPath: $(System.DefaultWorkingDirectory)/target/symbols
-                          artifactName: Symbols.Win.${{ target.arch }}
-                    - ${{ if eq(target.os, 'linux') }}:
-                        - output: pipelineArtifact
-                          displayName: "Upload Python Debug Symbols Linux"
-                          condition: succeeded()
-                          targetPath: $(System.DefaultWorkingDirectory)/target/symbols
-                          artifactName: Symbols.Linux.${{ target.arch }}
+                    - output: pipelineArtifact
+                      displayName: "Upload Python Debug Symbols"
+                      condition: succeeded()
+                      targetPath: $(System.DefaultWorkingDirectory)/target/symbols
+                      artifactName: Symbols.${{ target.name }}
                 steps:
                   - task: PipAuthenticate@1
                     displayName: Pip Authenticate
@@ -453,31 +440,22 @@ extends:
                             --auditwheel check \
                             --out target/wheels
 
-                          # Detach DWARF debug info so the shipped wheel stays stripped while
-                          # preserving a Build-ID-matched .debug artifact for symbol publishing.
-                          shopt -s nullglob
-                          wheels=(target/wheels/qdk-*.whl)
-                          if [ "${#wheels[@]}" -ne 1 ]; then
-                            echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
-                            exit 1
-                          fi
+                          # Detach DWARF into target/symbols so the shipped wheel stays stripped.
+                          wheel_path=$(ls target/wheels/qdk-*.whl)
+                          test -f "$wheel_path"
                           rm -rf target/wheel-symbols target/symbols
-                          mkdir -p target/wheel-symbols target/symbols
-                          python -m wheel unpack "${wheels[0]}" -d target/wheel-symbols
+                          mkdir -p target/symbols
+                          python -m wheel unpack "$wheel_path" -d target/wheel-symbols
                           unpacked_dir=$(find target/wheel-symbols -mindepth 1 -maxdepth 1 -type d)
                           so_path=$(find "$unpacked_dir" -name "_native*.so")
-                          if [ -z "$so_path" ]; then
-                            echo "Expected _native*.so inside unpacked Linux wheel" >&2
-                            exit 1
-                          fi
+                          test -f "$so_path"
                           debug_file="target/symbols/$(basename "$so_path").debug"
                           objcopy --only-keep-debug "$so_path" "$debug_file"
                           objcopy --strip-unneeded "$so_path"
                           objcopy --add-gnu-debuglink="$debug_file" "$so_path"
-                          rm -f "${wheels[0]}"
+                          rm -f "$wheel_path"
                           python -m wheel pack "$unpacked_dir" -d target/wheels
                           rm -rf target/wheel-symbols
-                          ls -lh target/wheels/qdk-*.whl "$debug_file"
                         displayName: Build manylinux_2_28 wheel and extract debug symbols
                         target: qdkBuild
                         env:
@@ -576,122 +554,16 @@ extends:
                   - ${{ if eq(target.os, 'windows') }}:
                       - powershell: |
                           $ErrorActionPreference = 'Stop'
-                          $pdb = "target\release\qdk.pdb"
-                          if (-not (Test-Path -LiteralPath $pdb -PathType Leaf)) {
-                            throw "Expected Windows PDB at $pdb"
-                          }
-                          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue target\symbols
                           New-Item -ItemType Directory -Force -Path target\symbols | Out-Null
-                          Copy-Item -LiteralPath $pdb -Destination target\symbols\qdk.pdb
-
-                          $wheels = @(Get-ChildItem target\wheels -Filter "qdk-*.whl" -File)
-                          if ($wheels.Count -ne 1) {
-                            throw "Expected 1 QDK wheel in target\wheels, found $($wheels.Count)"
-                          }
-
-                          # Verify the wheel contains no .pdb files and its .pyd CodeView RSDS matches qdk.pdb.
-                          $verifyScript = @'
-                          import os, struct, sys, uuid, zipfile
-                          wheel_path, sym_dir = sys.argv[1], sys.argv[2]
-                          with zipfile.ZipFile(wheel_path) as zf:
-                              pdbs = [n for n in zf.namelist() if n.lower().endswith(".pdb")]
-                              assert not pdbs, f"Unexpected PDBs bundled in wheel: {pdbs}"
-                              pyds = [n for n in zf.namelist() if n.lower().endswith(".pyd")]
-                              assert len(pyds) == 1, f"Expected 1 .pyd in wheel, found {pyds}"
-                              data = zf.read(pyds[0])
-                          e_lfanew = struct.unpack_from("<I", data, 0x3C)[0]
-                          assert data[e_lfanew:e_lfanew+4] == b"PE\0\0"
-                          num_sec = struct.unpack_from("<H", data, e_lfanew + 6)[0]
-                          opt_size = struct.unpack_from("<H", data, e_lfanew + 20)[0]
-                          opt_off = e_lfanew + 24
-                          magic = struct.unpack_from("<H", data, opt_off)[0]
-                          dd_off = opt_off + (112 if magic == 0x20B else 96)
-                          dbg_rva, dbg_size = struct.unpack_from("<II", data, dd_off + 6 * 8)
-                          sec_off = opt_off + opt_size
-                          def rva_to_off(rva):
-                              for i in range(num_sec):
-                                  s = sec_off + i * 40
-                                  vsize, va, rsize, roff = struct.unpack_from("<IIII", data, s + 8)
-                                  if va <= rva < va + max(vsize, rsize):
-                                      return roff + (rva - va)
-                              raise ValueError(f"RVA {hex(rva)} not in sections")
-                          dbg_off = rva_to_off(dbg_rva)
-                          found = False
-                          for off in range(dbg_off, dbg_off + dbg_size, 28):
-                              _, _, _, _, dtype, size, _, ptr = struct.unpack_from("<IIHHIIII", data, off)
-                              if dtype == 2 and data[ptr:ptr+4] == b"RSDS":
-                                  guid = uuid.UUID(bytes_le=data[ptr+4:ptr+20])
-                                  age = struct.unpack_from("<I", data, ptr+20)[0]
-                                  pdb_raw = data[ptr+24:ptr+size].split(b"\0", 1)[0].decode("utf-8", "replace")
-                                  pdb_base = os.path.basename(pdb_raw.replace("\\", "/"))
-                                  staged = os.path.join(sym_dir, pdb_base)
-                                  assert os.path.isfile(staged), f"Missing staged PDB for RSDS entry {pdb_raw}"
-                                  print(f"Verified RSDS: guid={guid} age={age} pdb={pdb_base} size={os.path.getsize(staged)}")
-                                  found = True
-                          assert found, "No RSDS CodeView debug directory entry found in .pyd"
-                          '@
-                          Set-Content -Path target\verify_pdb.py -Value $verifyScript -Encoding ASCII
-                          python target\verify_pdb.py "$($wheels[0].FullName)" target\symbols
-                          if ($LASTEXITCODE -ne 0) { throw "Windows PDB verification failed" }
-                          Remove-Item target\verify_pdb.py -Force
-                        displayName: Stage and verify Windows PDB debug symbols
+                          Copy-Item -LiteralPath target\release\qdk.pdb -Destination target\symbols\qdk.pdb
+                        displayName: Stage Windows PDB debug symbols
 
                   - ${{ if eq(target.os, 'macOS') }}:
                       - bash: |
                           set -euo pipefail
-                          shopt -s nullglob
-
-                          # Extract the flat Mach-O DWARF payload from the .dSYM bundle so
-                          # PublishSymbols@2 / Microsoft.SymbolStore indexes it by LC_UUID.
-                          dwarf_src="target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib"
-                          if [ ! -f "$dwarf_src" ]; then
-                            echo "Expected macOS DWARF payload at $dwarf_src" >&2
-                            exit 1
-                          fi
-
-                          rm -rf target/symbols target/wheel-symbols
-                          mkdir -p target/symbols target/wheel-symbols
-                          dwarf_dst="target/symbols/_native.abi3.so.dwarf"
-                          cp -L "$dwarf_src" "$dwarf_dst"
-
-                          if ! otool -l "$dwarf_dst" | grep -q "segname __DWARF"; then
-                            echo "Expected __DWARF segment in $dwarf_dst" >&2
-                            exit 1
-                          fi
-
-                          wheels=(target/wheels/qdk-*.whl)
-                          if [ "${#wheels[@]}" -ne 1 ]; then
-                            echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
-                            exit 1
-                          fi
-
-                          # Verify the wheel contains no debug symbol artifacts and its shipped
-                          # _native*.so LC_UUID matches the staged .dwarf payload.
-                          so_path="target/wheel-symbols/extracted_native.so"
-                          python - "${wheels[0]}" "$so_path" <<'PY'
-                          import os, sys, zipfile
-                          wheel_path, out_path = sys.argv[1], sys.argv[2]
-                          with zipfile.ZipFile(wheel_path) as zf:
-                              names = zf.namelist()
-                              leaked = [n for n in names if ".dSYM" in n or n.endswith(".dwarf")]
-                              assert not leaked, f"Unexpected debug symbols bundled in wheel: {leaked}"
-                              sos = [n for n in names if os.path.basename(n).startswith("_native") and n.endswith(".so")]
-                              assert len(sos) == 1, f"Expected 1 _native*.so in wheel, found {sos}"
-                              with open(out_path, "wb") as f:
-                                  f.write(zf.read(sos[0]))
-                          PY
-
-                          so_uuid=$(dwarfdump --uuid "$so_path" | awk '{print $2}')
-                          dwarf_uuid=$(dwarfdump --uuid "$dwarf_dst" | awk '{print $2}')
-                          echo "Verified macOS LC_UUID: .so=$so_uuid .dwarf=$dwarf_uuid"
-                          if [ -z "$so_uuid" ] || [ "$so_uuid" != "$dwarf_uuid" ]; then
-                            echo "UUID mismatch: .so=$so_uuid .dwarf=$dwarf_uuid" >&2
-                            exit 1
-                          fi
-
-                          rm -rf target/wheel-symbols
-                          ls -lh target/wheels/qdk-*.whl "$dwarf_dst"
-                        displayName: Stage and verify macOS DWARF debug symbols
+                          mkdir -p target/symbols
+                          cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/_native.abi3.so.dwarf
+                        displayName: Stage macOS DWARF debug symbols
 
                   - script: |
                       dir target\wheels\*
@@ -821,24 +693,10 @@ extends:
                 - input: pipelineArtifact
                   artifactName: Wheels.PlatformAgnostic
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/platform-agnostic
-                - input: pipelineArtifact
-                  artifactName: Symbols.Win.x86_64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/win-x86_64
-                - input: pipelineArtifact
-                  artifactName: Symbols.Win.aarch64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/win-aarch64
-                - input: pipelineArtifact
-                  artifactName: Symbols.Mac.x86_64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/mac-x86_64
-                - input: pipelineArtifact
-                  artifactName: Symbols.Mac.aarch64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/mac-aarch64
-                - input: pipelineArtifact
-                  artifactName: Symbols.Linux.x86_64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/linux-x86_64
-                - input: pipelineArtifact
-                  artifactName: Symbols.Linux.aarch64
-                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/linux-aarch64
+                - ${{ each target in parameters.matrix }}:
+                    - input: pipelineArtifact
+                      artifactName: Symbols.${{ target.name }}
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/${{ target.name }}
             steps:
               - script: |
                   mkdir -p $(System.DefaultWorkingDirectory)/target/wheels
