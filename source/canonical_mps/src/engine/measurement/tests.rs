@@ -14,8 +14,9 @@
 //!   weights, so a value of weight zero reads exactly zero, the other
 //!   exactly one, and a value of tiny weight its own ratio.
 //! - A conditional probability is the probability after its conditions,
-//!   and forks once. On conditions of tiny probability, in either order,
-//!   it is that or refused as impossible.
+//!   and forks once. When the conditions are improbable, given in either
+//!   order, the engine returns the probability after them or refuses them
+//!   as impossible.
 //! - Samples are drawn from the conditional probabilities by `tensornet`'s
 //!   shared sampler, whose own rules are tested there. A sample draws from
 //!   the `SplitMix64` stream of its seed.
@@ -198,14 +199,15 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
     }
 }
 
-/// A conditional read on improbable conditions reads the right value, 1/2
-/// in each row, or is refused as impossible (`ZeroProbabilityOutcome`), in
-/// either order of the two conditions. The rows partition such conditions,
-/// with C (site 2) fair and independent in both:
+/// A conditional read on improbable conditions reads the right value or is
+/// refused as impossible (`ZeroProbabilityOutcome`), in either order of
+/// the two conditions. In both rows the read site, C (site 2), is fair and
+/// independent of the conditioned sites, A (site 0) and B (site 1), so the
+/// right value is C's probability of One, 1/2. The rows partition such
+/// conditions:
 ///
-/// - improbable only together: B (site 1) reads One with probability s²,
-///   and A (site 0) reads One only with B, with probability s² again, for
-///   s = 2⁻³⁰⁰;
+/// - improbable only together: B reads One with probability s², and A
+///   reads One only with B, with probability s² again, for s = 2⁻³⁰⁰;
 /// - improbable alone: A reads Zero with amplitude s = 2⁻⁶⁰, below
 ///   rounding relative to 1, and B is fair, the centre on A.
 ///
@@ -221,6 +223,7 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
 #[test]
 fn a_conditional_read_on_improbable_conditions_is_right_or_impossible_in_either_order() {
     let (site_a, site_b, site_c) = (0, 1, 2);
+    let c_fair = 0.5;
     for (engine, name) in both_fusions_and_cutoffs() {
         let rows = [
             (
@@ -238,7 +241,7 @@ fn a_conditional_read_on_improbable_conditions_is_right_or_impossible_in_either_
             for given in [[first, second], [second, first]] {
                 let read = engine.conditional_probability_of_one(&state, site_c, &given);
                 assert!(
-                    matches!(read, Ok(p) if (p - 0.5).abs() < 1e-12)
+                    matches!(read, Ok(p) if (p - c_fair).abs() < 1e-12)
                         || read == Err(Refusal::ZeroProbabilityOutcome.into()),
                     "{name}, {row}, given {given:?}: {read:?}"
                 );
