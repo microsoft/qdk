@@ -375,10 +375,7 @@ extends:
                   ${{ if target.envVars }}:
                     ${{ each envVar in target.envVars }}:
                       ${{ envVar.key }}: ${{ envVar.value }}
-                ${{ if eq(target.os, 'windows') }}:
-                  timeoutInMinutes: 180
-                ${{ else }}:
-                  timeoutInMinutes: 90
+                timeoutInMinutes: 90
                 templateContext:
                   # For Linux targets, build in a container image to support the targeted `manylinux` wheels
                   ${{ if eq(target.os, 'linux') }}:
@@ -620,12 +617,7 @@ extends:
                               $ErrorActionPreference = "Stop"
                               $pythonLocation = "$(Python315t.pythonLocation)"
                               Write-Host "pythonLocation: $pythonLocation"
-                              $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
-                                Join-Path $pythonLocation "python.exe"
-                              }
-                              else {
-                                Join-Path $pythonLocation "bin/python"
-                              }
+                              $pythonExecutable = Join-Path $pythonLocation "bin/python"
 
                               @'
                               import sys, sysconfig; print(sys.executable); print(sys.version); gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED"); print(gil_disabled); assert sys.version_info[:2] == (3, 15); assert gil_disabled == 1
@@ -637,12 +629,7 @@ extends:
 
                           - powershell: |
                               $ErrorActionPreference = "Stop"
-                              $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
-                                Join-Path "$(Python315t.pythonLocation)" "python.exe"
-                              }
-                              else {
-                                Join-Path "$(Python315t.pythonLocation)" "bin/python"
-                              }
+                              $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "bin/python"
 
                               @'
                               import subprocess
@@ -671,17 +658,12 @@ extends:
                               }
                               Write-Host "Built ABI3T wheel: $($wheels[0].FullName)"
 
-                              $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
-                                Join-Path "$(Python315t.pythonLocation)" "python.exe"
-                              }
-                              else {
-                                Join-Path "$(Python315t.pythonLocation)" "bin/python"
-                              }
+                              $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "bin/python"
                               $venv = Join-Path "$(Agent.TempDirectory)" "qdk-abi3t"
                               & $pythonExecutable -m venv $venv
                               if ($LASTEXITCODE -ne 0) { throw "Failed to create the QDK ABI3T test environment." }
-                              $bin = Join-Path $venv $(if ($env:AGENT_OS -eq "Windows_NT") { "Scripts" } else { "bin" })
-                              $python = Join-Path $bin $(if ($env:AGENT_OS -eq "Windows_NT") { "python.exe" } else { "python" })
+                              $bin = Join-Path $venv "bin"
+                              $python = Join-Path $bin "python"
                               $env:VIRTUAL_ENV = $venv
                               $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
 
@@ -715,7 +697,7 @@ extends:
                       ${{ if target.envVars }}:
                         ${{ each envVar in target.envVars }}:
                           ${{ envVar.key }}: ${{ envVar.value }}
-                    timeoutInMinutes: 180
+                    timeoutInMinutes: 90
                     templateContext:
                       outputs:
                         - output: pipelineArtifact
