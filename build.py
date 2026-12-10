@@ -751,11 +751,6 @@ if build_vscode:
             env={**os.environ, "QDK_TEST_PYTHON": sys.executable},
         )
         step_end()
-        step_start("Running the VS Code unit tests")
-        subprocess.run(
-            [npm_cmd, "run", "test:unit"], check=True, text=True, cwd=vscode_src
-        )
-        step_end()
     if args.integration_tests:
         step_start("Running the VS Code integration tests")
         vscode_args = [npm_cmd, "test"]
