@@ -46,10 +46,12 @@ parameters:
     displayName: Azure Container Registry server
     type: string
     default: "qdkacr-cfgqhwddajdaebhg.azurecr.io"
+  # Pinned by immutable digest so unreviewed branch builds of build-images.yml cannot
+  # overwrite the container used by main releases. See .ado/images/README.md to update.
   - name: qdkBuildTag
     displayName: Tag for the qdk-build container image
     type: string
-    default: "latest"
+    default: "200981@sha256:c8561b4cb2ef4e0872a8c3d2c3672f822692a34eff13bca855da6356fb7b545d"
   - name: matrix
     type: object
     default:
@@ -100,6 +102,8 @@ parameters:
 extends:
   template: v1/1ES.Official.PipelineTemplate.yml@1ESPipelineTemplates
   parameters:
+    settings:
+      networkIsolationPolicy: DefaultDeny
     sdl:
       sourceAnalysisPool:
         name: "Azure-Pipelines-DevTools-EO"
@@ -150,9 +154,13 @@ extends:
 
               - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
+              - template: /.ado/templates/install-wasm-tools.yml@self
+
+              # wasm-bindgen and binaryen are installed above from Azure Artifacts (not --install).
+              # If this check fails after a prereqs.py change, update .ado/templates/install-wasm-tools.yml.
               - script: |
-                  python ./prereqs.py --install && python ./version.py
-                displayName: Install Prereqs and set version
+                  python ./prereqs.py && python ./version.py
+                displayName: Check prereqs and set version
 
               # build steps
 
@@ -205,9 +213,13 @@ extends:
 
               - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
+              - template: /.ado/templates/install-wasm-tools.yml@self
+
+              # wasm-bindgen and binaryen are installed above from Azure Artifacts (not --install).
+              # If this check fails after a prereqs.py change, update .ado/templates/install-wasm-tools.yml.
               - script: |
-                  python ./prereqs.py --install && python ./version.py
-                displayName: Install Prereqs and set version
+                  python ./prereqs.py && python ./version.py
+                displayName: Check prereqs and set version
 
               # Below VS Code extension build only needs to run on one platform (Linux x86_64 for now)
               - script: |
