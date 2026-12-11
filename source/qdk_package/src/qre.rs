@@ -703,12 +703,22 @@ impl ProvenanceGraph {
     ///
     /// Must be called after all nodes have been added. For each instruction
     /// ID, retains only the Pareto-optimal nodes w.r.t. (space, time,
-    /// error rate) evaluated at arity 1.
-    pub fn build_pareto_index(&self) -> PyResult<()> {
-        self.0
-            .write()
-            .map_err(poisoned_lock_err)?
-            .build_pareto_index();
+    /// error rate) evaluated at arity 1. If `node_indices` is supplied,
+    /// only those query output nodes participate, even in dominance pruning.
+    #[pyo3(signature = (node_indices=None))]
+    pub fn build_pareto_index(&self, node_indices: Option<Vec<usize>>) -> PyResult<()> {
+        let mut graph = self.0.write().map_err(poisoned_lock_err)?;
+        if let Some(nodes) = node_indices {
+            if nodes
+                .iter()
+                .any(|&idx| idx == 0 || idx >= graph.raw_node_count())
+            {
+                return Err(PyValueError::new_err("Invalid query output node index"));
+            }
+            graph.build_pareto_index_for_nodes(nodes);
+        } else {
+            graph.build_pareto_index();
+        }
         Ok(())
     }
 

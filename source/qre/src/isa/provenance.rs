@@ -116,9 +116,18 @@ impl ProvenanceGraph {
     ///
     /// Must be called after all nodes have been added.
     pub fn build_pareto_index(&mut self) {
+        self.build_pareto_index_for_nodes(1..self.nodes.len());
+    }
+
+    /// Builds the Pareto index using only the supplied query output nodes.
+    ///
+    /// Intermediate nodes remain available for provenance, but cannot dominate
+    /// an output or become an estimation candidate. All indices must refer to
+    /// existing instruction nodes (not the sentinel at index 0).
+    pub fn build_pareto_index_for_nodes(&mut self, node_indices: impl IntoIterator<Item = usize>) {
         // Group node indices by (instruction_id, encoding, properties)
         let mut groups: FxHashMap<u64, Vec<usize>> = FxHashMap::default();
-        for idx in 1..self.nodes.len() {
+        for idx in node_indices {
             let instr = &self.nodes[idx].instruction;
             groups.entry(instr.id).or_default().push(idx);
         }

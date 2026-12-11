@@ -72,6 +72,18 @@ def test_isa():
     assert len(isa) == 3
 
 
+def test_scoped_pareto_index_validates_output_nodes():
+    graph = _ProvenanceGraph()
+    node = graph.add_instruction(T, encoding=LOGICAL, time=10, space=1, error_rate=0.0)
+    graph.build_pareto_index([node])
+    for invalid in [0, graph.raw_node_count()]:
+        with pytest.raises(ValueError, match="Invalid query output node index"):
+            graph.build_pareto_index([node, invalid])
+        assert graph.pareto_nodes(T) == [node]
+    graph.build_pareto_index([])
+    assert graph.pareto_nodes(T) is None
+
+
 def test_instruction_properties():
     """Test getting and setting instruction properties."""
     # Test instruction with no properties

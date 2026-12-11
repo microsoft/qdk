@@ -47,6 +47,11 @@ class RoundBasedFactory(ISATransform):
     encoded) and logical-level distillation (using lattice surgery via surface
     codes).
 
+    An explicit source can supply logical T states, for example
+    ``RoundBasedFactory.q(source=GSJ24Factory.q())`` distills cultivated states.
+    Source ISAs are used as returned; physical T inputs still require a CNOT
+    or MEAS_ZZ in the same ISA for physical distillation units.
+
     In order to account for the success probability of distillation rounds, the
     factory models the pipeline using a failure probability requirement
     (defaulting to 1%) that each round must meet.  The number of distillation
@@ -110,21 +115,15 @@ class RoundBasedFactory(ISATransform):
             constraint(T),
         )
 
+    @classmethod
+    def accepts_isa(cls, impl_isa: ISA) -> bool:
+        return super().accepts_isa(impl_isa) or impl_isa.satisfies(
+            ISARequirements(constraint(T, encoding=LOGICAL))
+        )
+
     def provided_isa(
         self, impl_isa: ISA, ctx: ISAContext
     ) -> Generator[ISA, None, None]:
-        cache_path = self._cache_path(impl_isa)
-
-        # 1) Try to load from cache
-        if self.use_cache and cache_path.exists():
-            cached_states = InstructionFrontier.load(str(cache_path))
-            for state in cached_states:
-                yield ctx.make_isa(
-                    ctx.add_instruction(state, transform=self, source=[impl_isa[T]])
-                )
-            return
-
-        # 2) Compute as before
         t_gate_error = impl_isa[T].expect_error_rate()
 
         units: list[_DistillationUnit] = []
@@ -158,6 +157,17 @@ class RoundBasedFactory(ISATransform):
         for code_isa in self.code_query.enumerate(inner_ctx):
             units.extend(self._logical_units(code_isa[LATTICE_SURGERY]))
 
+        # Realized units capture architecture and bound-query dependencies that
+        # are absent when the source ISA contains only a logical T instruction.
+        cache_path = self._cache_path(impl_isa, units)
+        if self.use_cache and cache_path.exists():
+            cached_states = InstructionFrontier.load(str(cache_path))
+            for state in cached_states:
+                yield ctx.make_isa(
+                    ctx.add_instruction(state, transform=self, source=[impl_isa[T]])
+                )
+            return
+
         optimal_states = InstructionFrontier()
 
         for r in range(1, 4 - len(initial_unit)):
@@ -172,7 +182,6 @@ class RoundBasedFactory(ISATransform):
                     optimal_states.insert(state)
             logger.debug(f"Optimal states after {r} rounds: {len(optimal_states)}")
 
-        # 3) Save to cache, then yield
         if self.use_cache:
             optimal_states.dump(str(cache_path))
 
@@ -242,12 +251,13 @@ class RoundBasedFactory(ISATransform):
             pipeline.error_rate,
         )
 
-    def _cache_key(self, impl_isa: ISA) -> str:
-        """Build a deterministic key from factory configuration and impl_isa."""
+    def _cache_key(self, impl_isa: ISA, units: list[_DistillationUnit]) -> str:
+        """Key the pipeline cache by its source and realized distillation units."""
         parts = [
             f"factory={type(self).__qualname__}",
             f"code_query={repr(self.code_query)}",
             f"physical_qubit_calculation={self.physical_qubit_calculation.__name__}",
+            f"units={units!r}",
         ]
 
         # Include full instruction details, sorted by id for determinism
@@ -261,10 +271,10 @@ class RoundBasedFactory(ISATransform):
         data = "\n".join(parts).encode("utf-8")
         return hashlib.sha256(data).hexdigest()
 
-    def _cache_path(self, impl_isa: ISA) -> Path:
+    def _cache_path(self, impl_isa: ISA, units: list[_DistillationUnit]) -> Path:
         """Return the cache file path for the given implementation ISA."""
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        return self.cache_dir / f"{self._cache_key(impl_isa)}.json"
+        return self.cache_dir / f"{self._cache_key(impl_isa, units)}.json"
 
 
 class _Pipeline:

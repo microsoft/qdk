@@ -114,6 +114,16 @@ class ISATransform(ABC):
         ...
 
     @classmethod
+    def accepts_isa(cls, impl_isa: ISA) -> bool:
+        """Whether an input ISA can implement this transform.
+
+        Defaults to checking ``required_isa``. Transforms supporting alternative
+        input encodings can override this predicate. Only the supplied ISA is
+        checked; missing instructions are never taken from elsewhere in the graph.
+        """
+        return impl_isa.satisfies(cls.required_isa())
+
+    @classmethod
     def enumerate_isas(
         cls,
         impl_isa: ISA | Iterable[ISA],
@@ -136,7 +146,7 @@ class ISATransform(ABC):
         """
         isas = [impl_isa] if isinstance(impl_isa, ISA) else impl_isa
         for isa in isas:
-            if not isa.satisfies(cls.required_isa()):
+            if not cls.accepts_isa(isa):
                 continue
 
             for component in _enumerate_instances(cls, **kwargs):

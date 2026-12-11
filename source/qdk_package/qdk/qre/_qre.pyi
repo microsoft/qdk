@@ -864,13 +864,16 @@ class _ProvenanceGraph:
         """
         ...
 
-    def build_pareto_index(self) -> None:
+    def build_pareto_index(self, node_indices: Optional[list[int]] = None) -> None:
         """
         Builds the per-instruction-ID Pareto index.
 
         For each instruction ID, retains only the Pareto-optimal nodes w.r.t.
         (space, time, error_rate) evaluated at arity 1. Must be called after
-        all nodes have been added.
+        all nodes have been added. If ``node_indices`` is supplied, only those
+        query outputs participate in pruning; intermediate provenance nodes
+        remain in the graph but cannot dominate an output. An empty list builds
+        an empty index. Invalid indices raise ``ValueError``.
         """
         ...
 

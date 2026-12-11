@@ -2,8 +2,9 @@
 # Licensed under the MIT License.
 
 import pytest
+from pathlib import Path
 
-from qdk.qre import LOGICAL, PHYSICAL
+from qdk.qre import ISA_ROOT, ISARefNode, LOGICAL, PHYSICAL
 from qdk.qre._qre import _float_from_bits
 from qdk.qre.instruction_ids import (
     T,
@@ -35,6 +36,7 @@ from qdk.qre.instruction_ids import (
 )
 from qdk.qre.models import (
     GateBased,
+    GSJ24Factory,
     Majorana,
     NeutralAtom,
     RoundBasedFactory,
@@ -1006,6 +1008,84 @@ def test_isa_manipulation():
 
 
 class TestRoundBasedFactory:
+    @pytest.mark.parametrize(
+        "source",
+        [
+            GSJ24Factory.q(),
+            ISA_ROOT + GSJ24Factory.q(),
+            GSJ24Factory.q() * ISA_ROOT,
+            GSJ24Factory.q(passthrough=True),
+            GSJ24Factory.q().bind("state", ISARefNode("state")),
+            ISA_ROOT.bind("root", ISARefNode("root")),
+        ],
+    )
+    def test_explicit_sources_agree_in_both_paths(self, source):
+        arch = GateBased(gate_time=50, measurement_time=100)
+        query = RoundBasedFactory.q(
+            source=source, code_query=SurfaceCode.q(distance=9), use_cache=False
+        )
+        ctx = arch.context()
+        expected = sorted(
+            (isa[T].expect_time(), isa[T].expect_space(), isa[T].expect_error_rate())
+            for isa in query.enumerate(ctx)
+        )
+        assert expected
+        ctx = arch.context()
+        GSJ24Factory.q().populate(ctx)
+        outputs = query.populate(ctx)
+        actual = []
+        for node in outputs.node_indices:
+            instruction = ctx._provenance.instruction(node)
+            assert isinstance(
+                ctx._transforms[ctx._provenance.transform_id(node)], RoundBasedFactory
+            )
+            assert instruction.encoding == LOGICAL
+            actual.append(
+                (
+                    instruction.expect_time(),
+                    instruction.expect_space(),
+                    instruction.expect_error_rate(),
+                )
+            )
+        assert sorted(actual) == expected
+
+    def test_empty_source_does_not_add_fallback_factories(self):
+        ctx = Majorana().context()
+        query = RoundBasedFactory.q(source=GSJ24Factory.q(), use_cache=False)
+        assert list(query.enumerate(ctx)) == []
+        start = ctx._provenance.raw_node_count()
+        outputs = query.populate(ctx)
+        assert not outputs.has_isas
+        assert outputs.node_indices == []
+        assert ctx._provenance.raw_node_count() == start
+
+    def test_cache_distinguishes_architectures_for_logical_sources(
+        self, tmp_path: Path
+    ):
+        def states(measurement_time: int, use_cache: bool):
+            ctx = GateBased(
+                error_rate=1e-3, gate_time=50, measurement_time=measurement_time
+            ).context()
+            source = next(GSJ24Factory.q().enumerate(ctx))
+            factory = RoundBasedFactory(
+                code_query=SurfaceCode.q(distance=9),
+                cache_dir=tmp_path,
+                use_cache=use_cache,
+            )
+            return sorted(
+                (
+                    isa[T].expect_time(),
+                    isa[T].expect_space(),
+                    isa[T].expect_error_rate(),
+                )
+                for isa in factory.provided_isa(source, ctx)
+            )
+
+        fast = states(100, True)
+        slow = states(500, False)
+        assert fast and slow and fast != slow
+        assert states(500, True) == slow
+
     def test_required_isa(self):
         """Test that RoundBasedFactory has non-None required ISA."""
         reqs = RoundBasedFactory.required_isa()
