@@ -145,8 +145,14 @@ pub struct NoiseConfig<T, Q> {
     pub swap: NoiseTable<T>,
     pub ccx: NoiseTable<T>,
     pub mov: NoiseTable<T>,
+    pub mx: NoiseTable<T>,
+    pub my: NoiseTable<T>,
     pub mz: NoiseTable<T>,
     pub mresetz: NoiseTable<T>,
+    pub mxx: NoiseTable<T>,
+    pub myy: NoiseTable<T>,
+    pub mzz: NoiseTable<T>,
+    pub mzy: NoiseTable<T>, 
     pub idle: IdleNoiseParams,
     pub intrinsics: FxHashMap<IntrinsicID, NoiseTable<Q>>,
 }
@@ -185,8 +191,15 @@ impl<T, Q> NoiseConfig<T, Q> {
         swap: NoiseTable::<T>::noiseless_with_loss_policy(2, LossPolicy::ApplyAnyway),
         ccx: NoiseTable::<T>::noiseless(3),
         mov: NoiseTable::<T>::noiseless(1),
+        mx: NoiseTable::<T>::noiseless(1),
+        my: NoiseTable::<T>::noiseless(1),
         mz: NoiseTable::<T>::noiseless(1),
         mresetz: NoiseTable::<T>::noiseless(1),
+        // TODO(pjain):What is Loss policy?  need to define loss policy??
+        mxx: NoiseTable::<T>::noiseless(2),
+        myy: NoiseTable::<T>::noiseless(2),
+        mzz: NoiseTable::<T>::noiseless(2),
+        mzy: NoiseTable::<T>::noiseless(2),
         idle: IdleNoiseParams::NOISELESS,
         intrinsics: const_empty_hash_map(),
     };
@@ -216,8 +229,14 @@ impl<T, Q> NoiseConfig<T, Q> {
             && self.swap.is_noiseless()
             && self.ccx.is_noiseless()
             && self.mov.is_noiseless()
+            && self.mx.is_noiseless()
+            && self.my.is_noiseless()
             && self.mz.is_noiseless()
             && self.mresetz.is_noiseless()
+            && self.mxx.is_noiseless()
+            && self.myy.is_noiseless()
+            && self.mzz.is_noiseless()
+            && self.mzy.is_noiseless()
             && self.idle.is_noiseless()
             && self.intrinsics.is_empty()
     }
@@ -263,8 +282,14 @@ impl<T: Display, Q: Display> Display for NoiseConfig<T, Q> {
         write_if_noisy!(swap);
         write_if_noisy!(ccx);
         write_if_noisy!(mov);
+        write_if_noisy!(mx);
+        write_if_noisy!(my);
         write_if_noisy!(mz);
         write_if_noisy!(mresetz);
+        write_if_noisy!(mxx);
+        write_if_noisy!(myy);
+        write_if_noisy!(mzz);
+        write_if_noisy!(mzy);
 
         // Write IdleNoiseParams.
         if !self.idle.is_noiseless() {
@@ -412,8 +437,14 @@ pub struct CumulativeNoiseConfig {
     pub swap: CumulativeNoiseTable,
     pub ccx: CumulativeNoiseTable,
     pub mov: CumulativeNoiseTable,
+    pub mx: CumulativeNoiseTable,
+    pub my: CumulativeNoiseTable,
     pub mz: CumulativeNoiseTable,
     pub mresetz: CumulativeNoiseTable,
+    pub mxx: CumulativeNoiseTable,
+    pub myy: CumulativeNoiseTable,
+    pub mzz: CumulativeNoiseTable,
+    pub mzy: CumulativeNoiseTable,
     pub idle: IdleNoiseParams,
     pub intrinsics: FxHashMap<IntrinsicID, Sampler>,
 }
@@ -450,8 +481,14 @@ impl From<NoiseConfig<f64, f64>> for CumulativeNoiseConfig {
             swap: value.swap.into(),
             ccx: value.ccx.into(),
             mov: value.mov.into(),
+            mx: value.mx.into(),
+            my: value.my.into(),
             mz: value.mz.into(),
             mresetz: value.mresetz.into(),
+            mxx: value.mxx.into(),
+            myy: value.myy.into(),
+            mzz: value.mzz.into(),
+            mzy: value.mzy.into(),
             idle: value.idle,
             intrinsics,
         }

@@ -241,7 +241,7 @@ operation IsLossResult(res : Result) : Bool {
 /// ## target_1
 /// The first qubit to be jointly measured.
 /// ## target_2
-/// The second qubit to be jointly measured.
+/// The second qubit to be jointly measured. Must be different from the first qubit.
 ///
 /// # Output
 /// The result of measuring in the `X ⊗ X` basis.
@@ -261,7 +261,7 @@ operation MXX(target_1 : Qubit, target_2 : Qubit) : Result {
 /// ## target_1
 /// The first qubit to be jointly measured.
 /// ## target_2
-/// The second qubit to be jointly measured.
+/// The second qubit to be jointly measured. Must be different from the first qubit.
 ///
 /// # Output
 /// The result of measuring in the `Y ⊗ Y` basis.
@@ -281,7 +281,7 @@ operation MYY(target_1 : Qubit, target_2 : Qubit) : Result {
 /// ## target_1
 /// The first qubit to be jointly measured.
 /// ## target_2
-/// The second qubit to be jointly measured.
+/// The second qubit to be jointly measured. Must be different from the first qubit.
 ///
 /// # Output
 /// The result of measuring in the `Z ⊗ Z` basis.
@@ -301,7 +301,8 @@ operation MZZ(target_1 : Qubit, target_2 : Qubit) : Result {
 /// ## target_1
 /// The first qubit, subject to `Z` basis, in the joint measurement.
 /// ## target_2
-/// The second qubit, subject to `Y` basis, in the joint measurement.
+/// The second qubit, subject to `Y` basis, in the joint measurement. Must
+/// be different from the first qubit.
 ///
 /// # Output
 /// The result of measuring in the `Z ⊗ Y` basis.

@@ -46,8 +46,15 @@ const NOISE_CONFIG: NoiseConfig<f64, f64> = NoiseConfig {
     swap: NoiseTable::noiseless(2),
     ccx: NoiseTable::noiseless(3),
     mov: NoiseTable::noiseless(1),
+    mx: NoiseTable::noiseless(1),
+    my: NoiseTable::noiseless(1),
     mz: NoiseTable::noiseless(1),
     mresetz: NoiseTable::noiseless(1),
+    mxx: NoiseTable::noiseless(2),
+    myy: NoiseTable::noiseless(2),
+    mzz: NoiseTable::noiseless(2),
+    mzy: NoiseTable::noiseless(2),
+    // TODO(pjain): Add tests!
     intrinsics: const_empty_hash_map(),
 };
 
