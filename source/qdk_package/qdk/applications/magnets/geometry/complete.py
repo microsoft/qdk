@@ -69,12 +69,10 @@ class CompleteGraph(Hypergraph):
                 if self.n % 2 == 0:
                     i, j = edge.vertices
                     m = self.n - 1
-                    if j == m:
-                        coloring.add_edge(edge, i)
-                    elif (j - i) % 2 == 0:
-                        coloring.add_edge(edge, (j - i) // 2)
+                    if i + j >= m:
+                        coloring.add_edge(edge, i + j - m)
                     else:
-                        coloring.add_edge(edge, (j - i + m) // 2)
+                        coloring.add_edge(edge, i + j + 1)
                 else:
                     m = self.n
                     i, j = edge.vertices
