@@ -530,6 +530,9 @@ extends:
                       # Shared npm tooling installs Playwright, but this Python-only job needs no browser.
                       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
+                  - ${{ if eq(target.os, 'windows') }}:
+                      - template: /.ado/templates/sign-windows-wheel.yml@self
+
                   - script: |
                       dir target\wheels\*
                     displayName: List Py Packages on Win
