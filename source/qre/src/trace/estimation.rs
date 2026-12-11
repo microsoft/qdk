@@ -386,13 +386,18 @@ pub fn estimate_with_graph(
                 continue;
             };
 
+            let has_matching_encoding = nodes
+                .iter()
+                .any(|&node| graph_lock.instruction(node).encoding() == constraint.encoding());
+            if !has_matching_encoding {
+                collection.record_missing_instruction(constraint.id());
+                has_missing_instruction = true;
+                continue;
+            }
+
             let matching_nodes = nodes
                 .iter()
                 .filter(|&&node| {
-                    // Filter out nodes that don't meet the constraint bounds.  The
-                    // encoding check keeps physical architecture instructions (e.g. a
-                    // raw T gate) from standing in for logical requirements, matching
-                    // `InstructionConstraint::is_satisfied_by`.
                     let instruction = graph_lock.instruction(node);
                     instruction.encoding() == constraint.encoding()
                         && constraint.error_rate().is_none_or(|c| {
@@ -412,7 +417,7 @@ pub fn estimate_with_graph(
                 .collect::<Vec<_>>();
             id_and_nodes.push((constraint.id(), matching_nodes));
         }
-        if id_and_nodes.iter().any(|(_, nodes)| nodes.is_empty()) {
+        if !has_missing_instruction && id_and_nodes.iter().any(|(_, nodes)| nodes.is_empty()) {
             collection.record_maximum_error_exceeded();
         }
         drop(graph_lock);

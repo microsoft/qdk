@@ -334,6 +334,38 @@ fn estimate_with_graph_reports_missing_instruction_ids() {
 }
 
 #[test]
+fn estimate_with_graph_reports_missing_encoding_instead_of_error_budget_exceeded() {
+    let mut trace = Trace::new(1);
+    trace.add_operation(T, vec![0], vec![]);
+
+    let mut isa = ISA::new();
+    isa.add_instruction(Instruction::fixed_arity(
+        T,
+        Encoding::Physical,
+        1,
+        1,
+        Some(1),
+        None,
+        0.0,
+    ));
+    let graph = Arc::clone(isa.graph());
+    graph
+        .write()
+        .expect("Graph lock poisoned")
+        .build_pareto_index();
+
+    let collection =
+        estimate_with_graph(&[&trace], &graph, None, false, ErrorComposition::UnionBound);
+
+    assert_eq!(collection.total_jobs(), 0);
+    assert_eq!(collection.maximum_error_exceeded(), 0);
+    assert_eq!(
+        collection.missing_instruction_ids(),
+        &FxHashSet::from_iter([T])
+    );
+}
+
+#[test]
 fn estimate_with_graph_records_exact_error_without_cutoff() {
     let mut trace = Trace::new(1);
     trace.add_operation(T, vec![0], vec![]);
