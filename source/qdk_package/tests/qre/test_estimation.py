@@ -3,13 +3,17 @@
 
 import os
 from types import SimpleNamespace
-from typing import cast
+from typing import Generator, cast
 
 import pytest
 
 
 from qdk.estimator import LogicalCounts
 from qdk.qre import (
+    ISA,
+    LOGICAL,
+    ISAContext,
+    ISAQuery,
     LatticeSurgery,
     PSSPC,
     Trace,
@@ -21,6 +25,7 @@ from qdk.qre.application import QSharpApplication, TraceApplication
 from qdk.qre.models import (
     SurfaceCode,
     GateBased,
+    GSJ24Factory,
     RoundBasedFactory,
     TwoDimensionalYokedSurfaceCode,
 )
@@ -49,6 +54,82 @@ def test_graph_estimation_never_consumes_physical_t():
     frontier = _adder_frontier(use_graph=True)
     assert all(error != pytest.approx(1e-4) for _, _, error in frontier)
     assert frontier == _adder_frontier(use_graph=False)
+
+
+@pytest.mark.parametrize("post_process", [False, True])
+@pytest.mark.parametrize("output_error", [0.0, 0.1])
+def test_graph_estimation_only_uses_query_outputs(post_process, output_error, capsys):
+    class OutputQuery(ISAQuery):
+        def enumerate(self, ctx: ISAContext) -> Generator[ISA, None, None]:
+            intermediate = ctx.make_isa(
+                ctx.add_instruction(T, encoding=LOGICAL, space=1, time=1)
+            )
+            yield ctx.make_isa(
+                ctx.add_instruction(
+                    T,
+                    encoding=LOGICAL,
+                    space=5,
+                    time=10,
+                    error_rate=output_error,
+                    source=[intermediate[T]],
+                )
+            )
+
+    trace = Trace(1)
+    trace.add_operation(T, [0])
+    frontiers = []
+    for use_graph in [False, True]:
+        results = estimate(
+            TraceApplication(trace),
+            GateBased(gate_time=50, measurement_time=100),
+            OutputQuery(),
+            TraceApplication.q(),
+            use_graph=use_graph,
+            post_process=post_process,
+            max_error=0.01,
+        )
+        frontiers.append([(r.qubits, r.runtime) for r in results])
+        if output_error:
+            assert "minimum error" in capsys.readouterr().out
+    assert frontiers == ([[], []] if output_error else [[(5, 10)], [(5, 10)]])
+
+
+@pytest.mark.parametrize("use_graph", [False, True])
+@pytest.mark.parametrize("has_isa", [False, True])
+def test_estimation_distinguishes_empty_query_and_empty_isa(use_graph, has_isa):
+    class EmptyQuery(ISAQuery):
+        def enumerate(self, ctx: ISAContext) -> Generator[ISA, None, None]:
+            if has_isa:
+                yield ctx.make_isa()
+
+    results = estimate(
+        TraceApplication(Trace(0)),
+        GateBased(gate_time=50, measurement_time=100),
+        EmptyQuery(),
+        TraceApplication.q(),
+        use_graph=use_graph,
+    )
+    assert len(results) == int(has_isa)
+
+
+@pytest.mark.parametrize("use_graph", [False, True])
+def test_estimation_distills_the_explicit_cultivated_source(use_graph):
+    trace = Trace(30)
+    trace.add_block(9).add_operation(CCX, [0, 1, 2])
+    trace.add_block(9).add_operation(MEAS_Z, [0])
+    results = estimate(
+        TraceApplication(trace),
+        GateBased(error_rate=1e-3, gate_time=50, measurement_time=100),
+        SurfaceCode.q() * RoundBasedFactory.q(source=GSJ24Factory.q(), use_cache=False),
+        max_error=0.01,
+        use_graph=use_graph,
+    )
+    assert len(results) > 0
+    for result in results:
+        source = result.source
+        factory = source[T]
+        assert isinstance(factory.transform, RoundBasedFactory)
+        assert isinstance(factory[T].transform, GSJ24Factory)
 
 
 def test_zero_results_warning_suggests_expanding_isa_search_space():

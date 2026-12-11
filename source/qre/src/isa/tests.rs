@@ -4,6 +4,31 @@
 use super::*;
 
 #[test]
+fn scoped_pareto_index_excludes_intermediates_before_pruning() {
+    let mut graph = ProvenanceGraph::new();
+    let intermediate = graph.add_node(
+        Instruction::fixed_arity(1, Encoding::Logical, 1, 1, Some(1), None, 0.0),
+        0,
+        &[],
+    );
+    let output = graph.add_node(
+        Instruction::fixed_arity(1, Encoding::Logical, 1, 10, Some(5), None, 0.0),
+        1,
+        &[intermediate],
+    );
+    graph.build_pareto_index();
+    assert_eq!(graph.pareto_nodes(1), Some([intermediate].as_slice()));
+
+    graph.build_pareto_index_for_nodes([output]);
+    assert_eq!(graph.pareto_nodes(1), Some([output].as_slice()));
+    assert_eq!(graph.children(output), &[intermediate]);
+    assert_eq!(graph.num_nodes(), 2);
+
+    graph.build_pareto_index_for_nodes([]);
+    assert_eq!(graph.pareto_nodes(1), None);
+}
+
+#[test]
 fn test_fixed_arity_instruction() {
     let instr = Instruction::fixed_arity(1, Encoding::Physical, 2, 100, Some(10), Some(5), 0.01);
 

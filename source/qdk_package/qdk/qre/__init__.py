@@ -18,7 +18,7 @@ from ._instruction import (
     constraint,
     InstructionSource,
 )
-from ._isa_enumeration import ISAQuery, ISARefNode, ISA_ROOT
+from ._isa_enumeration import ISAOutputs, ISAQuery, ISARefNode, ISA_ROOT
 from ._qre import (
     ISA,
     InstructionFrontier,
@@ -91,6 +91,7 @@ __all__ = [
     "ISA",
     "ISA_ROOT",
     "ISAContext",
+    "ISAOutputs",
     "ISAQuery",
     "ISARefNode",
     "ISARequirements",

@@ -10,8 +10,61 @@ from dataclasses import dataclass, field
 from typing import Generator
 
 from ._architecture import ISAContext
-from ._enumeration import _enumerate_instances
 from ._qre import ISA
+
+
+@dataclass
+class ISAOutputs:
+    """Instruction membership returned by :meth:`ISAQuery.populate`.
+
+    ``nodes`` maps instruction IDs to their output provenance nodes.
+    ``common_ids`` contains IDs present in every output ISA, so products can
+    apply right-hand overwrites even when some alternatives omit an ID.
+    ``has_isas`` distinguishes an empty query from one yielding an empty ISA.
+    """
+
+    nodes: dict[int, set[int]] = field(default_factory=dict)
+    common_ids: set[int] = field(default_factory=set)
+    has_isas: bool = False
+
+    def add(self, isa: ISA) -> None:
+        """Include an actual query output ISA in this summary."""
+        ids = set()
+        for instruction in isa:
+            ids.add(instruction.id)
+            self.nodes.setdefault(instruction.id, set()).add(instruction.source)
+        self.common_ids = self.common_ids & ids if self.has_isas else ids
+        self.has_isas = True
+
+    @property
+    def node_indices(self) -> list[int]:
+        """The output provenance node indices, in graph order."""
+        return sorted(node for nodes in self.nodes.values() for node in nodes)
+
+    def union(self, other: ISAOutputs) -> ISAOutputs:
+        """Return output membership for the union of two independent queries."""
+        if not self.has_isas:
+            return other
+        if not other.has_isas:
+            return self
+        nodes = {id: indices.copy() for id, indices in self.nodes.items()}
+        for id, indices in other.nodes.items():
+            nodes.setdefault(id, set()).update(indices)
+        return ISAOutputs(nodes, self.common_ids & other.common_ids, True)
+
+    def product(self, other: ISAOutputs) -> ISAOutputs:
+        """Return output membership for a right-overwriting query product."""
+        if not self.has_isas or not other.has_isas:
+            return ISAOutputs()
+        # A left-hand instruction survives if some right-hand ISA omits its ID.
+        nodes = {
+            id: indices.copy()
+            for id, indices in self.nodes.items()
+            if id not in other.common_ids
+        }
+        for id, indices in other.nodes.items():
+            nodes.setdefault(id, set()).update(indices)
+        return ISAOutputs(nodes, self.common_ids | other.common_ids, True)
 
 
 class ISAQuery(ABC):
@@ -38,28 +91,28 @@ class ISAQuery(ABC):
         """
         pass
 
-    def populate(self, ctx: ISAContext) -> int:
+    def populate(self, ctx: ISAContext) -> ISAOutputs:
         """
         Populate the provenance graph with instructions from this node.
 
-        Unlike ``enumerate``, this does not yield ISA objects.  Each transform
-        queries the graph for Pareto-optimal instructions matching its
-        requirements, and adds produced instructions directly to the graph.
+        Records the instructions actually returned by ``enumerate``, including
+        passthrough instructions. Intermediate nodes remain in the graph for
+        provenance but are not outputs. Transforms consume complete source ISAs,
+        preserving their instruction correlations and bindings.
 
         Args:
             ctx (ISAContext): The enumeration context whose provenance graph
                 will be populated.
 
         Returns:
-            int: The starting node index of the instructions contributed by
-                this subtree.  Used by consumers to scope graph queries to only
-                see their source's nodes.
+            ISAOutputs: Output node membership, IDs present in every output
+                ISA, and whether any ISAs were produced. Products and unions
+                combine these summaries without materializing their ISA products.
         """
-        # Default implementation: consume enumerate for its side effects
-        start = ctx._provenance.raw_node_count()
-        for _ in self.enumerate(ctx):
-            pass
-        return start
+        outputs = ISAOutputs()
+        for isa in self.enumerate(ctx):
+            outputs.add(isa)
+        return outputs
 
     def __add__(self, other: ISAQuery) -> ISAQuery:
         """
@@ -170,14 +223,6 @@ class RootNode(ISAQuery):
         """
         yield ctx._isa
 
-    def populate(self, ctx: ISAContext) -> int:
-        """Architecture ISA is already in the graph from ``ISAContext.__init__``.
-
-        Returns:
-            int: 1, since architecture nodes start at index 1.
-        """
-        return 1
-
 
 # Singleton instance for convenience
 ISA_ROOT = RootNode()
@@ -216,31 +261,6 @@ class _ComponentQuery(ISAQuery):
         for isa in self.source.enumerate(ctx):
             yield from self.component.enumerate_isas(isa, ctx, **self.kwargs)
 
-    def populate(self, ctx: ISAContext) -> int:
-        """
-        Populate the graph by querying matching instructions.
-
-        Runs the source first to ensure dependency instructions are in
-        the graph, then queries the graph for all instructions matching
-        this component's requirements within the source's node range.
-        For each matching ISA × each hyperparameter instance, calls
-        ``provided_isa`` to add new instructions to the graph.
-
-        Returns:
-            int: The starting node index of this component's own additions.
-        """
-        source_start = self.source.populate(ctx)
-        impl_isas = ctx._provenance.query_satisfying(
-            self.component.required_isa(), min_node_idx=source_start
-        )
-        own_start = ctx._provenance.raw_node_count()
-        for instance in _enumerate_instances(self.component, **self.kwargs):
-            ctx._transforms[id(instance)] = instance
-            for impl_isa in impl_isas:
-                for _ in instance.provided_isa(impl_isa, ctx):
-                    pass
-        return own_start
-
 
 @dataclass
 class _ProductNode(ISAQuery):
@@ -269,16 +289,12 @@ class _ProductNode(ISAQuery):
             for isa_tuple in itertools.product(*source_generators)
         )
 
-    def populate(self, ctx: ISAContext) -> int:
-        """Populate the graph from each source sequentially (no cross product).
-
-        Returns:
-            int: The starting node index before any source populated.
-        """
-        first = ctx._provenance.raw_node_count()
+    def populate(self, ctx: ISAContext) -> ISAOutputs:
+        """Combine source outputs with right-hand overwrite semantics."""
+        outputs = ISAOutputs(has_isas=True)
         for source in self.sources:
-            source.populate(ctx)
-        return first
+            outputs = outputs.product(source.populate(ctx))
+        return outputs
 
 
 @dataclass
@@ -305,16 +321,12 @@ class _SumNode(ISAQuery):
         for source in self.sources:
             yield from source.enumerate(ctx)
 
-    def populate(self, ctx: ISAContext) -> int:
-        """Populate the graph from each source sequentially.
-
-        Returns:
-            int: The starting node index before any source populated.
-        """
-        first = ctx._provenance.raw_node_count()
+    def populate(self, ctx: ISAContext) -> ISAOutputs:
+        """Collect output membership from all alternatives."""
+        outputs = ISAOutputs()
         for source in self.sources:
-            source.populate(ctx)
-        return first
+            outputs = outputs.union(source.populate(ctx))
+        return outputs
 
 
 @dataclass
@@ -346,14 +358,6 @@ class ISARefNode(ISAQuery):
         if self.name not in ctx._bindings:
             raise ValueError(f"Undefined component reference: '{self.name}'")
         yield ctx._bindings[self.name]
-
-    def populate(self, ctx: ISAContext) -> int:
-        """Instructions already in graph from the bound component.
-
-        Returns:
-            int: 1, since bound component nodes start at index 1.
-        """
-        return 1
 
 
 @dataclass
@@ -416,13 +420,3 @@ class _BindingNode(ISAQuery):
             # Add binding to context and enumerate child node
             new_ctx = ctx._with_binding(self.name, isa)
             yield from self.node.enumerate(new_ctx)
-
-    def populate(self, ctx: ISAContext) -> int:
-        """Populate the graph from both the component and the child node.
-
-        Returns:
-            int: The starting node index of the component's additions.
-        """
-        comp_start = self.component.populate(ctx)
-        self.node.populate(ctx)
-        return comp_start

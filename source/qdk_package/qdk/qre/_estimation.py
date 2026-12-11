@@ -133,6 +133,11 @@ def estimate(
     the total number of qubits and the total runtime.
 
     Note:
+        Graph search considers only instructions returned by the ISA query,
+        not intermediate provenance nodes. It combines output instructions
+        independently; use ``use_graph=False`` to preserve correlations between
+        instructions in a particular output ISA.
+
         The pruning strategy used when ``use_graph`` is set to True (default)
         filters ISA instructions by comparing their per-instruction space, time,
         and error independently. However, the total qubit count of a result
@@ -182,16 +187,21 @@ def estimate(
 
     def run_estimation(traces: list[Trace]):
         if use_graph:
-            isa_query.populate(arch_ctx)
-            arch_ctx._provenance.build_pareto_index()
-            num_isas = arch_ctx._provenance.total_isa_count()
-            collection = _estimate_with_graph(
-                traces,
-                arch_ctx._provenance,
-                max_error,
-                post_process,
-                composition,
-            )
+            outputs = isa_query.populate(arch_ctx)
+            arch_ctx._provenance.build_pareto_index(outputs.node_indices)
+            num_isas = arch_ctx._provenance.total_isa_count() if outputs.has_isas else 0
+            if outputs.has_isas:
+                collection = _estimate_with_graph(
+                    traces,
+                    arch_ctx._provenance,
+                    max_error,
+                    post_process,
+                    composition,
+                )
+            else:
+                collection = _estimate_parallel(
+                    traces, [], max_error, post_process, composition
+                )
             isas = collection.isas
         else:
             isas = list(isa_query.enumerate(arch_ctx))
@@ -248,9 +258,9 @@ def estimate(
                     trace_multipliers[t_idx] = (pp.qubits / pre_q, pp.runtime / pre_r)
 
         # Phase 3: Estimate post-pp values and filter to Pareto candidates.
-        estimated_pp: list[
-            tuple[int, int, int, int]
-        ] = []  # (t_idx, isa_idx, est_q, est_r)
+        estimated_pp: list[tuple[int, int, int, int]] = (
+            []
+        )  # (t_idx, isa_idx, est_q, est_r)
         for t_idx, isa_idx, q, r in summaries:
             mult_q, mult_r = trace_multipliers.get(t_idx, (0.0, 0.0))
             est_q = int(q * mult_q) if mult_q > 0 else q

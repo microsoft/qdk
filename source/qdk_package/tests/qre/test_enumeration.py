@@ -3,14 +3,23 @@
 
 from dataclasses import KW_ONLY, dataclass, field
 from enum import Enum
-from typing import cast
+from typing import Generator, cast
 
 import pytest
 
-from qdk.qre import LOGICAL
-from qdk.qre.models import SurfaceCode, GateBased, RoundBasedFactory
-from qdk.qre.instruction_ids import LATTICE_SURGERY, T
+from qdk.qre import (
+    ISA,
+    LOGICAL,
+    ISAContext,
+    ISAQuery,
+    ISARequirements,
+    ISATransform,
+    constraint,
+)
+from qdk.qre.models import SurfaceCode, GateBased, GSJ24Factory, RoundBasedFactory
+from qdk.qre.instruction_ids import CNOT, H, LATTICE_SURGERY, T
 from qdk.qre._isa_enumeration import (
+    ISA_ROOT,
     ISARefNode,
     _ComponentQuery,
     _ProductNode,
@@ -489,6 +498,146 @@ def test_binding_node_errors():
         assert False, "Should have raised ValueError"
     except ValueError as e:
         assert "Undefined component reference: 'test'" in str(e)
+
+    with pytest.raises(ValueError, match="Undefined component reference: 'test'"):
+        ISARefNode("test").populate(ctx)
+
+
+def test_populate_preserves_correlated_source_instructions():
+    class PairedInputs(ISAQuery):
+        def enumerate(self, ctx: ISAContext) -> Generator[ISA, None, None]:
+            for time in [1, 2]:
+                yield ctx.make_isa(
+                    ctx.add_instruction(H, time=time),
+                    ctx.add_instruction(CNOT, arity=2, time=100 * time),
+                )
+
+    @dataclass
+    class CombineInputs(ISATransform):
+        @staticmethod
+        def required_isa() -> ISARequirements:
+            return ISARequirements(constraint(H), constraint(CNOT, arity=2))
+
+        def provided_isa(
+            self, impl_isa: ISA, ctx: ISAContext
+        ) -> Generator[ISA, None, None]:
+            yield ctx.make_isa(
+                ctx.add_instruction(
+                    T,
+                    encoding=LOGICAL,
+                    time=impl_isa[H].expect_time() + impl_isa[CNOT].expect_time(),
+                    transform=self,
+                    source=[impl_isa[H], impl_isa[CNOT]],
+                )
+            )
+
+    ctx = GateBased(gate_time=50, measurement_time=100).context()
+    CombineInputs.q(source=PairedInputs()).populate(ctx)
+    times = {
+        ctx._provenance.instruction(node).expect_time()
+        for node in range(1, ctx._provenance.raw_node_count())
+        if isinstance(
+            ctx._transforms.get(ctx._provenance.transform_id(node)), CombineInputs
+        )
+    }
+    assert times == {101, 202}
+
+
+def test_populate_does_not_supply_missing_source_instructions():
+    ctx = GateBased(gate_time=50, measurement_time=100).context()
+    query = ExampleFactory.q(source=SurfaceCode.q(distance=3))
+    assert list(query.enumerate(ctx)) == []
+    start = ctx._provenance.raw_node_count()
+    query.populate(ctx)
+    assert all(
+        ctx._provenance.instruction(node).id != T
+        for node in range(start, ctx._provenance.raw_node_count())
+    )
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        ISA_ROOT,
+        GSJ24Factory.q(passthrough=True),
+        ISA_ROOT + GSJ24Factory.q(),
+        ISA_ROOT * GSJ24Factory.q(),
+        GSJ24Factory.q() * ISA_ROOT,
+        GSJ24Factory.q() * (ISA_ROOT + SurfaceCode.q(distance=3)),
+        ExampleFactory.q(source=SurfaceCode.q(distance=3)) * ISA_ROOT,
+        ISA_ROOT * ExampleFactory.q(source=SurfaceCode.q(distance=3)),
+        SurfaceCode.q(distance=[3, 5]).bind(
+            "c",
+            ISARefNode("c")
+            * ExampleLogicalFactory.q(source=ISARefNode("c") * ExampleFactory.q()),
+        ),
+    ],
+)
+def test_populate_matches_output_membership(query: ISAQuery):
+    arch = GateBased(gate_time=50, measurement_time=100)
+    enumerated = list(query.enumerate(arch.context()))
+    ctx = arch.context()
+    outputs = query.populate(ctx)
+
+    def signature(instruction):
+        return (
+            instruction.id,
+            instruction.encoding,
+            instruction.time(1),
+            instruction.space(1),
+            instruction.error_rate(1),
+        )
+
+    assert {
+        signature(ctx._provenance.instruction(node)) for node in outputs.node_indices
+    } == {signature(instruction) for isa in enumerated for instruction in isa}
+    assert outputs.has_isas == bool(enumerated)
+    assert outputs.common_ids == (
+        set.intersection(
+            *[{instruction.id for instruction in isa} for isa in enumerated]
+        )
+        if enumerated
+        else set()
+    )
+
+
+def test_populate_preserves_bound_inputs_and_shadowing():
+    query = ExampleFactory.q().bind(
+        "state",
+        ISA_ROOT.bind("state", ExampleFactory.q(source=ISARefNode("state")))
+        * ExampleLogicalFactory.q(
+            source=SurfaceCode.q(distance=3) * ISARefNode("state")
+        ),
+    )
+    ctx = GateBased(gate_time=50, measurement_time=100).context()
+    outputs = query.populate(ctx)
+    assert outputs.has_isas
+    assert all(
+        ctx._provenance.instruction(node).expect_error_rate() == 1e-10
+        for node in outputs.node_indices
+    )
+    assert ctx._bindings == {}
+
+
+def test_custom_explicit_source_field_is_not_a_control_keyword():
+    @dataclass
+    class CustomFactory(ExampleFactory):
+        explicit_source: int = 1
+
+        def provided_isa(
+            self, impl_isa: ISA, ctx: ISAContext
+        ) -> Generator[ISA, None, None]:
+            yield ctx.make_isa(ctx.add_instruction(T, time=self.explicit_source))
+
+    ctx = GateBased(gate_time=50, measurement_time=100).context()
+    assert {
+        isa[T].expect_time()
+        for isa in CustomFactory.enumerate_isas(ctx.isa, ctx, explicit_source=7)
+    } == {7}
+    outputs = CustomFactory.q(source=ISA_ROOT, explicit_source=7).populate(ctx)
+    assert {
+        ctx._provenance.instruction(node).expect_time() for node in outputs.node_indices
+    } == {7}
 
 
 def test_product_isa_enumeration_nodes():
