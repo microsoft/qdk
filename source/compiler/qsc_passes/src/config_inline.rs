@@ -152,7 +152,9 @@ fn value_to_kind(value: &Value) -> Option<ExprKind> {
         Value::Bool(value) => ExprKind::Lit(Lit::Bool(*value)),
         Value::Double(value) => ExprKind::Lit(Lit::Double(*value)),
         Value::Int(value) => ExprKind::Lit(Lit::Int(*value)),
-        Value::String(value) => ExprKind::String(vec![StringComponent::Lit(value.clone())]),
+        Value::String(value) => {
+            ExprKind::String(vec![StringComponent::Lit(Rc::from(value.as_str()))])
+        }
         _ => return None,
     })
 }

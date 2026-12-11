@@ -9,7 +9,7 @@
 define i64 @ENTRYPOINT__main() #0 {
 block_0:
   %var_3 = alloca i64
-  %var_16 = alloca i64
+  %var_15 = alloca i64
   call void @__quantum__rt__initialize(ptr null)
   call void @X(ptr inttoptr (i64 5 to ptr))
   store i64 0, ptr %var_3
@@ -19,37 +19,36 @@ block_1:
   %var_5 = icmp slt i64 %var_4, 5
   br i1 %var_5, label %block_2, label %block_3
 block_2:
-  %var_29 = load i64, ptr %var_3
-  %var_30_offset_chk = icmp slt i64 %var_29, 0
-  %var_30_offset = select i1 %var_30_offset_chk, i64 1, i64 0
-  %var_30 = getelementptr [5 x ptr], ptr @array0, i64 %var_30_offset, i64 %var_29
-  %var_6 = load ptr, ptr %var_30
+  %var_28 = load i64, ptr %var_3
+  %var_29_offset_chk = icmp slt i64 %var_28, 0
+  %var_29_offset = select i1 %var_29_offset_chk, i64 1, i64 0
+  %var_29 = getelementptr [5 x ptr], ptr @array0, i64 %var_29_offset, i64 %var_28
+  %var_6 = load ptr, ptr %var_29
   call void @H(ptr %var_6)
-  %var_9 = load i64, ptr %var_3
-  %var_10 = add i64 %var_9, 1
-  store i64 %var_10, ptr %var_3
+  %var_9 = add i64 %var_28, 1
+  store i64 %var_9, ptr %var_3
   br label %block_1
 block_3:
   call void @H(ptr inttoptr (i64 5 to ptr))
   call void @CNOT(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 5 to ptr))
   call void @CNOT(ptr inttoptr (i64 2 to ptr), ptr inttoptr (i64 5 to ptr))
   call void @CNOT(ptr inttoptr (i64 4 to ptr), ptr inttoptr (i64 5 to ptr))
-  store i64 4, ptr %var_16
+  store i64 4, ptr %var_15
   br label %block_4
 block_4:
-  %var_17 = load i64, ptr %var_16
-  %var_18 = icmp sge i64 %var_17, 0
-  br i1 %var_18, label %block_5, label %block_6
+  %var_16 = load i64, ptr %var_15
+  %var_17 = icmp sge i64 %var_16, 0
+  br i1 %var_17, label %block_5, label %block_6
 block_5:
-  %var_19 = load i64, ptr %var_16
-  %var_27_offset_chk = icmp slt i64 %var_19, 0
-  %var_27_offset = select i1 %var_27_offset_chk, i64 1, i64 0
-  %var_27 = getelementptr [5 x ptr], ptr @array0, i64 %var_27_offset, i64 %var_19
-  %var_20 = load ptr, ptr %var_27
-  call void @H__Adj(ptr %var_20)
-  %var_23 = load i64, ptr %var_16
-  %var_24 = add i64 %var_23, -1
-  store i64 %var_24, ptr %var_16
+  %var_18 = load i64, ptr %var_15
+  %var_25_offset_chk = icmp slt i64 %var_18, 0
+  %var_25_offset = select i1 %var_25_offset_chk, i64 1, i64 0
+  %var_25 = getelementptr [5 x ptr], ptr @array0, i64 %var_25_offset, i64 %var_18
+  %var_19 = load ptr, ptr %var_25
+  call void @H__Adj(ptr %var_19)
+  %var_26 = load i64, ptr %var_15
+  %var_22 = add i64 %var_26, -1
+  store i64 %var_22, ptr %var_15
   br label %block_4
 block_6:
   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -85,25 +84,25 @@ block_8:
 
 declare void @__quantum__qis__h__body(ptr)
 
-define internal void @CNOT(ptr %var_12, ptr %var_13) {
+define internal void @CNOT(ptr %var_11, ptr %var_12) {
 block_9:
-  call void @__quantum__qis__cx__body(ptr %var_12, ptr %var_13)
+  call void @__quantum__qis__cx__body(ptr %var_11, ptr %var_12)
   ret void
 }
 
 declare void @__quantum__qis__cx__body(ptr, ptr)
 
-define internal void @H__Adj(ptr %var_22) {
+define internal void @H__Adj(ptr %var_21) {
 block_10:
-  call void @__quantum__qis__h__body(ptr %var_22)
+  call void @__quantum__qis__h__body(ptr %var_21)
   ret void
 }
 
 declare void @__quantum__qis__mresetz__body(ptr, ptr) #1
 
-define internal void @Reset(ptr %var_26) {
+define internal void @Reset(ptr %var_24) {
 block_11:
-  call void @__quantum__qis__reset__body(ptr %var_26)
+  call void @__quantum__qis__reset__body(ptr %var_24)
   ret void
 }
 

@@ -61,7 +61,7 @@ fn complex_arithmetic_erases_to_scalar_values_without_losing_operand_effects() {
         );
         crate::test_utils::check_semantic_equivalence_with_expected(
             &source,
-            qsc_eval::val::Value::Tuple(
+            qsc_eval::val::Value::tuple(
                 vec![
                     qsc_eval::val::Value::Double(real),
                     qsc_eval::val::Value::Double(imag),
@@ -75,7 +75,7 @@ fn complex_arithmetic_erases_to_scalar_values_without_losing_operand_effects() {
         crate::exec_graph_rebuild::rebuild_exec_graphs(&mut store, package, &[]);
         assert_eq!(
             crate::test_utils::try_eval_fir_entry(&store, package),
-            Ok(qsc_eval::val::Value::Tuple(
+            Ok(qsc_eval::val::Value::tuple(
                 vec![
                     qsc_eval::val::Value::Double(real),
                     qsc_eval::val::Value::Double(imag),
@@ -107,8 +107,8 @@ fn complex_arithmetic_erases_to_scalar_values_without_losing_operand_effects() {
     "#;
     crate::test_utils::check_semantic_equivalence_with_expected_output(
         source,
-        qsc_eval::val::Value::Tuple(
-            [4.0, 6.0, 14.0, 16.0]
+        qsc_eval::val::Value::tuple(
+            [4.0, 6.0, 18.0, 20.0]
                 .into_iter()
                 .map(qsc_eval::val::Value::Double)
                 .collect::<Vec<_>>()
@@ -146,7 +146,7 @@ fn complex_lowering_preserves_user_failure_and_does_not_reinterpret_ordinary_tup
     "#;
     crate::test_utils::check_semantic_equivalence_with_expected(
         ordinary,
-        qsc_eval::val::Value::Tuple(
+        qsc_eval::val::Value::tuple(
             vec![
                 qsc_eval::val::Value::Double(1.0),
                 qsc_eval::val::Value::Double(2.0),

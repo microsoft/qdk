@@ -29,9 +29,7 @@ pub mod val;
 
 use crate::backend::{Backend, TracingBackend};
 use crate::callable::TypeArgs;
-use crate::val::{
-    Value, index_array, make_range, slice_array, update_index_range, update_index_single,
-};
+use crate::val::{Value, index_array, slice_array, update_index_range, update_index_single};
 use core::panic;
 use debug::{CallStack, Frame};
 use miette::Diagnostic;
@@ -40,8 +38,8 @@ use output::Receiver;
 use qsc_data_structures::{functors::FunctorApp, index_map::IndexMap, span::Span};
 use qsc_fir::fir::{
     self, BinOp, BlockId, CallableImpl, ConfiguredExecGraph, ExecGraph, ExecGraphConfig,
-    ExecGraphDebugNode, ExecGraphExpr, ExecGraphNode, Expr, ExprId, ExprKind, Field, FieldAssign,
-    Global, Lit, LocalItemId, LocalVarId, PackageId, PackageStoreLookup, ParKind, PatId, PatKind,
+    ExecGraphDebugNode, ExecGraphExpr, ExecGraphNode, ExprId, ExprKind, Field, FieldAssign, Global,
+    Lit, LocalItemId, LocalVarId, PackageId, PackageStoreLookup, ParKind, PatId, PatKind,
     PrimField, Res, StmtId, StoreItemId, StringComponent, UnOp,
 };
 use qsc_fir::ty::Ty;
@@ -593,7 +591,8 @@ pub struct State {
     idx: u32,
     idx_stack: Vec<u32>,
     val_register: Option<Value>,
-    val_stack: Vec<Vec<Value>>,
+    val_stack: Vec<Value>,
+    val_offsets: Vec<usize>,
     source_package: PackageId,
     package: PackageId,
     type_args: TypeArgs,
@@ -628,7 +627,8 @@ impl State {
             idx: 0,
             idx_stack: Vec::new(),
             val_register: None,
-            val_stack: vec![Vec::new()],
+            val_stack: Vec::new(),
+            val_offsets: Vec::new(),
             source_package: package,
             package,
             type_args: TypeArgs::Empty,
@@ -667,9 +667,22 @@ impl State {
         self.exec_graph_stack.push(exec_graph);
         self.type_args_stack
             .push(std::mem::replace(&mut self.type_args, type_args));
-        self.val_stack.push(Vec::new());
+        self.val_offsets.push(self.val_stack.len());
         self.idx_stack.push(self.idx);
         self.idx = 0;
+        self.package = id.package;
+    }
+
+    fn push_intrinsic_frame(&mut self, id: StoreItemId, functor: FunctorApp, type_args: TypeArgs) {
+        self.call_stack.push_frame(Frame {
+            span: self.current_span,
+            id,
+            caller: self.package,
+            functor,
+            loop_iterations: Vec::new(),
+        });
+        self.type_args_stack
+            .push(std::mem::replace(&mut self.type_args, type_args));
         self.package = id.package;
     }
 
@@ -681,9 +694,20 @@ impl State {
                 .pop()
                 .expect("call frame has a type context");
         }
-        self.val_stack.pop();
+        let offset = self.val_offsets.pop().unwrap_or_default();
+        self.val_stack.truncate(offset);
         self.idx = self.idx_stack.pop().unwrap_or_default();
         self.exec_graph_stack.pop();
+    }
+
+    fn leave_intrinsic_frame(&mut self) {
+        if let Some(frame) = self.call_stack.pop_frame() {
+            self.package = frame.caller;
+            self.type_args = self
+                .type_args_stack
+                .pop()
+                .expect("call frame has a type context");
+        }
     }
 
     fn push_scope(&mut self, env: &mut Env) {
@@ -696,7 +720,11 @@ impl State {
     }
 
     fn take_val_register(&mut self) -> Value {
-        self.val_register.take().expect("value should be present")
+        self.val_register.take().unwrap_or_else(Value::unit)
+    }
+
+    fn clear_val_register(&mut self) {
+        self.val_register = None;
     }
 
     fn set_val_register(&mut self, val: Value) {
@@ -704,27 +732,17 @@ impl State {
     }
 
     fn pop_val(&mut self) -> Value {
-        self.val_stack
-            .last_mut()
-            .expect("should have at least one value frame")
-            .pop()
-            .expect("value should be present")
+        self.val_stack.pop().expect("value should be present")
     }
 
     fn pop_vals(&mut self, len: usize) -> Vec<Value> {
-        let last = self
-            .val_stack
-            .last_mut()
-            .expect("should have at least one value frame");
-        last.drain(last.len() - len..).collect()
+        let offset = self.val_stack.len() - len;
+        self.val_stack.drain(offset..).collect()
     }
 
     fn push_val(&mut self) {
         let val = self.take_val_register();
-        self.val_stack
-            .last_mut()
-            .expect("should have at least one value frame")
-            .push(val);
+        self.val_stack.push(val);
     }
 
     #[must_use]
@@ -829,7 +847,7 @@ impl State {
                 }
                 Some(ExecGraphNode::Unit) => {
                     self.idx += 1;
-                    self.set_val_register(Value::unit());
+                    self.clear_val_register();
                     continue;
                 }
                 Some(ExecGraphNode::Ret) => {
@@ -1139,35 +1157,23 @@ impl State {
                 op,
                 lhs_span,
                 rhs_span,
-            } => self.eval_binop(*op, *lhs_span, *rhs_span)?,
+            } => {
+                if !matches!(op, BinOp::AndL | BinOp::OrL) {
+                    let mut lhs = self.pop_val();
+                    self.eval_binop(*op, &mut lhs, *lhs_span, *rhs_span)?;
+                    self.set_val_register(lhs);
+                }
+            }
             ExecGraphExpr::AssignOp {
                 op,
-                lhs,
+                var_id,
                 lhs_span,
                 rhs_span,
             } => {
-                let (is_array, is_unique) =
-                    is_updatable_in_place(env, globals.get_expr((self.package, *lhs).into()));
-                if is_array {
-                    if is_unique {
-                        self.eval_array_append_in_place(env, globals, *lhs)?;
-                        return Ok(());
-                    }
-                    let rhs_val = self.take_val_register();
-                    let ExprKind::Var(res, _) = &globals.get_expr((self.package, *lhs).into()).kind
-                    else {
-                        panic!("lhs of assign op should be a variable");
-                    };
-                    self.set_val_register(resolve_binding(
-                        env,
-                        *res,
-                        self.to_global_span(*lhs_span),
-                    )?);
-                    self.push_val();
-                    self.set_val_register(rhs_val);
-                }
-                self.eval_binop(*op, *lhs_span, *rhs_span)?;
-                self.eval_assign(env, globals, *lhs)?;
+                let lhs_val = env
+                    .get_mut(*var_id)
+                    .ok_or_else(|| Error::UnboundName(self.to_global_span(*lhs_span)))?;
+                self.eval_binop(*op, &mut lhs_val.value, *lhs_span, *rhs_span)?;
             }
             ExecGraphExpr::Array(size) => self.eval_arr(*size),
             ExecGraphExpr::UnOp(op) => self.eval_unop(*op),
@@ -1179,27 +1185,25 @@ impl State {
                 has_step,
                 has_end,
             } => self.eval_range(*has_start, *has_step, *has_end),
-            ExecGraphExpr::AssignIndex { lhs, mid_span } => {
-                let (_, is_unique) =
-                    is_updatable_in_place(env, globals.get_expr((self.package, *lhs).into()));
-                if is_unique {
-                    self.eval_update_index_in_place(env, globals, *lhs, *mid_span)?;
-                    return Ok(());
-                }
-                self.push_val();
-                let lhs_expr = globals.get_expr((self.package, *lhs).into());
-                let ExprKind::Var(res, _) = &lhs_expr.kind else {
-                    panic!("lhs of assign op should be a variable");
-                };
-                self.set_val_register(resolve_binding(
-                    env,
-                    *res,
-                    map_fir_package_span_to_hir(lhs_expr.span),
-                )?);
-                self.eval_update_index(*mid_span)?;
-                self.eval_assign(env, globals, *lhs)?;
+            ExecGraphExpr::AssignIndex {
+                var_id,
+                lhs_span,
+                mid_span,
+            } => {
+                let update = self.take_val_register();
+                let index = self.pop_val();
+                let arr = env
+                    .get_mut(*var_id)
+                    .ok_or_else(|| Error::UnboundName(self.to_global_span(*lhs_span)))?;
+                self.eval_update_index(&mut arr.value, index, update, *mid_span)?;
             }
-            ExecGraphExpr::UpdateIndex { mid_span } => self.eval_update_index(*mid_span)?,
+            ExecGraphExpr::UpdateIndex { mid_span } => {
+                let update = self.pop_val();
+                let index = self.pop_val();
+                let mut arr = self.take_val_register();
+                self.eval_update_index(&mut arr, index, update, *mid_span)?;
+                self.set_val_register(arr);
+            }
             ExecGraphExpr::ArrayRepeat => self.eval_arr_repeat(span)?,
             ExecGraphExpr::Fail => {
                 return Err(Error::UserFail(
@@ -1214,7 +1218,7 @@ impl State {
 
     fn collect_string(&mut self, components: &[StringComponent]) {
         if let [StringComponent::Lit(str)] = components {
-            self.set_val_register(Value::String(Rc::clone(str)));
+            self.set_val_register(Value::String(Rc::new(str.to_string())));
             return;
         }
 
@@ -1251,28 +1255,6 @@ impl State {
         self.set_val_register(Value::Array(new_arr));
     }
 
-    fn eval_array_append_in_place(
-        &mut self,
-        env: &mut Env,
-        globals: &impl PackageStoreLookup,
-        lhs: ExprId,
-    ) -> Result<(), Error> {
-        let lhs = globals.get_expr((self.package, lhs).into());
-        let rhs = self.take_val_register();
-        match (&lhs.kind, rhs) {
-            (&ExprKind::Var(Res::Local(id), _), rhs) => match env.get_mut(id) {
-                Some(var) => {
-                    var.value.append_array(rhs);
-                }
-                None => {
-                    return Err(Error::UnboundName(map_fir_package_span_to_hir(lhs.span)));
-                }
-            },
-            _ => unreachable!("unassignable array update pattern should be disallowed by compiler"),
-        }
-        Ok(())
-    }
-
     fn eval_arr_repeat(&mut self, span: Span) -> Result<(), Error> {
         let size_val = self.take_val_register().unwrap_int();
         let item_val = self.pop_val();
@@ -1302,50 +1284,58 @@ impl State {
         self.bind_value(env, globals, pat, val);
     }
 
-    fn eval_binop(&mut self, op: BinOp, lhs_span: Span, rhs_span: Span) -> Result<(), Error> {
+    fn eval_binop(
+        &mut self,
+        op: BinOp,
+        lhs: &mut Value,
+        lhs_span: Span,
+        rhs_span: Span,
+    ) -> Result<(), Error> {
         match op {
-            BinOp::Add => self.eval_binop_simple(eval_binop_add),
-            BinOp::AndB => self.eval_binop_simple(eval_binop_andb),
-            BinOp::Div => self.eval_binop_with_error(lhs_span, rhs_span, eval_binop_div)?,
-            BinOp::Eq => self.eval_binop_with_error(lhs_span, rhs_span, eval_binop_eq)?,
-            BinOp::Exp => self.eval_binop_with_error(lhs_span, rhs_span, eval_binop_exp)?,
-            BinOp::Gt => self.eval_binop_simple(eval_binop_gt),
-            BinOp::Gte => self.eval_binop_simple(eval_binop_gte),
-            BinOp::Lt => self.eval_binop_simple(eval_binop_lt),
-            BinOp::Lte => self.eval_binop_simple(eval_binop_lte),
-            BinOp::Mod => self.eval_binop_with_error(lhs_span, rhs_span, eval_binop_mod)?,
-            BinOp::Mul => self.eval_binop_simple(eval_binop_mul),
-            BinOp::Neq => self.eval_binop_with_error(lhs_span, rhs_span, eval_binop_neq)?,
-            BinOp::OrB => self.eval_binop_simple(eval_binop_orb),
-            BinOp::Shl => self.eval_binop_with_error(lhs_span, rhs_span, eval_binop_shl)?,
-            BinOp::Shr => self.eval_binop_with_error(lhs_span, rhs_span, eval_binop_shr)?,
-            BinOp::Sub => self.eval_binop_simple(eval_binop_sub),
-            BinOp::XorB => self.eval_binop_simple(eval_binop_xorb),
-
-            // Logical operators should be handled by control flow
-            BinOp::AndL | BinOp::OrL => {}
+            BinOp::Add => self.eval_binop_simple(lhs, eval_binop_add),
+            BinOp::AndB => self.eval_binop_simple(lhs, eval_binop_andb),
+            BinOp::Div => self.eval_binop_with_error(lhs, lhs_span, rhs_span, eval_binop_div)?,
+            BinOp::Eq => self.eval_binop_with_error(lhs, lhs_span, rhs_span, eval_binop_eq)?,
+            BinOp::Exp => self.eval_binop_with_error(lhs, lhs_span, rhs_span, eval_binop_exp)?,
+            BinOp::Gt => self.eval_binop_simple(lhs, eval_binop_gt),
+            BinOp::Gte => self.eval_binop_simple(lhs, eval_binop_gte),
+            BinOp::Lt => self.eval_binop_simple(lhs, eval_binop_lt),
+            BinOp::Lte => self.eval_binop_simple(lhs, eval_binop_lte),
+            BinOp::Mod => self.eval_binop_with_error(lhs, lhs_span, rhs_span, eval_binop_mod)?,
+            BinOp::Mul => self.eval_binop_simple(lhs, eval_binop_mul),
+            BinOp::Neq => self.eval_binop_with_error(lhs, lhs_span, rhs_span, eval_binop_neq)?,
+            BinOp::OrB => self.eval_binop_simple(lhs, eval_binop_orb),
+            BinOp::Shl => self.eval_binop_with_error(lhs, lhs_span, rhs_span, eval_binop_shl)?,
+            BinOp::Shr => self.eval_binop_with_error(lhs, lhs_span, rhs_span, eval_binop_shr)?,
+            BinOp::Sub => self.eval_binop_simple(lhs, eval_binop_sub),
+            BinOp::XorB => self.eval_binop_simple(lhs, eval_binop_xorb),
+            BinOp::AndL | BinOp::OrL => {
+                *lhs = self.take_val_register();
+            }
         }
         Ok(())
     }
 
-    fn eval_binop_simple(&mut self, binop_func: impl FnOnce(Value, Value) -> Value) {
+    fn eval_binop_simple(
+        &mut self,
+        lhs_val: &mut Value,
+        binop_func: impl FnOnce(&mut Value, Value),
+    ) {
         let rhs_val = self.take_val_register();
-        let lhs_val = self.pop_val();
-        self.set_val_register(binop_func(lhs_val, rhs_val));
+        binop_func(lhs_val, rhs_val);
     }
 
     fn eval_binop_with_error(
         &mut self,
+        lhs_val: &mut Value,
         lhs_span: Span,
         rhs_span: Span,
-        binop_func: impl FnOnce(Value, Value, PackageSpan, PackageSpan) -> Result<Value, Error>,
+        binop_func: impl FnOnce(&mut Value, Value, PackageSpan, PackageSpan) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let lhs_span: PackageSpan = self.to_global_span(lhs_span);
         let rhs_span: PackageSpan = self.to_global_span(rhs_span);
         let rhs_val = self.take_val_register();
-        let lhs_val = self.pop_val();
-        self.set_val_register(binop_func(lhs_val, rhs_val, lhs_span, rhs_span)?);
-        Ok(())
+        binop_func(lhs_val, rhs_val, lhs_span, rhs_span)
     }
 
     #[allow(clippy::too_many_lines)]
@@ -1379,7 +1369,10 @@ impl State {
             Some(Global::Callable(callable)) => callable,
             Some(Global::Udt) => {
                 let arg = match arg {
-                    Value::Tuple(items, _) => Value::Tuple(items, Some(callee_id.into())),
+                    Value::Tuple(mut tuple) => {
+                        tuple.udt = Some(callee_id.into());
+                        Value::Tuple(tuple)
+                    }
                     _ => arg,
                 };
                 self.set_val_register(arg);
@@ -1400,12 +1393,12 @@ impl State {
         let spec = spec_from_functor_app(functor);
         match &callee.implementation {
             CallableImpl::Intrinsic if is_counting_call(&callee.name.name) => {
-                self.push_frame(Vec::new().into(), callee_id, functor, type_args);
+                self.push_intrinsic_frame(callee_id, functor, type_args);
 
                 let val = self.counting_call(&callee.name.name, arg, arg_span)?;
 
                 self.set_val_register(val);
-                self.leave_frame();
+                self.leave_intrinsic_frame();
                 Ok(())
             }
             CallableImpl::Intrinsic => self.eval_intrinsic(
@@ -1490,7 +1483,7 @@ impl State {
         out: &mut impl Receiver,
     ) -> Result<(), Error> {
         let call_stack = self.capture_stack_if_trace_enabled(sim);
-        self.push_frame(Vec::new().into(), callee_id, functor, type_args);
+        self.push_intrinsic_frame(callee_id, functor, type_args);
         self.current_span = callee_span.span;
         self.increment_call_count(callee_id, functor);
         let name = &callee.name.name;
@@ -1570,7 +1563,7 @@ impl State {
             }
         };
         self.set_val_register(val);
-        self.leave_frame();
+        self.leave_intrinsic_frame();
         Ok(())
     }
 
@@ -1683,18 +1676,26 @@ impl State {
             panic!("UDT should be an item");
         };
 
-        self.set_val_register(Value::Tuple(strct.into(), Some(Rc::new(store_item_id))));
+        self.set_val_register(Value::tuple(strct.into(), Some(Rc::new(store_item_id))));
     }
 
-    fn eval_update_index(&mut self, span: Span) -> Result<(), Error> {
-        let values = self.take_val_register().unwrap_array();
-        let update = self.pop_val();
-        let index = self.pop_val();
+    fn eval_update_index(
+        &mut self,
+        arr: &mut Value,
+        index: Value,
+        update: Value,
+        span: Span,
+    ) -> Result<(), Error> {
+        let Value::Array(values) = arr else {
+            unreachable!("should be array value");
+        };
         let span = self.to_global_span(span);
         match index {
-            Value::Int(index) => self.eval_update_index_single(&values, index, update, span),
-            Value::Range(inner) => self.eval_update_index_range(
-                &values,
+            Value::Int(index) => {
+                update_index_single(Rc::<Vec<Value>>::make_mut(values), index, update, span)
+            }
+            Value::Range(inner) => update_index_range(
+                Rc::<Vec<Value>>::make_mut(values),
                 inner.start,
                 inner.step,
                 inner.end,
@@ -1705,59 +1706,9 @@ impl State {
         }
     }
 
-    fn eval_update_index_single(
-        &mut self,
-        values: &[Value],
-        index: i64,
-        update: Value,
-        span: PackageSpan,
-    ) -> Result<(), Error> {
-        let updated_array = update_index_single(values, index, update, span)?;
-        self.set_val_register(updated_array);
-        Ok(())
-    }
-
-    fn eval_update_index_range(
-        &mut self,
-        values: &[Value],
-        start: Option<i64>,
-        step: i64,
-        end: Option<i64>,
-        update: Value,
-        span: PackageSpan,
-    ) -> Result<(), Error> {
-        let updated_array = update_index_range(values, start, step, end, update, span)?;
-        self.set_val_register(updated_array);
-        Ok(())
-    }
-
-    fn eval_update_index_in_place(
-        &mut self,
-        env: &mut Env,
-        globals: &impl PackageStoreLookup,
-        lhs: ExprId,
-        span: Span,
-    ) -> Result<(), Error> {
-        let update = self.take_val_register();
-        let index = self.pop_val();
-        let span = self.to_global_span(span);
-        match index {
-            Value::Int(index) => {
-                if index < 0 {
-                    return Err(Error::InvalidNegativeInt(index, span));
-                }
-                self.update_array_index_single(env, globals, lhs, span, index, update)
-            }
-            range @ Value::Range(..) => {
-                self.update_array_index_range(env, globals, lhs, span, &range, update)
-            }
-            _ => unreachable!("array should only be indexed by Int or Range"),
-        }
-    }
-
     fn eval_tup(&mut self, len: usize) {
         let tup = self.pop_vals(len);
-        self.set_val_register(Value::Tuple(tup.into(), None));
+        self.set_val_register(Value::tuple(tup.into(), None));
     }
 
     fn eval_unop(&mut self, op: UnOp) {
@@ -1789,20 +1740,20 @@ impl State {
                 // upward: computing or passing around an unresolved callable is
                 // not an error; only directly calling one is, which the call
                 // evaluation reports.
-                Value::Tuple(inner, None) if inner.is_empty() => {
-                    self.set_val_register(Value::Tuple(inner, None));
+                Value::Tuple(inner) if inner.udt.is_none() && inner.values.is_empty() => {
+                    self.set_val_register(Value::Tuple(inner));
                 }
                 _ => panic!("value should be callable"),
             },
             UnOp::Neg => match val {
-                Value::BigInt(v) => self.set_val_register(Value::BigInt(v.neg())),
+                Value::BigInt(v) => self.set_val_register(Value::BigInt(Rc::new(v.as_ref().neg()))),
                 Value::Double(v) => self.set_val_register(Value::Double(v.neg())),
                 Value::Int(v) => self.set_val_register(Value::Int(v.wrapping_neg())),
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-                    let [real, imag] = array::from_fn(|i| v[i].clone());
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+                    let [real, imag] = array::from_fn(|i| v.values[i].clone());
                     let real = real.unwrap_double();
                     let imag = imag.unwrap_double();
-                    self.set_val_register(Value::Tuple(
+                    self.set_val_register(Value::tuple(
                         vec![Value::Double(-real), Value::Double(-imag)].into(),
                         Some(Rc::new(StoreItemId::complex())),
                     ));
@@ -1811,7 +1762,7 @@ impl State {
             },
             UnOp::NotB => match val {
                 Value::Int(v) => self.set_val_register(Value::Int(!v)),
-                Value::BigInt(v) => self.set_val_register(Value::BigInt(!v)),
+                Value::BigInt(v) => self.set_val_register(Value::BigInt(Rc::new(!v.as_ref()))),
                 _ => panic!("value should be Int or BigInt"),
             },
             UnOp::NotL => match val {
@@ -1820,14 +1771,17 @@ impl State {
             },
             UnOp::Pos => match val {
                 Value::BigInt(_) | Value::Int(_) | Value::Double(_) => self.set_val_register(val),
-                Value::Tuple(_, Some(ref id)) if *id.as_ref() == StoreItemId::complex() => {
+                Value::Tuple(ref tuple)
+                    if tuple.udt.as_deref() == Some(&StoreItemId::complex()) =>
+                {
                     self.set_val_register(val);
                 }
                 _ => panic!("value should be number"),
             },
             UnOp::Unwrap => match val {
-                Value::Tuple(v, _) => {
-                    self.set_val_register(Value::Tuple(v, None));
+                Value::Tuple(mut tuple) => {
+                    tuple.udt = None;
+                    self.set_val_register(Value::Tuple(tuple));
                 }
                 _ => self.set_val_register(val),
             },
@@ -1900,70 +1854,12 @@ impl State {
                     return Err(Error::UnboundName(map_fir_package_span_to_hir(lhs.span)));
                 }
             },
-            (ExprKind::Tuple(var_tup), Value::Tuple(tup, _)) => {
-                for (expr, val) in var_tup.iter().zip(tup.iter()) {
+            (ExprKind::Tuple(var_tup), Value::Tuple(tup)) => {
+                for (expr, val) in var_tup.iter().zip(tup.values.iter()) {
                     self.update_binding(env, globals, *expr, val.clone())?;
                 }
             }
             _ => unreachable!("unassignable pattern should be disallowed by compiler"),
-        }
-        Ok(())
-    }
-
-    fn update_array_index_single(
-        &mut self,
-        env: &mut Env,
-        globals: &impl PackageStoreLookup,
-        lhs: ExprId,
-        span: PackageSpan,
-        index: i64,
-        rhs: Value,
-    ) -> Result<(), Error> {
-        let lhs = globals.get_expr((self.package, lhs).into());
-        match &lhs.kind {
-            &ExprKind::Var(Res::Local(id), _) => match env.get_mut(id) {
-                Some(var) => {
-                    var.value.update_array(index, rhs, span)?;
-                }
-                None => return Err(Error::UnboundName(map_fir_package_span_to_hir(lhs.span))),
-            },
-            _ => unreachable!("unassignable array update pattern should be disallowed by compiler"),
-        }
-        Ok(())
-    }
-
-    #[allow(clippy::similar_names)] // `env` and `end` are similar but distinct
-    fn update_array_index_range(
-        &mut self,
-        env: &mut Env,
-        globals: &impl PackageStoreLookup,
-        lhs: ExprId,
-        range_span: PackageSpan,
-        range: &Value,
-        update: Value,
-    ) -> Result<(), Error> {
-        let lhs = globals.get_expr((self.package, lhs).into());
-        match &lhs.kind {
-            &ExprKind::Var(Res::Local(id), _) => match env.get_mut(id) {
-                Some(var) => {
-                    let rhs = update.unwrap_array();
-                    let Value::Array(arr) = &mut var.value else {
-                        panic!("variable should be an array");
-                    };
-                    let Value::Range(inner) = range else {
-                        unreachable!("range should be a Value::Range");
-                    };
-                    let range = make_range(arr, inner.start, inner.step, inner.end, range_span)?;
-                    for (idx, rhs) in range.into_iter().zip(rhs.iter()) {
-                        if idx < 0 {
-                            return Err(Error::InvalidNegativeInt(idx, range_span));
-                        }
-                        var.value.update_array(idx, rhs.clone(), range_span)?;
-                    }
-                }
-                None => return Err(Error::UnboundName(map_fir_package_span_to_hir(lhs.span))),
-            },
-            _ => unreachable!("unassignable array update pattern should be disallowed by compiler"),
         }
         Ok(())
     }
@@ -2239,7 +2135,7 @@ pub fn are_ctls_unique(ctls: &[Value], tup: &Value) -> bool {
 
 fn merge_fixed_args(fixed_args: Option<Rc<[Value]>>, arg: Value) -> Value {
     if let Some(fixed_args) = fixed_args {
-        Value::Tuple(
+        Value::tuple(
             fixed_args.iter().cloned().chain(iter::once(arg)).collect(),
             None,
         )
@@ -2310,7 +2206,7 @@ pub fn resolve_closure(
 
 fn lit_to_val(lit: &Lit) -> Value {
     match lit {
-        Lit::BigInt(v) => Value::BigInt(v.clone()),
+        Lit::BigInt(v) => Value::BigInt(Rc::clone(v)),
         Lit::Bool(v) => Value::Bool(*v),
         Lit::Double(v) => Value::Double(*v),
         Lit::Int(v) => Value::Int(*v),
@@ -2321,133 +2217,136 @@ fn lit_to_val(lit: &Lit) -> Value {
 }
 
 fn eval_binop_eq(
-    lhs_val: Value,
+    lhs_val: &mut Value,
     rhs_val: Value,
     lhs_span: PackageSpan,
     rhs_span: PackageSpan,
-) -> Result<Value, Error> {
+) -> Result<(), Error> {
     match (lhs_val, rhs_val) {
         (Value::Result(val::Result::Id(_)), _) => {
             // Comparison of result ids is nonsensical, so we prevent it.
             // This code path is reachable when using the circuit builder backend
             // since we don't currently do runtime capability analysis
             // to prevent executing programs that do result comparisons.
-            Err(Error::ResultComparisonUnsupported(lhs_span))
+            return Err(Error::ResultComparisonUnsupported(lhs_span));
         }
         (Value::Result(val::Result::Loss), _) => {
             // Loss is not comparable and should be checked ahead of time, so treat this as a runtime
             // failure.
-            Err(Error::ResultLossComparisonUnsupported(lhs_span))
+            return Err(Error::ResultLossComparisonUnsupported(lhs_span));
         }
         (_, Value::Result(val::Result::Id(_))) => {
             // Comparison of result ids is nonsensical, so we prevent it.
             // This code path is reachable when using the circuit builder backend
             // since we don't currently do runtime capability analysis
             // to prevent executing programs that do result comparisons.
-            Err(Error::ResultComparisonUnsupported(rhs_span))
+            return Err(Error::ResultComparisonUnsupported(rhs_span));
         }
         (_, Value::Result(val::Result::Loss)) => {
             // Loss is not comparable and should be checked ahead of time, so treat this as a runtime
             // failure.
-            Err(Error::ResultLossComparisonUnsupported(rhs_span))
+            return Err(Error::ResultLossComparisonUnsupported(rhs_span));
         }
-        (lhs, rhs) => Ok(Value::Bool(lhs == rhs)),
+        (lhs, rhs) => *lhs = Value::Bool(*lhs == rhs),
     }
+    Ok(())
 }
 
 fn eval_binop_neq(
-    lhs_val: Value,
+    lhs_val: &mut Value,
     rhs_val: Value,
     lhs_span: PackageSpan,
     rhs_span: PackageSpan,
-) -> Result<Value, Error> {
+) -> Result<(), Error> {
     match (lhs_val, rhs_val) {
         (Value::Result(val::Result::Id(_)), _) => {
             // Comparison of result ids is nonsensical, so we prevent it.
             // This code path is reachable when using the circuit builder backend
             // since we don't currently do runtime capability analysis
             // to prevent executing programs that do result comparisons.
-            Err(Error::ResultComparisonUnsupported(lhs_span))
+            return Err(Error::ResultComparisonUnsupported(lhs_span));
         }
         (Value::Result(val::Result::Loss), _) => {
             // Loss is not comparable and should be checked ahead of time, so treat this as a runtime
             // failure.
-            Err(Error::ResultLossComparisonUnsupported(lhs_span))
+            return Err(Error::ResultLossComparisonUnsupported(lhs_span));
         }
         (_, Value::Result(val::Result::Id(_))) => {
             // Comparison of result ids is nonsensical, so we prevent it.
             // This code path is reachable when using the circuit builder backend
             // since we don't currently do runtime capability analysis
             // to prevent executing programs that do result comparisons.
-            Err(Error::ResultComparisonUnsupported(rhs_span))
+            return Err(Error::ResultComparisonUnsupported(rhs_span));
         }
         (_, Value::Result(val::Result::Loss)) => {
             // Loss is not comparable and should be checked ahead of time, so treat this as a runtime
             // failure.
-            Err(Error::ResultLossComparisonUnsupported(rhs_span))
+            return Err(Error::ResultLossComparisonUnsupported(rhs_span));
         }
 
-        (lhs, rhs) => Ok(Value::Bool(lhs != rhs)),
+        (lhs, rhs) => *lhs = Value::Bool(*lhs != rhs),
     }
+    Ok(())
 }
 
-fn eval_binop_add(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_add(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::Array(arr) => {
-            let rhs_arr = rhs_val.unwrap_array();
-            let items: Vec<_> = arr.iter().cloned().chain(rhs_arr.iter().cloned()).collect();
-            Value::Array(items.into())
+            let mut rhs_arr = rhs_val.unwrap_array();
+            Rc::make_mut(arr).append(Rc::make_mut(&mut rhs_arr));
         }
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::BigInt(val + rhs)
+            *Rc::make_mut(val) += rhs;
         }
         Value::Double(val) => {
             match &rhs_val {
-                Value::Double(v) => Value::Double(val + v),
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
+                Value::Double(v) => *val += v,
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
                     // Special case for adding a double and a complex literal.
-                    let [real, imag] = array::from_fn(|i| v[i].clone());
+                    let [real, imag] = array::from_fn(|i| v.values[i].clone());
                     let real = real.unwrap_double();
                     let imag = imag.unwrap_double();
-                    Value::Tuple(
-                        vec![Value::Double(val + real), Value::Double(imag)].into(),
-                        Some(Rc::clone(id)),
-                    )
+                    *lhs_val = Value::tuple(
+                        vec![Value::Double(*val + real), Value::Double(imag)].into(),
+                        v.udt.clone(),
+                    );
                 }
                 _ => panic!("value is not addable: {}", rhs_val.type_name()),
             }
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(val.wrapping_add(rhs))
+            *val = val.wrapping_add(rhs);
         }
         Value::String(val) => {
             let rhs = rhs_val.unwrap_string();
-            Value::String((val.to_string() + &rhs).into())
+            *lhs_val = Value::String((val.to_string() + &rhs).into());
         }
-        Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-            let [real, imag] = array::from_fn(|i| v[i].clone());
+        Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+            let [real, imag] = array::from_fn(|i| v.values[i].clone());
             let real = real.unwrap_double();
             let imag = imag.unwrap_double();
             match &rhs_val {
                 // Special case for adding a complex literal and a double.
-                Value::Double(v) => Value::Tuple(
-                    vec![Value::Double(real + v), Value::Double(imag)].into(),
-                    Some(Rc::clone(&id)),
-                ),
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-                    let [rhs_real, rhs_imag] = array::from_fn(|i| v[i].clone());
+                Value::Double(double) => {
+                    *lhs_val = Value::tuple(
+                        vec![Value::Double(real + double), Value::Double(imag)].into(),
+                        v.udt.clone(),
+                    );
+                }
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+                    let [rhs_real, rhs_imag] = array::from_fn(|i| v.values[i].clone());
                     let rhs_real = rhs_real.unwrap_double();
                     let rhs_imag = rhs_imag.unwrap_double();
-                    Value::Tuple(
+                    *lhs_val = Value::tuple(
                         vec![
                             Value::Double(real + rhs_real),
                             Value::Double(imag + rhs_imag),
                         ]
                         .into(),
-                        Some(Rc::clone(id)),
-                    )
+                        v.udt.clone(),
+                    );
                 }
                 _ => panic!("value is not addable: {}", rhs_val.type_name()),
             }
@@ -2456,118 +2355,115 @@ fn eval_binop_add(lhs_val: Value, rhs_val: Value) -> Value {
     }
 }
 
-fn eval_binop_andb(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_andb(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::BigInt(val & rhs)
+            *Rc::make_mut(val) &= rhs;
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(val & rhs)
+            *val &= rhs;
         }
         _ => panic!("value type does not support andb"),
     }
 }
 
 fn eval_binop_div(
-    lhs_val: Value,
+    lhs_val: &mut Value,
     rhs_val: Value,
     _: PackageSpan,
     rhs_span: PackageSpan,
-) -> Result<Value, Error> {
+) -> Result<(), Error> {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
             if rhs == BigInt::from(0) {
-                Err(Error::DivZero(rhs_span))
-            } else {
-                Ok(Value::BigInt(val / rhs))
+                return Err(Error::DivZero(rhs_span));
             }
+            *Rc::make_mut(val) /= rhs;
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
             if rhs == 0 {
-                Err(Error::DivZero(rhs_span))
-            } else {
-                Ok(Value::Int(val.wrapping_div(rhs)))
+                return Err(Error::DivZero(rhs_span));
             }
+            *val = val.wrapping_div(rhs);
         }
         Value::Double(val) => {
             let rhs = rhs_val.unwrap_double();
-            Ok(Value::Double(val / rhs))
+            *val /= rhs;
         }
-        Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-            let [real, imag] = array::from_fn(|i| v[i].clone());
+        Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+            let [real, imag] = array::from_fn(|i| v.values[i].clone());
             let real = real.unwrap_double();
             let imag = imag.unwrap_double();
             match rhs_val {
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-                    let [rhs_real, rhs_imag] = array::from_fn(|i| v[i].clone());
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+                    let [rhs_real, rhs_imag] = array::from_fn(|i| v.values[i].clone());
                     let rhs_real = rhs_real.unwrap_double();
                     let rhs_imag = rhs_imag.unwrap_double();
                     let denom = rhs_real * rhs_real + rhs_imag * rhs_imag;
                     if denom == 0.0 {
-                        Err(Error::DivZero(rhs_span))
-                    } else {
-                        Ok(Value::Tuple(
-                            vec![
-                                Value::Double((real * rhs_real + imag * rhs_imag) / denom),
-                                Value::Double((imag * rhs_real - real * rhs_imag) / denom),
-                            ]
-                            .into(),
-                            Some(Rc::clone(&id)),
-                        ))
+                        return Err(Error::DivZero(rhs_span));
                     }
+                    *lhs_val = Value::tuple(
+                        vec![
+                            Value::Double((real * rhs_real + imag * rhs_imag) / denom),
+                            Value::Double((imag * rhs_real - real * rhs_imag) / denom),
+                        ]
+                        .into(),
+                        v.udt.clone(),
+                    );
                 }
                 _ => panic!("value should support div"),
             }
         }
         _ => panic!("value should support div"),
     }
+    Ok(())
 }
 
 fn eval_binop_exp(
-    lhs_val: Value,
+    lhs_val: &mut Value,
     rhs_val: Value,
     _: PackageSpan,
     rhs_span: PackageSpan,
-) -> Result<Value, Error> {
+) -> Result<(), Error> {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs_val = rhs_val.unwrap_int();
             if rhs_val < 0 {
-                Err(Error::InvalidNegativeInt(rhs_val, rhs_span))
-            } else {
-                let rhs_val: u32 = match rhs_val.try_into() {
-                    Ok(v) => Ok(v),
-                    Err(_) => Err(Error::IntTooLarge(rhs_val, rhs_span)),
-                }?;
-                Ok(Value::BigInt(val.pow(rhs_val)))
+                return Err(Error::InvalidNegativeInt(rhs_val, rhs_span));
             }
+            let rhs_val: u32 = match rhs_val.try_into() {
+                Ok(v) => Ok(v),
+                Err(_) => Err(Error::IntTooLarge(rhs_val, rhs_span)),
+            }?;
+            *Rc::make_mut(val) = val.pow(rhs_val);
         }
-        Value::Double(val) => Ok(Value::Double(val.powf(rhs_val.unwrap_double()))),
+        Value::Double(val) => {
+            *val = val.powf(rhs_val.unwrap_double());
+        }
         Value::Int(val) => {
             let rhs_val = rhs_val.unwrap_int();
             if rhs_val < 0 {
-                Err(Error::InvalidNegativeInt(rhs_val, rhs_span))
-            } else {
-                let result: i64 = match rhs_val.try_into() {
-                    Ok(v) => val
-                        .checked_pow(v)
-                        .ok_or(Error::IntTooLarge(rhs_val, rhs_span)),
-                    Err(_) => Err(Error::IntTooLarge(rhs_val, rhs_span)),
-                }?;
-                Ok(Value::Int(result))
+                return Err(Error::InvalidNegativeInt(rhs_val, rhs_span));
             }
+            *val = match rhs_val.try_into() {
+                Ok(v) => val
+                    .checked_pow(v)
+                    .ok_or(Error::IntTooLarge(rhs_val, rhs_span)),
+                Err(_) => Err(Error::IntTooLarge(rhs_val, rhs_span)),
+            }?;
         }
-        Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-            let [real, imag] = array::from_fn(|i| v[i].clone());
+        Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+            let [real, imag] = array::from_fn(|i| v.values[i].clone());
             let real = real.unwrap_double();
             let imag = imag.unwrap_double();
             match rhs_val {
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-                    let [rhs_real, rhs_imag] = array::from_fn(|i| v[i].clone());
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+                    let [rhs_real, rhs_imag] = array::from_fn(|i| v.values[i].clone());
                     let rhs_real = rhs_real.unwrap_double();
                     let rhs_imag = rhs_imag.unwrap_double();
                     // (a + bi)^(c + di) = exp((c + di) * log(a + bi))
@@ -2575,161 +2471,161 @@ fn eval_binop_exp(
                     let log_im = imag.atan2(real);
                     let exp_re = (rhs_real * log_re - rhs_imag * log_im).exp();
                     let exp_im = rhs_real * log_im + rhs_imag * log_re;
-                    Ok(Value::Tuple(
+                    *lhs_val = Value::tuple(
                         vec![
                             Value::Double(exp_re * exp_im.cos()),
                             Value::Double(exp_re * exp_im.sin()),
                         ]
                         .into(),
-                        Some(Rc::clone(&id)),
-                    ))
+                        v.udt.clone(),
+                    );
                 }
                 _ => panic!("value should support exp"),
             }
         }
         _ => panic!("value should support exp"),
     }
+    Ok(())
 }
 
-fn eval_binop_gt(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_gt(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::Bool(val > rhs)
+            *lhs_val = Value::Bool(val.as_ref() > &rhs);
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Bool(val > rhs)
+            *lhs_val = Value::Bool(*val > rhs);
         }
         Value::Double(val) => {
             let rhs = rhs_val.unwrap_double();
-            Value::Bool(val > rhs)
+            *lhs_val = Value::Bool(*val > rhs);
         }
         _ => panic!("value doesn't support binop gt"),
     }
 }
 
-fn eval_binop_gte(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_gte(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::Bool(val >= rhs)
+            *lhs_val = Value::Bool(val.as_ref() >= &rhs);
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Bool(val >= rhs)
+            *lhs_val = Value::Bool(*val >= rhs);
         }
         Value::Double(val) => {
             let rhs = rhs_val.unwrap_double();
-            Value::Bool(val >= rhs)
+            *lhs_val = Value::Bool(*val >= rhs);
         }
         _ => panic!("value doesn't support binop gte"),
     }
 }
 
-fn eval_binop_lt(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_lt(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::Bool(val < rhs)
+            *lhs_val = Value::Bool(val.as_ref() < &rhs);
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Bool(val < rhs)
+            *lhs_val = Value::Bool(*val < rhs);
         }
         Value::Double(val) => {
             let rhs = rhs_val.unwrap_double();
-            Value::Bool(val < rhs)
+            *lhs_val = Value::Bool(*val < rhs);
         }
         _ => panic!("value doesn't support binop lt"),
     }
 }
 
-fn eval_binop_lte(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_lte(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::Bool(val <= rhs)
+            *lhs_val = Value::Bool(val.as_ref() <= &rhs);
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Bool(val <= rhs)
+            *lhs_val = Value::Bool(*val <= rhs);
         }
         Value::Double(val) => {
             let rhs = rhs_val.unwrap_double();
-            Value::Bool(val <= rhs)
+            *lhs_val = Value::Bool(*val <= rhs);
         }
         _ => panic!("value doesn't support binop lte"),
     }
 }
 
 fn eval_binop_mod(
-    lhs_val: Value,
+    lhs_val: &mut Value,
     rhs_val: Value,
     _: PackageSpan,
     rhs_span: PackageSpan,
-) -> Result<Value, Error> {
+) -> Result<(), Error> {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
             if rhs == BigInt::from(0) {
-                Err(Error::DivZero(rhs_span))
-            } else {
-                Ok(Value::BigInt(val % rhs))
+                return Err(Error::DivZero(rhs_span));
             }
+            *Rc::make_mut(val) %= rhs;
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
             if rhs == 0 {
-                Err(Error::DivZero(rhs_span))
-            } else {
-                Ok(Value::Int(val.wrapping_rem(rhs)))
+                return Err(Error::DivZero(rhs_span));
             }
+            *val = val.wrapping_rem(rhs);
         }
         Value::Double(val) => {
             let rhs = rhs_val.unwrap_double();
             if rhs == 0.0 {
-                Err(Error::DivZero(rhs_span))
-            } else {
-                Ok(Value::Double(val % rhs))
+                return Err(Error::DivZero(rhs_span));
             }
+            *val %= rhs;
         }
         _ => panic!("value should support mod"),
     }
+    Ok(())
 }
 
-fn eval_binop_mul(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_mul(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::BigInt(val * rhs)
+            // Value::BigInt(Rc::new(val.as_ref() * rhs))
+            *Rc::make_mut(val) *= rhs;
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(val.wrapping_mul(rhs))
+            *val = val.wrapping_mul(rhs);
         }
         Value::Double(val) => {
             let rhs = rhs_val.unwrap_double();
-            Value::Double(val * rhs)
+            *val *= rhs;
         }
-        Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
+        Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
             // Special case for multiplying complex literals.
-            let [real, imag] = array::from_fn(|i| v[i].clone());
+            let [real, imag] = array::from_fn(|i| v.values[i].clone());
             let real = real.unwrap_double();
             let imag = imag.unwrap_double();
             match &rhs_val {
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-                    let [rhs_real, rhs_imag] = array::from_fn(|i| v[i].clone());
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+                    let [rhs_real, rhs_imag] = array::from_fn(|i| v.values[i].clone());
                     let rhs_real = rhs_real.unwrap_double();
                     let rhs_imag = rhs_imag.unwrap_double();
-                    Value::Tuple(
+                    *lhs_val = Value::tuple(
                         vec![
                             Value::Double(real * rhs_real - imag * rhs_imag),
                             Value::Double(real * rhs_imag + imag * rhs_real),
                         ]
                         .into(),
-                        Some(Rc::clone(id)),
-                    )
+                        v.udt.clone(),
+                    );
                 }
                 _ => panic!("value is not multipliable: {}", rhs_val.type_name()),
             }
@@ -2738,138 +2634,148 @@ fn eval_binop_mul(lhs_val: Value, rhs_val: Value) -> Value {
     }
 }
 
-fn eval_binop_orb(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_orb(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::BigInt(val | rhs)
+            *Rc::make_mut(val) |= rhs;
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(val | rhs)
+            *val |= rhs;
         }
         _ => panic!("value type does not support orb"),
     }
 }
 
 fn eval_binop_shl(
-    lhs_val: Value,
+    lhs_val: &mut Value,
     rhs_val: Value,
     _: PackageSpan,
     rhs_span: PackageSpan,
-) -> Result<Value, Error> {
-    Ok(match lhs_val {
+) -> Result<(), Error> {
+    match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_int();
             if rhs > 0 {
-                Value::BigInt(val << rhs)
+                // Value::BigInt(Rc::new(val.as_ref() << rhs))
+                *Rc::make_mut(val) <<= rhs;
             } else {
-                Value::BigInt(val >> rhs.abs())
+                // Value::BigInt(Rc::new(val.as_ref() >> rhs.abs()))
+                *Rc::make_mut(val) >>= rhs.abs();
             }
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(if rhs > 0 {
+            if rhs > 0 {
                 let shift: u32 = rhs.try_into().or(Err(Error::IntTooLarge(rhs, rhs_span)))?;
-                val.checked_shl(shift)
-                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?
+                *val = val
+                    .checked_shl(shift)
+                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?;
             } else {
                 let shift: u32 = rhs
                     .checked_neg()
                     .ok_or(Error::IntTooLarge(rhs, rhs_span))?
                     .try_into()
                     .or(Err(Error::IntTooLarge(rhs, rhs_span)))?;
-                val.checked_shr(shift)
-                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?
-            })
+                *val = val
+                    .checked_shr(shift)
+                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?;
+            }
         }
         _ => panic!("value should support shl"),
-    })
+    }
+    Ok(())
 }
 
 fn eval_binop_shr(
-    lhs_val: Value,
+    lhs_val: &mut Value,
     rhs_val: Value,
     _: PackageSpan,
     rhs_span: PackageSpan,
-) -> Result<Value, Error> {
-    Ok(match lhs_val {
+) -> Result<(), Error> {
+    match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_int();
             if rhs > 0 {
-                Value::BigInt(val >> rhs)
+                *Rc::make_mut(val) >>= rhs;
             } else {
-                Value::BigInt(val << rhs.abs())
+                *Rc::make_mut(val) <<= rhs.abs();
             }
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(if rhs > 0 {
+            if rhs > 0 {
                 let shift: u32 = rhs.try_into().or(Err(Error::IntTooLarge(rhs, rhs_span)))?;
-                val.checked_shr(shift)
-                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?
+                *val = val
+                    .checked_shr(shift)
+                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?;
             } else {
                 let shift: u32 = rhs
                     .checked_neg()
                     .ok_or(Error::IntTooLarge(rhs, rhs_span))?
                     .try_into()
                     .or(Err(Error::IntTooLarge(rhs, rhs_span)))?;
-                val.checked_shl(shift)
-                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?
-            })
+                *val = val
+                    .checked_shl(shift)
+                    .ok_or(Error::IntTooLarge(rhs, rhs_span))?;
+            }
         }
         _ => panic!("value should support shr"),
-    })
+    }
+    Ok(())
 }
 
-fn eval_binop_sub(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_sub(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::BigInt(val - rhs)
+            *Rc::make_mut(val) -= rhs;
         }
         Value::Double(val) => {
             match &rhs_val {
-                Value::Double(v) => Value::Double(val - v),
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
+                Value::Double(v) => *val -= v,
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
                     // Special case for subtracting a complex literal from a double.
-                    let [real, imag] = array::from_fn(|i| v[i].clone());
+                    let [real, imag] = array::from_fn(|i| v.values[i].clone());
                     let real = real.unwrap_double();
                     let imag = imag.unwrap_double();
-                    Value::Tuple(
-                        vec![Value::Double(val - real), Value::Double(-imag)].into(),
-                        Some(Rc::clone(id)),
-                    )
+                    *lhs_val = Value::tuple(
+                        vec![Value::Double(*val - real), Value::Double(-imag)].into(),
+                        v.udt.clone(),
+                    );
                 }
                 _ => panic!("value is not subtractable: {}", rhs_val.type_name()),
             }
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(val.wrapping_sub(rhs))
+            *val = val.wrapping_sub(rhs);
         }
-        Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-            let [real, imag] = array::from_fn(|i| v[i].clone());
+        Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+            let [real, imag] = array::from_fn(|i| v.values[i].clone());
             let real = real.unwrap_double();
             let imag = imag.unwrap_double();
             match &rhs_val {
                 // Special case for subtracting a double from a complex literal.
-                Value::Double(v) => Value::Tuple(
-                    vec![Value::Double(real - v), Value::Double(imag)].into(),
-                    Some(Rc::clone(&id)),
-                ),
-                Value::Tuple(v, Some(id)) if *id.as_ref() == StoreItemId::complex() => {
-                    let [rhs_real, rhs_imag] = array::from_fn(|i| v[i].clone());
+                Value::Double(double) => {
+                    *lhs_val = Value::tuple(
+                        vec![Value::Double(real - double), Value::Double(imag)].into(),
+                        v.udt.clone(),
+                    );
+                }
+                Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
+                    let [rhs_real, rhs_imag] = array::from_fn(|i| v.values[i].clone());
                     let rhs_real = rhs_real.unwrap_double();
                     let rhs_imag = rhs_imag.unwrap_double();
-                    Value::Tuple(
+                    *lhs_val = Value::tuple(
                         vec![
                             Value::Double(real - rhs_real),
                             Value::Double(imag - rhs_imag),
                         ]
                         .into(),
-                        Some(Rc::clone(id)),
-                    )
+                        v.udt.clone(),
+                    );
                 }
                 _ => panic!("value is not subtractable: {}", rhs_val.type_name()),
             }
@@ -2878,15 +2784,15 @@ fn eval_binop_sub(lhs_val: Value, rhs_val: Value) -> Value {
     }
 }
 
-fn eval_binop_xorb(lhs_val: Value, rhs_val: Value) -> Value {
+fn eval_binop_xorb(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            Value::BigInt(val ^ rhs)
+            *Rc::make_mut(val) ^= rhs;
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
-            Value::Int(val ^ rhs)
+            *val ^= rhs;
         }
         _ => panic!("value type does not support xorb"),
     }
@@ -2894,10 +2800,10 @@ fn eval_binop_xorb(lhs_val: Value, rhs_val: Value) -> Value {
 
 fn follow_field_path(mut value: Value, path: &[usize]) -> Option<Value> {
     for &index in path {
-        let Value::Tuple(items, _) = value else {
+        let Value::Tuple(tuple) = value else {
             return None;
         };
-        value = items[index].clone();
+        value = tuple.values[index].clone();
     }
     Some(value)
 }
@@ -2905,7 +2811,7 @@ fn follow_field_path(mut value: Value, path: &[usize]) -> Option<Value> {
 fn update_field_path(record: &Value, path: &[usize], replace: &Value) -> Option<Value> {
     match (record, path) {
         (_, []) => Some(replace.clone()),
-        (Value::Tuple(items, store_item_id), &[next_index, ..]) if next_index < items.len() => {
+        (Value::Tuple(tuple), &[next_index, ..]) if next_index < tuple.values.len() => {
             let update = |(index, item)| {
                 if index == next_index {
                     update_field_path(item, &path[1..], replace)
@@ -2914,23 +2820,10 @@ fn update_field_path(record: &Value, path: &[usize], replace: &Value) -> Option<
                 }
             };
 
-            let items: Option<_> = items.iter().enumerate().map(update).collect();
-            Some(Value::Tuple(items?, store_item_id.clone()))
+            let items: Option<_> = tuple.values.iter().enumerate().map(update).collect();
+            Some(Value::tuple(items?, tuple.udt.clone()))
         }
         _ => None,
-    }
-}
-
-fn is_updatable_in_place(env: &Env, expr: &Expr) -> (bool, bool) {
-    match &expr.kind {
-        ExprKind::Var(Res::Local(id), _) => match env.get(*id) {
-            Some(var) => match &var.value {
-                Value::Array(var) => (true, Rc::weak_count(var) + Rc::strong_count(var) == 1),
-                _ => (false, false),
-            },
-            _ => (false, false),
-        },
-        _ => (false, false),
     }
 }
 

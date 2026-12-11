@@ -25,8 +25,8 @@ block_1:
   store i1 true, ptr %var_7
   br i1 %var_5, label %block_2, label %block_3
 block_2:
-  %var_48 = load i1, ptr %var_7
-  br i1 %var_48, label %block_4, label %block_5
+  %var_42 = load i1, ptr %var_7
+  br i1 %var_42, label %block_4, label %block_5
 block_3:
   store i1 false, ptr %var_7
   br label %block_2
@@ -35,56 +35,56 @@ block_4:
   call void @__quantum__qis__m__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))
   %var_9 = call zeroext i1 @__quantum__rt__read_result(ptr inttoptr (i64 0 to ptr))
   store i1 %var_9, ptr %var_0
-  %var_51 = load i1, ptr %var_0
-  br i1 %var_51, label %block_6, label %block_7
+  %var_45 = load i1, ptr %var_0
+  br i1 %var_45, label %block_6, label %block_7
 block_5:
   call void @Reset(ptr inttoptr (i64 0 to ptr))
-  %var_49 = load double, ptr %var_2
-  %var_24 = fptosi double %var_49 to i64
-  %var_26 = sitofp i64 %var_24 to double
-  %var_28 = load double, ptr %var_2
+  %var_43 = load double, ptr %var_2
+  %var_18 = fptosi double %var_43 to i64
+  %var_20 = sitofp i64 %var_18 to double
+  %var_22 = load double, ptr %var_2
+  %var_23 = load double, ptr %var_2
+  %var_24 = fcmp ogt double %var_23, 5.0
+  %var_26 = load double, ptr %var_2
+  %var_27 = fcmp olt double %var_26, 5.0
   %var_29 = load double, ptr %var_2
-  %var_30 = fcmp ogt double %var_29, 5.0
+  %var_30 = fcmp oge double %var_29, 10.0
   %var_32 = load double, ptr %var_2
-  %var_33 = fcmp olt double %var_32, 5.0
+  %var_33 = fcmp oeq double %var_32, 10.0
   %var_35 = load double, ptr %var_2
-  %var_36 = fcmp oge double %var_35, 10.0
-  %var_38 = load double, ptr %var_2
-  %var_39 = fcmp oeq double %var_38, 10.0
-  %var_41 = load double, ptr %var_2
-  %var_42 = fcmp one double %var_41, 10.0
+  %var_36 = fcmp one double %var_35, 10.0
   call void @__quantum__rt__tuple_record_output(i64 8, ptr @0)
-  call void @__quantum__rt__double_record_output(double %var_28, ptr @1)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_30, ptr @2)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_33, ptr @3)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_36, ptr @4)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_39, ptr @5)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_42, ptr @6)
-  call void @__quantum__rt__int_record_output(i64 %var_24, ptr @7)
-  call void @__quantum__rt__double_record_output(double %var_26, ptr @8)
+  call void @__quantum__rt__double_record_output(double %var_22, ptr @1)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_24, ptr @2)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_27, ptr @3)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_30, ptr @4)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_33, ptr @5)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_36, ptr @6)
+  call void @__quantum__rt__int_record_output(i64 %var_18, ptr @7)
+  call void @__quantum__rt__double_record_output(double %var_20, ptr @8)
   ret i64 0
 block_6:
   call void @X(ptr inttoptr (i64 0 to ptr))
-  %var_11 = load double, ptr %var_2
-  %var_12 = fadd double %var_11, 1.0
+  %var_48 = load double, ptr %var_2
+  %var_11 = fadd double %var_48, 1.0
+  store double %var_11, ptr %var_2
+  %var_50 = load double, ptr %var_2
+  %var_12 = fmul double %var_50, 1.0
   store double %var_12, ptr %var_2
-  %var_13 = load double, ptr %var_2
-  %var_14 = fmul double %var_13, 1.0
+  %var_52 = load double, ptr %var_2
+  %var_13 = fsub double %var_52, 1.0
+  store double %var_13, ptr %var_2
+  %var_54 = load double, ptr %var_2
+  %var_14 = fdiv double %var_54, 1.0
   store double %var_14, ptr %var_2
-  %var_15 = load double, ptr %var_2
-  %var_16 = fsub double %var_15, 1.0
-  store double %var_16, ptr %var_2
-  %var_17 = load double, ptr %var_2
-  %var_18 = fdiv double %var_17, 1.0
-  store double %var_18, ptr %var_2
-  %var_19 = load double, ptr %var_2
-  %var_20 = fadd double %var_19, 1.0
-  store double %var_20, ptr %var_2
+  %var_56 = load double, ptr %var_2
+  %var_15 = fadd double %var_56, 1.0
+  store double %var_15, ptr %var_2
   br label %block_7
 block_7:
-  %var_21 = load i64, ptr %var_3
-  %var_22 = add i64 %var_21, 1
-  store i64 %var_22, ptr %var_3
+  %var_46 = load i64, ptr %var_3
+  %var_16 = add i64 %var_46, 1
+  store i64 %var_16, ptr %var_3
   br label %block_1
 }
 
@@ -102,9 +102,9 @@ declare void @__quantum__qis__m__body(ptr, ptr) #1
 
 declare zeroext i1 @__quantum__rt__read_result(ptr) #2
 
-define internal void @Reset(ptr %var_23) {
+define internal void @Reset(ptr %var_17) {
 block_9:
-  call void @__quantum__qis__reset__body(ptr %var_23)
+  call void @__quantum__qis__reset__body(ptr %var_17)
   ret void
 }
 

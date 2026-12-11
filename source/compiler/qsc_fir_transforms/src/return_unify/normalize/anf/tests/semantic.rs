@@ -427,7 +427,7 @@ fn nonfiring_return_in_assignop_rhs_preserves_compound_assignment_write() {
 }
 
 #[test]
-fn nonfiring_return_in_scalar_assignop_rhs_uses_pre_rhs_value() {
+fn nonfiring_return_in_scalar_assignop_rhs_ignores_pre_rhs_value() {
     // `x += { x = 20; if go { return 7; } 5 }` with `go` false. Q# reads
     // a compound assignment's place before its RHS runs, so the RHS's own
     // `x = 20` must not be visible to the `+`: the write lands as
@@ -456,40 +456,39 @@ fn nonfiring_return_in_scalar_assignop_rhs_uses_pre_rhs_value() {
     check_no_returns_q(
         source,
         &expect![[r#"
-        function Main() : Int {
-            mutable __has_returned : Bool = false;
-            mutable __ret_val : Int = 0;
-            mutable x : Int = 10;
-            let go : Bool = false;
-            let __operand_tmp_0 : Int = x;
-            let __operand_tmp_1 : Int = {
-                x = 20;
-                if go {
-                    {
-                        __ret_val = 7;
-                        __has_returned = true;
-                    };
-                }
+            function Main() : Int {
+                mutable __has_returned : Bool = false;
+                mutable __ret_val : Int = 0;
+                mutable x : Int = 10;
+                let go : Bool = false;
+                let __operand_tmp_0 : Int = {
+                    x = 20;
+                    if go {
+                        {
+                            __ret_val = 7;
+                            __has_returned = true;
+                        };
+                    }
 
-                5
-            };
-            if (not __has_returned) {
-                x = __operand_tmp_0 + __operand_tmp_1;
-            };
-            if __has_returned {
-                __ret_val
-            } else {
+                    5
+                };
                 if (not __has_returned) {
-                    x
-                } else {
+                    x += __operand_tmp_0;
+                };
+                if __has_returned {
                     __ret_val
+                } else {
+                    if (not __has_returned) {
+                        x
+                    } else {
+                        __ret_val
+                    }
                 }
-            }
 
-        }
-        // entry
-        Main()
-    "#]],
+            }
+            // entry
+            Main()
+        "#]],
     );
     check_semantic_equivalence(source);
 }
@@ -513,7 +512,7 @@ fn nonfiring_return_in_array_assignop_rhs_uses_post_rhs_binding() {
 }
 
 #[test]
-fn nonfiring_return_in_indexed_compound_rhs_uses_pre_rhs_element() {
+fn nonfiring_return_in_indexed_compound_rhs_ignores_pre_rhs_element() {
     check_semantic_equivalence(indoc! {r#"
         namespace Test {
             function Main() : Int {

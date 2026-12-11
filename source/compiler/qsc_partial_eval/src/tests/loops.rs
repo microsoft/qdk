@@ -145,9 +145,8 @@ fn unitary_call_within_a_for_loop() {
                 Jump(3)
             Block 5:Block:
                 Call id(2), args( Qubit(0), )
-                Variable(5, Integer) = Store Variable(0, Integer)
-                Variable(6, Integer) = Add Variable(5, Integer), Integer(1)
-                Variable(0, Integer) = Store Variable(6, Integer)
+                Variable(5, Integer) = Add Variable(0, Integer), Integer(1)
+                Variable(0, Integer) = Store Variable(5, Integer)
                 Jump(1)"#]],
     );
 }
@@ -256,9 +255,8 @@ fn unitary_call_within_a_while_loop() {
                 Return Integer(0)
             Block 3:Block:
                 Call id(2), args( Qubit(0), )
-                Variable(3, Integer) = Store Variable(0, Integer)
-                Variable(4, Integer) = Add Variable(3, Integer), Integer(1)
-                Variable(0, Integer) = Store Variable(4, Integer)
+                Variable(3, Integer) = Add Variable(0, Integer), Integer(1)
+                Variable(0, Integer) = Store Variable(3, Integer)
                 Jump(1)"#]],
     );
 }
@@ -368,13 +366,12 @@ fn unitary_call_within_a_repeat_until_loop() {
                 Return Integer(0)
             Block 3:Block:
                 Call id(2), args( Qubit(0), )
-                Variable(2, Integer) = Store Variable(0, Integer)
-                Variable(3, Integer) = Add Variable(2, Integer), Integer(1)
-                Variable(0, Integer) = Store Variable(3, Integer)
-                Variable(4, Integer) = Store Variable(0, Integer)
-                Variable(5, Boolean) = Icmp Sge, Variable(4, Integer), Integer(3)
-                Variable(6, Boolean) = LogicalNot Variable(5, Boolean)
-                Variable(1, Boolean) = Store Variable(6, Boolean)
+                Variable(2, Integer) = Add Variable(0, Integer), Integer(1)
+                Variable(0, Integer) = Store Variable(2, Integer)
+                Variable(3, Integer) = Store Variable(0, Integer)
+                Variable(4, Boolean) = Icmp Sge, Variable(3, Integer), Integer(3)
+                Variable(5, Boolean) = LogicalNot Variable(4, Boolean)
+                Variable(1, Boolean) = Store Variable(5, Boolean)
                 Jump(1)"#]],
     );
 }
@@ -504,9 +501,8 @@ fn rotation_call_within_a_for_loop() {
                     Variable(4, Double) = Store Variable(3, Double)
                     Variable(5, Double) = Store Variable(4, Double)
                     Call id(2), args( Variable(5, Double), Qubit(0), )
-                    Variable(10, Integer) = Store Variable(0, Integer)
-                    Variable(11, Integer) = Add Variable(10, Integer), Integer(1)
-                    Variable(0, Integer) = Store Variable(11, Integer)
+                    Variable(10, Integer) = Add Variable(0, Integer), Integer(1)
+                    Variable(0, Integer) = Store Variable(10, Integer)
                     Jump(1)
                 Block 4: Block:
                     Variable(8, Double) = Store Variable(6, Double)
@@ -651,16 +647,15 @@ fn nested_loops_over_arrays_of_arrays_unroll_outer_loop() {
                     Branch Variable(3, Boolean), 3, 2
                 Block 2: Block:
                     Variable(0, Integer) = Store Integer(1)
-                    Variable(13, Integer) = Store Integer(0)
+                    Variable(12, Integer) = Store Integer(0)
                     Jump(5)
                 Block 3: Block:
                     Variable(4, Double) = Index Array(0), Variable(1, Integer)
                     Variable(5, Double) = Store Variable(4, Double)
                     Variable(6, Double) = Store Variable(5, Double)
                     Call id(2), args( Variable(6, Double), Qubit(0), )
-                    Variable(11, Integer) = Store Variable(1, Integer)
-                    Variable(12, Integer) = Add Variable(11, Integer), Integer(1)
-                    Variable(1, Integer) = Store Variable(12, Integer)
+                    Variable(11, Integer) = Add Variable(1, Integer), Integer(1)
+                    Variable(1, Integer) = Store Variable(11, Integer)
                     Jump(1)
                 Block 4: Block:
                     Variable(9, Double) = Store Variable(7, Double)
@@ -668,21 +663,20 @@ fn nested_loops_over_arrays_of_arrays_unroll_outer_loop() {
                     Call id(3), args( Variable(9, Double), Variable(10, Qubit), )
                     Return
                 Block 5: Block:
-                    Variable(14, Integer) = Store Variable(13, Integer)
-                    Variable(15, Boolean) = Icmp Slt, Variable(14, Integer), Integer(2)
-                    Branch Variable(15, Boolean), 7, 6
+                    Variable(13, Integer) = Store Variable(12, Integer)
+                    Variable(14, Boolean) = Icmp Slt, Variable(13, Integer), Integer(2)
+                    Branch Variable(14, Boolean), 7, 6
                 Block 6: Block:
                     Variable(0, Integer) = Store Integer(2)
                     Call id(4), args( Integer(0), Tag(0, 3), )
                     Return Integer(0)
                 Block 7: Block:
-                    Variable(16, Double) = Index Array(1), Variable(13, Integer)
+                    Variable(15, Double) = Index Array(1), Variable(12, Integer)
+                    Variable(16, Double) = Store Variable(15, Double)
                     Variable(17, Double) = Store Variable(16, Double)
-                    Variable(18, Double) = Store Variable(17, Double)
-                    Call id(2), args( Variable(18, Double), Qubit(0), )
-                    Variable(19, Integer) = Store Variable(13, Integer)
-                    Variable(20, Integer) = Add Variable(19, Integer), Integer(1)
-                    Variable(13, Integer) = Store Variable(20, Integer)
+                    Call id(2), args( Variable(17, Double), Qubit(0), )
+                    Variable(18, Integer) = Add Variable(12, Integer), Integer(1)
+                    Variable(12, Integer) = Store Variable(18, Integer)
                     Jump(5)
             config: Config:
                 capabilities: TargetCapabilityFlags(Adaptive | IntegerComputations | FloatingPointComputations | BackwardsBranching | StaticSizedArrays | CallSupport)
@@ -852,9 +846,8 @@ fn for_loop_over_qubits() {
                     Variable(4, Qubit) = Index Array(0), Variable(1, Integer)
                     Variable(5, Qubit) = Store Variable(4, Qubit)
                     Call id(2), args( Variable(5, Qubit), )
-                    Variable(6, Integer) = Store Variable(1, Integer)
-                    Variable(7, Integer) = Add Variable(6, Integer), Integer(1)
-                    Variable(1, Integer) = Store Variable(7, Integer)
+                    Variable(6, Integer) = Add Variable(1, Integer), Integer(1)
+                    Variable(1, Integer) = Store Variable(6, Integer)
                     Jump(1)
             config: Config:
                 capabilities: TargetCapabilityFlags(Adaptive | IntegerComputations | FloatingPointComputations | BackwardsBranching | StaticSizedArrays | CallSupport)
@@ -995,9 +988,8 @@ fn for_loop_over_empty_array_emits_successfully() {
                     Variable(4, Double) = Store Variable(3, Double)
                     Variable(5, Double) = Store Variable(4, Double)
                     Call id(2), args( Variable(5, Double), Qubit(0), )
-                    Variable(10, Integer) = Store Variable(0, Integer)
-                    Variable(11, Integer) = Add Variable(10, Integer), Integer(1)
-                    Variable(0, Integer) = Store Variable(11, Integer)
+                    Variable(10, Integer) = Add Variable(0, Integer), Integer(1)
+                    Variable(0, Integer) = Store Variable(10, Integer)
                     Jump(1)
                 Block 4: Block:
                     Variable(8, Double) = Store Variable(6, Double)
@@ -1084,9 +1076,8 @@ fn rotation_call_within_a_while_loop() {
                     Variable(3, Double) = Index Array(0), Variable(0, Integer)
                     Variable(4, Double) = Store Variable(3, Double)
                     Call id(2), args( Variable(4, Double), Qubit(0), )
-                    Variable(5, Integer) = Store Variable(0, Integer)
-                    Variable(6, Integer) = Add Variable(5, Integer), Integer(1)
-                    Variable(0, Integer) = Store Variable(6, Integer)
+                    Variable(5, Integer) = Add Variable(0, Integer), Integer(1)
+                    Variable(0, Integer) = Store Variable(5, Integer)
                     Jump(1)
             config: Config:
                 capabilities: TargetCapabilityFlags(Adaptive | IntegerComputations | FloatingPointComputations | BackwardsBranching | StaticSizedArrays | CallSupport)
@@ -1171,9 +1162,8 @@ fn rotation_call_within_a_while_loop_index_used_twice() {
                     Variable(6, Double) = Fadd Variable(4, Double), Variable(5, Double)
                     Variable(7, Double) = Store Variable(6, Double)
                     Call id(2), args( Variable(7, Double), Qubit(0), )
-                    Variable(8, Integer) = Store Variable(0, Integer)
-                    Variable(9, Integer) = Add Variable(8, Integer), Integer(1)
-                    Variable(0, Integer) = Store Variable(9, Integer)
+                    Variable(8, Integer) = Add Variable(0, Integer), Integer(1)
+                    Variable(0, Integer) = Store Variable(8, Integer)
                     Jump(1)
             config: Config:
                 capabilities: TargetCapabilityFlags(Adaptive | IntegerComputations | FloatingPointComputations | BackwardsBranching | StaticSizedArrays | CallSupport)
@@ -1430,9 +1420,8 @@ fn mutable_bool_updated_in_loop() {
                 Variable(6, Boolean) = LogicalNot Variable(0, Boolean)
                 Branch Variable(6, Boolean), 7, 6
             Block 6:Block:
-                Variable(9, Integer) = Store Variable(1, Integer)
-                Variable(10, Integer) = Add Variable(9, Integer), Integer(1)
-                Variable(1, Integer) = Store Variable(10, Integer)
+                Variable(9, Integer) = Add Variable(1, Integer), Integer(1)
+                Variable(1, Integer) = Store Variable(9, Integer)
                 Jump(1)
             Block 7:Block:
                 Call id(2), args( Qubit(0), Result(0), )
@@ -1539,9 +1528,8 @@ fn mutable_int_updated_in_loop() {
                 Variable(9, Boolean) = Store Variable(11, Boolean)
                 Jump(6)
             Block 8:Block:
-                Variable(13, Integer) = Store Variable(1, Integer)
-                Variable(14, Integer) = Add Variable(13, Integer), Integer(1)
-                Variable(1, Integer) = Store Variable(14, Integer)
+                Variable(13, Integer) = Add Variable(1, Integer), Integer(1)
+                Variable(1, Integer) = Store Variable(13, Integer)
                 Jump(1)
             Block 9:Block:
                 Variable(12, Integer) = Mul Integer(-1), Variable(0, Integer)
@@ -1692,9 +1680,8 @@ fn mutable_double_updated_in_loop() {
                 Variable(9, Boolean) = Store Variable(11, Boolean)
                 Jump(6)
             Block 8:Block:
-                Variable(13, Integer) = Store Variable(1, Integer)
-                Variable(14, Integer) = Add Variable(13, Integer), Integer(1)
-                Variable(1, Integer) = Store Variable(14, Integer)
+                Variable(13, Integer) = Add Variable(1, Integer), Integer(1)
+                Variable(1, Integer) = Store Variable(13, Integer)
                 Jump(1)
             Block 9:Block:
                 Variable(12, Double) = Fmul Double(-1), Variable(0, Double)
@@ -1787,13 +1774,12 @@ fn result_array_index_range_in_for_loop_unrolled() {
                     Jump(1)
                 Block 3: Block:
                     Variable(3, Integer) = Store Integer(2)
-                    Variable(10, Integer) = Store Variable(2, Integer)
-                    Call id(4), args( Variable(10, Integer), Tag(0, 3), )
+                    Variable(9, Integer) = Store Variable(2, Integer)
+                    Call id(4), args( Variable(9, Integer), Tag(0, 3), )
                     Return Integer(0)
                 Block 4: Block:
-                    Variable(8, Integer) = Store Variable(2, Integer)
-                    Variable(9, Integer) = Add Variable(8, Integer), Integer(1)
-                    Variable(2, Integer) = Store Variable(9, Integer)
+                    Variable(8, Integer) = Add Variable(2, Integer), Integer(1)
+                    Variable(2, Integer) = Store Variable(8, Integer)
                     Jump(3)
             config: Config:
                 capabilities: TargetCapabilityFlags(Adaptive | IntegerComputations | FloatingPointComputations)
@@ -2040,15 +2026,14 @@ fn classical_while_inside_dynamic_while_folds_mutable_variable() {
                 Variable(2, Boolean) = Store Variable(1, Boolean)
                 Branch Variable(2, Boolean), 3, 2
             Block 2:Block:
-                Variable(6, Integer) = Store Variable(0, Integer)
-                Call id(4), args( Variable(6, Integer), Tag(0, 3), )
+                Variable(5, Integer) = Store Variable(0, Integer)
+                Call id(4), args( Variable(5, Integer), Tag(0, 3), )
                 Return Integer(0)
             Block 3:Block:
                 Variable(3, Integer) = Store Integer(0)
                 Variable(3, Integer) = Store Integer(3)
-                Variable(4, Integer) = Store Variable(0, Integer)
-                Variable(5, Integer) = Add Variable(4, Integer), Integer(3)
-                Variable(0, Integer) = Store Variable(5, Integer)
+                Variable(4, Integer) = Add Variable(0, Integer), Integer(3)
+                Variable(0, Integer) = Store Variable(4, Integer)
                 Jump(1)"#]],
     );
 }
@@ -2090,8 +2075,8 @@ fn emitting_classical_for_loop_propagates_variables_properly() {
                 Branch Variable(5, Boolean), 3, 4
             Block 2:Block:
                 Call id(4), args( Qubit(0), )
-                Variable(15, Integer) = Store Variable(1, Integer)
-                Call id(6), args( Variable(15, Integer), Tag(0, 3), )
+                Variable(14, Integer) = Store Variable(1, Integer)
+                Call id(6), args( Variable(14, Integer), Tag(0, 3), )
                 Return Integer(0)
             Block 3:Block:
                 Branch Variable(6, Boolean), 5, 2
@@ -2111,15 +2096,14 @@ fn emitting_classical_for_loop_propagates_variables_properly() {
             Block 7:Block:
                 Variable(0, Integer) = Store Integer(5)
                 Variable(1, Integer) = Store Variable(9, Integer)
-                Variable(12, Integer) = Store Variable(2, Integer)
-                Variable(13, Integer) = Add Variable(12, Integer), Integer(1)
-                Variable(2, Integer) = Store Variable(13, Integer)
+                Variable(12, Integer) = Add Variable(2, Integer), Integer(1)
+                Variable(2, Integer) = Store Variable(12, Integer)
                 Jump(1)
             Block 8:Block:
                 Call id(2), args( Qubit(0), )
                 Jump(7)
             Block 9:Block:
-                Call id(5), args( Variable(14, Qubit), )
+                Call id(5), args( Variable(13, Qubit), )
                 Return"#]],
     );
 }
@@ -2363,37 +2347,36 @@ fn emitting_loop_avoids_propagating_static_variable_mappings_from_body() {
     assert_blocks(
         &program,
         &expect![[r#"
-        Blocks:
-        Block 0:Block:
-            Call id(1), args( Pointer, )
-            Variable(0, Integer) = Store Integer(0)
-            Variable(1, Integer) = Store Integer(1)
-            Jump(1)
-        Block 1:Block:
-            Variable(2, Integer) = Store Variable(1, Integer)
-            Variable(3, Boolean) = Icmp Sle, Variable(2, Integer), Integer(0)
-            Variable(4, Boolean) = Store Variable(3, Boolean)
-            Variable(5, Boolean) = Store Bool(true)
-            Branch Variable(4, Boolean), 3, 4
-        Block 2:Block:
-            Variable(9, Integer) = Store Variable(0, Integer)
-            Call id(4), args( Variable(9, Integer), Tag(0, 3), )
-            Return Integer(0)
-        Block 3:Block:
-            Branch Variable(5, Boolean), 5, 2
-        Block 4:Block:
-            Variable(5, Boolean) = Store Bool(false)
-            Jump(3)
-        Block 5:Block:
-            Call id(2), args( Qubit(0), )
-            Variable(0, Integer) = Store Integer(5)
-            Variable(7, Integer) = Store Variable(1, Integer)
-            Variable(8, Integer) = Add Variable(7, Integer), Integer(1)
-            Variable(1, Integer) = Store Variable(8, Integer)
-            Jump(1)
-        Block 6:Block:
-            Call id(3), args( Variable(6, Qubit), )
-            Return"#]],
+            Blocks:
+            Block 0:Block:
+                Call id(1), args( Pointer, )
+                Variable(0, Integer) = Store Integer(0)
+                Variable(1, Integer) = Store Integer(1)
+                Jump(1)
+            Block 1:Block:
+                Variable(2, Integer) = Store Variable(1, Integer)
+                Variable(3, Boolean) = Icmp Sle, Variable(2, Integer), Integer(0)
+                Variable(4, Boolean) = Store Variable(3, Boolean)
+                Variable(5, Boolean) = Store Bool(true)
+                Branch Variable(4, Boolean), 3, 4
+            Block 2:Block:
+                Variable(8, Integer) = Store Variable(0, Integer)
+                Call id(4), args( Variable(8, Integer), Tag(0, 3), )
+                Return Integer(0)
+            Block 3:Block:
+                Branch Variable(5, Boolean), 5, 2
+            Block 4:Block:
+                Variable(5, Boolean) = Store Bool(false)
+                Jump(3)
+            Block 5:Block:
+                Call id(2), args( Qubit(0), )
+                Variable(0, Integer) = Store Integer(5)
+                Variable(7, Integer) = Add Variable(1, Integer), Integer(1)
+                Variable(1, Integer) = Store Variable(7, Integer)
+                Jump(1)
+            Block 6:Block:
+                Call id(3), args( Variable(6, Qubit), )
+                Return"#]],
     );
 }
 

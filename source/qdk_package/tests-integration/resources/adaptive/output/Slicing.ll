@@ -9,7 +9,7 @@
 define i64 @ENTRYPOINT__main() #0 {
 block_0:
   %var_2 = alloca i64
-  %var_11 = alloca i64
+  %var_10 = alloca i64
   call void @__quantum__rt__initialize(ptr null)
   store i64 9, ptr %var_2
   br label %block_1
@@ -19,14 +19,14 @@ block_1:
   br i1 %var_4, label %block_2, label %block_3
 block_2:
   %var_5 = load i64, ptr %var_2
-  %var_24_offset_chk = icmp slt i64 %var_5, 0
-  %var_24_offset = select i1 %var_24_offset_chk, i64 1, i64 0
-  %var_24 = getelementptr [10 x ptr], ptr @array0, i64 %var_24_offset, i64 %var_5
-  %var_6 = load ptr, ptr %var_24
+  %var_22_offset_chk = icmp slt i64 %var_5, 0
+  %var_22_offset = select i1 %var_22_offset_chk, i64 1, i64 0
+  %var_22 = getelementptr [10 x ptr], ptr @array0, i64 %var_22_offset, i64 %var_5
+  %var_6 = load ptr, ptr %var_22
   call void @X(ptr %var_6)
-  %var_8 = load i64, ptr %var_2
-  %var_9 = add i64 %var_8, -1
-  store i64 %var_9, ptr %var_2
+  %var_23 = load i64, ptr %var_2
+  %var_8 = add i64 %var_23, -1
+  store i64 %var_8, ptr %var_2
   br label %block_1
 block_3:
   call void @__quantum__qis__m__body(ptr inttoptr (i64 5 to ptr), ptr inttoptr (i64 0 to ptr))
@@ -34,22 +34,21 @@ block_3:
   call void @__quantum__qis__m__body(ptr inttoptr (i64 7 to ptr), ptr inttoptr (i64 2 to ptr))
   call void @__quantum__qis__m__body(ptr inttoptr (i64 8 to ptr), ptr inttoptr (i64 3 to ptr))
   call void @__quantum__qis__m__body(ptr inttoptr (i64 9 to ptr), ptr inttoptr (i64 4 to ptr))
-  store i64 0, ptr %var_11
+  store i64 0, ptr %var_10
   br label %block_4
 block_4:
-  %var_12 = load i64, ptr %var_11
-  %var_13 = icmp slt i64 %var_12, 10
-  br i1 %var_13, label %block_5, label %block_6
+  %var_11 = load i64, ptr %var_10
+  %var_12 = icmp slt i64 %var_11, 10
+  br i1 %var_12, label %block_5, label %block_6
 block_5:
-  %var_21 = load i64, ptr %var_11
-  %var_22_offset_chk = icmp slt i64 %var_21, 0
-  %var_22_offset = select i1 %var_22_offset_chk, i64 1, i64 0
-  %var_22 = getelementptr [10 x ptr], ptr @array0, i64 %var_22_offset, i64 %var_21
-  %var_14 = load ptr, ptr %var_22
-  call void @Reset(ptr %var_14)
-  %var_17 = load i64, ptr %var_11
-  %var_18 = add i64 %var_17, 1
-  store i64 %var_18, ptr %var_11
+  %var_19 = load i64, ptr %var_10
+  %var_20_offset_chk = icmp slt i64 %var_19, 0
+  %var_20_offset = select i1 %var_20_offset_chk, i64 1, i64 0
+  %var_20 = getelementptr [10 x ptr], ptr @array0, i64 %var_20_offset, i64 %var_19
+  %var_13 = load ptr, ptr %var_20
+  call void @Reset(ptr %var_13)
+  %var_16 = add i64 %var_19, 1
+  store i64 %var_16, ptr %var_10
   br label %block_4
 block_6:
   call void @__quantum__rt__array_record_output(i64 5, ptr @0)
@@ -73,9 +72,9 @@ declare void @__quantum__qis__x__body(ptr)
 
 declare void @__quantum__qis__m__body(ptr, ptr) #1
 
-define internal void @Reset(ptr %var_16) {
+define internal void @Reset(ptr %var_15) {
 block_8:
-  call void @__quantum__qis__reset__body(ptr %var_16)
+  call void @__quantum__qis__reset__body(ptr %var_15)
   ret void
 }
 
