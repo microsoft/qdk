@@ -10,7 +10,6 @@ import pytest
 
 from qdk.estimator import LogicalCounts
 from qdk.qre import (
-    Application,
     LatticeSurgery,
     PSSPC,
     Trace,
@@ -18,7 +17,7 @@ from qdk.qre import (
 )
 from qdk.qre._estimation import _EstimationCollection, _zero_results_warning_message
 from qdk.qre.instruction_ids import CCX, MEAS_Z, T
-from qdk.qre.application import QSharpApplication
+from qdk.qre.application import QSharpApplication, TraceApplication
 from qdk.qre.models import (
     SurfaceCode,
     GateBased,
@@ -29,14 +28,6 @@ from qdk.qre.models import (
 from .conftest import ExampleFactory
 
 
-class _FixedTrace(Application[None]):
-    def __init__(self, trace: Trace):
-        self._trace = trace
-
-    def get_trace(self, parameters: None) -> Trace:
-        return self._trace
-
-
 def _adder_frontier(use_graph: bool) -> list[tuple[int, int, float]]:
     # 9 Toffolis (36 T states), few enough that a raw 1e-4 physical T gate
     # fits the error budget on its own.
@@ -44,7 +35,7 @@ def _adder_frontier(use_graph: bool) -> list[tuple[int, int, float]]:
     trace.add_block(9).add_operation(CCX, [0, 1, 2])
     trace.add_block(9).add_operation(MEAS_Z, [0])
     results = estimate(
-        _FixedTrace(trace),
+        TraceApplication(trace),
         GateBased(error_rate=1e-4, gate_time=100, measurement_time=500),
         SurfaceCode.q() * RoundBasedFactory.q(use_cache=False),
         max_error=0.01,
