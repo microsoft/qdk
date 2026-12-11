@@ -21,9 +21,9 @@ use crate::{
     Circuit, Error, TracerConfig,
     angle_format::format_angle,
     builder::{
-        CallableId, GateInputs, LogicalStack, LogicalStackEntry, LogicalStackEntryLocation, LoopId,
-        OperationListBuilder, OperationReceiver, PackageOffset, Scope, ScopeStack, SourceLookup,
-        WireMap, WireMapBuilder, finish_circuit,
+        CallableId, ClassicalControlInput, GateInputs, LogicalStack, LogicalStackEntry,
+        LogicalStackEntryLocation, LoopId, OperationListBuilder, OperationReceiver, PackageOffset,
+        Scope, ScopeStack, SourceLookup, WireMap, WireMapBuilder, finish_circuit,
     },
     rir_to_circuit::control_flow::{StructuredControlFlow, reconstruct_control_flow},
 };
@@ -76,14 +76,23 @@ pub fn rir_to_circuit(
         &mut builder,
         &structured_control_flow,
         &[],
+        &[],
         &ScopeStack::top(),
         source_lookup,
     )?;
 
     // All operations from the program collected, finalize the circuit.
     let qubits = wire_map_builder.into_wire_map().to_qubits(source_lookup);
+    let has_non_z_measurements = builder.has_non_z_measurements();
     let operations = builder.into_operations();
-    let circuit = finish_circuit(source_lookup, operations, qubits, config.group_by_scope);
+    let circuit = finish_circuit(
+        source_lookup,
+        operations,
+        qubits,
+        config.group_by_scope,
+        config.max_loop_iterations,
+        has_non_z_measurements,
+    );
 
     Ok(circuit)
 }
@@ -91,6 +100,7 @@ pub fn rir_to_circuit(
 /// Recursively traverses the structured control flow, pushing operations and measurement results
 /// to the builder as it goes.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
 fn build_operation_list(
     variable_tracker: &mut VariableTracker,
     program_rir: &Program,
@@ -98,6 +108,7 @@ fn build_operation_list(
     op_list_builder: &mut impl OperationReceiver,
     scf: &StructuredControlFlow,
     control_results: &[usize],
+    classical_controls: &[ClassicalControlInput],
     current_stack: &ScopeStack,
     source_lookup: &impl SourceLookup,
 ) -> Result<(), Error> {
@@ -111,6 +122,7 @@ fn build_operation_list(
                     op_list_builder,
                     item,
                     control_results,
+                    classical_controls,
                     current_stack,
                     source_lookup,
                 )?;
@@ -134,6 +146,7 @@ fn build_operation_list(
                 &program_rir.dbg_info,
                 &program_rir.callables,
                 block,
+                classical_controls,
                 current_stack,
                 source_lookup,
             )?;
@@ -182,6 +195,52 @@ fn build_operation_list(
                 control_results.clone(),
             );
 
+            // A simple conditional branch containing only single-qubit elementary gates can
+            // be rendered by attaching its control directly to each gate.
+            debug_assert!(
+                classical_controls.is_empty(),
+                "nested conditionals cannot inherit compact classical controls"
+            );
+            let simple_control = match expr {
+                Expr::Bool(BoolExpr::Result(result_id)) => Some((*result_id, false)),
+                Expr::Bool(BoolExpr::NotResult(result_id)) => Some((*result_id, true)),
+                _ => None,
+            };
+            let branch_scope = branch_instruction_metadata.as_deref().map(|metadata| {
+                program_rir
+                    .dbg_info
+                    .get_location(metadata.dbg_location)
+                    .scope
+            });
+            let then_is_compact = simple_control.is_some()
+                && branch_has_only_single_qubit_elementary_gates(
+                    program_rir,
+                    then_br,
+                    branch_scope,
+                );
+            let else_is_compact = simple_control.is_some()
+                && branch_has_only_single_qubit_elementary_gates(
+                    program_rir,
+                    else_br,
+                    branch_scope,
+                );
+            let then_controls = simple_control
+                .filter(|_| then_is_compact)
+                .map(|(result_id, inverted)| ClassicalControlInput {
+                    result_id,
+                    inverted,
+                })
+                .into_iter()
+                .collect::<Vec<_>>();
+            let else_controls = simple_control
+                .filter(|_| else_is_compact)
+                .map(|(result_id, inverted)| ClassicalControlInput {
+                    result_id,
+                    inverted: !inverted,
+                })
+                .into_iter()
+                .collect::<Vec<_>>();
+
             build_operation_list(
                 variable_tracker,
                 program_rir,
@@ -189,7 +248,12 @@ fn build_operation_list(
                 op_list_builder,
                 then_br,
                 &control_results,
-                &new_stack_true,
+                &then_controls,
+                if then_is_compact {
+                    current_stack
+                } else {
+                    &new_stack_true
+                },
                 source_lookup,
             )?;
 
@@ -200,7 +264,12 @@ fn build_operation_list(
                 op_list_builder,
                 else_br,
                 &control_results,
-                &new_stack_false,
+                &else_controls,
+                if else_is_compact {
+                    current_stack
+                } else {
+                    &new_stack_false
+                },
                 source_lookup,
             )?;
         }
@@ -217,6 +286,7 @@ fn push_operations_in_block(
     dbg_info: &DbgInfo,
     callables: &IndexMap<qsc_partial_eval::CallableId, Callable>,
     block: &Block,
+    classical_controls: &[ClassicalControlInput],
     current_stack: &ScopeStack,
     source_lookup: &impl SourceLookup,
 ) -> Result<(), Error> {
@@ -246,12 +316,69 @@ fn push_operations_in_block(
                 },
                 callables.get(*callable_id).expect("callable should exist"),
                 operands,
+                classical_controls,
                 full_stack,
             )?;
         }
     }
 
     Ok(())
+}
+
+/// Returns whether every operation in `scf` is a directly invoked single-qubit elementary gate.
+fn branch_has_only_single_qubit_elementary_gates(
+    program: &Program,
+    scf: &StructuredControlFlow,
+    branch_scope: Option<DbgScopeId>,
+) -> bool {
+    match scf {
+        StructuredControlFlow::Seq(items) => items
+            .iter()
+            .all(|item| branch_has_only_single_qubit_elementary_gates(program, item, branch_scope)),
+        StructuredControlFlow::BasicBlock(id) => {
+            let block = program.blocks.get(*id).expect("block should exist");
+            block.0.iter().all(|instruction| {
+                let Instruction::Call(callable_id, operands, _, metadata) = instruction else {
+                    return true;
+                };
+                let is_elementary = metadata.as_deref().is_some_and(|metadata| {
+                    program
+                        .dbg_info
+                        .get_location(metadata.dbg_location)
+                        .inlined_at
+                        .is_some_and(|location| {
+                            Some(program.dbg_info.get_location(location).scope) == branch_scope
+                        })
+                });
+                if !is_elementary {
+                    return false;
+                }
+                let callable = program
+                    .callables
+                    .get(*callable_id)
+                    .expect("callable should exist");
+                let Some(gate_spec) = known_gate_spec(&callable.name) else {
+                    return false;
+                };
+                callable.call_type == CallableType::Regular
+                    && operands
+                        .iter()
+                        .all(|operand| matches!(operand, Operand::Literal(_)))
+                    && gate_spec
+                        .operand_types
+                        .iter()
+                        .filter(|operand| matches!(operand, OperandType::TargetQubit))
+                        .count()
+                        == 1
+                    && !gate_spec
+                        .operand_types
+                        .iter()
+                        .any(|operand| matches!(operand, OperandType::TargetResult))
+            })
+        }
+        StructuredControlFlow::Return => true,
+        StructuredControlFlow::If { .. } => false,
+    }
 }
 
 pub(crate) struct DbgLookup<'a> {
@@ -1005,9 +1132,9 @@ fn process_call_variables(
             } = callable_spec(variables, callable, operands)?
                 .expect("measurement should have a signature");
 
-            if control_qubits.len() != 1 {
+            if control_qubits.is_empty() || control_qubits.len() > 2 {
                 return Err(Error::UnsupportedFeature(format!(
-                    "a measurement must have exactly one control qubit, found {} in {}",
+                    "a measurement must have one or two control qubits, found {} in {}",
                     control_qubits.len(),
                     name
                 )));
@@ -1019,7 +1146,11 @@ fn process_call_variables(
                     name
                 )));
             }
-            let qubit = control_qubits[0];
+            // A joint measurement's result hangs off its lower wire.
+            let qubit = *control_qubits
+                .iter()
+                .max_by_key(|q| wire_map_builder.current().qubit_wire(**q))
+                .expect("measurement should have a control qubit");
             let result = target_results[0];
             wire_map_builder.link_result_to_qubit(qubit, result);
         }
@@ -1077,6 +1208,7 @@ fn trace_call(
     builder_ctx: &mut BuilderWithRegisterMap<impl OperationReceiver>,
     callable: &Callable,
     operands: &[Operand],
+    classical_controls: &[ClassicalControlInput],
     mut stack: LogicalStack,
 ) -> Result<(), Error> {
     // Get the signature information for known callables. For custom intrinsics, derive
@@ -1119,6 +1251,7 @@ fn trace_call(
                 operands.name,
                 operands.is_adjoint,
                 operands,
+                classical_controls,
                 stack,
             )?,
             callable_type @ (CallableType::Readout | CallableType::OutputRecording) => {
@@ -1142,6 +1275,7 @@ fn trace_gate(
     name: &str,
     is_adjoint: bool,
     operands: Operands,
+    classical_controls: &[ClassicalControlInput],
     stack: LogicalStack,
 ) -> Result<(), Error> {
     let Operands {
@@ -1163,6 +1297,7 @@ fn trace_gate(
             &GateInputs {
                 targets: &target_qubits,
                 controls: &control_qubits,
+                classical_controls,
             },
             args,
             stack,
@@ -1220,10 +1355,9 @@ fn trace_measurement(
         target_results.len() == 1,
         "measurement should have exactly one target result"
     );
-    assert_eq!(
-        control_qubits.len(),
-        1,
-        "measurement should have exactly one control qubit"
+    assert!(
+        matches!(control_qubits.len(), 1 | 2),
+        "measurement should have one or two control qubits"
     );
 
     if !control_results.is_empty() {
@@ -1232,13 +1366,24 @@ fn trace_measurement(
         ));
     }
 
-    builder_ctx.builder.measurement(
-        builder_ctx.wire_map,
-        name,
-        control_qubits[0],
-        target_results[0],
-        stack,
-    );
+    if let [q0, q1] = control_qubits[..] {
+        builder_ctx.builder.joint_measurement(
+            builder_ctx.wire_map,
+            name,
+            q0,
+            q1,
+            target_results[0],
+            stack,
+        );
+    } else {
+        builder_ctx.builder.measurement(
+            builder_ctx.wire_map,
+            name,
+            control_qubits[0],
+            target_results[0],
+            stack,
+        );
+    }
 
     Ok(())
 }
@@ -1314,6 +1459,18 @@ impl<'a> GateSpec<'a> {
             is_adjoint: false,
         }
     }
+
+    fn two_qubit_measurement_gate(name: &'a str) -> Self {
+        Self {
+            name,
+            operand_types: vec![
+                OperandType::ControlQubit,
+                OperandType::ControlQubit,
+                OperandType::TargetResult,
+            ],
+            is_adjoint: false,
+        }
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1368,7 +1525,7 @@ fn callable_spec<'a>(
                 o => {
                     return Err(Error::UnsupportedFeature(format!(
                         "unsupported operand for custom gate {}: {o:?}",
-                        &callable.name
+                        callable.name
                     )));
                 }
             }
@@ -1513,6 +1670,12 @@ fn known_gate_spec(callable_name: &str) -> Option<GateSpec<'static>> {
         // measurement gates
         "__quantum__qis__mresetz__body" => GateSpec::measurement_gate("MResetZ"),
         "__quantum__qis__m__body" => GateSpec::measurement_gate("M"),
+        "__quantum__qis__mx__body" => GateSpec::measurement_gate("MX"),
+        "__quantum__qis__my__body" => GateSpec::measurement_gate("MY"),
+        "__quantum__qis__mxx__body" => GateSpec::two_qubit_measurement_gate("MXX"),
+        "__quantum__qis__myy__body" => GateSpec::two_qubit_measurement_gate("MYY"),
+        "__quantum__qis__mzz__body" => GateSpec::two_qubit_measurement_gate("MZZ"),
+        "__quantum__qis__mzy__body" => GateSpec::two_qubit_measurement_gate("MZY"),
         _ => return None,
     };
     Some(name)

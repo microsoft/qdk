@@ -10,11 +10,13 @@ use num_bigint::{BigInt, BigUint};
 use num_complex::Complex;
 use num_traits::Zero;
 use qdk_simulators::{
-    MeasurementResult, Simulator as _, SparseStateSim,
+    MeasurementResult, NearlyZero, Simulator as _, SparseStateSim,
     noise_config::{CumulativeNoiseConfig, CumulativeNoiseTable, FaultTerm},
     stabilizer_simulator::StabilizerSimulator,
 };
-use qsc_data_structures::index_map::IndexMap;
+use qsc_data_structures::{
+    index_map::IndexMap, measurement::JointMeasurementBasis, measurement::MeasurementBasis,
+};
 use qsc_fir::fir::PackageStoreLookup;
 use rand::{Rng, RngExt};
 use rand::{SeedableRng, rngs::StdRng};
@@ -42,11 +44,29 @@ pub trait Backend {
     fn h(&mut self, _q: usize) -> Result<(), String> {
         Err("h gate not implemented".to_string())
     }
+    fn mx(&mut self, _q: usize) -> Result<val::Result, String> {
+        Err("mx operation not implemented".to_string())
+    }
+    fn my(&mut self, _q: usize) -> Result<val::Result, String> {
+        Err("my operation not implemented".to_string())
+    }
     fn m(&mut self, _q: usize) -> Result<val::Result, String> {
         Err("m operation not implemented".to_string())
     }
     fn mresetz(&mut self, _q: usize) -> Result<val::Result, String> {
         Err("mresetz operation not implemented".to_string())
+    }
+    fn mxx(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("mxx operation not implemented".to_string())
+    }
+    fn myy(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("myy operation not implemented".to_string())
+    }
+    fn mzz(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("mzz operation not implemented".to_string())
+    }
+    fn mzy(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("mzy operation not implemented".to_string())
     }
     fn reset(&mut self, _q: usize) -> Result<(), String> {
         Err("reset gate not implemented".to_string())
@@ -147,6 +167,7 @@ pub trait Tracer {
         theta: Option<f64>,
     );
     fn measure(&mut self, stack: &[Frame], name: &str, q: usize, r: &val::Result);
+    fn measure_joint(&mut self, stack: &[Frame], name: &str, q0: usize, q1: usize, r: &val::Result);
     fn reset(&mut self, stack: &[Frame], q: usize);
     fn custom_intrinsic(&mut self, stack: &[Frame], name: &str, arg: Value);
     fn is_stack_tracing_enabled(&self) -> bool;
@@ -248,6 +269,28 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
         Ok(())
     }
 
+    pub fn mx(&mut self, q: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.mx(q)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure(stack, "MX", q, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn my(&mut self, q: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.my(q)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure(stack, "MY", q, &r);
+        }
+        Ok(r)
+    }
+
     pub fn m(&mut self, q: usize, stack: &[Frame]) -> Result<val::Result, String> {
         let r = match &mut self.backend {
             OptionalBackend::Some(backend) => backend.m(q)?,
@@ -266,6 +309,50 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
         };
         if let Some(tracer) = &mut self.tracer {
             tracer.measure(stack, "MResetZ", q, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn mxx(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.mxx(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MXX", q0, q1, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn myy(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.myy(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MYY", q0, q1, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn mzz(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.mzz(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MZZ", q0, q1, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn mzy(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.mzy(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MZY", q0, q1, &r);
         }
         Ok(r)
     }
@@ -647,7 +734,7 @@ impl SparseSim {
             .sample(self.rng.as_mut().expect("RNG should be present"));
 
         if let Some(fault) = fault {
-            assert!(fault.0.len() == qs.len());
+            assert_eq!(fault.0.len(), qs.len());
             for (&q, term) in qs.iter().zip(fault.0.iter()) {
                 if self.is_qubit_lost(q) {
                     continue;
@@ -806,6 +893,26 @@ impl Backend for SparseSim {
         Ok(())
     }
 
+    fn mx(&mut self, q: usize) -> Result<val::Result, String> {
+        self.apply_faults(|noise| &noise.mz, &[q]);
+        if self.is_qubit_lost(q) {
+            self.lost_qubits.set_bit(q as u64, false);
+            return Ok(val::Result::Loss);
+        }
+        let res = self.sim.measure_single_qubit(q, MeasurementBasis::X);
+        Ok(val::Result::Val(res))
+    }
+
+    fn my(&mut self, q: usize) -> Result<val::Result, String> {
+        self.apply_faults(|noise| &noise.mz, &[q]);
+        if self.is_qubit_lost(q) {
+            self.lost_qubits.set_bit(q as u64, false);
+            return Ok(val::Result::Loss);
+        }
+        let res = self.sim.measure_single_qubit(q, MeasurementBasis::Y);
+        Ok(val::Result::Val(res))
+    }
+
     fn m(&mut self, q: usize) -> Result<val::Result, String> {
         self.apply_faults(|noise| &noise.mz, &[q]);
         if self.is_qubit_lost(q) {
@@ -815,7 +922,8 @@ impl Backend for SparseSim {
             self.lost_qubits.set_bit(q as u64, false);
             return Ok(val::Result::Loss);
         }
-        Ok(val::Result::Val(self.sim.measure(q)))
+        let res = self.sim.measure(q);
+        Ok(val::Result::Val(res))
     }
 
     fn mresetz(&mut self, q: usize) -> Result<val::Result, String> {
@@ -831,6 +939,39 @@ impl Backend for SparseSim {
         if res {
             self.sim.x(q);
         }
+        Ok(val::Result::Val(res))
+    }
+
+    // TODO(pjain): Apply noise and check qubit loss for all mxx, myy, mzz, mzy joint measurements.
+    fn mxx(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::XX);
+        Ok(val::Result::Val(res))
+    }
+
+    fn myy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::YY);
+        Ok(val::Result::Val(res))
+    }
+
+    fn mzz(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::ZZ);
+        Ok(val::Result::Val(res))
+    }
+
+    fn mzy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::ZY);
         Ok(val::Result::Val(res))
     }
 
@@ -1019,7 +1160,9 @@ impl Backend for SparseSim {
 
     fn qubit_allocate(&mut self) -> Result<usize, String> {
         // Fresh qubit start in ground state even with noise.
-        Ok(self.sim.allocate())
+        let q = self.sim.allocate();
+        self.lost_qubits.set_bit(q as u64, false);
+        Ok(q)
     }
 
     fn qubit_release(&mut self, q: usize) -> Result<bool, String> {
@@ -1084,24 +1227,12 @@ impl Backend for SparseSim {
         match name {
             "GlobalPhase" => {
                 // Apply a global phase to the simulation by doing an Rz to a fresh qubit.
-                // The controls list may be empty, in which case the phase is applied unconditionally.
-                let [ctls_val, theta] = &*arg.unwrap_tuple() else {
-                    panic!("tuple arity for GlobalPhase intrinsic should be 2");
-                };
-                let ctls = ctls_val
-                    .clone()
-                    .unwrap_array()
-                    .iter()
-                    .map(|q| q.clone().unwrap_qubit().deref().0)
-                    .collect::<Vec<_>>();
-                if ctls.iter().all(|&q| !self.is_qubit_lost(q)) {
-                    let q = self.sim.allocate();
-                    // The new qubit is by-definition in the |0⟩ state, so by reversing the sign of the
-                    // angle we can apply the phase to the entire state without increasing its size in memory.
-                    self.sim
-                        .mcrz(&ctls, -2.0 * theta.clone().unwrap_double(), q);
-                    self.sim.release(q);
-                }
+                // The new qubit is by-definition in the |0⟩ state, so by reversing the sign of the
+                // angle we can apply the phase to the entire state without increasing its size in memory.
+                let theta = arg.unwrap_double();
+                let q = self.sim.allocate();
+                self.sim.rz(-2.0 * theta, q);
+                self.sim.release(q);
                 Some(Ok(Value::unit()))
             }
             "BeginEstimateCaching" => Some(Ok(Value::Bool(true))),
@@ -1156,11 +1287,10 @@ impl Backend for SparseSim {
                 if qubits.iter().all(|&q| !self.is_qubit_lost(q)) {
                     // Confirm the matrix is unitary by checking if multiplying it by its adjoint gives the identity matrix (up to numerical precision).
                     let adj = matrix.t().map(Complex::<f64>::conj);
-                    if (matrix.dot(&adj) - Array2::<Complex<f64>>::eye(1 << qubits.len()))
+                    let error = (matrix.dot(&adj) - Array2::<Complex<f64>>::eye(1 << qubits.len()))
                         .map(|x| x.norm())
-                        .sum()
-                        > 1e-9
-                    {
+                        .sum();
+                    if !error.is_finite() || error > 1e-9 {
                         return Some(Err("matrix is not unitary".to_string()));
                     }
 
@@ -1172,11 +1302,14 @@ impl Backend for SparseSim {
             "PostSelectZ" => {
                 let [result, qubit] = unwrap_tuple(arg);
                 let id = qubit.unwrap_qubit().deref().0;
+                if matches!(result, Value::Result(val::Result::Loss)) {
+                    return Some(Err("cannot post-select on a Loss result".to_string()));
+                }
                 let Value::Result(val::Result::Val(val)) = result else {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
                 let prob = self.sim.force_collapse(val, id);
-                if prob.is_zero() {
+                if prob.is_nearly_zero() {
                     return Some(Err(
                         "post-selection condition has zero probability".to_string()
                     ));
@@ -1265,6 +1398,36 @@ impl Backend for CliffordSim {
         Ok(())
     }
 
+    fn mx(&mut self, q: usize) -> Result<val::Result, String> {
+        let q_id = self.qubit_id_map[q];
+        self.sim.mx(q_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn my(&mut self, q: usize) -> Result<val::Result, String> {
+        let q_id = self.qubit_id_map[q];
+        self.sim.my(q_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
     fn m(&mut self, q: usize) -> Result<val::Result, String> {
         let q_id = self.qubit_id_map[q];
         self.sim.mz(q_id, 0);
@@ -1283,6 +1446,66 @@ impl Backend for CliffordSim {
     fn mresetz(&mut self, q: usize) -> Result<val::Result, String> {
         let q_id = self.qubit_id_map[q];
         self.sim.mresetz(q_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn mxx(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.mxx(q0_id, q1_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn myy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.myy(q0_id, q1_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn mzz(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.mzz(q0_id, q1_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn mzy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.mzy(q0_id, q1_id, 0);
         let res = self
             .sim
             .measurements()
@@ -1437,6 +1660,7 @@ impl Backend for CliffordSim {
     ) -> Option<Result<Value, String>> {
         match name {
             "BeginEstimateCaching" => Some(Ok(Value::Bool(true))),
+            "IsResourceEstimating" => Some(Ok(Value::Bool(false))),
             "GlobalPhase"
             | "EndEstimateCaching"
             | "AccountForEstimatesInternal"
@@ -1460,6 +1684,9 @@ impl Backend for CliffordSim {
             "PostSelectZ" => {
                 let [result, qubit] = unwrap_tuple(arg);
                 let id = qubit.unwrap_qubit().deref().0;
+                if matches!(result, Value::Result(val::Result::Loss)) {
+                    return Some(Err("cannot post-select on a Loss result".to_string()));
+                }
                 let Value::Result(val::Result::Val(val)) = result else {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };

@@ -19,7 +19,7 @@ from qdk.qre import (
 )
 from qdk.qre._qre import _ProvenanceGraph
 from qdk.qre._enumeration import _enumerate_instances
-from qdk.qre.application import QSharpApplication
+from qdk.qre.application import QSharpApplication, TraceApplication
 from qdk.qre.instruction_ids import CCX, LATTICE_SURGERY, T, RZ
 from qdk.qre.property_keys import (
     ALGORITHM_COMPUTE_QUBITS,
@@ -52,6 +52,17 @@ def _assert_estimation_result(trace: Trace, result: EstimationResult, isa: ISA):
     if CCX in trace.resource_states:
         actual_error += isa[CCX].expect_error_rate() * result.factories[CCX].states
     assert abs(result.error - actual_error) <= 1e-8
+
+
+def test_trace_application():
+    """Reuse the original trace through direct access and application enumeration."""
+    trace = Trace(2)
+    trace.add_operation(T, [0])
+    app = TraceApplication(trace)
+
+    assert app.get_trace() is trace
+    assert list(app.enumerate_traces()) == [trace]
+    assert list(app.enumerate_traces_with_parameters()) == [(None, trace)]
 
 
 def test_trace_properties():

@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { isNotebookCourse } from "./courseLayout.js";
 import { LessonPanelManager } from "./panel.js";
 import type { LearningService } from "./service.js";
-import type { ActivityLocation } from "./types.js";
+import type { ActivityLocation, NotebookReveal } from "./types.js";
 import type { LearningProgressNode } from "./progressTreeView.js";
 
 /**
@@ -19,8 +19,21 @@ export function registerLearningCommands(
   panelManager: LessonPanelManager,
 ): void {
   context.subscriptions.push(
-    vscode.commands.registerCommand("qsharp-vscode.learningShowActivity", () =>
-      panelManager.show(),
+    vscode.commands.registerCommand(
+      "qsharp-vscode.learningShowActivity",
+      async (arg: unknown = undefined): Promise<void> => {
+        // Initializes the service and no-ops for notebook courses.
+        await panelManager.show();
+        if (
+          service.initialized &&
+          isNotebookCourse(service.getActiveCourseInfo())
+        ) {
+          // The tree view may supply a context object instead of a reveal option.
+          const reveal: NotebookReveal =
+            arg === "top" ? "top" : "currentActivity";
+          await openCourseNotebook(service, { reveal });
+        }
+      },
     ),
 
     // Code lens commands
@@ -136,7 +149,7 @@ export function registerLearningCommands(
         // than jumping straight to an exercise.
         if (isNotebookCourse(service.getActiveCourseInfo())) {
           await openCourseNotebook(service, {
-            reveal: node.kind === "unit" ? "top" : "exercise",
+            reveal: node.kind === "unit" ? "top" : "currentActivity",
           });
           return;
         }
@@ -266,28 +279,29 @@ function resolveCellId(
 /**
  * Open the current unit's notebook working copy.
  *
- * By default this reveals the current exercise cell; pass `reveal: "top"` to
+ * By default this reveals the current activity cell; pass `reveal: "top"` to
  * start at the beginning of the notebook instead.
  */
 async function openCourseNotebook(
   service: LearningService,
-  options?: { reveal?: "exercise" | "top" },
+  options?: { reveal?: NotebookReveal },
 ): Promise<void> {
-  await service.setCourseSelectedAndSave();
   const notebookUri = service.getCurrentCodeFileUri();
   if (!notebookUri) {
     log.warn("No notebook associated with the current position.");
     return;
   }
+  const courseId = service.getActiveCourseId();
+  const cellId = service.getCurrentExerciseCellId();
+  const includePreviousMarkdown =
+    cellId !== undefined && !service.isActivityCellId(cellId, "quiz");
+  await service.setCourseSelectedAndSave();
 
   let opened = false;
 
   // Try to open via the Jupyter extension's unstable API so the course's
   // Python environment is automatically set as the active kernel.
   try {
-    // Grab before awaiting, in case it changes while we're yielding
-    // and gets out of sync with notebookUri
-    const courseId = service.getActiveCourseId();
     const jupyter = vscode.extensions.getExtension("ms-toolsai.jupyter");
     const api = await jupyter?.activate();
     if (api && typeof api.openNotebook === "function") {
@@ -319,21 +333,10 @@ async function openCourseNotebook(
     );
   }
 
-  const cellId = service.getCurrentExerciseCellId();
-
   if (options?.reveal === "top") {
     revealNotebookTop(notebookUri);
   } else if (cellId) {
-    revealNotebookCell(notebookUri, cellId);
-  }
-
-  // The notebook may appear dirty immediately after opening (e.g. cell
-  // language adjustments). Save so the user starts with a clean state.
-  const doc = vscode.workspace.notebookDocuments.find(
-    (n) => n.uri.toString() === notebookUri.toString(),
-  );
-  if (doc?.isDirty) {
-    await doc.save();
+    revealNotebookCell(notebookUri, cellId, includePreviousMarkdown);
   }
 }
 
@@ -341,11 +344,15 @@ async function openCourseNotebook(
  * Select the cell with the given stable ID in an already-open notebook and
  * scroll it into view. When the cell is immediately preceded by a markdown
  * cell — typically the exercise's instructions — that cell is scrolled to
- * instead, so the learner sees the prompt and not just the code.
+ * instead. Quizzes reveal their own cell because their prompts are in outputs.
  *
  * No-op if the notebook isn't visible or the cell can't be found.
  */
-function revealNotebookCell(notebookUri: vscode.Uri, cellId: string): void {
+function revealNotebookCell(
+  notebookUri: vscode.Uri,
+  cellId: string,
+  includePreviousMarkdown: boolean,
+): void {
   const editor = findNotebookEditor(notebookUri);
   if (!editor) {
     return;
@@ -365,7 +372,7 @@ function revealNotebookCell(notebookUri: vscode.Uri, cellId: string): void {
   const previous =
     cell.index > 0 ? editor.notebook.cellAt(cell.index - 1) : undefined;
   const revealStart =
-    previous?.kind === vscode.NotebookCellKind.Markup
+    includePreviousMarkdown && previous?.kind === vscode.NotebookCellKind.Markup
       ? previous.index
       : cell.index;
   editor.revealRange(

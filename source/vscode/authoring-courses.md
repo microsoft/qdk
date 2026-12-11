@@ -16,11 +16,12 @@ resources/qdk-learning/courses/
     ├── requirements.txt     python requirements for the notebooks
     ├── _course_lib.py       utilities for validating exercises
     ├── _check_env.py        checks the learner's setup against `environment.importChecks`
+    ├── _learning_output.py  shared helpers for quizzes
     ├── 00-overview/
     │   ├── _unit.py         unit-specific helpers (mostly exercise registration)
     │   └── overview.ipynb   unit content (author copy)
     └── 01-energy-and-accuracy/
-        ├── _unit.py
+        ├── _unit.py         connects the unit notebook to the quiz helpers
         └── energy_and_accuracy.ipynb
 ```
 
@@ -47,7 +48,7 @@ _Note_: The folders in this example are numbered, but that's not required - the 
     }
   ],
   "environment": {
-    "importChecks": ["qdk_chemistry", "pyscf"]
+    "importChecks": ["qdk_chemistry"]
   }
 }
 ```
@@ -63,7 +64,7 @@ _Note_: The folders in this example are numbered, but that's not required - the 
 Exercises are one of the main value-adds of the QDK Learning courses.
 You can tag individual code cells as exercises and associate hints, solutions, and explanations with them.
 Each exercise also has associated validation logic to tell a learner whether their solution is correct.
-Progress reflects every code cell the learner runs, not just the cells tagged as exercises.
+Progress reflects learner code cells, not just the cells tagged as exercises.
 
 An exercise code cell is preceded by a markdown cell giving the name of the exercise (as a header) and a brief description of what's to be accomplished.
 The exercise code cell itself is tagged `exercise` using the `Add Cell Tag` functionality in VS Code (or by editing the JSON directly).
@@ -118,6 +119,65 @@ Use `register_exercise(name, validate, ...)` when a unit needs its own checking;
 When validation fails, `_course_lib` shows the message and raises, so the cell errors out.
 Once the cell runs successfully, the exercise will be considered to be complete.
 
+## Quizzes
+
+Write quizzes in the author notebook. Learners answer them in their workbook.
+For a new unit, bind `quiz` and `validate_quizzes` to the author notebook in
+`_unit.py`:
+
+```python
+_notebook = find_author_notebook(Path(__file__).resolve().parent)
+quiz = quiz_for_notebook(_notebook)
+validate_quizzes = partial(_validate_quizzes, _notebook)
+```
+
+See the chemistry course's
+[`_unit.py`](./resources/qdk-learning/courses/chemistry-qpe/01-energy-and-accuracy/_unit.py)
+for the imports and complete setup.
+
+Import `quiz` from `_unit` in the notebook's setup cell. In a separate code
+cell tagged `quiz`, write one question. Here's a shortened example from
+[Energy and Accuracy](./resources/qdk-learning/courses/chemistry-qpe/01-energy-and-accuracy/energy_and_accuracy.ipynb):
+
+```python
+quiz(
+    "energy-total-components",
+    prompt="Which contributions make up the fixed-geometry total energy?",
+    options=[
+        (
+            "electronic-and-nuclear",
+            "The electronic energy plus the repulsion between nuclei.",
+            True,
+            "The fixed nuclei still repel each other.",
+        ),
+        ("electronic-only", "The electronic energy alone.", False, None),
+    ],
+)
+```
+
+The first argument is a plain quoted quiz ID, unique within the notebook. Each
+choice is `(id, text, correct, explanation)` and has its own ID within the quiz.
+Set `correct` to `True` or `False`.
+The explanation is feedback shown after **Check answer**; use `None` to omit it.
+Write the prompt and choices directly in the call rather than using variables
+or generating them with code. Use `multi_select=True` for "Select all that apply".
+Choices are shuffled in a repeatable order by default. Set `shuffle=False` to
+keep them in the order you wrote them.
+
+## Quiz Validation
+
+Add a final code cell tagged `quiz-check`:
+
+```python
+from _unit import validate_quizzes
+
+validate_quizzes()
+```
+
+Run the quiz cells, save the author notebook, then run the check. Saving
+preserves the quiz cards learners see on first open. The check validates the
+saved definitions, and learner workbooks omit the `quiz-check` cell.
+
 ## Editing a published course
 
 Progress is tracked per cell, using the notebook's nbformat cell IDs.
@@ -163,7 +223,9 @@ Use `Switch Course` in the tree view to select your new content.
 Progress lives in `qdk-learning.json` at the workspace root: the current position, which activities are complete, the Python environment chosen per course, and whether a course has been picked yet.
 
 When you switch to your course, temporary working copies of all the notebooks will be created (indicated by the `.workbook.ipynb` file extension).
-These copies omit all the exercise hints, solutions, and explanations and give the learner a notebook they can edit freely without worrying about overwriting anything important.
+These copies omit all the exercise hints, solutions, explanations, and `quiz-check`
+cells and give the learner a notebook they can edit freely without worrying about
+overwriting anything important.
 If the working copy is already present, it won't be overwritten the next time the course is loaded, so if you based your course on a sample you'd previously run, delete any leftover `*.workbook.ipynb` files first.
 Resetting a unit does overwrite that unit's working copy.
 To return to the first-run state, delete `qdk-learning.json` and all `*.workbook.ipynb` files.

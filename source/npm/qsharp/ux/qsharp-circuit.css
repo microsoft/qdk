@@ -131,6 +131,12 @@
     fill: var(--main-color);
   }
 
+  .anti-control-dot {
+    fill: var(--main-background);
+    stroke: var(--main-color);
+    stroke-width: 2;
+  }
+
   /* X gate */
   .oplus > line,
   .oplus > circle {
@@ -150,6 +156,14 @@
     stroke: var(--qdk-circuit-measure-text);
     fill: none;
     stroke-width: 1;
+  }
+
+  /* Measurement basis text, using the same upright main font as the ket digits */
+  text.measurement-basis {
+    fill: var(--qdk-circuit-measure-text);
+    stroke-width: 0.5;
+    font-family: "KaTeX_Main", "MJXZERO", "MJXTEX", sans-serif;
+    font-style: normal;
   }
 
   /* Ket gate */

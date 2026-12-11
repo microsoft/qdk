@@ -9,12 +9,11 @@ import {
 import { registerLearningCommands } from "./commands.js";
 import { LessonPanelManager, registerLessonPanelSerializer } from "./panel.js";
 import { createNotebookCellStatusBarProvider } from "./notebookCellStatusBar.js";
+import { registerNotebookRendererMessaging } from "./notebookRendererMessaging.js";
 import { registerNotebookSync } from "./notebookSync.js";
 import { registerLearningProgressView } from "./progressTreeView.js";
 import { LearningService } from "./service.js";
-import { WORKBOOK_SUFFIX } from "./constants.js";
 import { registerLearningWelcomeView } from "./welcomeView.js";
-import { isNotebookCourse } from "./courseLayout.js";
 
 export function initLearning(
   context: vscode.ExtensionContext,
@@ -45,22 +44,13 @@ export function initLearning(
   );
   context.subscriptions.push(
     vscode.workspace.onDidChangeNotebookDocument((e) => {
-      // When a cell finishes executing (executionSummary changes), auto-save
-      // the notebook, check if it corresponds to an exercise in the active
-      // python-notebook course and update focus. If execution succeeded,
-      // mark complete.
-      if (
-        !learningService.initialized ||
-        !isNotebookCourse(learningService.getActiveCourseInfo()) ||
-        !e.notebook.uri.path.endsWith(WORKBOOK_SUFFIX)
-      ) {
+      // Track cell execution and update exercise completion.
+      if (!learningService.isCourseWorkbook(e.notebook.uri)) {
         return;
       }
 
-      let hasExecutionChange = false;
       for (const change of e.cellChanges) {
         if (change.executionSummary !== undefined) {
-          hasExecutionChange = true;
           const cellId = change.cell.metadata?.id;
           if (typeof cellId !== "string") {
             continue;
@@ -73,16 +63,14 @@ export function initLearning(
           // other than the active one, the only negative consequence will
           // be not registering completion.
           void learningService.goToActivityByCellId(cellId, "notebook");
-          if (change.executionSummary.success) {
+          const tags = change.cell.metadata?.tags;
+          const isQuizCell =
+            (Array.isArray(tags) && tags.includes("quiz")) ||
+            learningService.isActivityCellId(cellId, "quiz");
+          if (change.executionSummary.success && !isQuizCell) {
             void learningService.markActivityCompleteByCellId(cellId);
           }
         }
-      }
-      if (hasExecutionChange) {
-        // Moving between notebooks is clumsy when they're unsaved.  Since this
-        // is a working copy we created on the user's behalf, we're free to
-        // auto-save.
-        void e.notebook.save();
       }
     }),
   );
@@ -91,6 +79,7 @@ export function initLearning(
   registerLearningCommands(context, learningService, panelManager);
   registerLessonPanelSerializer(context, panelManager);
   registerNotebookSync(context, learningService);
+  registerNotebookRendererMessaging(context, learningService);
   return learningService;
 }
 

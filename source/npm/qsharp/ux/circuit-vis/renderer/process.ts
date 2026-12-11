@@ -10,7 +10,12 @@ import {
   groupTopPadding,
   groupBottomPadding,
 } from "./constants.js";
-import { ComponentGrid, Operation, SourceLocation } from "../data/circuit.js";
+import {
+  ComponentGrid,
+  OMITTED_LOOP_ITERATIONS_GATE,
+  Operation,
+  SourceLocation,
+} from "../data/circuit.js";
 import { GateRenderData, GateType } from "./gateRenderData.js";
 import { LayoutScope } from "./layoutMap.js";
 import { Register, RegisterMap } from "../data/register.js";
@@ -102,11 +107,16 @@ const processOperations = (
             break;
         }
 
-        // For ops with own classical controls, include those control wires in the body-geometry
+        // For group ops with own classical controls, include those control wires in the body-geometry
         // input. `_classicalControls` draws a short L-connector from each control circle to the
         // body box; for that connector to land on the box (rather than in empty space below the
         // body), the body must extend down to include the classical control wire's y.
-        if (op.kind === "unitary" && op.controls) {
+        if (
+          op.kind === "unitary" &&
+          op.controls &&
+          op.children &&
+          op.children.length > 0
+        ) {
           const ownClassicalControls = op.controls.filter(
             (r) => r.result != null,
           );
@@ -131,20 +141,9 @@ const processOperations = (
         const isCollapsedGroup =
           renderData.type === GateType.Group && !renderData.isExpanded;
 
-        if (
-          op != null &&
-          ([
-            GateType.Unitary,
-            GateType.Ket,
-            GateType.ControlledUnitary,
-          ].includes(renderData.type) ||
-            isCollapsedGroup)
-        ) {
-          // Split multi-wire gate bodies into segments if there is a classical register wire
-          // between them. This prevents classical wires from visually intersecting/entering gate
-          // bodies.
-
-          // Get y coordinates of classical registers in the same column as this operation
+        // y coords of classical wires already present in this column, i.e. ones a multi-wire body
+        // must not cover. Classical controls of this op (or its descendants) may pass through.
+        const classicalWiresToSplitAround = (): number[] => {
           const classicalRegY: number[] = classicalRegs
             .filter(([regCol]) => regCol <= colIndex)
             .map(([, reg]) => {
@@ -161,13 +160,33 @@ const processOperations = (
           const allowedThroughY = (renderData.classicalControlRegs ?? []).map(
             (reg) => _getRegY(reg, registers),
           );
-          const splitAroundY = classicalRegY.filter(
-            (y) => !allowedThroughY.includes(y),
-          );
+          return classicalRegY.filter((y) => !allowedThroughY.includes(y));
+        };
 
+        if (
+          op != null &&
+          ([
+            GateType.Unitary,
+            GateType.Ket,
+            GateType.ControlledUnitary,
+          ].includes(renderData.type) ||
+            isCollapsedGroup)
+        ) {
+          // Split multi-wire gate bodies into segments if there is a classical register wire
+          // between them. This prevents classical wires from visually intersecting/entering gate
+          // bodies.
           renderData.targetsY = _splitTargetsY(
             targets,
-            splitAroundY,
+            classicalWiresToSplitAround(),
+            registers,
+          );
+        } else if (op.kind === "measurement" && op.qubits.length > 1) {
+          // Same rule for joint measurements: adjacent measured wires share one tall meter box.
+          // Kept apart from `targetsY`, which holds the result wire the classical register is
+          // drawn from.
+          renderData.measuredQubitGroupsY = _splitTargetsY(
+            op.qubits,
+            classicalWiresToSplitAround(),
             registers,
           );
         }
@@ -323,29 +342,35 @@ const _opToRenderData = (
 
   // Classically-controlled operations are encoded as operations whose `controls` are classical
   // registers (i.e. `Register.result` is set), with IDs provided via `metadata.controlResultIds`.
-  const hasClassicalControls =
+  const hasChildren = children != null && children.length > 0;
+  const isClassicallyControlledGroup =
     op.kind === "unitary" &&
+    hasChildren &&
     ((controls?.some((reg) => reg.result != null) ?? false) ||
       (op.metadata?.controlResultIds?.length ?? 0) > 0);
 
-  const hasChildren = children != null && children.length > 0;
   const expandedAttr = dataAttributes?.["expanded"];
-  const defaultExpanded = hasClassicalControls && hasChildren;
+  const defaultExpanded = isClassicallyControlledGroup;
   const isExpanded =
     expandedAttr === undefined ? defaultExpanded : expandedAttr === "true";
   renderData.isExpanded = isExpanded;
 
   // Set y coords
   renderData.controlsY = controls?.map((reg) => _getRegY(reg, registers)) || [];
+  if (op.kind === "unitary") {
+    renderData.controlsInverted = op.controls?.map(
+      (control) => control.inverted ?? false,
+    );
+  }
   renderData.targetsY = targets.map((reg) => _getRegY(reg, registers));
 
-  // For classically-controlled ops, include the classical-control sub-wires in `targetsY` so the
+  // For classically-controlled groups, include the classical-control sub-wires in `targetsY` so the
   // wire span this op claims for layout matches the bounding-box span drawn by `_gateBoundingBox`
   // (which merges `targetsY` with `controlsY` for its min/max). Without it, a parent group's
   // `_processChildren` `topY === minTargetY` check fails for nested classically-controlled children
   // and their `topPadding` doesn't propagate up, causing stacked nested conditionals to render box
   // tops and labels at the same y.
-  if (op.kind === "unitary" && op.controls) {
+  if (isClassicallyControlledGroup && op.kind === "unitary" && op.controls) {
     const ownClassicalControlYs = op.controls
       .filter((r) => r.result != null)
       .map((reg) => _getRegY(reg, registers));
@@ -357,7 +382,7 @@ const _opToRenderData = (
     }
   }
 
-  if (hasClassicalControls) {
+  if (isClassicallyControlledGroup) {
     // Classically-controlled operations. These are treated as composite/group operations when they
     // have children. Expanded vs. collapsed rendering is controlled via the `expanded` state.
 
@@ -404,8 +429,17 @@ const _opToRenderData = (
     if (isExpanded) {
       _processChildren(renderData, children!, registers, renderLocations);
     }
+  } else if (op.kind === "unitary" && gate === OMITTED_LOOP_ITERATIONS_GATE) {
+    renderData.type = GateType.Ellipsis;
+    renderData.label = "...";
+    const omittedIterations = Number(args?.[0]);
+    if (Number.isInteger(omittedIterations) && omittedIterations > 0) {
+      renderData.displayArgs = omittedIterations.toString();
+    }
   } else if (op.kind === "measurement") {
     renderData.type = GateType.Measure;
+    renderData.label = gate;
+    renderData.measuredQubits = op.qubits.map((reg) => reg.qubit);
   } else if (op.kind === "ket") {
     renderData.type = GateType.Ket;
     renderData.label = gate;
@@ -453,7 +487,13 @@ const _opToRenderData = (
   if (isAdjoint && renderData.label.length > 0) renderData.label += "'";
 
   // If gate has extra arguments, display them For now, we only display the first argument
-  if (args !== undefined && args.length > 0) renderData.displayArgs = args[0];
+  if (
+    renderData.type !== GateType.Ellipsis &&
+    args !== undefined &&
+    args.length > 0
+  ) {
+    renderData.displayArgs = args[0];
+  }
 
   // Minimum width is calculated based on the label and args. If this is a collapsed composite
   // (GateType.Group with no children render data), its width should be based on the summary gate
@@ -792,4 +832,4 @@ function _processChildren(
   };
 }
 
-export { processOperations };
+export { processOperations, _opToRenderData };

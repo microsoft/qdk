@@ -16,7 +16,7 @@ import {
   type SolutionCheckResult,
 } from "../learning/index.js";
 import { CopilotToolError } from "./types.js";
-import { LearningState } from "../learning/types.js";
+import type { LearningState, NotebookReveal } from "../learning/types.js";
 
 /**
  * Compact snapshot of the learner's current position and progress.
@@ -105,14 +105,19 @@ export class LearningTools {
   // ─── Read-only queries (do not open the panel) ───
 
   /**
-   * Read the current learning position and progress.
+   * Read the current learning position, progress, and any submitted answer
+   * that matches the selected quiz.
    *
    * Returns `{ initialized: false }` when the workspace is not yet set up,
    * so the caller can decide whether to prompt for initialization.
    */
   async getState(): Promise<
     | { initialized: false; error?: string }
-    | ({ initialized: true; courseSelected: boolean } & StateSnapshot)
+    | ({
+        initialized: true;
+        courseSelected: boolean;
+        quiz?: ReturnType<LearningService["getQuizHelpContext"]>;
+      } & StateSnapshot)
   > {
     if (!this.service.initialized) {
       const progressError = this.service.progressLoadingError;
@@ -125,10 +130,14 @@ export class LearningTools {
       }
       await this.ensureInitialized();
     }
+    const cell = this.selectedNotebookCell();
+    const state = this.serializeState(cell);
+    const quiz = cell ? this.service.getQuizHelpContext(cell) : undefined;
     return {
       initialized: true,
       courseSelected: this.service.hasUserSelectedCourse(),
-      state: this.serializeState(true), // match user experience
+      state,
+      ...(quiz ? { quiz } : {}),
     };
   }
 
@@ -170,8 +179,8 @@ export class LearningTools {
     await this.ensureInitialized();
     return this.invoke(async () => {
       await this.service.switchCourse(input.courseId, "chat");
-      await this.showActivity();
-      return { state: this.serializeState(false) }; // workspace state is correct after switch
+      await this.showActivity("top");
+      return { state: this.serializeState() }; // workspace state is correct after switch
     });
   }
 
@@ -224,7 +233,7 @@ export class LearningTools {
   async hint(): Promise<{ result: HintContext | undefined } & StateSnapshot> {
     await this.ensureInitialized();
     return this.invoke(() => {
-      const state = this.serializeState(true); // use editor for hints
+      const state = this.serializeState(this.selectedNotebookCell());
       const result = this.service.getHintContext(
         state.position.location,
         "chat",
@@ -233,16 +242,16 @@ export class LearningTools {
     });
   }
 
-  // ─── Navigation & actions (open the panel) ───
+  // ─── Navigation & actions (show the active learning surface) ───
 
   /**
-   * Show the current learning activity.
+   * Reveal the saved learning activity without changing the saved position.
    */
   async show(): Promise<StateSnapshot> {
     await this.ensureInitialized();
     return this.invoke(async () => {
       await this.showActivity();
-      return { state: this.serializeState(true) }; // no-ops for notebooks, so editor state is more accurate
+      return { state: this.serializeState() }; // Report the saved destination, not the selected cell.
     });
   }
 
@@ -255,7 +264,7 @@ export class LearningTools {
     return this.invoke(async () => {
       const r = await this.service.next("chat");
       await this.showActivity();
-      return { moved: r.moved, state: this.serializeState(false) }; // Q# only
+      return { moved: r.moved, state: this.serializeState() }; // Q# only
     });
   }
 
@@ -268,7 +277,7 @@ export class LearningTools {
     return this.invoke(async () => {
       const r = await this.service.previous("chat");
       await this.showActivity();
-      return { moved: r.moved, state: this.serializeState(false) }; // Q# only
+      return { moved: r.moved, state: this.serializeState() }; // Q# only
     });
   }
 
@@ -287,8 +296,8 @@ export class LearningTools {
         await this.service.switchCourse(courseId, "chat");
       }
       await this.service.goTo(input, "chat");
-      await this.showActivity();
-      return { state: this.serializeState(false) }; // workspace state is correct after goto
+      await this.showActivity(input.activityId ? "currentActivity" : "top");
+      return { state: this.serializeState() }; // workspace state is correct after goto
     });
   }
 
@@ -303,7 +312,7 @@ export class LearningTools {
     return this.invoke(async () => {
       const r = await this.service.run(input.shots ?? 1, "chat");
       await this.showActivity();
-      return { result: r.result, state: this.serializeState(false) }; // Q# only
+      return { result: r.result, state: this.serializeState() }; // Q# only
     });
   }
 
@@ -316,7 +325,7 @@ export class LearningTools {
     return this.invoke(async () => {
       const r = await this.service.checkSolution("chat");
       await this.showActivity();
-      return { result: r.result, state: this.serializeState(false) }; // Q# only
+      return { result: r.result, state: this.serializeState() }; // Q# only
     });
   }
 
@@ -330,7 +339,7 @@ export class LearningTools {
     return this.invoke(async () => {
       await this.service.resetExercise("chat");
       await this.showActivity();
-      return { state: this.serializeState(false) }; // Q# only
+      return { state: this.serializeState() }; // Q# only
     });
   }
 
@@ -339,13 +348,12 @@ export class LearningTools {
    */
   async solution(): Promise<{ solutions: string[] } & StateSnapshot> {
     await this.ensureInitialized();
-    return this.invoke(async () => {
-      const state = this.serializeState(true); // use editor for solutions
+    return this.invoke(() => {
+      const state = this.serializeState(this.selectedNotebookCell());
       const solutions = this.service.getAllSolutions(
         state.position.location,
         "chat",
       );
-      await this.showActivity();
       return { solutions, state };
     });
   }
@@ -384,8 +392,11 @@ export class LearningTools {
     }
   }
 
-  private async showActivity(): Promise<void> {
-    await vscode.commands.executeCommand("qsharp-vscode.learningShowActivity");
+  private async showActivity(reveal?: NotebookReveal): Promise<void> {
+    await vscode.commands.executeCommand(
+      "qsharp-vscode.learningShowActivity",
+      reveal,
+    );
   }
 
   private getCurrentFileUri(): vscode.Uri {
@@ -402,13 +413,9 @@ export class LearningTools {
    * Build a compact snapshot of position and progress to attach to
    * every tool response.
    */
-  private serializeState(considerEditor: boolean): SerializedLearningState {
-    // The notebook learning state will be undefined if we're not in a notebook
-    // or if we couldn't identify the current cell for some reason.
-    // In that case, we fall back to the current state.
+  private serializeState(cell?: vscode.NotebookCell): SerializedLearningState {
     const state =
-      (considerEditor ? this.notebookLearningState() : undefined) ??
-      this.service.getState();
+      (cell && this.notebookLearningState(cell)) ?? this.service.getState();
 
     const progress = state.progress;
     const unitId = progress.currentPosition?.unitId;
@@ -432,14 +439,9 @@ export class LearningTools {
    * For notebook courses, build LearningState from the selected cell
    * rather than from the service's stored position.
    */
-  private notebookLearningState(): LearningState | undefined {
-    const editor = vscode.window.activeNotebookEditor;
-    const selection = editor?.selections[0];
-    if (!selection || !editor) {
-      return undefined;
-    }
-
-    const cell = editor.notebook.cellAt(selection.start);
+  private notebookLearningState(
+    cell: vscode.NotebookCell,
+  ): LearningState | undefined {
     const cellId = cell.metadata?.id;
     if (typeof cellId !== "string") {
       return undefined;
@@ -448,7 +450,16 @@ export class LearningTools {
     return this.service.getLearningStateForCell(
       cellId,
       cell.document.getText(),
-      editor.notebook.uri,
+      cell.notebook.uri,
     );
+  }
+
+  private selectedNotebookCell(): vscode.NotebookCell | undefined {
+    const editor = vscode.window.activeNotebookEditor;
+    const selection = editor?.selections[0];
+    if (!editor || !selection || selection.isEmpty) {
+      return undefined;
+    }
+    return editor.notebook.cellAt(selection.start);
   }
 }

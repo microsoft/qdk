@@ -57,7 +57,7 @@ def gpu_param():
     )
 
 
-SIM_TYPES = ["cpu", "clifford", gpu_param()]
+SIM_TYPES = ["cpu", "stabilizer", gpu_param()]
 NON_CLIFFORD_SIM_TYPES = ["cpu", gpu_param()]
 
 
@@ -66,7 +66,7 @@ NON_CLIFFORD_SIM_TYPES = ["cpu", gpu_param()]
 # ---------------------------------------------------------------------------
 
 
-SimType: TypeAlias = Literal["clifford", "cpu", "gpu"]
+SimType: TypeAlias = Literal["stabilizer", "cpu", "gpu"]
 
 
 def str_to_result(str):
@@ -739,6 +739,71 @@ def test_mz_does_not_reset(sim_type):
     check_qsharp(
         "{use q = Qubit(); X(q); let r1 = M(q); let r2 = M(q); Reset(q); (r1, r2)}",
         expected=["11"],
+        sim_type=sim_type,
+    )
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_mx_my_on_eigenstates_are_deterministic(sim_type):
+    check_qsharp(
+        """{
+            use qs = Qubit[4];
+            H(qs[0]);
+            X(qs[1]); H(qs[1]);
+            H(qs[2]); S(qs[2]);
+            H(qs[3]); Adjoint S(qs[3]);
+            let rs = [MX(qs[0]), MX(qs[1]), MY(qs[2]), MY(qs[3])];
+            ResetAll(qs);
+            rs
+        }""",
+        expected=["0101"],
+        sim_type=sim_type,
+    )
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_mx_my_do_not_reset(sim_type):
+    # Re-measuring in the same basis agrees, and a change of basis in between is random.
+    # In Base profile this also exercises the `reindex_qubits` basis-aware state transfer.
+    results = compile_and_run(
+        "{use q = Qubit(); let rs = [MX(q), MX(q), MY(q), MY(q)]; Reset(q); rs}",
+        shots=64,
+        seed=SEED,
+        sim_type=sim_type,
+    )
+    assert all(r[0] == r[1] and r[2] == r[3] for r in results), results
+    assert {r[0] for r in results} == {"0", "1"}
+    assert {r[2] for r in results} == {"0", "1"}
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_joint_measurements_keep_bell_pair(sim_type):
+    # |Φ+> is a joint eigenstate of ZZ, XX and YY with parities 0, 0 and 1. H then S on the
+    # second qubit maps ZZ to ZY, so the rotated pair has ZY parity 0. The qubits are reused
+    # afterwards, so in Base profile `reindex_qubits` replaces each joint measurement with an
+    # ancilla parity check, which must leave the Bell pair intact for the uncompute.
+    check_qsharp(
+        """{
+            use qs = Qubit[2];
+            H(qs[0]);
+            CNOT(qs[0], qs[1]);
+            let rs = [
+                Std.Measurement.MZZ(qs[0], qs[1]),
+                Std.Measurement.MXX(qs[0], qs[1]),
+                Std.Measurement.MYY(qs[0], qs[1]),
+            ];
+            H(qs[1]);
+            S(qs[1]);
+            let zy = Std.Measurement.MZY(qs[0], qs[1]);
+            Adjoint S(qs[1]);
+            H(qs[1]);
+            CNOT(qs[0], qs[1]);
+            H(qs[0]);
+            rs + [zy, MResetZ(qs[0]), MResetZ(qs[1])]
+        }""",
+        expected=["001000"] * 10,
+        shots=10,
+        seed=SEED,
         sim_type=sim_type,
     )
 

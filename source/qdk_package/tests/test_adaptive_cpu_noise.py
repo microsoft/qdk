@@ -26,7 +26,7 @@ from simulator_test_utils import check_histogram
 # ---------------------------------------------------------------------------
 
 SHOTS = 100
-SIM_TYPES = ["cpu", "clifford"]
+SIM_TYPES = ["cpu", "stabilizer"]
 
 
 def map_result_list_to_str(results: List[Result]):
@@ -51,7 +51,7 @@ def get_histogram(
     noise: Optional[NoiseConfig] = None,
     record: Optional[List[int]] = None,
     shots=SHOTS,
-    sim_type: Literal["clifford", "cpu"] = "cpu",
+    sim_type: Literal["stabilizer", "cpu"] = "cpu",
 ):
     qir = format_qir(
         qir_fragment,
@@ -75,7 +75,7 @@ def check_result(
     num_results: int = 1,
     noise: Optional[NoiseConfig] = None,
     record: Optional[List[int]] = None,
-    sim_type: Literal["clifford", "cpu"] = "cpu",
+    sim_type: Literal["stabilizer", "cpu"] = "cpu",
 ):
     """Assert every shot produces *expected*."""
     counts = get_histogram(
@@ -235,6 +235,25 @@ def test_loss_after_t_collapses_entangled_state(sim_type):
     assert set(counts) == {"L0", "L1"}
     assert counts["L0"] > 400
     assert counts["L1"] > 400
+
+
+# H loses the qubit. Reset must reload it in |0>, as a measurement would, so the
+# X that follows is applied and the result is One. A qubit that stayed lost would
+# skip the X and read Loss.
+RESET_LOST_QUBIT_QIR = """
+entry:
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__reset__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+"""
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_reset_reloads_lost_qubit(sim_type):
+    noise = NoiseConfig()
+    noise.h.loss = 1.0
+    check_result(RESET_LOST_QUBIT_QIR, "1", noise=noise, sim_type=sim_type)
 
 
 @pytest.mark.parametrize("sim_type", SIM_TYPES)
@@ -442,6 +461,7 @@ def test_noise_intrinsic_5q_xxxxx_flip(sim_type):
     output = run_qir(QIR_NOISE_5Q, shots=1, noise=noise, type=sim_type)
     assert output == [[Result.One, Result.Zero, Result.One, Result.Zero, Result.One]]
 
+
 READOUT_NOISE_QIR = """
 entry:
     call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
@@ -458,6 +478,7 @@ PROBABILISTIC_READOUT_NOISE_QIR = READOUT_NOISE_QIR.replace(
     "readout_noise(double 0.0, double 1.0",
     "readout_noise(double 0.0, double 0.3",
 )
+
 
 @pytest.mark.parametrize("sim_type", SIM_TYPES)
 def test_readout_noise_flips_measurement_results(sim_type):

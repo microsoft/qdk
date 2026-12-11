@@ -7,8 +7,8 @@ pub(crate) mod tests;
 use crate::{
     angle_format::format_angle,
     circuit::{
-        Circuit, ComponentColumn, Ket, Measurement, Metadata, Operation, Qubit, Register,
-        SourceLocation, Unitary, operation_list_to_grid,
+        Circuit, ComponentColumn, ControlRegister, Ket, Measurement, Metadata, Operation, Qubit,
+        Register, SourceLocation, Unitary, operation_list_to_grid,
     },
     operations::QubitParam,
 };
@@ -37,6 +37,9 @@ use std::{
     mem::{replace, take},
     rc::Rc,
 };
+
+/// Reserved gate name for a placeholder representing omitted loop iterations.
+pub const OMITTED_LOOP_ITERATIONS_GATE: &str = "...";
 
 /// Circuit builder that implements the `Tracer` trait to build a circuit
 /// while tracing execution.
@@ -86,7 +89,11 @@ impl Tracer for CircuitTracer {
             self.wire_map_builder.current(),
             name,
             is_adjoint,
-            &GateInputs { targets, controls },
+            &GateInputs {
+                targets,
+                controls,
+                classical_controls: &[],
+            },
             display_args,
             called_at,
         );
@@ -114,9 +121,50 @@ impl Tracer for CircuitTracer {
                 called_at,
             );
         } else {
-            self.circuit_builder
-                .measurement(self.wire_map_builder.current(), "M", q, r, called_at);
+            self.circuit_builder.measurement(
+                self.wire_map_builder.current(),
+                name,
+                q,
+                r,
+                called_at,
+            );
         }
+    }
+
+    fn measure_joint(
+        &mut self,
+        stack: &[Frame],
+        name: &str,
+        q0: usize,
+        q1: usize,
+        val: &val::Result,
+    ) {
+        let called_at = LogicalStack::from_evaluator_trace(stack);
+        let r = match val {
+            val::Result::Id(id) => *id,
+            val::Result::Loss | val::Result::Val(_) => {
+                let id = self.next_result_id;
+                self.next_result_id += 1;
+                id
+            }
+        };
+        // The result hangs off the lower wire. Compare wire positions, not qubit ids: they can
+        // differ once qubits are released and reused.
+        let wire_map = self.wire_map_builder.current();
+        let lower = if wire_map.qubit_wire(q1) > wire_map.qubit_wire(q0) {
+            q1
+        } else {
+            q0
+        };
+        self.wire_map_builder.link_result_to_qubit(lower, r);
+        self.circuit_builder.joint_measurement(
+            self.wire_map_builder.current(),
+            name,
+            q0,
+            q1,
+            r,
+            called_at,
+        );
     }
 
     fn reset(&mut self, stack: &[Frame], q: usize) {
@@ -145,6 +193,7 @@ impl Tracer for CircuitTracer {
             &GateInputs {
                 targets: &qubit_args,
                 controls: &[],
+                classical_controls: &[],
             },
             if classical_args.is_empty() {
                 vec![]
@@ -226,11 +275,16 @@ impl CircuitTracer {
 
     #[must_use]
     pub fn snapshot(&self, source_lookup: &impl SourceLookup) -> Circuit {
-        self.finish_circuit(self.circuit_builder.operations(), source_lookup)
+        self.finish_circuit(
+            self.circuit_builder.operations(),
+            self.circuit_builder.has_non_z_measurements(),
+            source_lookup,
+        )
     }
 
     #[must_use]
     pub fn finish(mut self, source_lookup: &impl SourceLookup) -> Circuit {
+        let has_non_z_measurements = self.circuit_builder.has_non_z_measurements();
         let ops = replace(
             &mut self.circuit_builder,
             OperationListBuilder::new(
@@ -242,12 +296,13 @@ impl CircuitTracer {
         )
         .into_operations();
 
-        self.finish_circuit(&ops, source_lookup)
+        self.finish_circuit(&ops, has_non_z_measurements, source_lookup)
     }
 
     fn finish_circuit(
         &self,
         operations: &[OperationOrGroup],
+        has_non_z_measurements: bool,
         source_lookup: &impl SourceLookup,
     ) -> Circuit {
         let mut operations = operations.to_vec();
@@ -266,6 +321,8 @@ impl CircuitTracer {
             operations,
             qubits,
             self.config.group_by_scope,
+            self.config.max_loop_iterations,
+            has_non_z_measurements,
         )
     }
 
@@ -502,6 +559,8 @@ impl CircuitTracer {
 /// Constructs the final circuit representation from operations and qubits.
 ///
 /// This function:
+/// - Truncates oversized loops when a maximum number of rendered iterations is configured,
+///   enforcing a minimum of two iterations
 /// - Optionally collapses unnecessary scope groups based on user/library package origin
 /// - Lays out operations into columns for circuit visualization
 /// - Resolves source location metadata into displayable file/line/column information
@@ -510,20 +569,65 @@ pub(crate) fn finish_circuit(
     mut operations: Vec<OperationOrGroup>,
     qubits: Vec<Qubit>,
     collapse_trivial_groups: bool,
+    max_loop_iterations: Option<usize>,
+    has_non_z_measurements: bool,
 ) -> Circuit {
+    if let Some(max_loop_iterations) = max_loop_iterations {
+        truncate_loop_iterations(&mut operations, max_loop_iterations.max(2));
+    }
     if collapse_trivial_groups {
         collapse_unnecessary_scopes(&mut operations, source_lookup);
     }
     let mut loop_id_cache = Default::default();
     let operations = operations
         .into_iter()
-        .map(|o| o.into_operation(source_lookup, &mut loop_id_cache))
+        .map(|o| o.into_operation(source_lookup, &mut loop_id_cache, has_non_z_measurements))
         .collect();
 
     let component_grid = operation_list_to_grid(operations, &qubits);
     Circuit {
         qubits,
         component_grid,
+    }
+}
+
+/// Replaces middle iterations of oversized loop groups with an omission marker.
+fn truncate_loop_iterations(operations: &mut Vec<OperationOrGroup>, max_loop_iterations: usize) {
+    for op in operations {
+        let OperationOrGroupKind::Group {
+            scope_stack,
+            children,
+        } = &mut op.kind
+        else {
+            continue;
+        };
+
+        if matches!(scope_stack.current_lexical_scope(), Scope::Loop(..))
+            && children.len() > max_loop_iterations
+        {
+            let last_iteration = children
+                .pop()
+                .expect("a truncated loop should have a last iteration");
+            let mut omitted_count = 0;
+            let mut omitted_qubits = FxHashSet::default();
+            for iteration in children.drain(max_loop_iterations.saturating_sub(1)..) {
+                omitted_count += 1;
+                omitted_qubits.extend(iteration.all_qubits());
+            }
+            let mut omitted_qubits = omitted_qubits.into_iter().collect::<Vec<_>>();
+            omitted_qubits.sort_unstable();
+
+            children.push(OperationOrGroup::new_unitary(
+                OMITTED_LOOP_ITERATIONS_GATE,
+                false,
+                &omitted_qubits,
+                vec![],
+                vec![omitted_count.to_string()],
+            ));
+            children.push(last_iteration);
+        }
+
+        truncate_loop_iterations(children, max_loop_iterations);
     }
 }
 
@@ -586,20 +690,25 @@ fn collapse_if_unnecessary(
             }
 
             // now, if each c applies to a distinct set of qubits, this loop is entirely vertical and can be collapsed as well
-            let mut distinct_sets_of_qubits = FxHashSet::default();
+            let mut distinct_sets_of_qubits: FxHashSet<QubitWire> = FxHashSet::default();
             for child_op in children.iter() {
-                let qs = child_op.all_qubits();
-                if !distinct_sets_of_qubits.insert(qs) {
-                    // There's overlap, so we won't collapse
-                    return None;
+                for qubit in child_op.all_qubits() {
+                    if !distinct_sets_of_qubits.insert(qubit) {
+                        // There's overlap, so we won't collapse
+                        return None;
+                    }
                 }
             }
             let mut all_children = vec![];
             for mut child_op in children.drain(..) {
-                let OperationOrGroupKind::Group { children, .. } = &mut child_op.kind else {
-                    panic!("only child of an outer loop scope should be a group");
-                };
-                all_children.extend(take(children));
+                match &mut child_op.kind {
+                    OperationOrGroupKind::Group { children, .. } => {
+                        all_children.extend(take(children));
+                    }
+                    OperationOrGroupKind::Single => {
+                        all_children.push(child_op);
+                    }
+                }
             }
             return Some(all_children);
         } else if let Scope::Callable(callable_id) = scope_stack.current_lexical_scope() {
@@ -1041,6 +1150,8 @@ fn get_loop_by_expr_id(
 pub struct TracerConfig {
     /// Maximum number of operations the builder will add to the circuit
     pub max_operations: usize,
+    /// Maximum number of loop iterations rendered in full, or `None` for no limit.
+    pub max_loop_iterations: Option<usize>,
     /// Capture the source code locations of operations and qubit declarations
     /// in the circuit diagram
     pub source_locations: bool,
@@ -1237,7 +1348,7 @@ impl OperationOrGroup {
         name: &str,
         is_adjoint: bool,
         targets: &[QubitWire],
-        controls: &[QubitWire],
+        controls: Vec<ControlRegister>,
         args: Vec<String>,
     ) -> Self {
         Self::new_single(Operation::Unitary(Unitary {
@@ -1251,13 +1362,7 @@ impl OperationOrGroup {
                     result: None,
                 })
                 .collect(),
-            controls: controls
-                .iter()
-                .map(|q| Register {
-                    qubit: q.0,
-                    result: None,
-                })
-                .collect(),
+            controls,
             is_adjoint,
             is_conditional: false,
             metadata: None,
@@ -1273,6 +1378,34 @@ impl OperationOrGroup {
                 qubit: qubit.0,
                 result: None,
             }],
+            results: vec![Register {
+                qubit: result.0,
+                result: Some(result.1),
+            }],
+            metadata: None,
+        }))
+    }
+
+    fn new_joint_measurement(
+        label: &str,
+        qubit1: QubitWire,
+        qubit2: QubitWire,
+        result: ResultWire,
+    ) -> Self {
+        Self::new_single(Operation::Measurement(Measurement {
+            gate: label.to_string(),
+            args: vec![],
+            children: vec![],
+            qubits: vec![
+                Register {
+                    qubit: qubit1.0,
+                    result: None,
+                },
+                Register {
+                    qubit: qubit2.0,
+                    result: None,
+                },
+            ],
             results: vec![Register {
                 qubit: result.0,
                 result: Some(result.1),
@@ -1300,7 +1433,7 @@ impl OperationOrGroup {
             Operation::Unitary(unitary) => unitary
                 .targets
                 .iter()
-                .chain(unitary.controls.iter())
+                .chain(unitary.controls.iter().map(|control| &control.register))
                 .filter(|r| r.result.is_none())
                 .cloned()
                 .collect(),
@@ -1336,7 +1469,12 @@ impl OperationOrGroup {
             Operation::Unitary(unitary) => unitary
                 .controls
                 .iter()
-                .filter_map(|r| r.result.map(|res| ResultWire(r.qubit, res)))
+                .filter_map(|control| {
+                    control
+                        .register
+                        .result
+                        .map(|res| ResultWire(control.register.qubit, res))
+                })
                 .collect(),
             Operation::Measurement(_) | Operation::Ket(_) => vec![],
         }
@@ -1383,7 +1521,7 @@ impl OperationOrGroup {
                     result: Some(result_wire.1),
                 };
                 control_result_ids_map.push((register.clone(), *result_id));
-                control_result_registers.push(register);
+                control_result_registers.push(ControlRegister::from(register));
             }
 
             metadata = Some(Metadata {
@@ -1402,7 +1540,10 @@ impl OperationOrGroup {
                 gate: String::new(),
                 args: vec![],
                 children: vec![],
-                targets: control_result_registers.clone(),
+                targets: control_result_registers
+                    .iter()
+                    .map(|control| control.register.clone())
+                    .collect(),
                 controls: control_result_registers,
                 is_adjoint: false,
                 metadata,
@@ -1474,10 +1615,13 @@ impl OperationOrGroup {
         }
     }
 
+    /// Converts to a circuit operation. When `has_non_z_measurements` is set, `M` measurements
+    /// are relabeled `MZ` so the Z basis is explicit next to other measurement bases.
     fn into_operation(
         mut self,
         source_lookup: &impl SourceLookup,
         loop_id_cache: &mut LoopIdCache,
+        has_non_z_measurements: bool,
     ) -> Operation {
         if let Some(location) = self.location {
             let package_offset =
@@ -1490,7 +1634,15 @@ impl OperationOrGroup {
         }
 
         match self.kind {
-            OperationOrGroupKind::Single => self.op,
+            OperationOrGroupKind::Single => {
+                if has_non_z_measurements
+                    && let Operation::Measurement(measurement) = &mut self.op
+                    && measurement.gate == "M"
+                {
+                    measurement.gate = "MZ".to_string();
+                }
+                self.op
+            }
             OperationOrGroupKind::Group {
                 scope_stack,
                 children,
@@ -1521,7 +1673,9 @@ impl OperationOrGroup {
                 u.children = vec![ComponentColumn {
                     components: children
                         .into_iter()
-                        .map(|o| o.into_operation(source_lookup, loop_id_cache))
+                        .map(|o| {
+                            o.into_operation(source_lookup, loop_id_cache, has_non_z_measurements)
+                        })
                         .collect(),
                 }];
                 self.op
@@ -1547,6 +1701,7 @@ pub(crate) struct OperationListBuilder {
     top: OperationOrGroup,
     user_package_ids: Vec<PackageId>,
     grouping_config: GroupingConfig,
+    has_non_z_measurements: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1571,6 +1726,7 @@ impl OperationListBuilder {
                 group_by_scope,
             },
             user_package_ids,
+            has_non_z_measurements: false,
         }
     }
 
@@ -1615,6 +1771,11 @@ impl OperationListBuilder {
         self.top.children().expect("container should be a group")
     }
 
+    /// Returns whether any measurement other than `M` or `MResetZ` was recorded.
+    pub(crate) fn has_non_z_measurements(&self) -> bool {
+        self.has_non_z_measurements
+    }
+
     pub(crate) fn into_operations(self) -> Vec<OperationOrGroup> {
         let OperationOrGroupKind::Group { children, .. } = self.top.kind else {
             panic!("container should be a group");
@@ -1626,6 +1787,12 @@ impl OperationListBuilder {
 pub(crate) struct GateInputs<'a> {
     pub(crate) targets: &'a [usize],
     pub(crate) controls: &'a [usize],
+    pub(crate) classical_controls: &'a [ClassicalControlInput],
+}
+
+pub(crate) struct ClassicalControlInput {
+    pub(crate) result_id: usize,
+    pub(crate) inverted: bool,
 }
 
 /// Trait representing a receiver of circuit operations that can accept
@@ -1650,6 +1817,16 @@ pub(crate) trait OperationReceiver {
         call_stack: LogicalStack,
     );
 
+    fn joint_measurement(
+        &mut self,
+        wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    );
+
     fn reset(&mut self, wire_map: &WireMap, qubit: usize, call_stack: LogicalStack);
 }
 
@@ -1668,13 +1845,23 @@ impl OperationReceiver for OperationListBuilder {
             .iter()
             .map(|q| wire_map.qubit_wire(*q))
             .collect::<Vec<_>>();
-        let controls = inputs
+        let controls: Vec<ControlRegister> = inputs
             .controls
             .iter()
-            .map(|q| wire_map.qubit_wire(*q))
+            .map(|q| ControlRegister {
+                register: Register::quantum(wire_map.qubit_wire(*q).0),
+                inverted: false,
+            })
+            .chain(inputs.classical_controls.iter().map(|control| {
+                let result = wire_map.result_wire(control.result_id);
+                ControlRegister {
+                    register: Register::classical(result.0, result.1),
+                    inverted: control.inverted,
+                }
+            }))
             .collect::<Vec<_>>();
         self.push_op(
-            OperationOrGroup::new_unitary(name, is_adjoint, &targets, &controls, args),
+            OperationOrGroup::new_unitary(name, is_adjoint, &targets, controls, args),
             call_stack,
             wire_map,
         );
@@ -1704,6 +1891,29 @@ impl OperationReceiver for OperationListBuilder {
                 wire_map,
             );
         }
+        if name != "M" && name != "MResetZ" {
+            self.has_non_z_measurements = true;
+        }
+    }
+
+    fn joint_measurement(
+        &mut self,
+        wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    ) {
+        let qubit1 = wire_map.qubit_wire(qubit1);
+        let qubit2 = wire_map.qubit_wire(qubit2);
+        let result = wire_map.result_wire(result);
+        self.push_op(
+            OperationOrGroup::new_joint_measurement(name, qubit1, qubit2, result),
+            call_stack.clone(),
+            wire_map,
+        );
+        self.has_non_z_measurements = true;
     }
 
     fn reset(&mut self, wire_map: &WireMap, qubit: usize, call_stack: LogicalStack) {

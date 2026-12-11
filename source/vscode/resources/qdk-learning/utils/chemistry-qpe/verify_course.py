@@ -8,6 +8,7 @@ import ast
 import base64
 import json
 import re
+import runpy
 import sys
 from collections import Counter
 from pathlib import Path
@@ -15,6 +16,14 @@ from pathlib import Path
 import nbformat
 
 DEFAULT_COURSE = Path(__file__).resolve().parents[2] / "courses/chemistry-qpe"
+sys.path.insert(0, str(DEFAULT_COURSE))
+
+from _learning_output import (  # noqa: E402
+    authored_quiz,
+    find_author_notebook,
+    validate_cell_roles,
+)
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("course", nargs="?", type=Path, default=DEFAULT_COURSE)
 parser.add_argument(
@@ -27,7 +36,7 @@ COURSE = args.course
 EXPECTED_TOTALS = Counter(
     {
         "units": 7,
-        "cells": 181,
+        "cells": 238,
         "exercises": 6,
         "hints": 6,
         "solutions": 6,
@@ -63,6 +72,17 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # Byte 25 of a PNG is the IHDR colour type; 4 and 6 carry an alpha channel.
 PNG_COLOUR_TYPE = 25
 PNG_ALPHA_COLOUR_TYPES = (4, 6)
+VERSION_CASES = {
+    "2.1.9": False,
+    "2.2.0": True,
+    "2.2.0+local": True,
+    "2.2.0.post1": True,
+    "2.3.0": True,
+    "3.0.0": True,
+    "2.2.0rc1": False,
+    "2.2.0.dev1": False,
+    "not-a-version": False,
+}
 
 
 def exercise_names(source: str) -> list[str]:
@@ -99,6 +119,18 @@ def registered_names(path: Path) -> set[str]:
     return names
 
 
+def version_check_problems(path: Path) -> list[str]:
+    """Check the dependency-free QDK/Chemistry version policy."""
+    namespace = runpy.run_path(str(path))
+    is_supported = namespace["_is_supported_qdk_chemistry"]
+    problems = []
+    for version, expected in VERSION_CASES.items():
+        actual = is_supported(version)
+        if actual != expected:
+            problems.append(f"{version}: expected supported={expected}, found {actual}")
+    return problems
+
+
 manifest_path = COURSE / "course.json"
 if not manifest_path.is_file():
     sys.exit(f"no course.json under {COURSE}")
@@ -110,17 +142,15 @@ failed = False
 totals = Counter(units=len(manifest["units"]))
 seen_attachments: set[str] = set()
 seen_inline_svgs: set[str] = set()
+for problem in version_check_problems(COURSE / "_check_env.py"):
+    print(f"  [FAIL] QDK/Chemistry version check: {problem}")
+    failed = True
 if "id" in manifest:
     print("  [FAIL] course.json must derive its ID from the directory name")
     failed = True
 
 for unit in manifest["units"]:
     directory = COURSE / unit["dir"]
-    notebooks = [
-        path
-        for path in directory.glob("*.ipynb")
-        if not path.name.endswith(".workbook.ipynb")
-    ]
     problems = []
     counts = Counter()
     exercise_authoring: dict[str, Counter] = {}
@@ -128,11 +158,12 @@ for unit in manifest["units"]:
     current_exercise: str | None = None
     uses_unit_module = False
 
-    if len(notebooks) != 1:
-        problems.append(f"expected 1 notebook, found {len(notebooks)}")
-
-    if len(notebooks) == 1:
-        notebook = nbformat.read(notebooks[0], as_version=4)
+    try:
+        source_notebook = find_author_notebook(directory)
+    except ValueError as error:
+        problems.append(str(error))
+    else:
+        notebook = nbformat.read(source_notebook, as_version=4)
         try:
             nbformat.validate(notebook)
         except nbformat.ValidationError as error:
@@ -154,7 +185,12 @@ for unit in manifest["units"]:
         if duplicate_ids:
             problems.append(f"duplicate cell IDs: {', '.join(duplicate_ids)}")
 
-        for cell in notebook.cells:
+        for cell_number, cell in enumerate(notebook.cells, start=1):
+            try:
+                validate_cell_roles(cell, cell_number=cell_number)
+            except ValueError as error:
+                problems.append(str(error))
+                continue
             tags = set(cell.get("metadata", {}).get("tags", []))
             source = cell.source
             authoring_tag = next(
@@ -165,10 +201,16 @@ for unit in manifest["units"]:
                 ),
                 None,
             )
-            if cell.cell_type == "code" and authoring_tag is None:
+            if (
+                cell.cell_type == "code"
+                and authoring_tag is None
+                and "quiz-check" not in tags
+            ):
                 current_exercise = None
             counts["sections"] += any(tag.startswith("section:") for tag in tags)
             counts["quizzes"] += source.count("<details>")
+            if authored_quiz(cell, cell_number=cell_number) is not None:
+                counts["quizzes"] += 1
             for name in re.findall(r'<svg[^>]+data-asset="([^"]+)"', source):
                 counts["inline_svgs"] += 1
                 if name not in EXPECTED_INLINE_SVGS:
@@ -250,8 +292,11 @@ for unit in manifest["units"]:
             if cell.cell_type == "code":
                 counts["code_cells"] += 1
                 uses_unit_module |= "_unit" in source
-                allow_cell_output = args.allow_outputs and not (
-                    tags & AUTHORING_KINDS.keys()
+                # A quiz cell's output is the question itself, baked so it is
+                # visible on opening rather than after a run. That is content,
+                # not a leftover from executing the notebook.
+                allow_cell_output = "quiz" in tags or (
+                    args.allow_outputs and not (tags & AUTHORING_KINDS.keys())
                 )
                 if cell.get("outputs") and not allow_cell_output:
                     problems.append(f"{cell.id}: code cell ships output")

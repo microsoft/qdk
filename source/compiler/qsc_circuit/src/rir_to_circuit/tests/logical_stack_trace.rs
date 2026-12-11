@@ -66,6 +66,13 @@ impl OperationReceiver for TestOperationReceiver<'_> {
             .controls
             .iter()
             .map(|q| format!("q_{q}"))
+            .chain(inputs.classical_controls.iter().map(|control| {
+                format!(
+                    "{}c_{}",
+                    if control.inverted { "!" } else { "" },
+                    control.result_id
+                )
+            }))
             .collect::<Vec<_>>()
             .join(", ");
 
@@ -96,11 +103,27 @@ impl OperationReceiver for TestOperationReceiver<'_> {
         );
     }
 
+    fn joint_measurement(
+        &mut self,
+        _wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    ) {
+        self.append_line(
+            call_stack,
+            &format!("measure({name}, q_{qubit1}, q_{qubit2}, c_{result})"),
+        );
+    }
+
     fn reset(&mut self, _wire_map: &WireMap, qubit: usize, call_stack: LogicalStack) {
         self.append_line(call_stack, &format!("reset(q_{qubit})"));
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn check_trace(file: &str, expr: &str, expect: &Expect) {
     let capabilities = Profile::AdaptiveRIF.into();
     let mut fir_lowerer = qsc_lowerer::Lowerer::new();
@@ -170,6 +193,7 @@ fn check_trace(file: &str, expr: &str, expect: &Expect) {
         &entry,
         PartialEvalConfig {
             generate_debug_metadata: true,
+            ignore_stack_limit: false,
         },
     )
     .expect("RIR lowering should succeed");
@@ -203,6 +227,7 @@ fn check_trace(file: &str, expr: &str, expect: &Expect) {
         &mut wire_map_builder,
         &mut builder,
         &structured_control_flow,
+        &[],
         &[],
         &ScopeStack::top(),
         &(&store, &fir_store),
@@ -240,8 +265,8 @@ fn gate() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:2:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
         "#]],
     );
 }
@@ -258,6 +283,25 @@ fn toffoli() {
         "A.Main()",
         &expect![[r#"
             Main@A.qs:2:4 -> CCNOT@qsharp-library-source:Std/Intrinsic.qs:75:8 -> gate(X, targets=(q_2), controls=(q_0, q_1))
+        "#]],
+    );
+}
+
+#[test]
+fn joint_measurements() {
+    check_trace(
+        indoc! {"
+            operation Main() : Result[] {
+                use (a, b) = (Qubit(), Qubit());
+                [MXX(b, a), MYY(a, b), MZZ(b, a), MZY(a, b)]
+            }
+        "},
+        "A.Main()",
+        &expect![[r#"
+            Main@A.qs:2:5 -> MXX@qsharp-library-source:Std/Measurement.qs:248:4 -> measure(MXX, q_1, q_0, c_0)
+            Main@A.qs:2:16 -> MYY@qsharp-library-source:Std/Measurement.qs:268:4 -> measure(MYY, q_0, q_1, c_1)
+            Main@A.qs:2:27 -> MZZ@qsharp-library-source:Std/Measurement.qs:288:4 -> measure(MZZ, q_1, q_0, c_2)
+            Main@A.qs:2:38 -> MZY@qsharp-library-source:Std/Measurement.qs:308:4 -> measure(MZY, q_0, q_1, c_3)
         "#]],
     );
 }
@@ -383,8 +427,8 @@ fn while_loop() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[1] -> (1)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[2] -> (2)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[1] -> (1)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[2] -> (2)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
         "#]],
     );
 }
@@ -417,11 +461,11 @@ fn while_loop_different_iterations() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[1] -> (1)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[2] -> (2)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[3] -> (3)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[4] -> (4)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[5] -> (5)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[1] -> (1)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[2] -> (2)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[3] -> (3)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[4] -> (4)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[5] -> (5)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
         "#]],
     );
 }
@@ -445,12 +489,12 @@ fn nested_for_loop() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_1), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_1), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_1), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=())
         "#]],
     );
 }
@@ -474,9 +518,9 @@ fn qubit_reuse() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:3:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
             Main@A.qs:4:8 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_0, c_0)
-            Main@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
             Main@A.qs:9:8 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_0, c_1)
         "#]],
     );
@@ -498,7 +542,7 @@ fn custom_intrinsic() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:6:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:6:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
             Main@A.qs:7:4 -> gate(foo, targets=(q_0), controls=())
         "#]],
     );
@@ -523,10 +567,10 @@ fn adjoint_operation_implicit_specialization() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> Foo@A.qs:9:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> Foo†@A.qs:9:8 -> Y†@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> Foo†@A.qs:8:8 -> X†@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> Foo@A.qs:9:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> Foo†@A.qs:9:8 -> Y†@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> Foo†@A.qs:8:8 -> X†@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
         "#]],
     );
 }
@@ -553,8 +597,8 @@ fn adjoint_operation_explicit_specialization() {
         "},
         "A.Main()",
         &expect![[r#"
-            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> Foo†@A.qs:12:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> Foo†@A.qs:12:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
         "#]],
     );
 }
@@ -637,7 +681,7 @@ fn adjoint_operation_in_entry_expr() {
             r
         }"},
         &expect![[r#"
-            Foo†@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Foo†@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
         "#]],
     );
 }
@@ -791,9 +835,9 @@ fn nested_callables_and_if() {
         &expect![[r#"
             Main@A.qs:2:4 -> Foo@A.qs:7:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
             Main@A.qs:2:4 -> Foo@A.qs:8:13 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_0, c_0)
-            Main@A.qs:2:4 -> Foo@A.qs:9:4[true] -> if: c_0 = |1〉@A.qs:10:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:437:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:437:20[1] -> (1)@qsharp-library-source:Std/Intrinsic.qs:438:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_0)
-            Main@A.qs:3:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:437:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:437:20[2] -> (2)@qsharp-library-source:Std/Intrinsic.qs:438:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_1)
+            Main@A.qs:2:4 -> Foo@A.qs:10:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=(c_0))
+            Main@A.qs:3:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:529:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:529:20[1] -> (1)@qsharp-library-source:Std/Intrinsic.qs:530:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_0)
+            Main@A.qs:3:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:529:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:529:20[2] -> (2)@qsharp-library-source:Std/Intrinsic.qs:530:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_1)
         "#]],
     );
 }
@@ -819,10 +863,10 @@ fn branch_in_for_loop() {
         &expect![[r#"
             Main@A.qs:2:19 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_0, c_0)
             Main@A.qs:2:35 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_1, c_1)
-            Main@A.qs:4:4 -> loop: 0..1@A.qs:4:18[1] -> (1)@A.qs:5:8[true] -> if: c_0 = |1〉@A.qs:6:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:4:4 -> loop: 0..1@A.qs:4:18[2] -> (2)@A.qs:5:8[true] -> if: c_1 = |1〉@A.qs:6:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:9:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:437:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:437:20[1] -> (1)@qsharp-library-source:Std/Intrinsic.qs:438:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_0)
-            Main@A.qs:9:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:437:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:437:20[2] -> (2)@qsharp-library-source:Std/Intrinsic.qs:438:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_1)
+            Main@A.qs:4:4 -> loop: 0..1@A.qs:4:18[1] -> (1)@A.qs:6:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=(c_0))
+            Main@A.qs:4:4 -> loop: 0..1@A.qs:4:18[2] -> (2)@A.qs:6:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=(c_1))
+            Main@A.qs:9:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:529:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:529:20[1] -> (1)@qsharp-library-source:Std/Intrinsic.qs:530:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_0)
+            Main@A.qs:9:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:529:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:529:20[2] -> (2)@qsharp-library-source:Std/Intrinsic.qs:530:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_1)
         "#]],
     );
 }
@@ -849,7 +893,7 @@ fn callable_in_for_loop() {
         &expect![[r#"
             Main@A.qs:3:4 -> loop: 0..1@A.qs:3:18[1] -> (1)@A.qs:4:8 -> Baz@A.qs:10:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
             Main@A.qs:3:4 -> loop: 0..1@A.qs:3:18[2] -> (2)@A.qs:4:8 -> Baz@A.qs:10:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
-            Main@A.qs:6:4 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_0)
+            Main@A.qs:6:4 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_0)
         "#]],
     );
 }
@@ -887,11 +931,11 @@ fn nested_conditionals_in_callable() {
         &expect![[r#"
             Main@A.qs:3:4 -> NestedConditionalsInCallable@A.qs:8:13 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_1, c_0)
             Main@A.qs:3:4 -> NestedConditionalsInCallable@A.qs:9:13 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_2, c_1)
-            Main@A.qs:3:4 -> NestedConditionalsInCallable@A.qs:10:4 -> Foo@A.qs:14:4[false] -> if: c_0 = |0〉@A.qs:16:8[true] -> if: c_1 = |1〉@A.qs:17:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> NestedConditionalsInCallable@A.qs:10:4 -> Foo@A.qs:14:4[false] -> if: c_0 = |0〉@A.qs:16:8[false] -> if: c_1 = |0〉@A.qs:19:12 -> Z@qsharp-library-source:Std/Intrinsic.qs:1126:8 -> gate(Z, targets=(q_0), controls=())
-            Main@A.qs:4:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:437:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:437:20[1] -> (1)@qsharp-library-source:Std/Intrinsic.qs:438:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_0)
-            Main@A.qs:4:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:437:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:437:20[2] -> (2)@qsharp-library-source:Std/Intrinsic.qs:438:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_1)
-            Main@A.qs:4:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:437:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:437:20[3] -> (3)@qsharp-library-source:Std/Intrinsic.qs:438:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:426:4 -> reset(q_2)
+            Main@A.qs:3:4 -> NestedConditionalsInCallable@A.qs:10:4 -> Foo@A.qs:14:4[false] -> if: c_0 = |0〉@A.qs:17:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=(c_1))
+            Main@A.qs:3:4 -> NestedConditionalsInCallable@A.qs:10:4 -> Foo@A.qs:14:4[false] -> if: c_0 = |0〉@A.qs:19:12 -> Z@qsharp-library-source:Std/Intrinsic.qs:1218:8 -> gate(Z, targets=(q_0), controls=(!c_1))
+            Main@A.qs:4:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:529:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:529:20[1] -> (1)@qsharp-library-source:Std/Intrinsic.qs:530:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_0)
+            Main@A.qs:4:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:529:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:529:20[2] -> (2)@qsharp-library-source:Std/Intrinsic.qs:530:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_1)
+            Main@A.qs:4:4 -> ResetAll@qsharp-library-source:Std/Intrinsic.qs:529:4 -> loop: qubits@qsharp-library-source:Std/Intrinsic.qs:529:20[3] -> (3)@qsharp-library-source:Std/Intrinsic.qs:530:8 -> Reset@qsharp-library-source:Std/Intrinsic.qs:518:4 -> reset(q_2)
         "#]],
     );
 }
@@ -923,7 +967,7 @@ fn dynamic_double_arg() {
         &expect![[r#"
             Main@A.qs:3:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
             Main@A.qs:4:12 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_0, c_0)
-            Main@A.qs:14:4 -> Rx@qsharp-library-source:Std/Intrinsic.qs:510:8 -> using: c_0@qsharp-library-source:Std/Intrinsic.qs:510:8 -> gate(Rx, targets=(q_1), controls=())
+            Main@A.qs:14:4 -> Rx@qsharp-library-source:Std/Intrinsic.qs:602:8 -> using: c_0@qsharp-library-source:Std/Intrinsic.qs:602:8 -> gate(Rx, targets=(q_1), controls=())
             Main@A.qs:15:13 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_1, c_1)
         "#]],
     );
@@ -1008,8 +1052,96 @@ fn integer_comparison() {
             Main@A.qs:4:14 -> MeasureInteger@qsharp-library-source:Std/Measurement.qs:155:4 -> loop: 0..nBits - 1@qsharp-library-source:Std/Measurement.qs:155:26[2] -> (2)@qsharp-library-source:Std/Measurement.qs:156:12 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_2, c_1)
             Main@A.qs:4:14 -> MeasureInteger@qsharp-library-source:Std/Measurement.qs:155:4 -> loop: 0..nBits - 1@qsharp-library-source:Std/Measurement.qs:155:26[3] -> (3)@qsharp-library-source:Std/Measurement.qs:156:12 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_3, c_2)
             Main@A.qs:4:14 -> MeasureInteger@qsharp-library-source:Std/Measurement.qs:155:4 -> loop: 0..nBits - 1@qsharp-library-source:Std/Measurement.qs:155:26[4] -> (4)@qsharp-library-source:Std/Measurement.qs:156:12 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_4, c_3)
-            Main@A.qs:5:4[true] -> if: (f(c_0, c_1, c_2, c_3)) < (8)@A.qs:6:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:5:4[false] -> if: (f(c_0, c_1, c_2, c_3)) >= (8)@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:5:4[true] -> if: (f(c_0, c_1, c_2, c_3)) < (8)@A.qs:6:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:5:4[false] -> if: (f(c_0, c_1, c_2, c_3)) >= (8)@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+        "#]],
+    );
+}
+
+#[test]
+fn compact_classical_control() {
+    check_trace(
+        indoc! {"
+    operation Main() : Unit {
+        use q = Qubit[5];
+        H(q[0]);
+        H(q[1]);
+        H(q[2]);
+        let r0 = M(q[0]);
+
+        if (r0 == One) {
+            X(q[1]);
+            Rz(0.5, q[2]);
+        } else {
+            X(q[3]);
+        }
+
+        let r1 = M(q[1]);
+        if (r1 == Zero) {
+            Z(q[0]);
+            CZ(q[3], q[4]);
+        } else {
+            H(q[3]);
+            CCNOT(q[2], q[3], q[0]);
+        }
+    }
+    "},
+        "A.Main()",
+        &expect![[r#"
+            Main@A.qs:2:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_1), controls=())
+            Main@A.qs:4:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_2), controls=())
+            Main@A.qs:5:13 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_0, c_0)
+            Main@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=(c_0))
+            Main@A.qs:9:8 -> Rz@qsharp-library-source:Std/Intrinsic.qs:786:8 -> gate(Rz, targets=(q_2), controls=(c_0))
+            Main@A.qs:11:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_3), controls=(!c_0))
+            Main@A.qs:14:13 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_1, c_1)
+            Main@A.qs:16:8 -> Z@qsharp-library-source:Std/Intrinsic.qs:1218:8 -> gate(Z, targets=(q_0), controls=(!c_1))
+            Main@A.qs:17:8 -> CZ@qsharp-library-source:Std/Canon.qs:228:8 -> gate(Z, targets=(q_4), controls=(q_3, !c_1))
+            Main@A.qs:19:8 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_3), controls=(c_1))
+            Main@A.qs:20:8 -> CCNOT@qsharp-library-source:Std/Intrinsic.qs:75:8 -> gate(X, targets=(q_0), controls=(q_2, q_3, c_1))
+        "#]],
+    );
+}
+
+// Test for cases when classically controlled operations should not be rendered in a compact way.
+#[test]
+fn compact_classical_control_negative_cases() {
+    check_trace(
+        indoc! {"
+    operation Main() : Unit {
+        use q = Qubit[5];
+        H(q[0]);
+        // Multi-qubit gate.
+        if (M(q[0]) == One) {
+            X(q[1]);
+            Rzz(0.5, q[1], q[2]);
+        }
+        // Complex condition.
+        if (M(q[0]) == One and M(q[1]) == Zero) {
+            X(q[2]);
+        }
+        // User-defined single-qubit operation.
+        if (M(q[0]) == One) {
+            Foo(q[3]);
+        }
+    }
+
+    operation Foo(q : Qubit) : Unit {
+        X(q);
+    }
+    "},
+        "A.Main()",
+        &expect![[r#"
+            Main@A.qs:2:4 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
+            Main@A.qs:4:8 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_0, c_0)
+            Main@A.qs:4:4[true] -> if: c_0 = |1〉@A.qs:5:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=())
+            Main@A.qs:4:4[true] -> if: c_0 = |1〉@A.qs:6:8 -> Rzz@qsharp-library-source:Std/Intrinsic.qs:833:8 -> gate(Rzz, targets=(q_1, q_2), controls=())
+            Main@A.qs:9:8 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_0, c_1)
+            Main@A.qs:9:27[true] -> if: c_1 = |1〉@A.qs:9:27 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_1, c_2)
+            Main@A.qs:9:4[true] -> if: f(c_1, c_2)@A.qs:10:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_2), controls=())
+            Main@A.qs:13:8 -> M@qsharp-library-source:Std/Intrinsic.qs:268:4 -> measure(M, q_0, c_3)
+            Main@A.qs:13:4[true] -> if: c_3 = |1〉@A.qs:14:8 -> Foo@A.qs:19:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_3), controls=())
         "#]],
     );
 }

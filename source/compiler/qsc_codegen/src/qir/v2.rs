@@ -11,7 +11,7 @@ use qsc_data_structures::attrs::Attributes;
 use qsc_data_structures::target::TargetCapabilityFlags;
 use qsc_rir::{
     rir::{self, ConditionCode, FcmpConditionCode},
-    utils::get_all_block_successors,
+    utils::get_callable_blocks,
 };
 use std::fmt::Write;
 
@@ -42,6 +42,7 @@ impl ToQir<String> for rir::Literal {
             rir::Literal::Result(r) => format!("ptr inttoptr (i64 {r} to ptr)"),
             rir::Literal::Tag(idx, _) => format!("ptr @{idx}"),
             rir::Literal::Array(idx) => format!("ptr @array{idx}"),
+            rir::Literal::ResultLit(..) => panic!("Result literals are not supported in QIR"),
         }
     }
 }
@@ -249,15 +250,41 @@ fn index_to_qir(
     result_var: &rir::Variable,
     program: &rir::Program,
 ) -> String {
-    // Only need to emit the getelementptr instruction here, as passes are expected to insert the subsequent load instruction.
-    format!(
-        "  {} = getelementptr {}, ptr {}, {} {}",
-        ToQir::<String>::to_qir(&result_var.variable_id, program),
-        ToQir::<String>::to_qir(&result_var.ty, program),
-        get_value_as_str(array_op, program),
-        get_value_ty(index_op),
-        get_value_as_str(index_op, program)
+    let mut qir = String::new();
+    let result_ty = ToQir::<String>::to_qir(&result_var.ty, program);
+    let result_var = ToQir::<String>::to_qir(&result_var.variable_id, program);
+    let index_ty = get_value_ty(index_op);
+    let index_val = get_value_as_str(index_op, program);
+    let array_size = match array_op {
+        rir::Operand::Literal(rir::Literal::Array(id)) => program
+            .array_literals
+            .get(*id)
+            .expect("array should exist")
+            .contents
+            .len(),
+        rir::Operand::Variable(rir::Variable {
+            ty: rir::Ty::Array(size, _),
+            ..
+        }) => *size,
+        _ => panic!("expected array operand to be an array literal or array variable"),
+    };
+    writeln!(
+        qir,
+        "  {result_var}_offset_chk = icmp slt {index_ty} {index_val}, 0"
     )
+    .expect("writing to string should succeed");
+    writeln!(
+        qir,
+        "  {result_var}_offset = select i1 {result_var}_offset_chk, {index_ty} 1, {index_ty} 0"
+    )
+    .expect("writing to string should succeed");
+    write!(
+        qir,
+        "  {result_var} = getelementptr [{array_size} x {result_ty}], ptr {}, {index_ty} {result_var}_offset, {index_ty} {index_val}",
+        get_value_as_str(array_op, program),
+    )
+    .expect("writing to string should succeed");
+    qir
 }
 
 fn convert_to_qir(
@@ -422,7 +449,7 @@ fn call_to_qir(
 ) -> String {
     let args = args
         .iter()
-        .map(|arg| ToQir::<String>::to_qir(arg, program))
+        .map(|arg| i1_zeroext(&ToQir::<String>::to_qir(arg, program)))
         .collect::<Vec<_>>()
         .join(", ");
     let callable = program.get_callable(call_id);
@@ -431,7 +458,7 @@ fn call_to_qir(
         format!(
             "  {} = call {} {}({args})",
             ToQir::<String>::to_qir(&output.variable_id, program),
-            ToQir::<String>::to_qir(&callable.output_type, program),
+            zeroext_i1(&ToQir::<String>::to_qir(&callable.output_type, program)),
             callable_name
         )
     } else {
@@ -592,11 +619,12 @@ fn get_value_as_str(value: &rir::Operand, program: &rir::Program) -> String {
             }
             rir::Literal::Integer(i) => format!("{i}"),
             rir::Literal::NullPointer => "null".to_string(),
-            rir::Literal::Qubit(q) => format!("{q}"),
-            rir::Literal::Result(r) => format!("{r}"),
+            rir::Literal::Qubit(q) => format!("inttoptr (i64 {q} to ptr)"),
+            rir::Literal::Result(r) => format!("inttoptr (i64 {r} to ptr)"),
             rir::Literal::Array(idx) => {
                 format!("@array{idx}")
             }
+            rir::Literal::ResultLit(..) => panic!("Result literals are not supported in QIR"),
             rir::Literal::Tag(..) => panic!(
                 "tag literals should not be used as string values outside of output recording"
             ),
@@ -613,6 +641,7 @@ fn get_value_ty(lhs: &rir::Operand) -> String {
             rir::Literal::Double(_) => get_f64_ty(),
             rir::Literal::Qubit(_)
             | rir::Literal::Result(_)
+            | rir::Literal::ResultLit(..)
             | rir::Literal::NullPointer
             | rir::Literal::Tag(..)
             | rir::Literal::Array(_) => "ptr",
@@ -685,31 +714,37 @@ impl ToQir<String> for rir::Callable {
 /// real LLVM `define internal void @<name>(<params>)` IR function with typed parameters named after
 /// the callable's `input_vars`. Bodyless callables (intrinsics) always render as `declare`.
 fn callable_to_qir(callable: &rir::Callable, is_entry: bool, program: &rir::Program) -> String {
-    let output_type = ToQir::<String>::to_qir(&callable.output_type, program);
-    let Some(entry_id) = callable.body else {
+    let output_type = zeroext_i1(&ToQir::<String>::to_qir(&callable.output_type, program));
+    if callable.body.is_none() {
         let input_type = callable
             .input_type
             .iter()
-            .map(|t| ToQir::<String>::to_qir(t, program))
+            .map(|t| i1_zeroext(&ToQir::<String>::to_qir(t, program)))
             .collect::<Vec<_>>()
             .join(", ");
         let callable_name = llvm_global_name(&callable.name);
         return format!(
             "declare {output_type} {callable_name}({input_type}){}",
-            match callable.call_type {
-                rir::CallableType::Measurement | rir::CallableType::Reset => {
-                    // These callables are a special case that need the irreversible attribute.
-                    " #1"
+            if callable_name == "@__quantum__rt__read_result" {
+                // Read result gets special attributes that mark it as side-effect free to allow
+                // LLVM to optimize it out when the resulting i1 value is unused.
+                " #2"
+            } else {
+                match callable.call_type {
+                    rir::CallableType::Measurement | rir::CallableType::Reset => {
+                        // These callables are a special case that need the irreversible attribute.
+                        " #1"
+                    }
+                    rir::CallableType::NoiseIntrinsic => " #3",
+                    _ => "",
                 }
-                rir::CallableType::NoiseIntrinsic => " #2",
-                _ => "",
             }
         );
-    };
+    }
     let mut body = String::new();
-    let mut all_blocks = vec![entry_id];
-    all_blocks.extend(get_all_block_successors(entry_id, program));
-    for block_id in all_blocks {
+    // Unlike QIR v1, QIR v2 may have multiple callables with defined bodies, so we get the blocks
+    // belonging to this callable rather than iterating over all program blocks.
+    for block_id in get_callable_blocks(callable, program) {
         let block = program.get_block(block_id);
         write!(
             body,
@@ -734,7 +769,7 @@ fn callable_to_qir(callable: &rir::Callable, is_entry: bool, program: &rir::Prog
             .map(|(ty, var_id)| {
                 format!(
                     "{} {}",
-                    ToQir::<String>::to_qir(ty, program),
+                    i1_zeroext(&ToQir::<String>::to_qir(ty, program)),
                     ToQir::<String>::to_qir(var_id, program)
                 )
             })
@@ -813,8 +848,16 @@ impl ToQir<String> for rir::Program {
 fn get_additional_module_attributes(program: &rir::Program) -> String {
     let mut attrs = String::new();
     if program.attrs.contains(Attributes::QdkNoise) {
-        attrs.push_str("\nattributes #2 = { \"qdk_noise\" }");
+        attrs.push_str("\nattributes #3 = { \"qdk_noise\" }");
     }
 
     attrs
+}
+
+fn zeroext_i1(input: &str) -> String {
+    input.replace("i1", "zeroext i1")
+}
+
+fn i1_zeroext(input: &str) -> String {
+    input.replace("i1", "i1 zeroext")
 }

@@ -11,6 +11,8 @@ import { build as esbuildBuild, context } from "esbuild";
 const thisDir = dirname(fileURLToPath(import.meta.url));
 const libsDir = join(thisDir, "..", "..", "node_modules");
 
+export const rendererEntrypoint = "./out/renderer/qdkLearning.js";
+
 // ── Shared esbuild options ──────────────────────────────────────────
 
 /** @type {import("esbuild").BuildOptions} */
@@ -82,6 +84,22 @@ const platformBuildOptions = {
     define: {
       "import.meta.url": "undefined",
       __PLATFORM__: JSON.stringify("node"),
+    },
+  },
+  renderer: {
+    ...commonBuildOptions,
+    external: [],
+    platform: "browser",
+    format: "esm",
+    entryPoints: [join(thisDir, "src", "notebookRenderer", "index.ts")],
+    outfile: resolve(thisDir, rendererEntrypoint),
+    // A notebook renderer is loaded as a single JS module — VS Code won't pick
+    // up a sibling stylesheet — so CSS is bundled as text and injected at
+    // activation instead of emitted as a separate file.
+    loader: { ".css": "text" },
+    define: {
+      "import.meta.url": "undefined",
+      __PLATFORM__: JSON.stringify("browser"),
     },
   },
 };
@@ -175,16 +193,6 @@ export function copyKatex(destDir) {
     join(katexDest, "github-markdown-dark.css"),
   );
 
-  // highlight.js css
-  copyFileSync(
-    join(libsDir, "highlight.js/styles/default.css"),
-    join(katexDest, "hljs-light.css"),
-  );
-  copyFileSync(
-    join(libsDir, "highlight.js/styles/dark.css"),
-    join(katexDest, "hljs-dark.css"),
-  );
-
   // vscode codicons
   copyFileSync(
     join(libsDir, "@vscode", "codicons", "dist", "codicon.css"),
@@ -217,7 +225,7 @@ async function buildPlatform(platform) {
 
   console.log(`Running esbuild for platform: ${platform}`);
   await esbuildBuild(options);
-  console.log(`Built bundle to ${options.outdir}`);
+  console.log(`Built bundle to ${options.outdir ?? options.outfile}`);
 }
 
 function getTimeStr() {
@@ -268,7 +276,16 @@ export async function watchVsCode() {
     },
   });
 
+  // The notebook renderer is a separate bundle with its own format and CSS
+  // loader, so it needs its own watcher rather than another entry point above.
+  const rendererCtx = await context({
+    ...platformBuildOptions.renderer,
+    plugins: [buildPlugin],
+    color: false,
+  });
+
   ctx.watch();
+  rendererCtx.watch();
 }
 
 (async () => {
@@ -281,12 +298,12 @@ export async function watchVsCode() {
     } else {
       copyKatex();
       copyWasmToVsCode();
-
       await Promise.all([
         buildPlatform("ui"),
         buildPlatform("browser"),
         buildPlatform("node"),
         buildPlatform("node-worker"),
+        buildPlatform("renderer"),
       ]);
     }
   }

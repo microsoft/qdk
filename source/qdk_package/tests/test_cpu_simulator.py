@@ -11,16 +11,49 @@ import pytest
 
 from qdk._native import Result
 
-from qdk import qsharp
+from qdk import Context, qsharp
 from qdk import TargetProfile
 from qdk import openqasm
 
 from qdk.simulation import NoiseConfig
-from qdk.simulation._simulation import run_qir_cpu
+from qdk.simulation._simulation import OutputRecordingPass, run_qir_cpu
+
+
+@pytest.mark.parametrize("profile", [TargetProfile.Base, TargetProfile.Adaptive_RIF])
+@pytest.mark.parametrize("sim_type", ["cpu", "stabilizer", "gpu"])
+@pytest.mark.parametrize(
+    "gate",
+    [
+        "CNOT(q, q)",
+        "CY(q, q)",
+        "CZ(q, q)",
+        "SWAP(q, q)",
+        "CCNOT(q, q, q)",
+        "Rxx(0.5, q, q)",
+        "Ryy(0.5, q, q)",
+        "Rzz(0.5, q, q)",
+    ],
+)
+def test_repeated_gate_qubit_reports_error(profile, sim_type, gate):
+    from qdk.simulation import run_qir
+
+    ctx = Context(target_profile=profile)
+    ctx.eval(f"operation Main() : Result {{ use q = Qubit(); {gate}; MResetZ(q) }}")
+    with pytest.raises(ValueError, match="qubits in invocation.*are not unique"):
+        run_qir(ctx.compile("Main()"), shots=1, type=sim_type)
+
 
 current_file_path = Path(__file__)
 # Get the directory of the current file
 current_dir = current_file_path.parent
+
+
+def test_output_recording_pass_state_is_per_instance():
+    first = OutputRecordingPass()
+    second = OutputRecordingPass()
+
+    assert first._closers is not second._closers
+    assert first._counters is not second._counters
 
 
 def read_file(file_name: str) -> str:

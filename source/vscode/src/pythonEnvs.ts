@@ -64,6 +64,13 @@ const packageChoices: PackageChoice[] = [
   },
   {
     packageName: "qdk",
+    extra: "ec",
+    description: "QDK optional support for quantum error correction",
+    detail: "Develop and test quantum error correction schemes",
+    picked: false,
+  },
+  {
+    packageName: "qdk",
     extra: "jupyter",
     description: "QDK optional support for Jupyter notebooks",
     detail:
@@ -79,18 +86,9 @@ const packageChoices: PackageChoice[] = [
   },
   {
     packageName: "qdk-chemistry",
-    description: "Microsoft Quantum Development Kit for Chemistry (core)",
-    detail: "Chemistry library only, without the notebook or PySCF plugins",
-    picked: false,
-  },
-  {
-    // The `jupyter` extra pulls in `plugins`, which is where qdk-chemistry
-    // bounds pyscf. Without it pyscf would be left unconstrained.
-    packageName: "qdk-chemistry",
-    extra: "jupyter",
-    description: "QDK/Chemistry optional support for Jupyter notebooks",
+    description: "Microsoft Quantum Development Kit for Chemistry",
     detail:
-      "Add the notebook and simulation plugins, including PySCF. Required by the chemistry course.",
+      "Toolkit that bridges classical computational chemistry with quantum computing",
     picked: false,
   },
   {
