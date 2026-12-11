@@ -19,6 +19,10 @@ import {
 import { getRandomGuid } from "../utils";
 import { sendMessageToPanel } from "../webviewPanel";
 import { getTokenForWorkspace } from "./auth";
+import {
+  INVALID_QUANTUM_ENDPOINT_MESSAGE,
+  isValidQuantumEndpointUri,
+} from "./endpointValidation";
 import { QuantumUris, StorageUris } from "./networkRequests";
 import {
   getPreferredTargetProfile,
@@ -67,10 +71,23 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
   if (savedWorkspaces) {
     log.debug("Loading workspaces: ", savedWorkspaces);
     const workspaces: WorkspaceConnection[] = JSON.parse(savedWorkspaces);
+    const skipped: string[] = [];
     for (const workspace of workspaces) {
+      if (!isValidQuantumEndpointUri(workspace.endpointUri)) {
+        log.warn(
+          `Skipping saved workspace "${workspace.name}": invalid endpoint URI.`,
+        );
+        skipped.push(workspace.name || "(unnamed)");
+        continue;
+      }
       workspaceTreeProvider.updateWorkspace(workspace);
       // Start refreshing each workspace until pending jobs are complete
       startRefreshCycle(workspaceTreeProvider, workspace);
+    }
+    if (skipped.length > 0) {
+      vscode.window.showWarningMessage(
+        `Skipped loading Azure Quantum workspace(s) with an invalid endpoint URI (${skipped.join(", ")}). Please reconnect.`,
+      );
     }
   } else {
     log.debug("No saved workspaces found.");
@@ -546,22 +563,8 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
     }
 
     // For security, verify the workspace endpoint URI is valid and points to Azure Quantum.
-    // Parse the URL before validating it; string checks can be bypassed by placing
-    // the expected suffix in credentials or the path of a URL for another host.
-    try {
-      const endpointUrl = new URL(workspace.endpointUri);
-      if (
-        endpointUrl.protocol !== "https:" ||
-        !endpointUrl.hostname.endsWith(".quantum.azure.com") ||
-        endpointUrl.username !== "" ||
-        endpointUrl.password !== ""
-      ) {
-        throw new Error("Invalid workspace endpoint URI");
-      }
-    } catch {
-      vscode.window.showErrorMessage(
-        "The workspace endpoint URI is not valid. It must be an HTTPS URL pointing to azure.com.",
-      );
+    if (!isValidQuantumEndpointUri(workspace.endpointUri)) {
+      vscode.window.showErrorMessage(INVALID_QUANTUM_ENDPOINT_MESSAGE);
       log.error(`Invalid endpoint URI in connection string: ${connStr}`);
       return;
     }
