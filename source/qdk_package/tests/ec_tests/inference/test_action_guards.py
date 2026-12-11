@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Sequence
 from itertools import combinations_with_replacement, product
 
@@ -279,9 +280,119 @@ def test_guards_cannot_read_future_local_outcomes(predicate: str) -> None:
         _ = profile.action
 
 
-def test_unguarded_rotation_remains_unsupported() -> None:
-    with pytest.raises(TypeError, match="Rotate"):
+def test_unguarded_non_clifford_rotation_remains_unsupported() -> None:
+    with pytest.raises(TypeError, match="Rotate angle 0.25 .* not a multiple of pi/2"):
         _ = ec.GadgetProfile(_gadget([Rotate("Z_0", 0.25)])).action
+
+
+QUARTER_TURN = math.pi / 2
+PHASE = Clifford({"X_0": "Y_0"})
+HADAMARD = Clifford({"X_0": "Z_0", "Z_0": "X_0"})
+CONTROLLED_X = Clifford({"X_0": "X_0 X_1", "Z_1": "Z_0 Z_1"})
+
+
+def _circuit(
+    actions: Sequence[Action],
+    *,
+    qubit_count: int = 1,
+    arguments: dict[str, float | str] | None = None,
+    pauli_parameters: Sequence[str] = (),
+) -> Circuit:
+    arguments = {} if arguments is None else arguments
+    operand = BlockOperand("register")
+    parameters = [
+        Parameter(name, "pauli" if name in pauli_parameters else "number")
+        for name in arguments
+    ]
+    physical = qc.InstructionSet(
+        "physical",
+        blocks=[Block("register", qubit_count)],
+        instructions=[
+            qc.Instruction(
+                "step",
+                inputs=[operand],
+                outputs=[operand],
+                action=list(actions),
+                parameters=parameters,
+            )
+        ],
+    )
+    return Circuit(
+        physical,
+        json.dumps([{"step": {"operands": [0], "arguments": arguments}}]),
+        format="yaml",
+    )
+
+
+def _bound_rotation(axis: str, angle: float, qubit_count: int = 1) -> Circuit:
+    return _circuit(
+        [Rotate(axis, "theta")], qubit_count=qubit_count, arguments={"theta": angle}
+    )
+
+
+@pytest.mark.parametrize("quarter_turns", range(4))
+def test_clifford_angle_rotation_matches_phase_gate_power(quarter_turns: int) -> None:
+    rotation = ec.GadgetProfile(
+        _bound_rotation("Z_0", quarter_turns * QUARTER_TURN)
+    ).action
+    power = quarter_turns % 4
+    expected = ec.GadgetProfile(_circuit([PHASE] * power)).action
+    opposite = ec.GadgetProfile(_circuit([PHASE] * ((power + 2) % 4))).action
+    assert rotation.is_equivalent_to(expected)
+    assert not rotation.is_equivalent_to(opposite)
+
+
+def test_literal_clifford_angle_rotation_is_supported() -> None:
+    rotation = ec.GadgetProfile(_circuit([Rotate("Z_0", QUARTER_TURN)])).action
+    assert rotation.is_equivalent_to(ec.GadgetProfile(_circuit([PHASE])).action)
+
+
+def test_two_qubit_quarter_turn_matches_conjugated_phase_gate() -> None:
+    rotation = ec.GadgetProfile(
+        _bound_rotation("Z_0 Z_1", QUARTER_TURN, qubit_count=2)
+    ).action
+    expected = ec.GadgetProfile(
+        _circuit([CONTROLLED_X, Clifford({"X_1": "Y_1"}), CONTROLLED_X], qubit_count=2)
+    ).action
+    assert rotation.is_equivalent_to(expected)
+
+
+def test_rotation_axis_may_be_a_pauli_parameter() -> None:
+    circuit = _circuit(
+        [Rotate("axis", "theta")],
+        arguments={"axis": "X_0", "theta": QUARTER_TURN},
+        pauli_parameters=["axis"],
+    )
+    rotation = ec.GadgetProfile(circuit).action
+    expected = ec.GadgetProfile(_circuit([HADAMARD, PHASE, HADAMARD])).action
+    assert rotation.is_equivalent_to(expected)
+
+
+def test_clifford_angle_rotation_realizes_declared_gadget_action() -> None:
+    operand = BlockOperand("qubit")
+    encoding = Encoding(qc.Code("qubit", [], ["X_0"], ["Z_0"]), support=["0"])
+    gadget = qc.Gadget(
+        qc.Instruction("logical", inputs=[operand], outputs=[operand], action=[PHASE]),
+        _bound_rotation("Z_0", QUARTER_TURN),
+        inputs=[encoding],
+        outputs=[encoding],
+        readouts=[],
+    )
+    profile = ec.GadgetProfile(gadget)
+    assert profile.objective is not None
+    assert profile.action.is_equivalent_to(profile.objective)
+
+
+@pytest.mark.parametrize("angle", [math.pi / 4])
+def test_bound_non_clifford_rotation_is_rejected(angle: float) -> None:
+    with pytest.raises(TypeError, match="not a multiple of pi/2"):
+        _ = ec.GadgetProfile(_bound_rotation("Z_0", angle)).action
+
+
+def test_unbound_rotation_angle_is_rejected() -> None:
+    circuit = _circuit([Rotate("Z_0", "theta")], arguments={"theta": "theta"})
+    with pytest.raises(TypeError, match="not bound to a number"):
+        _ = ec.GadgetProfile(circuit).action
 
 
 @pytest.mark.parametrize("enabled", [False, True])
