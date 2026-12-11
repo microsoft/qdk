@@ -533,9 +533,6 @@ extends:
                   - ${{ if eq(target.os, 'windows') }}:
                       - template: /.ado/templates/sign-windows-wheel.yml@self
 
-                  - ${{ if eq(target.os, 'macOS') }}:
-                      - template: /.ado/templates/sign-macos-wheel.yml@self
-
                   - script: |
                       dir target\wheels\*
                     displayName: List Py Packages on Win
