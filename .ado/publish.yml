@@ -404,6 +404,11 @@ extends:
                       condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
                       targetPath: $(System.DefaultWorkingDirectory)/target/wheels
                       artifactName: Wheels.Linux.${{ target.arch }}
+                    - output: pipelineArtifact
+                      displayName: "Upload Python Debug Symbols"
+                      condition: succeeded()
+                      targetPath: $(System.DefaultWorkingDirectory)/target/symbols
+                      artifactName: Symbols.${{ target.name }}
                 steps:
                   - task: PipAuthenticate@1
                     displayName: Pip Authenticate
@@ -424,7 +429,7 @@ extends:
 
                           with open("source/qdk_package/pyproject.toml", "rb") as f:
                               requires = tomllib.load(f)["build-system"]["requires"]
-                          subprocess.run([sys.executable, "-m", "pip", "install", *requires], check=True)
+                          subprocess.run([sys.executable, "-m", "pip", "install", *requires, "wheel"], check=True)
                           PY
 
                           export CARGO_HOME="$(pwd)/.cargo-manylinux"
@@ -446,13 +451,32 @@ extends:
                             --compatibility manylinux_2_28 \
                             --auditwheel check \
                             --out target/wheels
-                        displayName: Build manylinux_2_28 wheel
+
+                          # Detach DWARF into target/symbols so the shipped wheel stays stripped.
+                          wheel_path=$(ls target/wheels/qdk-*.whl)
+                          test -f "$wheel_path"
+                          rm -rf target/wheel-symbols target/symbols
+                          mkdir -p target/symbols
+                          python -m wheel unpack "$wheel_path" -d target/wheel-symbols
+                          unpacked_dir=$(find target/wheel-symbols -mindepth 1 -maxdepth 1 -type d)
+                          so_path=$(find "$unpacked_dir" -name "_native*.so")
+                          test -f "$so_path"
+                          debug_file="target/symbols/$(basename "$so_path").debug"
+                          objcopy --only-keep-debug "$so_path" "$debug_file"
+                          objcopy --strip-unneeded "$so_path"
+                          objcopy --add-gnu-debuglink="$debug_file" "$so_path"
+                          rm -f "$wheel_path"
+                          python -m wheel pack "$unpacked_dir" -d target/wheels
+                          rm -rf target/wheel-symbols
+                        displayName: Build manylinux_2_28 wheel and extract debug symbols
                         target: qdkBuild
                         env:
                           PIP_INDEX_URL: $(PIP_INDEX_URL)
                           CARGO_REGISTRIES_MS_CRATES_IO_INDEX: $(cratesIoFeedOverride)
                           CARGO_REGISTRIES_MS_CRATES_IO_TOKEN: Bearer $(System.AccessToken)
                           CARGO_REGISTRIES_MS_CRATES_IO_CREDENTIAL_PROVIDER: cargo:token
+                          CARGO_PROFILE_RELEASE_DEBUG: full
+                          CARGO_PROFILE_RELEASE_STRIP: none
 
                   - ${{ if ne(target.os, 'linux') }}:
                       - task: RustInstaller@1
@@ -520,6 +544,9 @@ extends:
                       python build.py --qdk --no-check --no-check-prereqs --no-integration-tests --no-optional-dependencies
                     displayName: Build Platform-Dependent Py Packages (Windows ARM64)
                     condition: and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))
+                    env:
+                      CARGO_PROFILE_RELEASE_DEBUG: full
+                      CARGO_PROFILE_RELEASE_STRIP: none
 
                   # Windows x86_64 and macOS
                   - script: |
@@ -529,6 +556,28 @@ extends:
                     env:
                       # Shared npm tooling installs Playwright, but this Python-only job needs no browser.
                       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+                      CARGO_PROFILE_RELEASE_DEBUG: full
+                      ${{ if eq(target.os, 'windows') }}:
+                        CARGO_PROFILE_RELEASE_STRIP: none
+                      ${{ if eq(target.os, 'macOS') }}:
+                        # Keep Cargo.toml's strip = "symbols": rustc runs dsymutil before
+                        # rust-objcopy --discard-all, so the .dSYM gets full DWARF while
+                        # the shipped .so is cleanly stripped without repacking the wheel.
+                        CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+
+                  - ${{ if eq(target.os, 'windows') }}:
+                      - powershell: |
+                          $ErrorActionPreference = 'Stop'
+                          New-Item -ItemType Directory -Force -Path target\symbols | Out-Null
+                          Copy-Item -LiteralPath target\release\qdk.pdb -Destination target\symbols\qdk.pdb
+                        displayName: Stage Windows PDB debug symbols
+
+                  - ${{ if eq(target.os, 'macOS') }}:
+                      - bash: |
+                          set -euo pipefail
+                          mkdir -p target/symbols
+                          cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/_native.abi3.so.dwarf
+                        displayName: Stage macOS DWARF debug symbols
 
                   - script: |
                       dir target\wheels\*
@@ -658,12 +707,30 @@ extends:
                 - input: pipelineArtifact
                   artifactName: Wheels.PlatformAgnostic
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/platform-agnostic
+                - ${{ each target in parameters.matrix }}:
+                    - input: pipelineArtifact
+                      artifactName: Symbols.${{ target.name }}
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/${{ target.name }}
             steps:
               - script: |
                   mkdir -p $(System.DefaultWorkingDirectory)/target/wheels
                   find $(System.DefaultWorkingDirectory)/artifacts -name "*.whl" -exec cp {} $(System.DefaultWorkingDirectory)/target/wheels/ \;
                   ls $(System.DefaultWorkingDirectory)/target/wheels
                 displayName: Collect and Display Py Artifacts in Publishing Dir
+
+              - task: PublishSymbols@2
+                condition: succeeded()
+                displayName: Publish Private Debug Symbols
+                inputs:
+                  SymbolsFolder: $(System.DefaultWorkingDirectory)/artifacts/symbols
+                  SearchPattern: |
+                    **/*.pdb
+                    **/*.debug
+                    **/*.dwarf
+                  IndexSources: false
+                  SymbolServerType: TeamServices
+                  IndexableFileFormats: All
+                  DetailedLog: true
 
               - task: EsrpRelease@14
                 condition: succeeded()
