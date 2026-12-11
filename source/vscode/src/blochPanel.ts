@@ -7,7 +7,9 @@ import {
   Uri,
   ViewColumn,
   Webview,
+  WebviewOptions,
   WebviewPanel,
+  WebviewPanelOptions,
   WebviewPanelSerializer,
   commands,
   window,
@@ -33,7 +35,7 @@ export function registerBlochCommand(context: ExtensionContext) {
   context.subscriptions.push(
     window.registerWebviewPanelSerializer(
       BlochWebViewType,
-      new BlochViewPanelSerializer(),
+      new BlochViewPanelSerializer(context.extensionUri),
     ),
   );
 
@@ -42,6 +44,21 @@ export function registerBlochCommand(context: ExtensionContext) {
       showBlochPanel();
     }),
   );
+}
+
+export function blochPanelOptions(
+  uri: Uri,
+): WebviewPanelOptions & WebviewOptions {
+  return {
+    enableScripts: true,
+    enableFindWidget: true,
+    retainContextWhenHidden: true,
+    localResourceRoots: [Uri.joinPath(uri, "out")],
+    // Note: If retainContextWhenHidden is false, the webview gets reloaded
+    // every time you hide it by switching to another tab and then switch
+    // back. While we've done the work to persist the underlying state, the
+    // dynamic state of the DOM on the page is lost if this occurs.
+  };
 }
 
 function showBlochPanel() {
@@ -63,56 +80,50 @@ function showBlochPanel() {
       viewColumn: ViewColumn.Active,
       preserveFocus: true,
     },
-    {
-      enableCommandUris: true,
-      enableScripts: true,
-      enableFindWidget: true,
-      retainContextWhenHidden: true,
-      // Note: If retainContextWhenHidden is false, the webview gets reloaded
-      // every time you hide it by switching to another tab and then switch
-      // back. While we've done the work to persist the underlying state, the
-      // dynamic state of the DOM on the page is lost if this occurs.
-    },
+    blochPanelOptions(extensionUri),
   );
 
-  initBlochPanel(panel);
+  initBlochPanel(panel, extensionUri);
 }
 
-function initBlochPanel(panel: WebviewPanel) {
+function initBlochPanel(panel: WebviewPanel, uri: Uri = extensionUri) {
   log.info("Creating Bloch sphere webview panel");
   blochPanel = panel;
-  panel.webview.html = getWebviewContent(panel.webview);
+  panel.webview.options = {
+    enableScripts: true,
+    localResourceRoots: [Uri.joinPath(uri, "out")],
+  };
+  panel.webview.html = getWebviewContent(panel.webview, uri);
   panel.onDidDispose(() => {
     log.info("Disposing Bloch sphere webview panel");
     blochPanel = undefined;
   });
 }
 
-function getWebviewContent(webview: Webview) {
+function getWebviewContent(webview: Webview, uri: Uri) {
   function getUri(pathList: string[]) {
-    return webview.asWebviewUri(Uri.joinPath(extensionUri, ...pathList));
+    return webview.asWebviewUri(Uri.joinPath(uri, ...pathList));
   }
 
   const katexCss = getUri(["out", "katex", "katex.min.css"]);
   const githubCss = getUri(["out", "katex", "github-markdown-dark.css"]);
   const blochCss = getUri(["out", "webview", "bloch.css"]);
   const blochJs = getUri(["out", "webview", "bloch.js"]);
-  const resourcesUri = getUri(["resources"]);
+  const cspSource = webview.cspSource;
 
   return /*html*/ `
   <!DOCTYPE html>
   <html lang="en">
     <head>
       <meta charset="UTF-8">
+      <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src ${cspSource}; style-src ${cspSource} 'unsafe-inline'; font-src ${cspSource}; script-src ${cspSource};" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <title>Bloch Sphere</title>
       <link rel="stylesheet" href="${githubCss}" />
       <link rel="stylesheet" href="${katexCss}" />
       <link rel="stylesheet" href="${blochCss}" />
       <script src="${blochJs}"></script>
-      <script>
-        window.resourcesUri = "${resourcesUri.toString()}";
-      </script>
     </head>
     <body>
     </body>
@@ -121,6 +132,8 @@ function getWebviewContent(webview: Webview) {
 }
 
 export class BlochViewPanelSerializer implements WebviewPanelSerializer {
+  constructor(private readonly serializerExtensionUri: Uri = extensionUri) {}
+
   async deserializeWebviewPanel(panel: WebviewPanel) {
     log.info("Deserializing Bloch sphere webview panel");
 
@@ -130,6 +143,6 @@ export class BlochViewPanelSerializer implements WebviewPanelSerializer {
       return;
     }
 
-    initBlochPanel(panel);
+    initBlochPanel(panel, this.serializerExtensionUri);
   }
 }
