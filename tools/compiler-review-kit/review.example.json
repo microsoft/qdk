@@ -1,0 +1,16 @@
+{
+  "reference": "origin/main",
+  "candidate": "HEAD",
+  "issues": {
+    "author": "amcasey",
+    "min_number": 3461,
+    "include": [3440]
+  },
+  "exclusions": [
+    {
+      "match": "sample-language-*",
+      "reason": "Language tour samples are outside this review's scope"
+    }
+  ],
+  "report": "/exchange/from_copilot/review.md"
+}
