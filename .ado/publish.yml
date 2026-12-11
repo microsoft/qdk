@@ -68,10 +68,13 @@ parameters:
         os: linux
         arch: aarch64
       - name: mac_x86_64
-        poolName: "Azure Pipelines"
-        imageName: "macOS-latest" # MacOS-specific Py (Mac is usually quite limited).
+        poolName: "AcesShared"
         os: macOS
         arch: x86_64
+        additionalRustTargets: "x86_64-apple-darwin"
+        envVars:
+          MACOSX_DEPLOYMENT_TARGET: "10.12"
+          MATURIN_PEP517_ARGS: "--target x86_64-apple-darwin"
       - name: mac_aarch64
         poolName: "AcesShared"
         os: macOS
@@ -458,7 +461,7 @@ extends:
                       - task: RustInstaller@1
                         inputs:
                           rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
-                          additionalTargets: wasm32-unknown-unknown
+                          additionalTargets: ${{ coalesce(target.additionalRustTargets, 'wasm32-unknown-unknown') }}
                           cratesIoFeedOverride: $(cratesIoFeedOverride)
                           toolchainFeed: $(toolchainFeed)
                         displayName: Install Rust toolchain
@@ -521,11 +524,19 @@ extends:
                     displayName: Build Platform-Dependent Py Packages (Windows ARM64)
                     condition: and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))
 
-                  # Windows x86_64 and macOS
+                  # macOS x86_64 (cross-compiled on Apple Silicon AcesShared, tested under Rosetta 2)
+                  - script: |
+                      set -e
+                      python build.py --qdk --no-check --no-check-prereqs --no-test
+                      arch -x86_64 python build.py --qdk --qdk-wheel target/wheels/qdk-*-macosx_*_x86_64.whl --no-check --no-check-prereqs --integration-tests
+                    displayName: Build Platform-Dependent Py Packages (macOS x86_64)
+                    condition: and(succeeded(), eq(variables['Agent.OS'], 'Darwin'), eq(variables['arch'], 'x86_64'))
+
+                  # Windows x86_64 and macOS arm64
                   - script: |
                       python build.py --qdk --no-check-prereqs --integration-tests
                     displayName: Build Platform-Dependent Py Packages (Other)
-                    condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
+                    condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))), not(and(eq(variables['Agent.OS'], 'Darwin'), eq(variables['arch'], 'x86_64'))))
                     env:
                       # Shared npm tooling installs Playwright, but this Python-only job needs no browser.
                       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
