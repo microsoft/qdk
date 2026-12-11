@@ -39,7 +39,7 @@ dependencies = [
 name = "allocator"
 version = "0.0.0"
 dependencies = [
- "mimalloc-sys",
+ "mimalloc",
 ]
 
 [[package]]
@@ -1222,10 +1222,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mimalloc"
+version = "3.7.2"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
+dependencies = [
+ "mimalloc-sys",
+ "rustversion",
+]
+
+[[package]]
 name = "mimalloc-sys"
-version = "0.0.0"
+version = "3.7.2"
+source = "git+https://github.com/microsoft/mimalloc?tag=v3.7.2#d152301e379fd5040408a9a1f60b4b0db9811ab4"
 dependencies = [
  "cc",
+ "rustversion",
 ]
 
 [[package]]

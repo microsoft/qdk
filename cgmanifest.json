@@ -6,17 +6,6 @@
       "component": {
         "type": "git",
         "git": {
-          "repositoryUrl": "https://github.com/microsoft/mimalloc",
-          "commitHash": "43ce4bd7fd34bcc730c1c7471c99995597415488",
-          "tag": "v2.1.2"
-        }
-      },
-      "developmentDependency": false
-    },
-    {
-      "component": {
-        "type": "git",
-        "git": {
           "repositoryUrl": "https://github.com/moby/profiles",
           "commitHash": "2ab3e516a3b49550c35b5e4511a0a7d136a02c8d"
         }
