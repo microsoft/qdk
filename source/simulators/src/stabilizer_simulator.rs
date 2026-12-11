@@ -366,6 +366,7 @@ impl StabilizerSimulator {
             q1 != q2,
             "joint measurement requires two distinct qubits, but got qubit {q1} twice"
         );
+        // TODO(pjain): Discuss loss policy for joint measurements. Sync with all simulators (Sparse, CPU, GPU).
         if self.loss[q1] {
             self.loss[q1] = false;
             return MeasurementResult::Loss;
@@ -634,19 +635,15 @@ impl Simulator for StabilizerSimulator {
     }
 
     fn mx(&mut self, target: QubitID, result_id: ResultID) {
-        // The MX measurement currently use `mz` noise.
-        // TODO(pjain): Change noise type when noise for MX is configured
         self.apply_idle_noise(target);
         self.record_m_single(target, result_id, MeasurementBasis::X);
-        self.apply_noise(|config| &config.mz, &[target]);
+        self.apply_noise(|config| &config.mx, &[target]);
     }
 
     fn my(&mut self, target: QubitID, result_id: ResultID) {
-        // The MY measurement currently uses `mz` noise.
-        // TODO(pjain): Change noise type when noise for MY is configured.
         self.apply_idle_noise(target);
         self.record_m_single(target, result_id, MeasurementBasis::Y);
-        self.apply_noise(|config| &config.mz, &[target]);
+        self.apply_noise(|config| &config.my, &[target]);
     }
 
     fn mz(&mut self, target: QubitID, result_id: ResultID) {
@@ -661,25 +658,33 @@ impl Simulator for StabilizerSimulator {
         self.apply_noise(|config| &config.mresetz, &[target]);
     }
 
-    // TODO(pjain): Apply noise to all joint measurements: `mxx`, `myy`, `mzz`, `mzy` when configured.
+    // TODO(pjain): Confirm idle noise implementation for joint measurements.
     fn mxx(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
-        // This measurement is currently noiseless.
+        self.apply_idle_noise(q1);
+        self.apply_idle_noise(q2);
         self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::XX);
+        self.apply_noise(|config| &config.mxx, &[q1, q2]);
     }
 
     fn myy(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
-        // This measurement is currently noiseless.
+        self.apply_idle_noise(q1);
+        self.apply_idle_noise(q2);
         self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::YY);
+        self.apply_noise(|config| &config.myy, &[q1, q2]);
     }
 
     fn mzz(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
-        // This measurement is currently noiseless.
+        self.apply_idle_noise(q1);
+        self.apply_idle_noise(q2);
         self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::ZZ);
+        self.apply_noise(|config| &config.mzz, &[q1, q2]);
     }
 
     fn mzy(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
-        // This measurement is currently noiseless.
+        self.apply_idle_noise(q1);
+        self.apply_idle_noise(q2);
         self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::ZY);
+        self.apply_noise(|config| &config.mzy, &[q1, q2]);
     }
 
     fn resetz(&mut self, target: QubitID) {

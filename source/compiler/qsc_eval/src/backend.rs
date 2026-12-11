@@ -718,6 +718,7 @@ impl SparseSim {
         }
         if !self.noise.is_noiseless() || !self.loss.is_zero() {
             // Use the legacy noise application if configured, to maintain backward compatibility.
+            //TODO(pjain): What is this backward compatibility?
             for &q in qs {
                 self.apply_noise(q);
             }
@@ -893,9 +894,11 @@ impl Backend for SparseSim {
         Ok(())
     }
 
+    // TODO(pjain): Must sparse sim apply noise before meaurement (not in sync with other sims)?
     fn mx(&mut self, q: usize) -> Result<val::Result, String> {
-        self.apply_faults(|noise| &noise.mz, &[q]);
+        self.apply_faults(|noise| &noise.mx, &[q]);
         if self.is_qubit_lost(q) {
+            // Lost qubit detected, mark it as no longer lost since measurement "reloads" the qubit.
             self.lost_qubits.set_bit(q as u64, false);
             return Ok(val::Result::Loss);
         }
@@ -904,8 +907,9 @@ impl Backend for SparseSim {
     }
 
     fn my(&mut self, q: usize) -> Result<val::Result, String> {
-        self.apply_faults(|noise| &noise.mz, &[q]);
+        self.apply_faults(|noise| &noise.my, &[q]);
         if self.is_qubit_lost(q) {
+            // Lost qubit detected, mark it as no longer lost since measurement "reloads" the qubit.
             self.lost_qubits.set_bit(q as u64, false);
             return Ok(val::Result::Loss);
         }
@@ -942,9 +946,18 @@ impl Backend for SparseSim {
         Ok(val::Result::Val(res))
     }
 
-    // TODO(pjain): Apply noise and check qubit loss for all mxx, myy, mzz, mzy joint measurements.
+    // TODO(pjain): Discuss the loss policy for joint measurements 'mxx', 'myy', 'mzz', 'mzy'.
     fn mxx(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
-        // This measurement is currently noiseless.
+        self.apply_faults(|noise| &noise.mxx, &[q0, q1]);
+        // If lost qubita are detected, mark them as no longer lost since measurement "reloads" the qubit.
+        if self.is_qubit_lost(q0) {
+            self.lost_qubits.set_bit(q0 as u64, false);
+            return Ok(val::Result::Loss);
+        }
+        if self.is_qubit_lost(q1) {
+            self.lost_qubits.set_bit(q1 as u64, false);
+            return Ok(val::Result::Loss);
+        }
         let res = self
             .sim
             .measure_joint_qubits(q0, q1, JointMeasurementBasis::XX);
@@ -952,7 +965,16 @@ impl Backend for SparseSim {
     }
 
     fn myy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
-        // This measurement is currently noiseless.
+        self.apply_faults(|noise| &noise.myy, &[q0, q1]);
+        // If lost qubits are detected, mark them as no longer lost since measurement "reloads" the qubit.
+        if self.is_qubit_lost(q0) {
+            self.lost_qubits.set_bit(q0 as u64, false);
+            return Ok(val::Result::Loss);
+        }
+        if self.is_qubit_lost(q1) {
+            self.lost_qubits.set_bit(q1 as u64, false);
+            return Ok(val::Result::Loss);
+        }
         let res = self
             .sim
             .measure_joint_qubits(q0, q1, JointMeasurementBasis::YY);
@@ -960,7 +982,16 @@ impl Backend for SparseSim {
     }
 
     fn mzz(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
-        // This measurement is currently noiseless.
+        self.apply_faults(|noise| &noise.mzz, &[q0, q1]);
+        // If lost qubits are detected, mark them as no longer lost since measurement "reloads" the qubit.
+        if self.is_qubit_lost(q0) {
+            self.lost_qubits.set_bit(q0 as u64, false);
+            return Ok(val::Result::Loss);
+        }
+        if self.is_qubit_lost(q1) {
+            self.lost_qubits.set_bit(q1 as u64, false);
+            return Ok(val::Result::Loss);
+        }
         let res = self
             .sim
             .measure_joint_qubits(q0, q1, JointMeasurementBasis::ZZ);
@@ -968,7 +999,16 @@ impl Backend for SparseSim {
     }
 
     fn mzy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
-        // This measurement is currently noiseless.
+        self.apply_faults(|noise| &noise.mzy, &[q0, q1]);
+        // If lost qubits are detected, mark them as no longer lost since measurement "reloads" the qubit.
+        if self.is_qubit_lost(q0) {
+            self.lost_qubits.set_bit(q0 as u64, false);
+            return Ok(val::Result::Loss);
+        }
+        if self.is_qubit_lost(q1) {
+            self.lost_qubits.set_bit(q1 as u64, false);
+            return Ok(val::Result::Loss);
+        }
         let res = self
             .sim
             .measure_joint_qubits(q0, q1, JointMeasurementBasis::ZY);

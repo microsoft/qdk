@@ -30,6 +30,20 @@ def validate_qubit_arguments(call: pyqir.Call) -> None:
         raise ValueError(f"qubits in invocation of `{call.callee.name}` are not unique")
 
 
+# Overloading the validate call for joint measurement gates validates only
+# the qubit arguments and ignores result pointers - runs for static qubits only,
+# helpful for hand-written QIR.
+def validate_qubit_arguments(args: List[pyqir.PointerType], name: str) -> None:
+    qubits = [
+        qubit
+        for arg in args
+        if isinstance(arg.type, pyqir.PointerType)
+        and (qubit := pyqir.ptr_id(arg)) is not None
+    ]
+    if len(qubits) != len(set(qubits)):
+        raise ValueError(f"qubits in invocation of `{name}` are not unique")
+
+
 class Bytecode(Enum):
     Bit32 = 32
     Bit64 = 64
@@ -1058,6 +1072,7 @@ class AdaptiveProfilePass:
             )
             return
         if gate_name in JOINT_MEASURE_GATES:
+            validate_qubit_arguments(call.args[:2], call.callee.name)
             q1, q2, _ = self._resolve_qubit_operands(call.args[:2])
             r = self._resolve_result_operand(call.args[2])
             qop_idx = self._emit_quantum_op(op_id, q1.val, q2.val, r.val)

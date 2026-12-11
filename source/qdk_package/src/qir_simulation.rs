@@ -203,9 +203,21 @@ pub struct NoiseConfig {
     #[pyo3(get)]
     pub mov: Py<NoiseTable>,
     #[pyo3(get)]
+    pub mx: Py<NoiseTable>,
+    #[pyo3(get)]
+    pub my: Py<NoiseTable>,
+    #[pyo3(get)]
     pub mz: Py<NoiseTable>,
     #[pyo3(get)]
     pub mresetz: Py<NoiseTable>,
+    #[pyo3(get)]
+    pub mxx: Py<NoiseTable>,
+    #[pyo3(get)]
+    pub myy: Py<NoiseTable>,
+    #[pyo3(get)]
+    pub mzz: Py<NoiseTable>,
+    #[pyo3(get)]
+    pub mzy: Py<NoiseTable>,
     // Idle noise parameters not yet supported
     // #[pyo3(get)]
     // pub idle: Py<IdleNoiseParams>,
@@ -334,11 +346,18 @@ fn bind_noise_config<T: Float, Q: Float>(
         swap: Py::new(py, from_qdk_simulators_noise_table(&value.swap, "swap"))?,
         ccx: Py::new(py, from_qdk_simulators_noise_table(&value.ccx, "ccx"))?,
         mov: Py::new(py, from_qdk_simulators_noise_table(&value.mov, "mov"))?,
+        mx: Py::new(py, from_qdk_simulators_noise_table(&value.mx, "mx"))?,
+        my: Py::new(py, from_qdk_simulators_noise_table(&value.my, "my"))?,
         mz: Py::new(py, from_qdk_simulators_noise_table(&value.mz, "mz"))?,
         mresetz: Py::new(
             py,
             from_qdk_simulators_noise_table(&value.mresetz, "mresetz"),
         )?,
+        // TODO: multi-qubit measurement noise tables?
+        mxx: Py::new(py, from_qdk_simulators_noise_table(&value.mxx, "mxx"))?,
+        myy: Py::new(py, from_qdk_simulators_noise_table(&value.myy, "myy"))?,
+        mzz: Py::new(py, from_qdk_simulators_noise_table(&value.mzz, "mzz"))?,
+        mzy: Py::new(py, from_qdk_simulators_noise_table(&value.mzy, "mzy"))?,
         // idle: Py::new(py, IdleNoiseParams::from(value.idle))?,
         intrinsics: Py::new(py, NoiseIntrinsicsTable::default())?,
     })
@@ -409,8 +428,14 @@ pub(crate) fn unbind_noise_config<T: Float, Q: Float>(
         swap: from_noise_table_ref(value.swap.borrow(py)),
         ccx: from_noise_table_ref(value.ccx.borrow(py)),
         mov: from_noise_table_ref(value.mov.borrow(py)),
+        mx: from_noise_table_ref(value.mx.borrow(py)),
+        my: from_noise_table_ref(value.my.borrow(py)),
         mz: from_noise_table_ref(value.mz.borrow(py)),
         mresetz: from_noise_table_ref(value.mresetz.borrow(py)),
+        mxx: from_noise_table_ref(value.mxx.borrow(py)),
+        myy: from_noise_table_ref(value.myy.borrow(py)),
+        mzz: from_noise_table_ref(value.mzz.borrow(py)),
+        mzy: from_noise_table_ref(value.mzy.borrow(py)),
         idle: qdk_simulators::noise_config::IdleNoiseParams::NOISELESS, // _from_idle_noise_params_ref(value.idle.borrow(py)),
         intrinsics: from_intrinsics_table_ref(py, value.intrinsics.borrow(py)),
     }
@@ -793,6 +818,7 @@ or one argument of type 'list[tuple[str, float]]', but found {py_args:?}"
     /// The bit flip noise to use in simulation.
     ///
     pub fn set_bitflip(&mut self, value: Probability) -> PyResult<()> {
+        // TODO(pjain): Extend for two-qubit gates?? -- CNOT is unable to set a bit-flip too!
         self.set_pauli_noise_elt("X", value)
     }
 
@@ -800,8 +826,12 @@ or one argument of type 'list[tuple[str, float]]', but found {py_args:?}"
     /// The phase flip noise to use in simulation.
     ///
     pub fn set_phaseflip(&mut self, value: Probability) -> PyResult<()> {
+        // TODO(pjain): Extend for two-qubit gates?? -- CNOT is unable to set a phase-flip too!
         self.set_pauli_noise_elt("Z", value)
     }
+
+    // TODO(pjain): Implement a helper for readout_noise()?
+    // Would mirror Stim; useful for all measurements
 
     pub fn is_noiseless(&self) -> PyResult<bool> {
         Ok(self
@@ -867,12 +897,12 @@ fn from_qdk_simulators_noise_table<T: Float>(
 fn allowed_noise_policies_from_gate_name(gate_name: &str) -> Vec<LossPolicy> {
     match gate_name {
         "i" | "x" | "y" | "z" | "h" | "s" | "s_adj" | "t" | "t_adj" | "sx" | "sx_adj" | "rx"
-        | "ry" | "rz" | "mz" | "mresetz" | "mov" => {
+        | "ry" | "rz" | "mx" | "my" | "mz" | "mresetz" | "mov" => {
             return NoiseTable::DEFAULT_SINGLE_QUBIT_LOSS_POLICIES.to_vec();
         }
         _ => (),
     }
-
+    // TODO(pjain): two-qubit gates?
     let additional_policies: &[LossPolicy] = match gate_name {
         "rxx" | "ryy" | "rzz" => &[LossPolicy::Degrade],
         "swap" => &[LossPolicy::ApplyAnyway],

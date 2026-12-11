@@ -1187,8 +1187,14 @@ class NoiseConfig:
     # form is decomposed into other instructions before reaching the simulator.
     swap: NoiseTable
     mov: NoiseTable
+    mx: NoiseTable
+    my: NoiseTable
     mz: NoiseTable
     mresetz: NoiseTable
+    mxx: NoiseTable
+    myy: NoiseTable
+    mzz: NoiseTable
+    mzy: NoiseTable
     # idle: IdleNoiseParams
     intrinsics: NoiseIntrinsicsTable
 
