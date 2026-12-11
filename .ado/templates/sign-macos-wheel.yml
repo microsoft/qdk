@@ -1,0 +1,207 @@
+# Developer ID sign the native Rust Mach-O extension inside the macOS QDK PyPI wheel,
+# repack so RECORD hashes stay valid, and verify both the signature and wheel import.
+steps:
+  - bash: |
+      set -euo pipefail
+
+      if ! command -v dotnet >/dev/null 2>&1 && [ -x /usr/local/share/dotnet/dotnet ]; then
+        echo "##vso[task.prependpath]/usr/local/share/dotnet"
+        export PATH="/usr/local/share/dotnet:$PATH"
+      fi
+      echo "dotnet path: $(command -v dotnet)"
+      dotnet --list-sdks
+
+      python -m pip install --quiet wheel
+
+      shopt -s nullglob
+      wheels=(target/wheels/qdk-*.whl)
+      if [ "${#wheels[@]}" -ne 1 ]; then
+        echo "Expected exactly one QDK wheel in target/wheels, found ${#wheels[@]}" >&2
+        exit 1
+      fi
+      wheel_path="${wheels[0]}"
+      echo "Unpacking $wheel_path for ESRP signing"
+
+      rm -rf target/wheel-sign target/mac-sign
+      mkdir -p target/wheel-sign target/mac-sign
+      python -m wheel unpack "$wheel_path" --dest target/wheel-sign
+
+      unexpected_native=()
+      while IFS= read -r line; do
+        unexpected_native+=("$line")
+      done < <(find target/wheel-sign -type f -name "*.dylib")
+      if [ "${#unexpected_native[@]}" -ne 0 ]; then
+        echo "Unexpected .dylib files in wheel (update signing steps): ${unexpected_native[*]}" >&2
+        exit 1
+      fi
+
+      so_files=()
+      while IFS= read -r line; do
+        so_files+=("$line")
+      done < <(find target/wheel-sign -type f -name "*.so")
+      if [ "${#so_files[@]}" -ne 1 ] || [[ "$(basename "${so_files[0]}")" != _native*.so ]]; then
+        echo "Expected exactly one _native*.so in unpacked wheel, found ${#so_files[@]}: ${so_files[*]:-}" >&2
+        exit 1
+      fi
+      so_path="${so_files[0]}"
+
+      file "$so_path"
+      dwarfdump --uuid "$so_path"
+      codesign --display --verbose=4 "$so_path" 2>&1 || true
+
+      # Stage a flat zip containing the native Mach-O library for ESRP MacAppDeveloperSign.
+      zip -j target/mac-sign/qdk_native.zip "$so_path"
+      unzip -l target/mac-sign/qdk_native.zip
+
+      # Remove the unsigned wheel so it can never be uploaded if signing fails.
+      rm -f "$wheel_path"
+    displayName: Unpack macOS wheel and stage zip for ESRP signing
+
+  - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
+    displayName: "ESRP CodeSigning macOS wheel (.so via zip)"
+    condition: succeeded()
+    inputs:
+      ConnectedServiceName: "PME ESRP Azure Connection"
+      AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
+      AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+      EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+      UseMSIAuthentication: true
+      AuthAKVName: "quantum-esrp-kv"
+      AuthSignCertName: ESRPCert
+      FolderPath: "target/mac-sign"
+      Pattern: "qdk_native.zip"
+      UseMinimatch: false
+      signConfigType: inlineSignParams
+      inlineOperation: |
+        [
+          {
+            "KeyCode": "CP-401337-Apple",
+            "OperationCode": "MacAppDeveloperSign",
+            "Parameters": {
+              "Hardening": "--options=runtime"
+            },
+            "ToolName": "sign",
+            "ToolVersion": "1.0"
+          }
+        ]
+      SessionTimeout: 90
+      MaxConcurrency: 25
+      MaxRetryAttempts: 5
+      PendingAnalysisWaitTimeoutMinutes: 5
+
+  - bash: |
+      set -euo pipefail
+
+      verify_codesign() {
+        local binary_path="$1"
+        echo "Verifying codesign for $binary_path"
+        codesign --verify --verbose=4 "$binary_path" 2>&1
+        local info
+        info="$(codesign --display --verbose=4 "$binary_path" 2>&1)"
+        echo "$info"
+
+        if echo "$info" | grep -q "Signature=adhoc"; then
+          echo "ERROR: $binary_path still has an adhoc signature (ESRP did not Developer ID sign it)" >&2
+          exit 1
+        fi
+        if ! echo "$info" | grep -q "Authority=Developer ID Application: Microsoft Corporation"; then
+          echo "ERROR: $binary_path is missing Developer ID Application: Microsoft Corporation authority" >&2
+          exit 1
+        fi
+        if ! echo "$info" | grep -Eq "flags=.*runtime"; then
+          echo "ERROR: $binary_path is missing hardened runtime flag" >&2
+          exit 1
+        fi
+        if ! echo "$info" | grep -q "Timestamp="; then
+          echo "ERROR: $binary_path is missing secure Apple timestamp" >&2
+          exit 1
+        fi
+      }
+
+      so_files=()
+      while IFS= read -r line; do
+        so_files+=("$line")
+      done < <(find target/wheel-sign -type f -name "_native*.so")
+      if [ "${#so_files[@]}" -ne 1 ]; then
+        echo "Expected exactly one _native*.so under target/wheel-sign, found ${#so_files[@]}" >&2
+        exit 1
+      fi
+      so_path="${so_files[0]}"
+      so_name="$(basename "$so_path")"
+
+      rm -rf target/mac-sign/out
+      mkdir -p target/mac-sign/out
+      unzip -o target/mac-sign/qdk_native.zip -d target/mac-sign/out
+      ls -la target/mac-sign/out
+
+      signed_binary="target/mac-sign/out/$so_name"
+      if [ ! -f "$signed_binary" ]; then
+        echo "Expected signed binary at $signed_binary after unzipping ESRP output" >&2
+        exit 1
+      fi
+      cp "$signed_binary" "$so_path"
+      chmod 755 "$so_path"
+
+      dwarfdump --uuid "$so_path"
+      verify_codesign "$so_path"
+
+      unpacked_dirs=()
+      while IFS= read -r line; do
+        unpacked_dirs+=("$line")
+      done < <(find target/wheel-sign -mindepth 1 -maxdepth 1 -type d)
+      if [ "${#unpacked_dirs[@]}" -ne 1 ]; then
+        echo "Expected exactly one unpacked wheel directory under target/wheel-sign, found ${#unpacked_dirs[@]}" >&2
+        exit 1
+      fi
+
+      python -m wheel pack "${unpacked_dirs[0]}" --dest-dir target/wheels
+
+      shopt -s nullglob
+      repacked_wheels=(target/wheels/qdk-*.whl)
+      if [ "${#repacked_wheels[@]}" -ne 1 ]; then
+        echo "Expected exactly one repacked wheel in target/wheels, found ${#repacked_wheels[@]}" >&2
+        exit 1
+      fi
+      wheel_path="$(pwd)/${repacked_wheels[0]}"
+      ls -la "$wheel_path"
+
+      python - "$wheel_path" <<'PY'
+      import base64
+      import csv
+      import hashlib
+      import io
+      import sys
+      import zipfile
+
+      wheel_path = sys.argv[1]
+      with zipfile.ZipFile(wheel_path, "r") as zf:
+          record_names = [n for n in zf.namelist() if n.endswith(".dist-info/RECORD")]
+          assert len(record_names) == 1, f"Expected 1 RECORD, found {record_names}"
+          record_name = record_names[0]
+          rows = list(csv.reader(io.StringIO(zf.read(record_name).decode("utf-8"))))
+          record_map = {row[0]: (row[1], row[2]) for row in rows}
+          members = {n for n in zf.namelist() if not n.endswith("/")}
+          assert set(record_map.keys()) == members, "RECORD entries do not match wheel members"
+          assert any(n.endswith(".so") and "/_native" in n for n in members), "_native*.so missing from wheel"
+          for name, (digest, size) in record_map.items():
+              if name == record_name:
+                  assert digest == "" and size == "", f"RECORD self-entry should be empty: {digest}, {size}"
+                  continue
+              data = zf.read(name)
+              expected_digest = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+              assert digest == expected_digest, f"Hash mismatch for {name}: {digest} != {expected_digest}"
+              assert size == str(len(data)), f"Size mismatch for {name}: {size} != {len(data)}"
+      print("Verified RECORD SHA-256 hashes for", len(record_map), "wheel entries")
+      PY
+
+      rm -rf target/wheel-verify-venv
+      python -m venv target/wheel-verify-venv
+      venv_python="$(pwd)/target/wheel-verify-venv/bin/python"
+      "$venv_python" -m pip install --quiet --no-deps --no-index "$wheel_path"
+
+      installed_so="$(cd /tmp && "$venv_python" -c "import qdk.qsharp, qdk._native; assert qdk.qsharp.eval('1 + 1') == 2; print(qdk._native.__file__)")"
+      echo "Smoke test passed; installed native module: $installed_so"
+      verify_codesign "$installed_so"
+
+      rm -rf target/wheel-sign target/mac-sign target/wheel-verify-venv
+    displayName: Verify macOS codesign signature, repack, and test wheel

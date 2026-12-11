@@ -1,0 +1,202 @@
+# Authenticode-sign the native Rust extension inside the Windows QDK PyPI wheel,
+# repack so RECORD hashes stay valid, and verify both the signature and wheel import.
+steps:
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+
+      python -m pip install --quiet wheel
+      if ($LASTEXITCODE -ne 0) {
+        throw "pip install wheel failed with exit code $LASTEXITCODE"
+      }
+
+      $wheels = @(Get-ChildItem -Path "target\wheels" -Filter "qdk-*.whl" -File)
+      if ($wheels.Count -ne 1) {
+        throw "Expected exactly one QDK wheel in target\wheels, found $($wheels.Count)"
+      }
+      $wheel = $wheels[0]
+      Write-Host "Unpacking $($wheel.Name) ($($wheel.Length) bytes) for ESRP signing"
+
+      $signRoot = "target\wheel-sign"
+      if (Test-Path $signRoot) {
+        Remove-Item -Recurse -Force $signRoot
+      }
+      New-Item -ItemType Directory -Force -Path $signRoot | Out-Null
+
+      python -m wheel unpack $wheel.FullName --dest $signRoot
+      if ($LASTEXITCODE -ne 0) {
+        throw "wheel unpack failed with exit code $LASTEXITCODE"
+      }
+
+      $unexpectedNative = @(Get-ChildItem -Path $signRoot -Recurse -Include "*.dll", "*.exe" -File)
+      if ($unexpectedNative.Count -gt 0) {
+        $names = ($unexpectedNative | ForEach-Object { $_.FullName }) -join ", "
+        throw "Unexpected unsigned Windows binaries in wheel (update signing pattern): $names"
+      }
+
+      $pydFiles = @(Get-ChildItem -Path $signRoot -Recurse -Filter "*.pyd" -File)
+      if ($pydFiles.Count -ne 1 -or $pydFiles[0].Name -ne "_native.pyd") {
+        $names = ($pydFiles | ForEach-Object { $_.FullName }) -join ", "
+        throw "Expected exactly one _native.pyd in unpacked wheel, found $($pydFiles.Count): $names"
+      }
+
+      $preSig = Get-AuthenticodeSignature -FilePath $pydFiles[0].FullName
+      Write-Host "Staged $($pydFiles[0].FullName) ($($pydFiles[0].Length) bytes); pre-sign status: $($preSig.Status)"
+
+      # Remove the unsigned wheel so it can never be uploaded if signing fails.
+      Remove-Item -LiteralPath $wheel.FullName -Force
+    displayName: Unpack Windows wheel for ESRP signing
+
+  - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
+    displayName: "ESRP CodeSigning Windows wheel (.pyd)"
+    condition: succeeded()
+    inputs:
+      ConnectedServiceName: "PME ESRP Azure Connection"
+      AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
+      AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+      EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+      UseMSIAuthentication: true
+      AuthAKVName: "quantum-esrp-kv"
+      AuthSignCertName: ESRPCert
+      FolderPath: "target/wheel-sign"
+      Pattern: "**/*.pyd"
+      UseMinimatch: true
+      signConfigType: inlineSignParams
+      inlineOperation: |
+        [
+          {
+            "KeyCode": "CP-230012",
+            "OperationCode": "SigntoolSign",
+            "Parameters": {
+              "OpusName": "Microsoft",
+              "OpusInfo": "https://www.microsoft.com",
+              "FileDigest": "/fd \"SHA256\"",
+              "PageHash": "/NPH",
+              "TimeStamp": "/tr \"http://rfc3161.gtm.corp.microsoft.com/TSS/HttpTspServer\" /td sha256"
+            },
+            "ToolName": "sign",
+            "ToolVersion": "1.0"
+          },
+          {
+            "KeyCode": "CP-230012",
+            "OperationCode": "SigntoolVerify",
+            "Parameters": {},
+            "ToolName": "sign",
+            "ToolVersion": "1.0"
+          }
+        ]
+      SessionTimeout: 90
+      MaxConcurrency: 25
+      MaxRetryAttempts: 5
+      PendingAnalysisWaitTimeoutMinutes: 5
+
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+
+      function Assert-MicrosoftAuthenticodeSignature {
+        param([Parameter(Mandatory = $true)][string]$FilePath)
+
+        $sig = Get-AuthenticodeSignature -FilePath $FilePath
+        Write-Host "Authenticode check for ${FilePath}:"
+        Write-Host "  Status: $($sig.Status)"
+        Write-Host "  StatusMessage: $($sig.StatusMessage)"
+        Write-Host "  Signer: $($sig.SignerCertificate.Subject)"
+        Write-Host "  Timestamper: $($sig.TimeStamperCertificate.Subject)"
+
+        if ($sig.Status -ne "Valid") {
+          throw "Authenticode signature on $FilePath is not Valid (Status=$($sig.Status): $($sig.StatusMessage))"
+        }
+        if ($null -eq $sig.SignerCertificate -or $sig.SignerCertificate.Subject -notlike "*Microsoft*") {
+          throw "Unexpected signer certificate subject: $($sig.SignerCertificate.Subject)"
+        }
+        if ($null -eq $sig.TimeStamperCertificate) {
+          throw "Missing timestamp certificate on $FilePath"
+        }
+      }
+
+      $signRoot = "target\wheel-sign"
+      $pydFiles = @(Get-ChildItem -Path $signRoot -Recurse -Filter "*.pyd" -File)
+      if ($pydFiles.Count -ne 1) {
+        throw "Expected exactly one signed .pyd under $signRoot, found $($pydFiles.Count)"
+      }
+      Assert-MicrosoftAuthenticodeSignature -FilePath $pydFiles[0].FullName
+
+      $unpackedDirs = @(Get-ChildItem -Path $signRoot -Directory)
+      if ($unpackedDirs.Count -ne 1) {
+        throw "Expected exactly one unpacked wheel directory under $signRoot, found $($unpackedDirs.Count)"
+      }
+
+      python -m wheel pack $unpackedDirs[0].FullName --dest-dir target\wheels
+      if ($LASTEXITCODE -ne 0) {
+        throw "wheel pack failed with exit code $LASTEXITCODE"
+      }
+
+      $repackedWheels = @(Get-ChildItem -Path "target\wheels" -Filter "qdk-*.whl" -File)
+      if ($repackedWheels.Count -ne 1) {
+        throw "Expected exactly one repacked wheel in target\wheels, found $($repackedWheels.Count)"
+      }
+      $wheelPath = $repackedWheels[0].FullName
+      Write-Host "Repacked signed wheel: $($repackedWheels[0].Name) ($($repackedWheels[0].Length) bytes)"
+
+      @'
+      import base64
+      import csv
+      import hashlib
+      import io
+      import sys
+      import zipfile
+
+      wheel_path = sys.argv[1]
+      with zipfile.ZipFile(wheel_path, "r") as zf:
+          record_names = [n for n in zf.namelist() if n.endswith(".dist-info/RECORD")]
+          assert len(record_names) == 1, f"Expected 1 RECORD, found {record_names}"
+          record_name = record_names[0]
+          rows = list(csv.reader(io.StringIO(zf.read(record_name).decode("utf-8"))))
+          record_map = {row[0]: (row[1], row[2]) for row in rows}
+          members = {n for n in zf.namelist() if not n.endswith("/")}
+          assert set(record_map.keys()) == members, "RECORD entries do not match wheel members"
+          assert any(n.endswith("qdk/_native.pyd") for n in members), "qdk/_native.pyd missing from wheel"
+          for name, (digest, size) in record_map.items():
+              if name == record_name:
+                  assert digest == "" and size == "", f"RECORD self-entry should be empty: {digest}, {size}"
+                  continue
+              data = zf.read(name)
+              expected_digest = "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+              assert digest == expected_digest, f"Hash mismatch for {name}: {digest} != {expected_digest}"
+              assert size == str(len(data)), f"Size mismatch for {name}: {size} != {len(data)}"
+      print("Verified RECORD SHA-256 hashes for", len(record_map), "wheel entries")
+      '@ | python - $wheelPath
+      if ($LASTEXITCODE -ne 0) {
+        throw "Wheel RECORD verification failed with exit code $LASTEXITCODE"
+      }
+
+      $verifyVenv = "target\wheel-verify-venv"
+      if (Test-Path $verifyVenv) {
+        Remove-Item -Recurse -Force $verifyVenv
+      }
+      python -m venv $verifyVenv
+      if ($LASTEXITCODE -ne 0) {
+        throw "venv creation failed with exit code $LASTEXITCODE"
+      }
+
+      $venvPython = Join-Path (Resolve-Path $verifyVenv).Path "Scripts\python.exe"
+      & $venvPython -m pip install --quiet --no-deps --no-index $wheelPath
+      if ($LASTEXITCODE -ne 0) {
+        throw "Installing signed wheel failed with exit code $LASTEXITCODE"
+      }
+
+      Push-Location $env:TEMP
+      try {
+        $installedPyd = & $venvPython -c "import qdk.qsharp, qdk._native; assert qdk.qsharp.eval('1 + 1') == 2; print(qdk._native.__file__)"
+        if ($LASTEXITCODE -ne 0) {
+          throw "Signed wheel import/eval smoke test failed with exit code $LASTEXITCODE"
+        }
+      } finally {
+        Pop-Location
+      }
+
+      $installedPyd = ($installedPyd | Select-Object -Last 1).Trim()
+      Write-Host "Smoke test passed; installed native module: $installedPyd"
+      Assert-MicrosoftAuthenticodeSignature -FilePath $installedPyd
+
+      Remove-Item -Recurse -Force $signRoot, $verifyVenv
+    displayName: Verify Authenticode signature, repack, and test Windows wheel
