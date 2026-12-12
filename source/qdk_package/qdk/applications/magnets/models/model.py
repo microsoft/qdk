@@ -128,7 +128,7 @@ class Model:
         if term not in self._terms:
             raise ValueError(f"Term {term} does not exist in the model.")
         if color not in self._terms[term]:
-            raise ValueError(f"Color {color} does not exist in term {term}.")
+            return 0
         return len(self._terms[term][color])
 
     def ops(self, term: int, color: int) -> list[PauliString]:
@@ -136,7 +136,7 @@ class Model:
         if term not in self._terms:
             raise ValueError(f"Term {term} does not exist in the model.")
         if color not in self._terms[term]:
-            raise ValueError(f"Color {color} does not exist in term {term}.")
+            return []
         return [self._ops[i] for i in self._terms[term][color]]
 
     def __str__(self) -> str:
