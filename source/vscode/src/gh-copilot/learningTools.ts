@@ -330,16 +330,69 @@ export class LearningTools {
   }
 
   /**
-   * Reset the current exercise to its original placeholder code
+   * Reset the current activity to its original starter code
    * and clear its completion status.
    */
-  async resetExercise(): Promise<StateSnapshot> {
+  async resetActivity(): Promise<StateSnapshot> {
     await this.ensureInitialized();
-    this.throwIfNotQSharpCourse();
     return this.invoke(async () => {
-      await this.service.resetExercise("chat");
+      const editor = vscode.window.activeNotebookEditor;
+      const cell = this.selectedNotebookCell();
+      const selected = cell ? this.notebookLearningState(cell) : undefined;
+      // Unlike a context read, reset must not fall back from an unidentified notebook cell.
+      if (
+        !selected &&
+        (this.service.getActiveCourseInfo().kind === "python-notebook" ||
+          (editor && this.service.isCourseWorkbook(editor.notebook.uri)))
+      ) {
+        throw new Error(
+          "Select a code activity in a learning notebook to reset.",
+        );
+      }
+      const state = selected ?? this.service.getState();
+      await this.service.resetActivity(state.position.location, "chat");
       await this.showActivity();
-      return { state: this.serializeState() }; // Q# only
+      return { state: this.serializeState(this.selectedNotebookCell()) };
+    });
+  }
+
+  /**
+   * Reset an entire unit, clearing completion for all of its activities.
+   * Defaults to the current unit.
+   */
+  async resetUnit(input?: {
+    unitId?: string;
+  }): Promise<{ unitId: string; unitTitle: string } & StateSnapshot> {
+    await this.ensureInitialized();
+    return this.invoke(async () => {
+      // With no explicit unit, resolve the target from the notebook the
+      // learner is viewing rather than the stored position: sync the position
+      // to the active workbook first, matching how the other tools resolve
+      // from the editor. Best-effort — with no workbook focused we fall back
+      // to the stored current unit.
+      if (!input?.unitId) {
+        const activeNotebook = vscode.window.activeNotebookEditor?.notebook.uri;
+        if (activeNotebook) {
+          await this.service.syncToWorkbook(activeNotebook);
+        }
+      }
+
+      // Unit reset is notebook-only; the service rejects Q# courses.
+      const { unitId, unitTitle } = await this.service.resetUnit(
+        { unitId: input?.unitId },
+        "chat",
+      );
+
+      // The reset closed the workbook and notebook courses don't use the
+      // lesson panel, so re-open the fresh copy. The open command resolves the
+      // notebook from the current position, so move there first — the reset
+      // unit isn't necessarily the one the learner was on.
+      await this.service.goTo({ unitId }, "chat");
+      await vscode.commands.executeCommand(
+        "qsharp-vscode.learningOpenNotebook",
+      );
+
+      return { unitId, unitTitle, state: this.serializeState() };
     });
   }
 
