@@ -374,6 +374,12 @@ if args.check:
     )
     step_end()
 
+    step_start("Checking design tokens")
+    subprocess.run(
+        [npm_cmd, "run", "design:check"], check=True, text=True, cwd=root_dir
+    )
+    step_end()
+
     step_start("Running eslint and prettier checks")
     try:
         subprocess.run([npm_cmd, "run", "check"], check=True, text=True, cwd=root_dir)

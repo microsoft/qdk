@@ -35,3 +35,5 @@ __pycache__/
 /target/
 /tools/copilot-sandbox/seccomp.json
 .config/1espt/PipelineAutobaseliningConfig.yml
+/design/comps/.dist/
+/design/comps/.renders/
