@@ -3,7 +3,9 @@
 
 mod alias;
 
-use crate::tests::{check_qasm_to_qsharp, compile_fragments, fail_on_compilation_errors};
+use crate::tests::{
+    check_qasm_to_qsharp, compile_fragments, compile_qasm_to_qir, fail_on_compilation_errors,
+};
 use expect_test::expect;
 use miette::Report;
 
@@ -210,4 +212,52 @@ fn angle_shr_assign() {
             set a = Std.OpenQASM.Angle.AngleShr(a, 1);
         "#]],
     );
+}
+
+#[test]
+fn constant_negative_index_can_be_assigned_through() {
+    let source = "
+        bit[3] c;
+        array[int[8], 2, 3] a;
+        int[4] x = 0;
+        const int last = -1;
+        c[-1] = 1;
+        c[last] = 1;
+        a[-1][-3] = 5;
+        x[-1] = 1;
+    ";
+
+    check_qasm_to_qsharp(
+        source,
+        &expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        mutable c = [Zero, Zero, Zero];
+        mutable a = [[0, 0, 0], [0, 0, 0]];
+        mutable x = 0;
+        let last = -1;
+        set c[2] = One;
+        set c[2] = One;
+        set a[1][0] = 5;
+        set x = {
+            mutable bitarray = Std.OpenQASM.Convert.IntAsResultArrayBE(x, 4);
+            set bitarray[0] = Std.OpenQASM.Convert.IntAsResult(1);
+            Std.OpenQASM.Convert.ResultArrayAsIntBE(bitarray)
+        };
+    "#]],
+    );
+}
+
+#[test]
+fn constant_negative_index_assignment_generates_qir() {
+    let source = "
+        include \"stdgates.inc\";
+        qubit[3] q;
+        output bit[3] c;
+        x q[2];
+        c[0:1] = measure q[0:1];
+        c[-1] = measure q[2];
+    ";
+
+    let qir = compile_qasm_to_qir(source).expect("compilation should succeed");
+    assert!(qir.contains("define"));
 }
