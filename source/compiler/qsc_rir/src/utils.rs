@@ -154,7 +154,10 @@ pub(crate) fn map_variable_use_in_block(
     var_map: &mut FxHashMap<VariableId, OperandMapping>,
     var_stor_to_keep: &FxHashSet<VariableId>,
     used_vars: Option<&FxHashSet<VariableId>>,
+    next_var_id: &mut VariableId,
 ) {
+    // Variables that already received a point-in-time copy through a load in this block.
+    let mut copied_vars = FxHashSet::default();
     let mut reverse_deep_map = populate_reverse_deep_map(var_map);
 
     let instrs = std::mem::take(&mut block.0);
@@ -184,8 +187,25 @@ pub(crate) fn map_variable_use_in_block(
                     // Instead, we replace the store instruction with a direct load from the mapped variable to create a copy without needing additional
                     // allocated memory. This is safe at this point in compilation because RIR does not track the difference between a pointer
                     // and a non-pointer variable, so `Store i64 %v1, i64 %v2` can be safely replaced with `%v2 = Load i64 %v1`, then further optimized by later passes.
-                    block.0.push(Instruction::Load(mapped_var, *var));
-                    var_map.remove(&var.variable_id);
+                    if copied_vars.insert(var.variable_id) {
+                        block.0.push(Instruction::Load(mapped_var, *var));
+                        var_map.remove(&var.variable_id);
+                    } else {
+                        // Earlier reads of this variable, including aliases of it, still refer to the previous copy,
+                        // so load into a new variable and map this one to it instead of redefining it.
+                        let copy = Variable {
+                            variable_id: *next_var_id,
+                            ty: var.ty,
+                        };
+                        *next_var_id = next_var_id.successor();
+                        block.0.push(Instruction::Load(mapped_var, copy));
+                        update_variable_mapping(
+                            var_map,
+                            &mut reverse_deep_map,
+                            &Operand::Variable(copy),
+                            var,
+                        );
+                    }
                     continue;
                 } else {
                     // Otherwise, update the variable mappings and skip this store instruction, propagating the known
