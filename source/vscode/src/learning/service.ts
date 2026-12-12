@@ -1238,25 +1238,13 @@ export class LearningService {
   }
 
   /**
-   * Reset the current exercise to its original state and clear its
-   * completion status. For python-notebook courses this restores just the
-   * current cell.
-   */
-  async resetExercise(source?: TelemetrySource): Promise<void> {
-    await this.resetExerciseAt(
-      this.requireWorkspace().progressData.position,
-      source,
-    );
-  }
-
-  /**
-   * Reset the exercise at {@link location} and clear its completion — one
+   * Reset the activity at {@link location} and clear its completion — one
    * `.qs` file for Q# courses, or one cell for notebook courses. Lets
    * editor-aware callers target the selected cell rather than the stored
    * position, mirroring {@link getHintContext} and {@link getAllSolutions}.
    * Notebook resets require the active workbook and use its normal saving behavior.
    */
-  async resetExerciseAt(
+  async resetActivity(
     location: ActivityLocation,
     source?: TelemetrySource,
   ): Promise<void> {
@@ -1356,7 +1344,7 @@ export class LearningService {
    * Reset an entire unit: recopy its notebook from the course original and
    * clear completion for all of its activities. Notebook courses only — a Q#
    * unit is a folder of separate `.qs` files that are reset individually via
-   * {@link resetExercise}. Defaults to the current unit.
+   * {@link resetActivity}. Defaults to the current unit.
    */
   async resetUnit(
     input?: { unitId?: string },

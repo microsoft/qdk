@@ -378,7 +378,7 @@ export class LessonPanelManager {
             "Reset",
           );
           if (confirmed === "Reset") {
-            await this.service.resetExercise("panel");
+            await this.service.resetActivity(this.service.position, "panel");
           }
           this.sendState();
           break;

@@ -330,10 +330,10 @@ export class LearningTools {
   }
 
   /**
-   * Reset the current exercise to its original placeholder code
+   * Reset the current activity to its original starter code
    * and clear its completion status.
    */
-  async resetExercise(): Promise<StateSnapshot> {
+  async resetActivity(): Promise<StateSnapshot> {
     await this.ensureInitialized();
     return this.invoke(async () => {
       const editor = vscode.window.activeNotebookEditor;
@@ -350,7 +350,7 @@ export class LearningTools {
         );
       }
       const state = selected ?? this.service.getState();
-      await this.service.resetExerciseAt(state.position.location, "chat");
+      await this.service.resetActivity(state.position.location, "chat");
       await this.showActivity();
       return { state: this.serializeState(this.selectedNotebookCell()) };
     });

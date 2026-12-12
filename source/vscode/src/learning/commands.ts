@@ -57,7 +57,7 @@ export function registerLearningCommands(
           return;
         }
 
-        await service.resetExercise();
+        await service.resetActivity(service.position);
         vscode.window.showInformationMessage("Exercise has been reset.");
       },
     ),

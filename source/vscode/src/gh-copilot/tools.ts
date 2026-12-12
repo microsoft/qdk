@@ -183,7 +183,7 @@ const toolDefinitions: {
   },
   {
     name: "qdk-learning-reset",
-    tool: async () => await learningTools!.resetExercise(),
+    tool: async () => await learningTools!.resetActivity(),
     confirm: (): vscode.PreparedToolInvocation => ({
       confirmationMessages: {
         title: "Reset Activity",
