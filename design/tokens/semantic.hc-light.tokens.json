@@ -1,0 +1,31 @@
+{
+  "semantic": {
+    "$type": "color",
+    "$description": "High-contrast light overrides strengthening borders and secondary text contrast.",
+    "text": {
+      "secondary": {
+        "$value": "{brand.blue-black}",
+        "$description": "Maximum contrast secondary text in high-contrast light mode.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-text-secondary" }
+        }
+      }
+    },
+    "border": {
+      "subtle": {
+        "$value": "{brand.blue-black}",
+        "$description": "Explicit high-contrast boundary in light high-contrast mode.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-border-subtle" }
+        }
+      },
+      "strong": {
+        "$value": "{brand.blue-black}",
+        "$description": "High-contrast control border in light high-contrast mode.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-border-strong" }
+        }
+      }
+    }
+  }
+}

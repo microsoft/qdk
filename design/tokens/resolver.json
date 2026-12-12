@@ -1,0 +1,46 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "QDK Design Language",
+  "version": "2025.10",
+  "description": "W3C DTCG 2025.10 token resolver for the Microsoft Quantum Development Kit (QDK Brand 2026).",
+  "sets": {
+    "primitives": {
+      "description": "Theme-independent QDK Brand 2026 color primitives and typography tokens.",
+      "sources": [
+        { "$ref": "./core.tokens.json" },
+        { "$ref": "./extended.tokens.json" },
+        { "$ref": "./typography.tokens.json" }
+      ]
+    }
+  },
+  "modifiers": {
+    "theme": {
+      "description": "Color theme mode for QDK UI surfaces (VS Code, Jupyter, Playground, and Copilot app extensions).",
+      "default": "light",
+      "contexts": {
+        "light": [
+          { "$ref": "./semantic.light.tokens.json" },
+          { "$ref": "./legacy.light.tokens.json" }
+        ],
+        "dark": [
+          { "$ref": "./semantic.dark.tokens.json" },
+          { "$ref": "./legacy.dark.tokens.json" }
+        ],
+        "high-contrast-light": [
+          { "$ref": "./semantic.light.tokens.json" },
+          { "$ref": "./semantic.hc-light.tokens.json" },
+          { "$ref": "./legacy.light.tokens.json" }
+        ],
+        "high-contrast-dark": [
+          { "$ref": "./semantic.dark.tokens.json" },
+          { "$ref": "./semantic.hc-dark.tokens.json" },
+          { "$ref": "./legacy.dark.tokens.json" }
+        ]
+      }
+    }
+  },
+  "resolutionOrder": [
+    { "$ref": "#/sets/primitives" },
+    { "$ref": "#/modifiers/theme" }
+  ]
+}

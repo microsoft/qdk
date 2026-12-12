@@ -29,3 +29,5 @@ samples/qdk-learning.json
 /python_doc/
 /logs/
 /exchange/
+/design/comps/.dist/
+/design/comps/.renders/
