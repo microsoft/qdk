@@ -29,6 +29,7 @@ use qsc::interpret::{CircuitEntryPoint, Interpreter, SimType, into_errors};
 use qsc::openqasm::compiler::compile_to_qsharp_ast_with_config;
 use qsc::openqasm::semantic::AnalysisResult;
 use qsc::openqasm::{OperationSignature, QubitSemantics};
+use qsc::parse::Keyword;
 use qsc::project::ProjectType;
 use qsc::target::Profile;
 use qsc::{Backend, CliffordSim, PackageType, PauliNoise, SparseSim};
@@ -859,6 +860,9 @@ pub(crate) fn sanitize_name<S: AsRef<str>>(name: S) -> String {
             None
         }
     }));
+    if output.parse::<Keyword>().is_ok() {
+        output.push('_');
+    }
     output
 }
 
