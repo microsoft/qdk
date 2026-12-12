@@ -4,6 +4,12 @@
 import { log } from "qsharp-lang";
 import { EventType, getUserAgent, sendTelemetryEvent } from "../telemetry";
 import * as vscode from "vscode";
+import {
+  redactHeaders,
+  redactJsonBody,
+  redactPayload,
+  redactUriQuery,
+} from "./logRedaction";
 
 export async function azureRequest(
   uri: string,
@@ -27,7 +33,13 @@ export async function azureRequest(
 
   try {
     log.debug(`Fetching ${uri} with method ${method}`);
-    log.trace("Request headers & body: ", headers, body);
+    if (log.getLogLevel() >= 5) {
+      log.trace(
+        "Request headers & body: ",
+        redactHeaders(headers),
+        redactJsonBody(body),
+      );
+    }
     const response = await fetch(uri, {
       headers,
       method,
@@ -53,7 +65,9 @@ export async function azureRequest(
 
     if (expectResponse) {
       const result = await response.json();
-      log.trace("Response value: ", result);
+      if (log.getLogLevel() >= 5) {
+        log.trace("Response value: ", redactPayload(result));
+      }
 
       return result;
     } else {
@@ -101,15 +115,19 @@ export async function storageRequest(
 
   if (extraHeaders?.length) headers.push(...extraHeaders);
   if (proxy) {
-    log.debug(`Setting x-proxy-to header to ${uri}`);
+    log.debug(`Setting x-proxy-to header to ${redactUriQuery(uri)}`);
     headers.push(["x-proxy-to", uri]);
     uri = proxy;
   }
   try {
-    log.debug(`Fetching ${uri} with method ${method}`);
+    log.debug(`Fetching ${redactUriQuery(uri)} with method ${method}`);
     const response = await fetch(uri, { method, headers, body });
     if (!response.ok) {
-      log.error("Storage request failed", response);
+      log.error("Storage request failed", {
+        status: response.status,
+        statusText: response.statusText,
+        url: redactUriQuery(response.url),
+      });
       if (associationId) {
         sendTelemetryEvent(
           EventType.StorageRequestFailed,
@@ -125,7 +143,7 @@ export async function storageRequest(
     log.debug(`Got response ${response.status} ${response.statusText}`);
     return response;
   } catch (e) {
-    log.error(`Failed to fetch ${uri}: ${e}`);
+    log.error(`Failed to fetch ${redactUriQuery(uri)}: ${e}`);
     if (associationId) {
       sendTelemetryEvent(
         EventType.StorageRequestFailed,
