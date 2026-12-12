@@ -64,11 +64,12 @@ macro_rules! fir_id {
 
         impl From<usize> for $id {
             fn from(value: usize) -> Self {
-                $id(value.try_into().expect(&format!(
-                    "Value, {}, does not fit into {}",
-                    value,
-                    stringify!($id)
-                )))
+                $id(value.try_into().unwrap_or_else(|err| {
+                    panic!(
+                        "Value, {value}, does not fit into {}: {err:?}",
+                        stringify!($id)
+                    )
+                }))
             }
         }
 

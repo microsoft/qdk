@@ -262,6 +262,12 @@ fn snapshot_guard(
 /// - Leaves callable signatures unchanged. Re-running on normalized selections
 ///   allocates nothing; defunc can call this again for newly generated code.
 pub(crate) fn normalize_callable_selections(package: &mut Package, assigner: &mut Assigner) {
+    // Straight-line circuits need no guard snapshots. Check before collecting
+    // every expression and its enclosing scope; later passes can add selections.
+    if !has_selection(package) {
+        return;
+    }
+
     let mut roots = Vec::new();
     if let Some(entry) = package.entry {
         let mut expressions = Vec::new();
@@ -394,6 +400,24 @@ fn nested_block_locals(
     locals
 }
 
+fn has_selection(package: &Package) -> bool {
+    package
+        .exprs
+        .values()
+        .any(|e| selection_operands(e).is_some())
+}
+
+/// Returns the guard and the branches whose evaluation depends on it.
+fn selection_operands(expr: &Expr) -> Option<(ExprId, impl Iterator<Item = ExprId>)> {
+    let (guard, first, other) = match expr.kind {
+        ExprKind::If(guard, body, otherwise) => (guard, body, otherwise),
+        ExprKind::BinOp(BinOp::AndL | BinOp::OrL, guard, rhs)
+        | ExprKind::AssignOp(BinOp::AndL | BinOp::OrL, guard, rhs) => (guard, rhs, None),
+        _ => return None,
+    };
+    Some((guard, std::iter::once(first).chain(other)))
+}
+
 /// Selects the original guard operand that needs a selection-time snapshot.
 ///
 /// Recognizes `If`, short-circuit `and`/`or`, and compound `and=`/`or=`. A
@@ -415,15 +439,7 @@ fn callable_guard_to_snapshot(
     expression: &Expr,
     nested_locals: &FxHashSet<qsc_fir::fir::LocalVarId>,
 ) -> Option<ExprId> {
-    let (condition, branches) = match &expression.kind {
-        ExprKind::If(condition, body, otherwise) => (
-            *condition,
-            std::iter::once(*body).chain(*otherwise).collect::<Vec<_>>(),
-        ),
-        ExprKind::BinOp(BinOp::AndL | BinOp::OrL, condition, rhs)
-        | ExprKind::AssignOp(BinOp::AndL | BinOp::OrL, condition, rhs) => (*condition, vec![*rhs]),
-        _ => return None,
-    };
+    let (condition, branches) = selection_operands(expression)?;
     // Compound logical stores can overwrite their own selector even if the
     // selected RHS writes only a different callable local.
     let mut writes: FxHashSet<_> = assignment_written_locals(package, expression)

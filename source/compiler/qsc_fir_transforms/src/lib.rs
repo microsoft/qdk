@@ -793,20 +793,18 @@ fn tuple_decompose_arg_promote_fixed_point(
             &mut arg_promote_tmp_counter,
             pinned_items,
         );
-        // One PostArgPromote check per round, after both passes have run.
-        // tuple-decompose preserves the PostArgPromote invariants (it only
-        // scalar-replaces local bindings), and argument promotion runs on its
-        // output, so a single check on the round's cumulative result validates
-        // both passes.
+        // The caller checked PostArgPromote on entry, and we recheck after
+        // every changed round. If neither pass rewrote the FIR, that same
+        // store has already passed with the same exemptions.
+        if !tuple_decompose_changed && !promote_changed {
+            break;
+        }
         invariants::check_with_exemptions(
             store,
             package_id,
             invariants::InvariantLevel::PostArgPromote,
             exemptions,
         );
-        if !tuple_decompose_changed && !promote_changed {
-            break;
-        }
         rounds += 1;
         if rounds >= TUPLE_DECOMPOSE_ARG_PROMOTE_FIXPOINT_CAP {
             // This isn't reachable in practice but provides an escape mechanism
