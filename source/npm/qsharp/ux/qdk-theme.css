@@ -2,84 +2,89 @@
    Licensed under the MIT License. */
 
 /*
-CSS is tricky get get right across environments we care about. This file attempts to centralize some of the nuances.
+ * GENERATED FILE — DO NOT EDIT DIRECTLY.
+ * Source of truth: design/tokens/ (W3C DTCG 2025.10 + resolver.json).
+ * Regenerate with: npm run design:build
+ *
+ * Theme resolution across QDK hosts:
+ * - VS Code: [data-vscode-theme-kind] (light, dark, high-contrast-light, high-contrast)
+ * - Jupyter: [data-jp-theme-light] (true / false)
+ * - Standalone / Playground / Copilot app: [data-theme] (light / dark / high-contrast-light / high-contrast-dark)
+ */
 
-The approach is structured in 2 parts. This file is part 1:
-
-1. Set the variables for the color palette based on the current theme (light/dark).
-2. Set class values or variables for the specific ux elements based on the color palette variables.
-
-Specifying ANY color values (e.g. `red`, `#ff0000`, etc) should only be done via the variables in this file.
-Other styles that need colors should ONLY reference these variables, or variables derived from them.
-
-This ensures that when the theme changes, all widgets automatically update to the correct colors, and
-our `palette` of colors is consistent across all widgets.
-
-=== HOW THIS SETS THEME COLORS ===
-
-We want to set colors based on the current theme. This could be:
-
-1. The theme set in VS Code.
-2. The theme in Jupyter running in the browser.
-3. A theme set on the host page (e.g. the katas viewer on the playground).
-
-VS Code or Jupyter will always set an attribute on the body element indicating the current theme.
-If outside of those environments, you can use the `ensureTheme()` function in themeObserver.ts to
-detect the URL params or OS preference and set the `data-theme` attribute accordingly.
-
-The goal is to use CSS selectors and variables to ensure the right colors are applied in each case,
-with the 'cascade' ensuring the correct precedence.
-
-Note that the 'default' light mode values (no attribute set and no browser preference) are always
-on the :root selector (typically the html element), so if all the above fails, light mode will be set.
-
-When a theme attribute is present on the body element, we set the variables again there to override
-the :root values. As the body element will be closer to the element being styled than the :root selector
-this will take precedence.
-
-=== ENVIRONMENT SPECIFIC SELECTORS ===
-
-There are a number of selectors we can use for various environments:
-
-- VS Code will use one of the below attributes on the body element (including the body in the iframe
-for the notebook cells when running Jupyter in VS Code). The first 2 are light, the second 2 are dark:
-
-  - [data-vscode-theme-kind="vscode-light"]
-  - [data-vscode-theme-kind="vscode-high-contrast-light"]
-  - [data-vscode-theme-kind="vscode-dark"]
-  - [data-vscode-theme-kind="vscode-high-contrast"]
-
-- Jupyter in the browser will use one of the below attributes on the body element for light/dark themes:
-
-  - [data-jp-theme-light="true"]
-  - [data-jp-theme-light="false"]
-
-- It is also common to use a [data-theme="light"] or [data-theme="dark"] attribute on the body element
-  to indicate light/dark themes, so look for that also (e.g. in the kata viewer in the playground).
-
-Note that colors that are not theme dependent should just be set on :root, with no need to add overrides
-*/
-
-/* Default to light values set on :root if all else fails */
 :root,
-/* Set these variables on the body element if attributes indicate a light theme choice */
 body[data-theme="light"],
+body[data-theme="high-contrast-light"],
 body[data-jp-theme-light="true"],
 body[data-vscode-theme-kind="vscode-light"],
 body[data-vscode-theme-kind="vscode-high-contrast-light"] {
-  /* Set any non-theme specific values here only */
-  --qdk-font-family: system-ui, "Segoe UI", "Roboto", sans-serif;
+  /* Typography (theme-independent) */
+  --qdk-font-family: system-ui, "Segoe UI", Roboto, sans-serif;
   --qdk-font-family-monospace: var(
     --vscode-editor-font-family,
-    "Consolas",
-    "Menlo",
+    Consolas,
+    Menlo,
     "Liberation Mono",
     monospace
   );
-  --qdk-mid-gray: #888;
-  /* End non-theme specific values */
+  --qdk-font-size-xs: 11px;
+  --qdk-font-size-sm: 12px;
+  --qdk-font-size-md: 14px;
+  --qdk-font-size-lg: 16px;
+  --qdk-font-size-xl: 20px;
+  --qdk-font-weight-regular: 400;
+  --qdk-font-weight-medium: 500;
+  --qdk-font-weight-semibold: 600;
 
-  /* Use the host foreground/background if available */
+  /* QDK Brand 2026 primitives: core, neutral, and extended accents */
+  --qdk-brand-blue-black: #091f2c;
+  --qdk-brand-dark-teal: #225b62;
+  --qdk-brand-deep-teal: #297071;
+  --qdk-brand-teal: #49c5b1;
+  --qdk-brand-light-teal: #b9dcd2;
+  --qdk-brand-grey-900: #1f1f1f;
+  --qdk-brand-grey-700: #454142;
+  --qdk-brand-grey-500: #858585;
+  --qdk-brand-grey-300: #d9d9d6;
+  --qdk-brand-off-white: #f4f3f5;
+  --qdk-brand-white: #ffffff;
+  --qdk-brand-purple: #6e48ac;
+  --qdk-brand-medium-purple: #9568e0;
+  --qdk-brand-light-purple: #d59ed7;
+  --qdk-brand-orange: #ff5c39;
+  --qdk-brand-light-orange: #ffa28a;
+  --qdk-brand-blue: #0078d3;
+  --qdk-brand-medium-blue: #4e9dd3;
+  --qdk-brand-light-blue: #8dc7e8;
+  --qdk-brand-green: #8de970;
+  --qdk-brand-light-green: #d3eb8e;
+
+  /* Legacy theme-independent token */
+  --qdk-mid-gray: #888888;
+
+  /* QDK Brand 2026 semantic tokens (light) */
+  --qdk-surface-primary: var(--qdk-host-background);
+  --qdk-surface-secondary: var(--qdk-brand-off-white);
+  --qdk-surface-accent-subtle: var(--qdk-brand-light-teal);
+  --qdk-text-primary: var(--qdk-brand-blue-black);
+  --qdk-text-secondary: var(--qdk-brand-grey-700);
+  --qdk-text-accent: var(--qdk-brand-dark-teal);
+  --qdk-text-inverse: var(--qdk-brand-white);
+  --qdk-border-subtle: var(--qdk-brand-grey-300);
+  --qdk-border-strong: var(--qdk-brand-grey-500);
+  --qdk-border-accent: var(--qdk-brand-deep-teal);
+  --qdk-border-focus: var(--vscode-focusBorder, var(--qdk-brand-dark-teal));
+  --qdk-accent-primary: var(--qdk-brand-dark-teal);
+  --qdk-accent-primary-hover: var(--qdk-brand-deep-teal);
+  --qdk-accent-primary-foreground: var(--qdk-brand-white);
+  --qdk-accent-secondary: var(--qdk-brand-teal);
+  --qdk-accent-secondary-foreground: var(--qdk-brand-blue-black);
+  --qdk-status-active: var(--qdk-brand-orange);
+  --qdk-status-pulse: var(--qdk-brand-purple);
+  --qdk-status-info: var(--qdk-brand-blue);
+  --qdk-status-positive: var(--qdk-brand-green);
+
+  /* Preserved legacy --qdk-* tokens (light) */
   --qdk-host-background: var(
     --vscode-editor-background,
     var(--jp-layout-color0, #eee)
@@ -88,63 +93,36 @@ body[data-vscode-theme-kind="vscode-high-contrast-light"] {
     --vscode-editor-foreground,
     var(--jp-widgets-color, #222)
   );
-  --qdk-background-accent: #ddd;
-  --qdk-foreground-muted: #aaa;
-
-  /* Used for text that must stand out on various backgrounds */
-  --qdk-text-high-contrast: #000;
-
-  /* Outline for widget borders, etc. */
-  --qdk-widget-outline: #ccc;
-
-  /* Use for menus */
+  --qdk-background-accent: #dddddd;
+  --qdk-foreground-muted: #aaaaaa;
+  --qdk-text-high-contrast: #000000;
+  --qdk-widget-outline: #cccccc;
   --qdk-menu-fill: #c4dbeb;
-  --qdk-menu-fill-hover: #9cf;
-  --qdk-menu-fill-selected: #7af;
-
-  /* Use for focus outlines in interactive widgets */
+  --qdk-menu-fill-hover: #99ccff;
+  --qdk-menu-fill-selected: #77aaff;
   --qdk-focus-border: var(--vscode-focusBorder, var(--qdk-atom-fill));
-
-  /* Use for subdued explanatory text */
   --qdk-description-foreground: var(--vscode-descriptionForeground, #666);
-
-  /* Used for shapes in charts, etc. that may have overlapping text (which should contrast) */
   --qdk-shape-fill: #8ab8ff;
   --qdk-shape-fill-selected: #b5c5f2;
   --qdk-shape-stroke-selected: #587ddd;
   --qdk-shape-stroke-hover: #6b6b6b;
-
-  --qdk-gate-generic: #66d;
+  --qdk-gate-generic: #6666dd;
   --qdk-gate-pair: #eae753;
-  --qdk-gate-measure: #822;
-  --qdk-gate-reset: #282;
+  --qdk-gate-measure: #882222;
+  --qdk-gate-reset: #228822;
   --qdk-atom-fill: #0078d4;
-  --qdk-atom-trail: #fa0;
-
-  /* Use to mark a self-check question. The chemistry tutorial styles its
-     collapsible questions with this burnt orange, so anything that asks the
-     reader something should share it. Paired with a foreground because the
-     accent is a filled band: the two must be picked together to stay legible,
-     and which one is the dark half flips between light and dark themes. */
+  --qdk-atom-trail: #ffaa00;
   --qdk-quiz-accent: #8c4a00;
   --qdk-quiz-accent-foreground: #ffffff;
-
-  /* Circuit diagram: unitary gate box colors */
   --qdk-circuit-unitary-fill: #ffffff;
   --qdk-circuit-unitary-text: #3b3b3b;
   --qdk-circuit-unitary-hover: #cccccc;
-
-  /* Circuit diagram: measurement gate colors */
   --qdk-circuit-measure-fill: #005fb8;
   --qdk-circuit-measure-text: #ffffff;
   --qdk-circuit-measure-hover: #0258a8;
-
-  /* Circuit diagram: ket/state-prep gate colors */
   --qdk-circuit-ket-fill: #005fb8;
   --qdk-circuit-ket-text: #ffffff;
   --qdk-circuit-ket-hover: #0258a8;
-
-  /* Chord diagram: 3-stop colormaps (low → mid → high) */
   --qdk-chord-node-lo: #d8d8d8;
   --qdk-chord-node-mid: #c82020;
   --qdk-chord-node-hi: #1a1a1a;
@@ -152,11 +130,35 @@ body[data-vscode-theme-kind="vscode-high-contrast-light"] {
   --qdk-chord-edge-mid: #2060b0;
   --qdk-chord-edge-hi: #1a1a1a;
 }
+
 body[data-theme="dark"],
+body[data-theme="high-contrast-dark"],
 body[data-jp-theme-light="false"],
 body[data-vscode-theme-kind="vscode-dark"],
 body[data-vscode-theme-kind="vscode-high-contrast"] {
-  /* Use the host foreground/background if available */
+  /* QDK Brand 2026 semantic tokens (dark) */
+  --qdk-surface-primary: var(--qdk-host-background);
+  --qdk-surface-secondary: var(--qdk-brand-grey-700);
+  --qdk-surface-accent-subtle: var(--qdk-brand-dark-teal);
+  --qdk-text-primary: var(--qdk-brand-white);
+  --qdk-text-secondary: var(--qdk-brand-grey-300);
+  --qdk-text-accent: var(--qdk-brand-teal);
+  --qdk-text-inverse: var(--qdk-brand-blue-black);
+  --qdk-border-subtle: var(--qdk-brand-grey-700);
+  --qdk-border-strong: var(--qdk-brand-grey-500);
+  --qdk-border-accent: var(--qdk-brand-teal);
+  --qdk-border-focus: var(--vscode-focusBorder, var(--qdk-brand-teal));
+  --qdk-accent-primary: var(--qdk-brand-teal);
+  --qdk-accent-primary-hover: var(--qdk-brand-light-teal);
+  --qdk-accent-primary-foreground: var(--qdk-brand-blue-black);
+  --qdk-accent-secondary: var(--qdk-brand-dark-teal);
+  --qdk-accent-secondary-foreground: var(--qdk-brand-white);
+  --qdk-status-active: var(--qdk-brand-orange);
+  --qdk-status-pulse: var(--qdk-brand-medium-purple);
+  --qdk-status-info: var(--qdk-brand-light-blue);
+  --qdk-status-positive: var(--qdk-brand-green);
+
+  /* Preserved legacy --qdk-* tokens (dark) */
   --qdk-host-background: var(
     --vscode-editor-background,
     var(--jp-layout-color0, #222)
@@ -165,67 +167,58 @@ body[data-vscode-theme-kind="vscode-high-contrast"] {
     --vscode-editor-foreground,
     var(--jp-widgets-color, #eee)
   );
-  --qdk-background-accent: #333;
-  --qdk-foreground-muted: #666;
-
-  /* Used for text that must stand out on various backgrounds */
-  --qdk-text-high-contrast: #fff;
-
-  /* Outline for widget borders, etc. */
-  --qdk-widget-outline: #444;
-
-  /* Use for menus */
-  --qdk-menu-fill: #444;
-  --qdk-menu-fill-hover: #468;
-  --qdk-menu-fill-selected: #47a;
-
-  /* Use for focus outlines in interactive widgets */
+  --qdk-background-accent: #333333;
+  --qdk-foreground-muted: #666666;
+  --qdk-text-high-contrast: #ffffff;
+  --qdk-widget-outline: #444444;
+  --qdk-menu-fill: #444444;
+  --qdk-menu-fill-hover: #446688;
+  --qdk-menu-fill-selected: #4477aa;
   --qdk-focus-border: var(--vscode-focusBorder, var(--qdk-atom-fill));
-
-  /* Use for subdued explanatory text */
   --qdk-description-foreground: var(
     --vscode-descriptionForeground,
     var(--qdk-foreground-muted)
   );
-
-  /* Used for shapes in charts, etc. that may have overlapping text (which should contrast) */
   --qdk-shape-fill: #4aa3ff;
   --qdk-shape-fill-selected: #ffd54f;
   --qdk-shape-stroke-selected: #ffecb3;
   --qdk-shape-stroke-hover: #c5c5c5;
-
-  --qdk-gate-generic: #ccf;
-  --qdk-gate-pair: #b91;
-  --qdk-gate-measure: #e88;
-  --qdk-gate-reset: #8e8;
-  --qdk-atom-fill: #9df;
-  --qdk-atom-trail: #fa0;
-
-  /* Same hue as the light theme's quiz accent, lightened until it separates
-     from a dark editor background; the band's text goes dark to match. */
+  --qdk-gate-generic: #ccccff;
+  --qdk-gate-pair: #bb9911;
+  --qdk-gate-measure: #ee8888;
+  --qdk-gate-reset: #88ee88;
+  --qdk-atom-fill: #99ddff;
+  --qdk-atom-trail: #ffaa00;
   --qdk-quiz-accent: #e0a15e;
   --qdk-quiz-accent-foreground: #2b1a05;
-
-  /* Chord diagram: 3-stop colormaps (low → mid → high) */
+  --qdk-circuit-unitary-fill: #313131;
+  --qdk-circuit-unitary-text: #cccccc;
+  --qdk-circuit-unitary-hover: #2b2b2b;
+  --qdk-circuit-measure-fill: #0078d4;
+  --qdk-circuit-measure-text: #ffffff;
+  --qdk-circuit-measure-hover: #026ec1;
+  --qdk-circuit-ket-fill: #0078d4;
+  --qdk-circuit-ket-text: #ffffff;
+  --qdk-circuit-ket-hover: #026ec1;
   --qdk-chord-node-lo: #3a3a3a;
   --qdk-chord-node-mid: #e04040;
   --qdk-chord-node-hi: #f0f0f0;
   --qdk-chord-edge-lo: #3a3a3a;
   --qdk-chord-edge-mid: #4090e0;
   --qdk-chord-edge-hi: #f0f0f0;
+}
 
-  /* Circuit diagram: unitary gate box colors */
-  --qdk-circuit-unitary-fill: #313131;
-  --qdk-circuit-unitary-text: #cccccc;
-  --qdk-circuit-unitary-hover: #2b2b2b;
+body[data-theme="high-contrast-light"],
+body[data-vscode-theme-kind="vscode-high-contrast-light"] {
+  --qdk-text-secondary: var(--qdk-brand-blue-black);
+  --qdk-border-subtle: var(--qdk-brand-blue-black);
+  --qdk-border-strong: var(--qdk-brand-blue-black);
+}
 
-  /* Circuit diagram: measurement gate colors */
-  --qdk-circuit-measure-fill: #0078d4;
-  --qdk-circuit-measure-text: #ffffff;
-  --qdk-circuit-measure-hover: #026ec1;
-
-  /* Circuit diagram: ket/state-prep gate colors */
-  --qdk-circuit-ket-fill: #0078d4;
-  --qdk-circuit-ket-text: #ffffff;
-  --qdk-circuit-ket-hover: #026ec1;
+body[data-theme="high-contrast-dark"],
+body[data-vscode-theme-kind="vscode-high-contrast"] {
+  --qdk-text-secondary: var(--qdk-brand-white);
+  --qdk-text-accent: var(--qdk-brand-light-teal);
+  --qdk-border-subtle: var(--qdk-brand-white);
+  --qdk-border-strong: var(--qdk-brand-white);
 }
