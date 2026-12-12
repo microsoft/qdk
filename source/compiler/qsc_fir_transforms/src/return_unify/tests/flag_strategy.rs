@@ -1385,6 +1385,9 @@ fn recursive_nested_block_qubit_suffix_uses_lazy_continuation() {
                             __has_returned = true;
                         };
                     };
+                    if (not __has_returned) {
+                        i += 1;
+                    };
                 }
 
                 if __has_returned {
