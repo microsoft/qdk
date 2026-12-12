@@ -1,0 +1,26 @@
+[package]
+name = "executor_protocol_core"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+smallvec = { workspace = true, features = ["union"] }
+serde = { workspace = true }
+serde_json = { workspace = true, optional = true }
+
+[dev-dependencies]
+futures = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+# The test fakes (instruction sets), for the crates above.
+fakes = ["dep:serde_json"]
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+bench = false
