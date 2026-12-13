@@ -82,6 +82,101 @@ fn assert_original_errors_with_fallback_note<T: miette::Diagnostic>(errors: &[T]
 }
 
 #[test]
+fn adaptive_fallback_recursive_condition_with_array_assignment_matches_explicit_rif() {
+    let source = r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : Int[] {
+            mutable arr = [1, 2];
+            if Idx(2) != 2 { set arr = [7, 8]; }
+            arr
+        }
+    "#;
+    let result = detailed(source);
+    assert_eq!(result.capabilities, Profile::AdaptiveRIF.into());
+    assert_eq!(
+        result.qir,
+        compile_source_to_qir(source, Profile::AdaptiveRIF.into())
+    );
+}
+
+#[test]
+fn adaptive_fallback_recursive_condition_preserves_qubit_targets() {
+    let source = r#"
+        function IsPow2(n : Int) : Bool {
+            if n == 1 { true } elif n % 2 == 1 { false } else { IsPow2(n / 2) }
+        }
+        operation Main() : Result[] {
+            use qs = Qubit[3];
+            mutable targets = qs[0..1];
+            if not IsPow2(4) { set targets = qs[2...]; }
+            ApplyToEach(X, targets);
+            MResetEachZ(qs)
+        }
+    "#;
+    let qir = compile_source_to_qir(source, Profile::Adaptive.into());
+    assert_eq!(
+        qir,
+        compile_source_to_qir(source, Profile::AdaptiveRIF.into())
+    );
+    assert_eq!(
+        qir.matches("call void @__quantum__qis__x__body(").count(),
+        2
+    );
+}
+
+#[test]
+fn adaptive_keeps_folded_recursive_allocation_with_measurement_loop() {
+    let result = detailed(
+        r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : Result[] {
+            use q = Qubit();
+            mutable stop = false;
+            while not stop { X(q); set stop = MResetZ(q) == One; }
+            use qs = Qubit[Idx(0) + 1];
+            MResetEachZ(qs)
+        }
+        "#,
+    );
+    assert_eq!(result.capabilities, Profile::Adaptive.into());
+    assert!(result.warnings.is_empty());
+}
+
+#[test]
+fn recursive_array_update_is_rejected_when_a_measurement_loop_prevents_fallback() {
+    // RCA tracks the argument kind, not its literal value. This also covers
+    // the conservative case where Idx would immediately return at n = 0.
+    for n in [0, 2] {
+        let source = r#"
+            function Idx(n : Int) : Int {
+                if n == 0 { 0 } else { 1 + Idx(n - 1) }
+            }
+            operation Main() : Int[] {
+                use q = Qubit();
+                mutable stop = false;
+                while not stop { X(q); set stop = MResetZ(q) == One; }
+                mutable arr = [1, 2];
+                if Idx(N) != N { set arr = [7, 8]; }
+                arr
+            }
+        "#
+        .replace('N', &n.to_string());
+        let errors = compile_source_to_qir_result(&source, Profile::Adaptive.into())
+            .expect_err("a conditional array update requires fallback");
+        assert!(errors.iter().any(|error| matches!(
+            error,
+            crate::interpret::Error::Pass(error)
+                if matches!(error.error().capability_error(),
+                    Some(qsc_rca::errors::Error::UseOfDynamicallySizedArray(_)))
+        )));
+    }
+}
+
+#[test]
 fn adaptive_fallback_struct_return_allocation_matches_explicit_rif() {
     let source = struct_return_program();
     let result = detailed(&source);

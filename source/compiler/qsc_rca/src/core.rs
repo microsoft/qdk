@@ -811,8 +811,24 @@ impl<'a> Analyzer<'a> {
                         };
                     }
 
+                    // A recursive function can be emitted as an IR call even with
+                    // constant arguments. Track that possibility without forcing
+                    // a variable result for calls that fold during partial evaluation.
+                    let runtime_features = if !args_expr_compute_kind.is_variable_value_kind()
+                        && callable_decl.kind == CallableKind::Function
+                        && self
+                            .target_capabilities
+                            .contains(TargetCapabilityFlags::CallSupport)
+                        && has_scalar_ir_signature(
+                            self.package_store.get(callee.item.package),
+                            callable_decl,
+                        ) {
+                        RuntimeFeatureFlags::RecursiveCallWithStaticArgs
+                    } else {
+                        RuntimeFeatureFlags::empty()
+                    };
                     return ComputeKind::Dynamic {
-                        runtime_features: RuntimeFeatureFlags::empty(),
+                        runtime_features,
                         value_kind: ValueKind::Constant,
                     };
                 }
@@ -911,9 +927,15 @@ impl<'a> Analyzer<'a> {
             .take()
             .expect("last analyzed compute kind should be set after visiting an expression");
 
-        // If the condition expression is not constant, we push a new dynamic scope.
+        // A recursive call in the condition may produce an IR variable. Check
+        // writes to enclosing locals as conditional even when its inputs are constant.
         let application_instance = self.get_current_application_instance_mut();
-        let within_dynamic_scope = condition_expr_compute_kind.is_variable_value_kind();
+        let within_dynamic_scope = condition_expr_compute_kind.is_variable_value_kind()
+            || matches!(
+                condition_expr_compute_kind,
+                ComputeKind::Dynamic { runtime_features, .. }
+                    if runtime_features.contains(RuntimeFeatureFlags::RecursiveCallWithStaticArgs)
+            );
         if within_dynamic_scope {
             application_instance
                 .active_dynamic_scopes
@@ -3179,6 +3201,23 @@ fn is_any_array(t: &Ty) -> bool {
         Ty::Tuple(ts) => ts.iter().any(is_any_array),
         _ => false,
     }
+}
+
+// Match the scalar return and flattened parameter types accepted by
+// partial evaluation's is_ir_function_eligible. Aggregate values force inlining.
+fn has_scalar_ir_signature(package: &Package, callable: &CallableDecl) -> bool {
+    matches!(
+        callable.output,
+        Ty::Prim(Prim::Bool | Prim::Int | Prim::Double)
+    ) && package
+        .derive_callable_input_params(callable)
+        .iter()
+        .all(|param| {
+            matches!(
+                param.ty,
+                Ty::Prim(Prim::Bool | Prim::Int | Prim::Double | Prim::Qubit | Prim::Result)
+            )
+        })
 }
 
 fn is_supported_variable_type(t: &Ty, target_capabilities: TargetCapabilityFlags) -> bool {
