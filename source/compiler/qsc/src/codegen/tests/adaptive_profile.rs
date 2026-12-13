@@ -21,6 +21,143 @@ static CAPABILITIES_DYNAMIC_QUBIT_ALLOC: std::sync::LazyLock<TargetCapabilityFla
     });
 
 #[test]
+fn recursive_condition_preserves_outer_array() {
+    let source = r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : Int[] {
+            mutable arr = [1, 2];
+            if Idx(2) != 2 { set arr = [7, 8]; }
+            arr
+        }
+    "#;
+    let qir = compile_source_to_qir(source, *CAPABILITIES);
+    assert_eq!(
+        qir,
+        compile_source_to_qir(&source.replace("Idx(2) != 2", "false"), *CAPABILITIES)
+    );
+}
+
+#[test]
+fn recursive_condition_with_an_independent_deep_call() {
+    let source = r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : (Int, Int[]) {
+            let deep = Idx(125);
+            mutable xs = [1, 2];
+            if Idx(2) != 2 {
+                mutable local = 0;
+                if Idx(3) == 3 { set local = 7; }
+                set xs = [local, 8];
+            }
+            (deep, xs)
+        }
+    "#;
+    let qir = compile_source_to_qir(source, *CAPABILITIES);
+    assert!(qir.contains("call i64 @Idx("));
+    assert!(qir.contains("int_record_output(i64 1,"));
+    assert!(qir.contains("int_record_output(i64 2,"));
+}
+
+#[test]
+fn recursive_condition_preserves_qubit_targets() {
+    let source = r#"
+        function IsPow2(n : Int) : Bool {
+            if n == 1 { true } elif n % 2 == 1 { false } else { IsPow2(n / 2) }
+        }
+        operation Main() : Result[] {
+            use qs = Qubit[3];
+            mutable targets = qs[0..1];
+            if not IsPow2(4) { set targets = qs[2...]; }
+            ApplyToEach(X, targets);
+            MResetEachZ(qs)
+        }
+    "#;
+    assert_eq!(
+        compile_source_to_qir(source, *CAPABILITIES),
+        compile_source_to_qir(&source.replace("not IsPow2(4)", "false"), *CAPABILITIES)
+    );
+}
+
+#[test]
+fn recursive_condition_with_measurement_loop_stays_in_adaptive() {
+    let mut interpreter = super::interpreter_with_capabilities(*CAPABILITIES);
+    super::eval_fragments(
+        &mut interpreter,
+        r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Run(n : Int) : Int[] {
+            use q = Qubit();
+            mutable stop = false;
+            while not stop { X(q); set stop = MResetZ(q) == One; }
+            mutable arr = [1, 2];
+            let i = Idx(n);
+            if i != n { set arr = [7, 8]; }
+            arr
+        }
+    "#,
+    );
+    let run = super::eval_fragments(&mut interpreter, "Run");
+    for n in [0, 2] {
+        let result = interpreter
+            .qirgen_from_callable(&run, super::Value::Int(n))
+            .expect("callable QIR");
+        assert_eq!(result.capabilities, *CAPABILITIES);
+        assert!(result.warnings.is_empty());
+        assert_eq!(
+            result.qir,
+            interpreter
+                .qirgen(&format!("Run({n})"))
+                .expect("expression QIR")
+                .qir
+        );
+        assert!(result.qir.contains("int_record_output(i64 1,"));
+        assert!(result.qir.contains("int_record_output(i64 2,"));
+    }
+}
+
+#[test]
+fn recursive_condition_still_dynamic_after_retry_rejects_array_write() {
+    let source = r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : Int[] {
+            mutable xs = [1, 2];
+            if Idx(125) != 125 { set xs = [7, 8]; }
+            xs
+        }
+    "#;
+    let errors = super::compile_source_to_qir_result(source, *CAPABILITIES)
+        .expect_err("must not commit an array write from a runtime branch");
+    assert!(matches!(
+        errors.as_slice(),
+        [crate::interpret::Error::PartialEvaluation(_)]
+    ));
+}
+
+#[test]
+fn recursive_condition_with_scalar_store_keeps_ir_call() {
+    let source = r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : Int {
+            mutable x = 1;
+            if Idx(125) != 125 { set x = 7; }
+            x
+        }
+    "#;
+    let qir = compile_source_to_qir(source, *CAPABILITIES);
+    assert!(qir.contains("call i64 @Idx("));
+}
+
+#[test]
 fn classical_sum_preserves_recursive_call_under_adaptive() {
     let result = compile_source_to_qir_with_diagnostics(
         r#"

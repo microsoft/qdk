@@ -123,6 +123,8 @@ pub struct Scope {
     /// Set of mutable local variables in this scope. Used to decide which variables are tracked across
     /// the partial eval <-> eval boundary (hybrid map <-> classical env).
     mutable_vars: FxHashSet<LocalVarId>,
+    // Outer mutable bindings protected while evaluating an unexpected runtime branch.
+    pub(super) conditional_writes: Option<(qsc_eval::PackageSpan, FxHashSet<LocalVarId>)>,
     /// Number of currently active blocks (starting from where this scope was created).
     active_block_count: usize,
     /// Debug context, used for generating debug metadata.
@@ -199,6 +201,7 @@ impl Scope {
             hybrid_vars,
             static_vars: FxHashMap::default(),
             mutable_vars: FxHashSet::default(),
+            conditional_writes: None,
             dbg_context: ScopeDbgContext::default(),
             arrays: arrays.into_iter().map(|array| (array, None)).collect(),
         }
@@ -350,6 +353,14 @@ impl Scope {
     // for updates across evaluation boundaries.
     pub fn insert_mutable_var(&mut self, local_var_id: LocalVarId) {
         self.mutable_vars.insert(local_var_id);
+    }
+
+    pub(super) fn protect_outer_locals(
+        &mut self,
+        span: qsc_eval::PackageSpan,
+    ) -> Option<(qsc_eval::PackageSpan, FxHashSet<LocalVarId>)> {
+        self.conditional_writes
+            .replace((span, self.mutable_vars.clone()))
     }
 
     /// Determines whether we are currently evaluating a branch within the scope.
