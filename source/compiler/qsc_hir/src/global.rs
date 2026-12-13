@@ -59,6 +59,8 @@ pub struct Table {
     tys: FxHashMap<NamespaceId, FxHashMap<Rc<str>, Ty>>,
     callables: FxHashMap<NamespaceId, FxHashMap<Rc<str>, Callable>>,
     namespaces: NamespaceTreeRoot,
+    /// Resolved standard library intrinsic needed during adjoint generation.
+    pub end_estimate_caching: Option<ItemId>,
 }
 
 impl Table {
@@ -108,6 +110,7 @@ impl FromIterator<Global> for Table {
             tys,
             callables,
             namespaces,
+            end_estimate_caching: None,
         }
     }
 }

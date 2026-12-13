@@ -180,6 +180,35 @@ fn estimate_caching_works() {
 }
 
 #[test]
+fn estimate_caching_in_generated_adjoint() {
+    let counts = run_logical_counts_result(
+        indoc! {r#"
+            namespace Test {
+                import Std.ResourceEstimation.BeginEstimateCaching;
+                import Std.ResourceEstimation.EndEstimateCaching as Finish;
+
+                operation CachedT(q : Qubit) : Unit is Adj {
+                    if BeginEstimateCaching("CachedT", 0) {
+                        T(q);
+                        Finish();
+                    }
+                }
+
+                @EntryPoint()
+                operation Main() : Unit {
+                    use q = Qubit();
+                    Adjoint CachedT(q);
+                    Adjoint CachedT(q);
+                }
+            }
+        "#},
+        None,
+    )
+    .expect("logical counts");
+    assert_eq!(counts.t_count, 2);
+}
+
+#[test]
 fn estimate_repeat_works() {
     verify_logical_counts(
         indoc! {r#"
