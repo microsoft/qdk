@@ -1464,6 +1464,7 @@ impl SparseStateSim {
 
         self.flush_queue(targets, FlushLevel::HRxRy);
         Self::check_for_duplicates(targets);
+        let targets: Vec<u64> = targets.iter().map(|&id| self.id_map[id] as u64).collect();
 
         // `f` is a bijection, so distinct basis states map to distinct outputs.
         // We can remap basis states in place and leave amplitudes untouched.
@@ -1471,7 +1472,7 @@ impl SparseStateSim {
             // Read the target qubits as a little-endian integer.
             let mut input_int = BigUint::zero();
             for (i, &target) in targets.iter().enumerate() {
-                if basis_idx.bit(target as u64) {
+                if basis_idx.bit(target) {
                     input_int.set_bit(i as u64, true);
                 }
             }
@@ -1480,7 +1481,7 @@ impl SparseStateSim {
 
             // Write the function output back into the target qubits.
             for (i, &target) in targets.iter().enumerate() {
-                basis_idx.set_bit(target as u64, output_int.bit(i as u64));
+                basis_idx.set_bit(target, output_int.bit(i as u64));
             }
         }
 
