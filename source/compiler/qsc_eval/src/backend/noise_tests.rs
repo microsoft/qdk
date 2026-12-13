@@ -42,6 +42,38 @@ fn post_select_loss_reports_error() {
 }
 
 #[test]
+fn post_select_z_after_relabel_in_clifford_sim() {
+    let mut sim = crate::backend::CliffordSim::new(2);
+    let q0 = crate::Rc::new(val::Qubit(
+        sim.qubit_allocate().expect("allocation succeeds"),
+    ));
+    let q1 = sim.qubit_allocate().expect("allocation succeeds");
+    sim.h(q1).expect("H succeeds");
+    sim.qubit_swap_id(q0.0, q1).expect("relabel succeeds");
+
+    // Only the relabeled q0 can be projected onto One.
+    let arg = val::Value::Tuple(
+        vec![
+            val::Value::Result(val::Result::Val(true)),
+            val::Value::Qubit((&q0).into()),
+        ]
+        .into(),
+        None,
+    );
+    sim.custom_intrinsic("PostSelectZ", arg, &qsc_fir::fir::PackageStore::new())
+        .expect("PostSelectZ is supported")
+        .expect("post-selection succeeds");
+    assert_eq!(
+        sim.m(q0.0).expect("measurement succeeds"),
+        val::Result::Val(true)
+    );
+    assert_eq!(
+        sim.m(q1).expect("measurement succeeds"),
+        val::Result::Val(false)
+    );
+}
+
+#[test]
 fn fresh_qubit_does_not_inherit_loss() {
     let mut sim = SparseSim::new();
     sim.set_loss(1.0);

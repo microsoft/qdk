@@ -1690,7 +1690,8 @@ impl Backend for CliffordSim {
                 let Value::Result(val::Result::Val(val)) = result else {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
-                Some(self.sim.post_select_z(val, id).map(|()| Value::unit()))
+                let q_id = self.qubit_id_map[id];
+                Some(self.sim.post_select_z(val, q_id).map(|()| Value::unit()))
             }
             _ => None,
         }
