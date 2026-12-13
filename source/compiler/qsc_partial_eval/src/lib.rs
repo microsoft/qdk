@@ -202,8 +202,8 @@ pub struct ProgramEntry {
     pub expr: fir::StoreExprId,
 }
 
-// Speculative folding is only for small recursive calls. Keep the budget
-// well below the evaluator's stack limit and count siblings as well as depth.
+// Limit native-stack inlining across the call tree, including siblings.
+// Further scalar calls can use the interpreter's explicit stack.
 const STATIC_CALL_BUDGET: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1796,7 +1796,7 @@ impl<'a> PartialEvaluator<'a> {
         // site instead of inlining the body. Eligible callees only have scalar/qubit leaf
         // parameters, so the operand mapping below cannot encounter composite values.
         let initial_mode = self.static_call_mode;
-        let ir_function_arg_operands = if matches!(self.get_expr_compute_kind(call_expr_id),
+        let mut ir_function_arg_operands = if matches!(self.get_expr_compute_kind(call_expr_id),
             ComputeKind::Dynamic {runtime_features, ..} if runtime_features.contains(RuntimeFeatureFlags::MustBeInlined))
             || self.in_parallel_expr()
         {
@@ -1834,19 +1834,6 @@ impl<'a> PartialEvaluator<'a> {
                         .collect::<Vec<Operand>>()
                 })
                 .filter(|arg_operands| {
-                    // Recursive edges are marked as unresolved by RCA. Inline only
-                    // functions on that path whose operands are all literals.
-                    // Bound the entire recursive call tree, including sibling calls.
-                    // Leave deeper calls in IR rather than forcing a stack error.
-                    if let StaticCallMode::Inline(remaining) = self.static_call_mode
-                        && remaining > 0
-                        && callable_decl.kind == fir::CallableKind::Function
-                        && self.is_unresolved_callee_expr(callee_expr_id)
-                        && arg_operands.iter().all(|op| matches!(op, Operand::Literal(_)))
-                    {
-                        self.static_call_mode = StaticCallMode::Inline(remaining - 1);
-                        return false;
-                    }
                     // Only emit the call as an IR function when it genuinely produces a runtime value.
                     // A purely-classical callable (one whose inherent compute kind is `Static`) invoked
                     // with all compile-time-constant arguments evaluates to a compile-time constant, and
@@ -1867,6 +1854,23 @@ impl<'a> PartialEvaluator<'a> {
                             .any(|operand| matches!(operand, Operand::Variable(_)))
                 })
         };
+        // RCA marks recursive calls as unresolved. Once the small inline
+        // budget runs out, try scalar arithmetic on the interpreter's
+        // explicit stack. Other calls stay in IR.
+        let mut fold = false;
+        if let StaticCallMode::Inline(remaining) = initial_mode
+            && callable_decl.kind == fir::CallableKind::Function
+            && self.is_unresolved_callee_expr(callee_expr_id)
+            && let Some(operands) = &ir_function_arg_operands
+            && operands.iter().all(|op| matches!(op, Operand::Literal(_)))
+        {
+            if remaining == 0 {
+                fold = args.iter().all(Arg::is_scalar_literal);
+            } else {
+                self.static_call_mode = StaticCallMode::Inline(remaining - 1);
+                ir_function_arg_operands = None;
+            }
+        }
         let call_scope = Scope::new(
             store_item_id.package,
             Some((store_item_id.item, functor_app)),
@@ -1911,6 +1915,16 @@ impl<'a> PartialEvaluator<'a> {
             }
             Some(spec_decl) => {
                 if let Some(arg_operands) = ir_function_arg_operands {
+                    if fold
+                        && let Some(value) = qsc_eval::function_evaluator::try_fold(
+                            self.package_store,
+                            store_item_id.package,
+                            spec_decl.exec_graph.clone(),
+                            call_scope.env,
+                        )
+                    {
+                        return Ok(EvalControlFlow::Continue(value));
+                    }
                     self.eval_expr_call_to_ir_function(
                         store_item_id,
                         functor_app,

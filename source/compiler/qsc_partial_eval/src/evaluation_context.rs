@@ -391,6 +391,14 @@ pub enum Arg {
 }
 
 impl Arg {
+    pub(super) fn is_scalar_literal(&self) -> bool {
+        let value = match self {
+            Self::Discard(value) => value,
+            Self::Var(_, var) => &var.value,
+        };
+        matches!(value, Value::Int(_) | Value::Double(_) | Value::Bool(_))
+    }
+
     /// Converts the argument into its underlying value.
     pub fn into_value(self) -> Value {
         match self {

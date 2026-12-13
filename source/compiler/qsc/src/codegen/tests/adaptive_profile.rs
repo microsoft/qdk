@@ -57,7 +57,7 @@ fn recursive_condition_with_an_independent_deep_call() {
         }
     "#;
     let qir = compile_source_to_qir(source, *CAPABILITIES);
-    assert!(qir.contains("call i64 @Idx("));
+    assert!(qir.contains("int_record_output(i64 125,"));
     assert!(qir.contains("int_record_output(i64 1,"));
     assert!(qir.contains("int_record_output(i64 2,"));
 }
@@ -103,7 +103,7 @@ fn recursive_condition_with_measurement_loop_stays_in_adaptive() {
     "#,
     );
     let run = super::eval_fragments(&mut interpreter, "Run");
-    for n in [0, 2] {
+    for n in [0, 2, 125] {
         let result = interpreter
             .qirgen_from_callable(&run, super::Value::Int(n))
             .expect("callable QIR");
@@ -122,7 +122,7 @@ fn recursive_condition_with_measurement_loop_stays_in_adaptive() {
 }
 
 #[test]
-fn recursive_condition_still_dynamic_after_retry_rejects_array_write() {
+fn recursive_condition_beyond_the_partial_evaluator_stack_limit() {
     let source = r#"
         function Idx(n : Int) : Int {
             if n == 0 { 0 } else { 1 + Idx(n - 1) }
@@ -133,12 +133,71 @@ fn recursive_condition_still_dynamic_after_retry_rejects_array_write() {
             xs
         }
     "#;
+    assert_eq!(
+        compile_source_to_qir(source, *CAPABILITIES),
+        compile_source_to_qir(&source.replace("Idx(125) != 125", "false"), *CAPABILITIES)
+    );
+}
+
+#[test]
+fn recursive_condition_still_inlines_small_calls_with_arrays() {
+    let source = r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { Length([n]) + Idx(n - 1) }
+        }
+        operation Main() : Int[] {
+            mutable xs = [1, 2];
+            if Idx(2) != 2 { set xs = [7, 8]; }
+            xs
+        }
+    "#;
+    assert_eq!(
+        compile_source_to_qir(source, *CAPABILITIES),
+        compile_source_to_qir(&source.replace("Idx(2) != 2", "false"), *CAPABILITIES)
+    );
+}
+
+#[test]
+fn recursive_condition_rejects_an_unresolved_write_after_the_step_limit() {
+    let source = r#"
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : Int[] {
+            mutable xs = [1, 2];
+            if Idx(100000) != 0 { set xs = [7, 8]; }
+            xs
+        }
+    "#;
     let errors = super::compile_source_to_qir_result(source, *CAPABILITIES)
         .expect_err("must not commit an array write from a runtime branch");
     assert!(matches!(
         errors.as_slice(),
         [crate::interpret::Error::PartialEvaluation(_)]
     ));
+}
+
+#[test]
+fn recursive_condition_leaves_external_calls_in_ir() {
+    let source = r#"
+        function External(n : Int) : Int { body intrinsic; }
+        function Other(n : Int) : Int {
+            if n == 0 { External(n) } else { 1 + Other(n - 1) }
+        }
+        function Idx(n : Int) : Int {
+            if n == 0 { 0 } else { 1 + Idx(n - 1) }
+        }
+        operation Main() : (Int, Int[]) {
+            let value = Other(125);
+            mutable xs = [1, 2];
+            if Idx(125) != 125 { set xs = [7, 8]; }
+            (value, xs)
+        }
+    "#;
+    let qir = compile_source_to_qir(source, *CAPABILITIES);
+    assert!(qir.contains("call i64 @External("));
+    assert!(qir.contains("int_record_output(i64 1,"));
+    assert!(qir.contains("int_record_output(i64 2,"));
 }
 
 #[test]
