@@ -557,6 +557,57 @@ fn expr_id_ownership_keys_per_package_for_shared_expr_id_values() {
     check_expr_id_ownership(&store, pkg_id, &reachable, entry_id);
 }
 
+#[test]
+fn expr_id_ownership_allows_repeated_expression_in_one_spec() {
+    let (mut store, pkg_id) = compile_and_run_pipeline_to(SIMPLE_LOCAL_VAR, PipelineStage::Defunc);
+    let pkg = store.get_mut(pkg_id);
+    let body = find_callable_body_block(pkg, "Main");
+    let block = pkg.blocks.get_mut(body).expect("body block");
+    block
+        .stmts
+        .push(*block.stmts.last().expect("body statement"));
+    let entry = pkg.entry.expect("entry expression");
+    let reachable = crate::reachability::collect_reachable_from_entry(&store, pkg_id);
+    check_expr_id_ownership(&store, pkg_id, &reachable, entry);
+}
+
+#[test]
+fn expr_id_ownership_rejects_sharing_between_specializations_of_one_item() {
+    let (mut store, pkg_id) = compile_and_run_pipeline_to(SIMPLE_LOCAL_VAR, PipelineStage::Defunc);
+    let reachable = crate::reachability::collect_reachable_from_entry(&store, pkg_id);
+    let pkg = store.get_mut(pkg_id);
+    let main_body = find_callable_body_block(pkg, "Main");
+    let (item_id, specs) = pkg
+        .items
+        .iter_mut()
+        .find_map(|(id, item)| {
+            if let ItemKind::Callable(decl) = &mut item.kind
+                && let CallableImpl::Spec(specs) = &mut decl.implementation
+                && specs.body.block == main_body
+            {
+                Some((id, specs))
+            } else {
+                None
+            }
+        })
+        .expect("Main specialization");
+    specs.adj = Some(specs.body.clone());
+    let entry = pkg.entry.expect("entry expression");
+    assert_panics_with(&format!("both {item_id}/body and {item_id}/adj"), || {
+        check_expr_id_ownership(&store, pkg_id, &reachable, entry);
+    });
+}
+
+#[test]
+fn expr_id_ownership_rejects_entry_using_a_body_expression() {
+    let (store, pkg_id) = compile_and_run_pipeline_to(SIMPLE_LOCAL_VAR, PipelineStage::Defunc);
+    let reachable = crate::reachability::collect_reachable_from_entry(&store, pkg_id);
+    let body_expr = test_utils::find_body_stmt_expr(store.get(pkg_id));
+    assert_panics_with("entry/spec disjointness violation", || {
+        check_expr_id_ownership(&store, pkg_id, &reachable, body_expr);
+    });
+}
+
 /// Returns whether two distinct packages in `reachable` have callable bodies
 /// that share at least one `ExprId` value.
 fn shared_expr_id_value_across_packages(
@@ -573,7 +624,9 @@ fn shared_expr_id_value_across_packages(
             continue;
         };
         let ids = per_package.entry(item_id.package).or_default();
-        collect_expr_ids_in_block(package, spec_impl.body.block, ids);
+        crate::walk_utils::for_each_expr_in_block(package, spec_impl.body.block, &mut |id, _| {
+            ids.insert(id);
+        });
     }
 
     let sets: Vec<&FxHashSet<ExprId>> = per_package.values().collect();
