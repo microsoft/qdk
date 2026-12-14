@@ -127,18 +127,10 @@ A caller can rely on each from the step named, whatever the method.
     ([`call_scope.rs`](../src/engine/cuda_algebra/call_scope.rs)), and the
     method returns with the device idle, so the engine may use a tensor
     at once.
-- **When a method fails** (the consequences are
-  [below](#when-a-method-or-a-release-fails)):
-  - its outputs are freed once the device is idle;
-  - if it cannot wait for the device, the algebra is poisoned;
-  - a failed release leaks its object and poisons nothing, and the method
-    returns the first such failure.
-- **At a drop:**
-  - every release is attempted; one CUDA refuses is leaked, never
-    retried, and logged as a warning;
-  - if the device cannot be selected, no buffer or algebra object is
-    freed, so none is freed on another device;
-  - the session's close still destroys its handle and stream.
+- **When a method fails, and at a drop:** as
+  [`CudaAlgebra`'s doc](../src/engine/cuda_algebra.rs) says under "When
+  CUDA or cuTensorNet fails", and [below](#when-a-method-or-a-release-fails)
+  in the order the algebra acts.
 
 ## When a method or a release fails
 
