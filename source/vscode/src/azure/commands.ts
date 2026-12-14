@@ -86,9 +86,11 @@ export async function initAzureWorkspaces(context: vscode.ExtensionContext) {
       startRefreshCycle(workspaceTreeProvider, workspace);
     }
     if (skipped.length > 0) {
-      vscode.window.showWarningMessage(
-        `Skipped loading Azure Quantum workspace(s) with an invalid endpoint URI (${skipped.join(", ")}). Please reconnect.`,
-      );
+      const message =
+        skipped.length === 1
+          ? `Skipped loading Azure Quantum workspace "${skipped[0]}" because its endpoint URI is invalid. Please reconnect.`
+          : `Skipped loading Azure Quantum workspaces with invalid endpoint URIs (${skipped.join(", ")}). Please reconnect.`;
+      vscode.window.showWarningMessage(message);
     }
   } else {
     log.debug("No saved workspaces found.");

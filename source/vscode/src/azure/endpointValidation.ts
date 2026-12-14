@@ -34,7 +34,7 @@ export function isValidQuantumEndpointUri(endpointUri: string): boolean {
   }
 
   const subdomain = url.hostname.slice(0, -QUANTUM_HOST_SUFFIX.length);
-  return subdomain.length > 0 && subdomain.split(".").every(Boolean);
+  return subdomain.split(".").every((label) => label.length > 0);
 }
 
 /**
