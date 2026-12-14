@@ -1899,19 +1899,56 @@ impl QasmCompiler {
         span: qdk_openqasm::span::Span,
     ) -> qsast::Expr {
         let span = span.to_qsharp();
+        let operand_span = expr.span.to_qsharp();
         let compiled_expr = self.compile_expr(expr);
 
-        if matches!(expr.ty, Type::Angle(..)) {
-            build_call_with_param(
+        match &expr.ty {
+            Type::Angle(..) => build_call_with_param(
                 "AngleNotB",
                 &["Std", "OpenQASM", "Angle"],
                 compiled_expr,
                 span,
-                expr.span.to_qsharp(),
+                operand_span,
                 span,
-            )
-        } else {
-            build_unary_op_expr(qsast::UnOp::NotB, compiled_expr, span)
+            ),
+            // Q# has no `~~~` for `Result`, so flip the bit as a `Bool`.
+            Type::Bit(..) => {
+                let expr = build_convert_cast_call_by_name(
+                    "ResultAsBool",
+                    compiled_expr,
+                    span,
+                    operand_span,
+                );
+                let expr = build_unary_op_expr(qsast::UnOp::NotL, expr, span);
+                build_convert_cast_call_by_name("BoolAsResult", expr, span, operand_span)
+            }
+            // Flip the bits as an `Int`, like the binary bitwise operators do.
+            // Converting back keeps only the low `size` bits.
+            Type::BitArray(size, _) => {
+                let expr = build_convert_cast_call_by_name(
+                    "ResultArrayAsIntBE",
+                    compiled_expr,
+                    span,
+                    operand_span,
+                );
+                let expr = build_unary_op_expr(qsast::UnOp::NotB, expr, span);
+                let size_expr = build_lit_int_expr(i64::from(*size), Span::default());
+                build_qasmstd_convert_call_with_two_params(
+                    "IntAsResultArrayBE",
+                    expr,
+                    size_expr,
+                    span,
+                    operand_span,
+                )
+            }
+            // `~~~` flips all 64 bits of a Q# `Int`, so keep only the declared width.
+            Type::UInt(Some(width), _) if *width < 64 => {
+                let expr = build_unary_op_expr(qsast::UnOp::NotB, compiled_expr, span);
+                let mask = build_lit_int_expr((1_i64 << width) - 1, span);
+                let expr = build_binary_expr(false, qsast::BinOp::AndB, expr, mask, span);
+                wrap_expr_in_parens(expr, span)
+            }
+            _ => build_unary_op_expr(qsast::UnOp::NotB, compiled_expr, span),
         }
     }
 

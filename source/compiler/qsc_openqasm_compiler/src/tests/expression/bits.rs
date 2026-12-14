@@ -19,8 +19,8 @@ fn bit_array_bits_and_register_ops() -> miette::Result<(), Vec<Report>> {
         a_and_b = (a & b); // Bitwise AND produces "00000000"
         output bit[8] a_xor_b;
         a_xor_b = (a ^ b); // Bitwise XOR produces "11111111"
-        //output bit[8] not_a;
-        //not_a = ~a; // Bitwise NOT produces "01110000"
+        output bit[8] not_a;
+        not_a = ~a; // Bitwise NOT produces "01110000"
         output bit[8] rs_a_1;
         rs_a_1 = (a >> 1); // Bit shift right produces "01000111"
     "#;
@@ -29,7 +29,7 @@ fn bit_array_bits_and_register_ops() -> miette::Result<(), Vec<Report>> {
         namespace qasm_import {
             import Std.OpenQASM.Intrinsic.*;
             @EntryPoint()
-            operation Test() : (Result[], Result[], Result[], Result[], Result[]) {
+            operation Test() : (Result[], Result[], Result[], Result[], Result[], Result[]) {
                 mutable a = [One, Zero, Zero, Zero, One, One, One, One];
                 mutable b = [Zero, One, One, One, Zero, Zero, Zero, Zero];
                 mutable ls_a_1 = [Zero, Zero, Zero, Zero, Zero, Zero, Zero, Zero];
@@ -40,9 +40,11 @@ fn bit_array_bits_and_register_ops() -> miette::Result<(), Vec<Report>> {
                 set a_and_b = (Std.OpenQASM.Convert.IntAsResultArrayBE(Std.OpenQASM.Convert.ResultArrayAsIntBE(a) &&& Std.OpenQASM.Convert.ResultArrayAsIntBE(b), 8));
                 mutable a_xor_b = [Zero, Zero, Zero, Zero, Zero, Zero, Zero, Zero];
                 set a_xor_b = (Std.OpenQASM.Convert.IntAsResultArrayBE(Std.OpenQASM.Convert.ResultArrayAsIntBE(a) ^^^ Std.OpenQASM.Convert.ResultArrayAsIntBE(b), 8));
+                mutable not_a = [Zero, Zero, Zero, Zero, Zero, Zero, Zero, Zero];
+                set not_a = Std.OpenQASM.Convert.IntAsResultArrayBE(~~~Std.OpenQASM.Convert.ResultArrayAsIntBE(a), 8);
                 mutable rs_a_1 = [Zero, Zero, Zero, Zero, Zero, Zero, Zero, Zero];
                 set rs_a_1 = (Std.OpenQASM.Convert.IntAsResultArrayBE(Std.OpenQASM.Convert.ResultArrayAsIntBE(a) >>> 1, 8));
-                (ls_a_1, a_or_b, a_and_b, a_xor_b, rs_a_1)
+                (ls_a_1, a_or_b, a_and_b, a_xor_b, not_a, rs_a_1)
             }
         }"#]]
     .assert_eq(&qsharp);
