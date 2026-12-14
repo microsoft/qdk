@@ -164,6 +164,15 @@ impl<'a> Lexer<'a> {
         self.eat_while(|c| c != '\n');
     }
 
+    /// Eats the blank and comment-only lines that follow a newline.
+    fn eat_blank_and_comment_lines(&mut self) {
+        self.eat_whitespace();
+        while self.chars.next_if(|(_, c)| *c == '#').is_some() {
+            self.comment();
+            self.eat_whitespace();
+        }
+    }
+
     fn eat_one_or_more_digits(&mut self) -> bool {
         if self.chars.next_if(|(_, c)| c.is_ascii_digit()).is_none() {
             return false;
@@ -324,7 +333,7 @@ impl Iterator for Lexer<'_> {
         let lo: u32 = offset.try_into().expect("offset should fit into u32");
         let token_kind = match c {
             '\n' => {
-                self.eat_whitespace();
+                self.eat_blank_and_comment_lines();
                 TokenKind::Newline
             }
             ' ' | '\t' | '\r' => {
