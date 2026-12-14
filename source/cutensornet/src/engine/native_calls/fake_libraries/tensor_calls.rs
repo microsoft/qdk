@@ -7,9 +7,9 @@
 //! that fails its accuracy checks fails the gate split.
 //!
 //! It is as strict as cuTensorNet's documentation about what a call needs,
-//! whether or not cuTensorNet itself refuses the misuse (the tests of the
-//! fake say which cases a GPU run refuses). Where the documentation gives
-//! no bound, it is as strict as cuTensorNet 2.13 was seen to be on an A100:
+//! whether or not cuTensorNet itself refuses the misuse. Where the
+//! documentation gives no bound, it is as strict as cuTensorNet 2.13 was
+//! seen to be on an A100:
 //!
 //! - A tensor descriptor has one extent per mode, and every extent at
 //!   least 1.
@@ -77,9 +77,9 @@ pub(super) mod tensor_shape;
 pub(super) mod workspace_sizing;
 
 use super::{
-    FakeLibraries, FakeRule, Inner, Object,
+    FakeLibraries, Inner, Object,
     dense_tensor::{DenseTensor, contract},
-    failed, id, refused, slot_index, to_usize,
+    failed, id, slot_index, to_usize,
 };
 use crate::engine::CudaAlgebraError;
 use crate::engine::native_calls::{
@@ -262,7 +262,10 @@ impl TensorCalls for FakeLibraries {
         sides.check_gate_split_labels(&inputs, OPERATION)?;
         let (theta, rows, cols) = sides.matrix(&inputs, OPERATION)?;
         if to_usize(sides.shared_extent)? > rows.min(cols) {
-            return Err(refused(OPERATION, FakeRule::SharedExtentExceedsSmallerSide));
+            return Err(failed(
+                OPERATION,
+                "the shared extent exceeds the split's smaller side",
+            ));
         }
         let Split {
             left,
@@ -357,7 +360,10 @@ impl TensorCalls for FakeLibraries {
         }
         let (matrix, rows, cols) = sides.matrix(&[&tensor], OPERATION)?;
         if to_usize(sides.shared_extent)? != rows.min(cols) {
-            return Err(refused(OPERATION, FakeRule::SharedExtentNotSmallerSide));
+            return Err(failed(
+                OPERATION,
+                "the shared extent is not the smaller side",
+            ));
         }
         let Qr {
             q: q_factor,
@@ -573,7 +579,7 @@ impl TensorCalls for FakeLibraries {
         let network = network.descriptor;
         let (path, prepared) = inner.network(handle, network, OPERATION)?;
         let (Some(info), Some(prepared_scratch)) = (path, prepared) else {
-            return Err(refused(OPERATION, FakeRule::NetworkNotPrepared));
+            return Err(failed(OPERATION, "the network is not prepared"));
         };
         inner.sized_for(
             handle,

@@ -23,7 +23,7 @@
 //! - A test may replace the whole report, not the outputs
 //!   (`FakeLibraries::misreport_truncation`).
 
-use super::super::{FakeRule, dense_tensor::DenseTensor, failed, refused};
+use super::super::{dense_tensor::DenseTensor, failed};
 use super::sides::Sides;
 use crate::engine::CudaAlgebraError;
 use dense_linalg::{MatrixRef, Svd};
@@ -87,7 +87,10 @@ impl Sides {
                 .any(|mode| inputs[second].modes.contains(mode))
         };
         if ![[0, 1], [0, 2], [1, 2]].into_iter().all(connected) {
-            return Err(refused(operation, FakeRule::GateSplitNotPairwiseConnected));
+            return Err(failed(
+                operation,
+                "A, B and the gate are not pairwise connected",
+            ));
         }
         let on_left = |mode: &i32| self.left.0.contains(mode);
         let on_right = |mode: &i32| self.right.0.contains(mode);
@@ -105,7 +108,10 @@ impl Sides {
                     _ => false,
                 };
                 if !fits {
-                    return Err(refused(operation, FakeRule::LabelOutsideGateSplitTopology));
+                    return Err(failed(
+                        operation,
+                        "an input label is outside a gate split's topology",
+                    ));
                 }
             }
         }

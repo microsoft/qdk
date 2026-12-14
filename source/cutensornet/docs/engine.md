@@ -3,7 +3,7 @@
 The details behind the README's
 [MPS engine](../README.md#the-mps-engine): the algebra's terms; the
 phases each `SiteAlgebra` method of the CUDA algebra runs, how and why;
-when each guarantee holds; the native calls of each phase, in order; what
+when each guarantee holds; what
 follows a failure; and the numerics of its gate split and move of the
 centre.
 
@@ -57,8 +57,6 @@ The settings the algebra fixes, and how each was chosen, are in
 
 Each `SiteAlgebra` method of the algebra runs some of these phases,
 bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
-[Native calls of each phase](#native-calls-of-each-phase) lists each
-phase's native calls, in order.
 
 - **bind**: the algebra's device selected, as CUDA's current device is
   per thread.
@@ -142,89 +140,7 @@ A caller can rely on each from the step named, whatever the method.
     freed, so none is freed on another device;
   - the session's close still destroys its handle and stream.
 
-## Native calls of each phase
-
-Each band of the diagram is one phase, or the algebra's opening or
-closing, with its native calls in order.
-
-```mermaid
-sequenceDiagram
-  participant M as CanonicalMpsEngine
-  participant A as CudaAlgebra
-  participant R as CUDA Runtime
-  participant N as cuTensorNet
-  Note over M,N: Open, in CudaAlgebra::new
-  A->>R: cudaGetDeviceCount, cudaSetDevice, cudaStreamCreateWithFlags
-  A->>N: Create (the algebra's handle), CreateWorkspaceDescriptor
-  A->>R: cudaMalloc (the gate's buffer)
-  Note over M,N: Phase: bind, at the start of every method
-  M->>A: upload, read, duplicate, gate_split or qr_move
-  A->>R: cudaSetDevice
-  Note over M,N: Phase: copy
-  A->>R: cudaMalloc (the new tensor, for an upload or a duplicate)
-  A->>R: cudaMemcpy (to the device, to the host, or on the device)
-  A->>R: cudaStreamSynchronize (cudaStreamLegacy, after a copy to or on the device)
-  Note over M,N: Phase: describe
-  A->>N: CreateTensorDescriptor (each tensor of the call)
-  A->>N: CreateTensorSVDConfig, TensorSVDConfigSetAttribute ×4, CreateTensorSVDInfo (a gate split only)
-  Note over M,N: Phase: lend
-  A->>N: WorkspaceComputeGateSplitSizes, WorkspaceComputeQRSizes or WorkspaceComputeContractionSizes
-  loop each of the four slots, the two device slots first
-    A->>N: WorkspaceGetMemorySize
-    alt a device slot asks for more than its buffer holds
-      A->>R: cudaMemGetInfo, cudaMalloc (the larger buffer)
-      A->>N: WorkspaceSetMemory (the larger buffer)
-      A->>R: cudaFree (the smaller buffer, if any)
-    else a host slot asks for more than its memory holds
-      A->>N: WorkspaceSetMemory (larger host memory, the smaller dropped after)
-    else the slot asks for memory its buffer holds
-      A->>N: WorkspaceSetMemory (its buffer)
-    else the slot asks for none
-      Note over A,N: nothing called, the slot keeps its loan
-    end
-  end
-  Note over M,N: Phase: factor
-  A->>R: cudaMalloc (the outputs, and the singular values' buffer if it must grow)
-  A->>R: cudaFree (the smaller singular values' buffer, if it grew)
-  A->>N: GateSplit or TensorQR
-  A->>R: cudaStreamSynchronize
-  A->>N: TensorSVDInfoGetAttribute ×3 (a gate split only)
-  Note over M,N: Phase: prepare, for a contraction of a shape not kept
-  A->>N: CreateNetwork, NetworkAppendTensor ×2, NetworkSetOutputTensor
-  A->>N: CreateContractionOptimizerInfo, CreateContractionOptimizerConfig, ContractionOptimizerConfigSetAttribute (slicing disabled), ContractionOptimize, DestroyContractionOptimizerConfig
-  A->>N: (lend), NetworkPrepareContraction
-  Note over M,N: Phase: contract
-  A->>N: (lend, for a network kept), NetworkSetInputTensorMemory ×2, NetworkSetOutputTensorMemory, NetworkContract
-  A->>R: cudaStreamSynchronize
-  Note over M,N: Phase: release, at the end of every method
-  A->>N: DestroyTensorSVDInfo, DestroyTensorSVDConfig, DestroyTensorDescriptor
-  A->>R: cudaFree (the call's intermediate buffers)
-  Note over M,N: Close, once the algebra is dropped
-  A->>R: cudaSetDevice
-  alt the algebra is poisoned
-    A->>R: cudaStreamSynchronize (the algebra's stream and cudaStreamLegacy, if either fails, what follows waits for the session's close)
-    A->>N: Destroy and cudaFree of what the algebra keeps, of a poisoned call's objects and of the tensors dropped since, interleaved
-  else
-    A->>N: DestroyContractionOptimizerInfo, DestroyNetwork (each network kept), DestroyWorkspaceDescriptor
-    A->>R: cudaFree (the lent memory, the singular values' and the gate's buffers)
-  end
-  Note over M,N: Session: close, once the algebra and all its tensors are dropped
-  opt the algebra was poisoned and its close's wait failed
-    A->>R: cudaSetDevice, cudaStreamSynchronize (the algebra's stream and cudaStreamLegacy)
-    A->>N: Destroy and cudaFree of what the close kept, if both waits succeeded, else leaked
-  end
-  A->>R: cudaSetDevice, cudaStreamSynchronize
-  A->>N: Destroy (the algebra's handle), whatever the wait returned
-  A->>R: cudaStreamDestroy, whatever the wait returned
-```
-
-cuTensorNet's calls are shown without their `cutensornet` prefix. NVIDIA
-documents each on its
-[functions page](https://docs.nvidia.com/cuda/cuquantum/latest/cutensornet/api/functions.html),
-for example
-[`cutensornetGateSplit`](https://docs.nvidia.com/cuda/cuquantum/latest/cutensornet/api/functions.html#cutensornetgatesplit).
-
-### When a method or a release fails
+## When a method or a release fails
 
 When a method fails, its release phase first waits for the device
 (`cudaStreamSynchronize`, and on the legacy stream too if the method

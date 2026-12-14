@@ -2,18 +2,16 @@
 // Licensed under the MIT License.
 
 //! The scope of one call of the CUDA algebra: what a failed call releases,
-//! that its cleanup's failure never hides its own, that it never writes a
-//! tensor it reads, and that it grows the singular values' buffer only
-//! when a split needs more. That a failed call waits for the device first
-//! is pinned with the poisoning it leads to, in the algebra's tests.
+//! that its cleanup's failure never hides its own, and that it grows the
+//! singular values' buffer only when a split needs more. That a failed
+//! call waits for the device first is pinned with the poisoning it leads
+//! to, in the algebra's tests.
 
 use super::*;
 use crate::engine::{
     cuda_algebra::{
         CudaAlgebra,
-        tests::{
-            Move, Split, c, failed_at, one_qubit_gate, one_qubit_split, random_pair, read, upload,
-        },
+        tests::{Move, Split, failed_at, one_qubit_gate, one_qubit_split, random_pair, upload},
     },
     native_calls::{fake_libraries::FakeLibraries, tensor_calls::SvdTruncation},
     tests::algebra_on_the_fake as algebra,
@@ -51,67 +49,6 @@ fn a_cleanup_failure_never_hides_the_cause() {
         ),
         "{cleanup:?}"
     );
-}
-
-/// A call's allocation whose allocator hands out the buffer of a tensor
-/// the call reads, as only a faulty allocator would: the call is refused
-/// before it writes that buffer, and the tensor keeps its buffer and its
-/// values. Cases: each step of a call that allocates (an output, an
-/// intermediate, the grown singular values' buffer, or the grown
-/// scratch), and the first allocation of each method, as every method
-/// allocates through its call's scope.
-#[test]
-fn an_allocation_returning_an_input_tensors_buffer_is_refused() {
-    type Call<'c> =
-        &'c dyn Fn(&CudaAlgebra, &DeviceTensor, &DeviceTensor) -> Result<(), CudaAlgebraError>;
-    let (a, b) = random_pair(2, 3, 2, 5);
-    let split = Split::untruncated(&a, &b, [2, 3, 2]);
-    let moved = Move::to_the_right(&a, &b, [2, 3, 2]);
-    let gated = Move {
-        gate: Some([c(0.0, 1.0), c(1.0, 0.0), c(1.0, 0.0), c(0.0, 0.0)]),
-        ..Move::to_the_right(&a, &b, [2, 3, 2])
-    };
-    let calls: [(&str, Call); 8] = [
-        ("an output", &|algebra, left, right| {
-            algebra.in_call_scope(&[left, right], |scope| scope.output(4).map(drop))
-        }),
-        ("an intermediate", &|algebra, left, right| {
-            algebra.in_call_scope(&[left, right], |scope| scope.intermediate(4).map(drop))
-        }),
-        ("the singular values", &|algebra, left, right| {
-            algebra.in_call_scope(&[left, right], |scope| scope.singular_values(8).map(drop))
-        }),
-        ("the scratch", &|algebra, left, right| {
-            algebra.in_call_scope(&[left, right], |scope: &mut CallScope<'_>| {
-                scope.lend_workspace()
-            })
-        }),
-        ("a gate split", &|algebra, left, right| {
-            algebra.gate_split(&split.call(left, right)).map(drop)
-        }),
-        ("a move of the centre", &|algebra, left, right| {
-            algebra.qr_move(&moved.call(left, right)).map(drop)
-        }),
-        ("a gated move", &|algebra, left, right| {
-            algebra.qr_move(&gated.call(left, right)).map(drop)
-        }),
-        ("a duplicate", &|algebra, _, right| {
-            algebra.duplicate(right, b.len()).map(drop)
-        }),
-    ];
-    for (call_name, call) in calls {
-        let (algebra, libraries) = algebra();
-        let (left, right) = (upload(&algebra, &a), upload(&algebra, &b));
-        libraries.alias_allocation(1);
-        let refused = call(&algebra, &left, &right);
-        assert!(
-            matches!(refused, Err(CudaAlgebraError::InvalidNativeResult { .. })),
-            "{call_name}: {refused:?}"
-        );
-        assert_eq!(read(&algebra, &right, b.len()), b, "{call_name}");
-        drop((left, right, algebra));
-        assert_eq!(libraries.live_objects(), 0, "{call_name}");
-    }
 }
 
 /// The singular values' buffer a gate split writes is kept across calls

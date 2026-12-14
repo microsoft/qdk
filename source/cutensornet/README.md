@@ -76,34 +76,13 @@ models:
   algebra.
 
 [`docs/engine.md`](docs/engine.md) defines the algebra's terms, and gives
-the phases each method runs, how and why, their native calls, when each
+the phases each method runs, how and why, when each
 guarantee holds, and the numerics; each file's header gives the details.
 
 **Why this approach: sites stay on the GPU.** The GPU engine is for the
 large instances the CPU engine is slow on, such as chemistry: it is faster
 at large bonds, slower on small circuits. Only an upload or a read copies
 a site between the host and the GPU.
-
-### What a caller can rely on
-
-- Without device 0, the opening (`CudaAlgebra::new`,
-  `CudaMpsEngine::try_from`) fails with `CudaAlgebraError::NoDevice`, and
-  releases what it made.
-- Each method returns with the device idle and its inputs unchanged, as
-  [the contract](../canonical_mps/README.md#the-operations) asks, so the
-  engine may use a tensor at once.
-- Each method refuses, before it makes any native object, another
-  engine's tensor and arguments it cannot serve: a tensor shorter than
-  the call reads, an upload or a duplicate of no element, and extents
-  whose product overflows.
-- A failed method frees its outputs once the device is idle. If it
-  cannot wait for the device, the algebra is poisoned: every later method
-  returns `CudaAlgebraError::Poisoned`.
-- Dropping a tensor or the algebra attempts every release: one CUDA
-  refuses is leaked and logged as a warning.
-
-[When each guarantee holds](docs/engine.md#when-each-guarantee-holds)
-gives the order of the checks and what a failure or a drop releases.
 
 ## The discovery and loading of the libraries
 
@@ -232,21 +211,17 @@ The [engine's tests](src/engine/tests.rs) run in CI, without a GPU. Most
 run on [fake libraries](src/engine/native_calls/fake_libraries.rs). A fake
 is a test double with a working but simpler implementation. This one
 computes each call's result on the CPU, and enforces cuTensorNet's call
-order and its rules on streams and copies. Two sets of tests use it:
-
-- the [native calls' tests](src/engine/native_calls/tests.rs) pin the
-  fake's rules;
-- the [CUDA algebra's tests](src/engine/cuda_algebra/tests.rs) run
-  `canonical_mps`'s
-  [conformance kit](../canonical_mps/README.md#conformance-the-kit-and-the-engines-circuits)
-  on the fake, and check the algebra's
-  release of every native object, its scratch, its failures and its
-  refusals.
+order and its rules on streams and copies. The
+[CUDA algebra's tests](src/engine/cuda_algebra/tests.rs) run
+`canonical_mps`'s
+[conformance kit](../canonical_mps/README.md#conformance-the-kit-and-the-engines-circuits)
+on the fake, and check the algebra's
+release of every native object, its scratch, its failures and its
+refusals.
 
 [`tests/cuda_mps_engine_on_the_gpu.rs`](tests/cuda_mps_engine_on_the_gpu.rs)
 runs the kit and `canonical_mps`'s engine circuits on a GPU, with the real
-libraries. It, and the native calls' cases that also run on a GPU, need
-one, so they run only when asked for (`--ignored`).
+libraries. It needs one, so it runs only when asked for (`--ignored`).
 
 Discovery's unit tests, each in a `tests.rs` beside its module (for
 instance [the libraries'](src/libraries/tests.rs)), drive each way it
@@ -273,8 +248,7 @@ it has run. Anything else is expected to work, but not verified.
   conformance kit. `CudaMpsEngine` passes `canonical_mps`'s engine
   conformance circuits, and reads a capped circuit as `CpuMpsEngine`
   does. The kit and the capped circuit pass NVIDIA's `compute-sanitizer`
-  memcheck, with its leak check, and synccheck. Not verified there: the
-  native calls' cases that also run on a GPU.
+  memcheck, with its leak check, and synccheck.
 - **Expected, not verified:** other x86-64 Linux distributions, with the
   libraries from NVIDIA's pip wheels or at a path an override gives (the
   default paths are those of NVIDIA's apt packages).

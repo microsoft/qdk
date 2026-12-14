@@ -82,10 +82,8 @@ pub enum CudaAlgebraError {
     WorkspaceLimitExceeded { required: usize, maximum: usize },
 
     /// A native call returned a value that cannot be used: a gate split's
-    /// report out of range, a workspace slot's negative size, or an
-    /// allocation that returned the buffer of a tensor the call reads,
-    /// which it must leave unchanged. Made by the CUDA algebra, which
-    /// checks each such value before it uses it.
+    /// report out of range, or a workspace slot's negative size. Made by
+    /// the CUDA algebra, which checks each such value before it uses it.
     #[error("cuTensorNet or the CUDA Runtime returned an unusable result: {reason}")]
     InvalidNativeResult { reason: String },
 

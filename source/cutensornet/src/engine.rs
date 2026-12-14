@@ -23,8 +23,7 @@
 //! ```
 //!
 //! The algebra makes every native call through `NativeCalls`, so its real
-//! code also runs in CI, which has no GPU. The crate's `docs/engine.md`
-//! ("Native calls of each phase") lists the calls in order.
+//! code also runs in CI, which has no GPU.
 //!
 //! An engine, its algebra and its tensors are `!Send`: the stream and the
 //! handle stay on the thread that created them.

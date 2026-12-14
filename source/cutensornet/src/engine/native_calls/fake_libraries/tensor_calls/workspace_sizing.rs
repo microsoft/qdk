@@ -5,7 +5,7 @@
 //! call checks before it runs, and which a new path search for a network
 //! makes stale.
 
-use super::super::{FakeRule, Inner, Object, failed, id, refused};
+use super::super::{Inner, Object, failed, id};
 use crate::engine::CudaAlgebraError;
 use crate::engine::native_calls::memory_calls::WorkspaceDescriptor;
 use crate::engine::native_calls::session_calls::CuTensorNetHandle;
@@ -69,9 +69,10 @@ impl Inner {
         self.owned(handle, workspace, operation)?;
         match self.objects.get(&id(workspace)) {
             Some(Object::Workspace { sized_for, .. }) if *sized_for == Some(call) => Ok(()),
-            Some(Object::Workspace { .. }) => {
-                Err(refused(operation, FakeRule::WorkspaceNotSizedForTheCall))
-            }
+            Some(Object::Workspace { .. }) => Err(failed(
+                operation,
+                "the workspace is not sized for this call",
+            )),
             _ => Err(failed(operation, "no such workspace")),
         }
     }
