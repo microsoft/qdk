@@ -16,16 +16,10 @@
 //!
 //! Every method leaves its input tensors unchanged, as `SiteAlgebra`'s
 //! contract asks. It writes only the buffers it allocates and the
-//! algebra's own (its scratch, the gate's buffer). Only a faulty allocator
-//! returns an input's buffer as a new one. So the scope compares each
-//! buffer allocated during the call (an output, an intermediate, a grown
-//! scratch or singular-values buffer) with the inputs' buffers, and refuses
-//! the call on a match. The input keeps its buffer, which the call does
-//! not free.
+//! algebra's own (its scratch, the gate's buffer).
 
 use super::algebra_session::{AlgebraSession, NativeObject, Retired};
 use super::device_session::DeviceSession;
-use super::device_tensor::DeviceTensor;
 use super::extents::native_extents;
 use super::resources::AlgebraResources;
 use super::tensor_layout::TensorLayout;
@@ -43,8 +37,8 @@ use crate::engine::native_calls::{
 use num_complex::Complex64;
 
 /// One call of the algebra: the session it shares with its tensors, the
-/// resources the algebra holds across calls, the tensors it reads, and the
-/// native objects and buffers this call made.
+/// resources the algebra holds across calls, and the native objects and
+/// buffers this call made.
 pub(super) struct CallScope<'a> {
     /// The algebra's session, shared with its tensors: the device, stream
     /// and cuTensorNet handle every step uses, and the poison a failed wait
@@ -53,8 +47,6 @@ pub(super) struct CallScope<'a> {
     /// What the algebra keeps across calls (its workspace, its scratch, its
     /// buffers, its prepared networks), which the call may grow or add to.
     pub(super) resources: &'a mut AlgebraResources,
-    /// The tensors the call reads, which it leaves unchanged.
-    inputs: &'a [&'a DeviceTensor],
     /// The call's own objects and intermediate buffers, released in the
     /// reverse order of their creation.
     owned: Vec<NativeObject>,
@@ -66,18 +58,12 @@ pub(super) struct CallScope<'a> {
 }
 
 impl<'a> CallScope<'a> {
-    /// The scope of a call that reads `inputs`, before it makes anything.
-    /// Every method of the algebra opens one, so that what it makes is
-    /// released in one place.
-    pub(super) fn new(
-        session: &'a AlgebraSession,
-        resources: &'a mut AlgebraResources,
-        inputs: &'a [&'a DeviceTensor],
-    ) -> Self {
+    /// The scope of a call, before it makes anything. Every method of the
+    /// algebra opens one, so that what it makes is released in one place.
+    pub(super) fn new(session: &'a AlgebraSession, resources: &'a mut AlgebraResources) -> Self {
         Self {
             session,
             resources,
-            inputs,
             owned: Vec::new(),
             outputs: Vec::new(),
             copied: false,
@@ -118,12 +104,7 @@ impl<'a> CallScope<'a> {
     pub(super) fn lend_workspace(&mut self) -> Result<(), CudaAlgebraError> {
         let workspace = self.workspace();
         let device_session = self.device_session();
-        let inputs = self.inputs;
-        self.resources
-            .scratch
-            .lend(device_session, workspace, &|buffer| {
-                not_an_input_buffer(inputs, buffer)
-            })
+        self.resources.scratch.lend(device_session, workspace)
     }
 
     /// Waits for the work queued on the algebra's stream.
@@ -250,11 +231,9 @@ impl<'a> CallScope<'a> {
         elements: usize,
         previous: Option<DeviceBuffer>,
     ) -> Result<DeviceBuffer, CudaAlgebraError> {
-        let grown = not_an_input_buffer(
-            self.inputs,
-            self.calls()
-                .allocate(complex_bytes(elements, "singular values")?)?,
-        )?;
+        let grown = self
+            .calls()
+            .allocate(complex_bytes(elements, "singular values")?)?;
         self.resources.singular_values = Some((grown, elements));
         match previous {
             Some(old) => self.calls().free(old).map(|()| grown),
@@ -331,33 +310,12 @@ impl<'a> CallScope<'a> {
         combine_execution_and_cleanup(result, Err(error))
     }
 
-    /// A buffer of `elements` complex doubles, refused if the allocator
-    /// returned an input's buffer. `intermediate` and `output` share it,
-    /// and differ only in who frees the buffer.
+    /// A buffer of `elements` complex doubles. `intermediate` and `output`
+    /// share it, and differ only in who frees the buffer.
     fn allocate(&self, elements: usize) -> Result<DeviceBuffer, CudaAlgebraError> {
-        not_an_input_buffer(
-            self.inputs,
-            self.calls()
-                .allocate(complex_bytes(elements, "device tensor")?)?,
-        )
+        self.calls()
+            .allocate(complex_bytes(elements, "device tensor")?)
     }
-}
-
-/// `buffer`, just allocated, unless it is one of `inputs`': the call would
-/// then write its input. The buffer stays the input's, and the call does
-/// not free it.
-fn not_an_input_buffer(
-    inputs: &[&DeviceTensor],
-    buffer: DeviceBuffer,
-) -> Result<DeviceBuffer, CudaAlgebraError> {
-    if inputs.iter().any(|input| input.uses_buffer(buffer)) {
-        return Err(CudaAlgebraError::InvalidNativeResult {
-            reason: "an allocation returned the buffer of an input tensor, which the call \
-                     must leave unchanged"
-                .to_string(),
-        });
-    }
-    Ok(buffer)
 }
 
 #[cfg(test)]

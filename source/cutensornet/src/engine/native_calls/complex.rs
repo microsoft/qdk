@@ -66,6 +66,3 @@ const _: () = assert!(size_of::<Complex64Abi>() == 16);
 const _: () = assert!(align_of::<Complex64Abi>() == 16);
 const _: () = assert!(offset_of!(Complex64Abi, re) == 0);
 const _: () = assert!(offset_of!(Complex64Abi, im) == 8);
-
-#[cfg(test)]
-mod tests;

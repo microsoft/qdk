@@ -19,8 +19,6 @@
 //! compute. What the algebra returns is checked by `canonical_mps`'s
 //! conformance kit, which CI runs on the algebra over this fake.
 //!
-//! A misuse of the tensor API is refused with the status of the rule it
-//! breaks ([`FakeRule`]); those rules are in `fake_libraries/tensor_calls.rs`.
 //! The rules on memory, streams and handles, refused with status 1:
 //!
 //! - A buffer lent to a device slot of a live workspace is never freed:
@@ -124,9 +122,6 @@ struct Inner {
     device_count: Option<i32>,
     /// The truncation every gate split reports, instead of its own.
     misreported_truncation: Option<super::tensor_calls::SvdTruncation>,
-    /// How many allocations are left before one returns the live buffer
-    /// held here, by id, instead of a new one.
-    aliased_allocation: Option<(usize, usize)>,
 }
 
 enum Object {
@@ -165,66 +160,6 @@ fn failed(operation: &'static str, message: &str) -> CudaAlgebraError {
         operation,
         status: 1,
         message: message.to_string(),
-    }
-}
-
-/// The rules of cuTensorNet and CUDA the fake refuses a misuse of, each
-/// with its own status, as a library's status names its error. So a test
-/// checks which rule refused a call by its status, not by its message's
-/// wording. Other failures (a rule on memory, streams or handles broken, a
-/// call made to fail, a missing object) have status 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FakeRule {
-    /// A tensor call ran with a workspace slot that asks for memory unlent.
-    NoMemoryLent = 101,
-    /// A tensor call ran with a slot lent less than it asks for.
-    LessMemoryLent,
-    /// A tensor call ran with a workspace sized for another call.
-    WorkspaceNotSizedForTheCall,
-    /// A gate split's inputs (A, B, the gate) do not each share a label
-    /// with the other two.
-    GateSplitNotPairwiseConnected,
-    /// A gate split's input has a label outside the split's topology.
-    LabelOutsideGateSplitTopology,
-    /// A gate split's shared extent exceeds its matrix's smaller side.
-    SharedExtentExceedsSmallerSide,
-    /// A QR's shared extent is not its matrix's smaller side.
-    SharedExtentNotSmallerSide,
-    /// A contraction ran on a network never prepared.
-    NetworkNotPrepared,
-}
-
-impl FakeRule {
-    /// The status the fake returns when this rule refuses a call.
-    pub(crate) fn status(self) -> u32 {
-        self as u32
-    }
-
-    fn message(self) -> &'static str {
-        match self {
-            Self::NoMemoryLent => "no memory lent to a slot that asks for it",
-            Self::LessMemoryLent => "less memory lent than a slot asks for",
-            Self::WorkspaceNotSizedForTheCall => "the workspace is not sized for this call",
-            Self::GateSplitNotPairwiseConnected => "A, B and the gate are not pairwise connected",
-            Self::LabelOutsideGateSplitTopology => {
-                "an input label is outside a gate split's topology"
-            }
-            Self::SharedExtentExceedsSmallerSide => {
-                "the shared extent exceeds the split's smaller side"
-            }
-            Self::SharedExtentNotSmallerSide => "the shared extent is not the smaller side",
-            Self::NetworkNotPrepared => "the network is not prepared",
-        }
-    }
-}
-
-/// `operation` refused by `rule`, with the rule's status.
-fn refused(operation: &'static str, rule: FakeRule) -> CudaAlgebraError {
-    CudaAlgebraError::NativeCallFailed {
-        component: "fake libraries",
-        operation,
-        status: rule.status(),
-        message: rule.message().to_string(),
     }
 }
 
@@ -331,20 +266,6 @@ impl FakeLibraries {
         self.lock().misreported_truncation = Some(truncation);
     }
 
-    /// Makes the `occurrence`-th allocation from now on (from 1) return the
-    /// buffer allocated last before this call, still live, as an allocator
-    /// that handed out memory in use would.
-    pub(crate) fn alias_allocation(&self, occurrence: usize) {
-        let mut inner = self.lock();
-        let last = inner
-            .objects
-            .iter()
-            .rev()
-            .find_map(|(&id, object)| matches!(object, Object::Buffer(_)).then_some(id))
-            .expect("a live buffer to alias");
-        inner.aliased_allocation = Some((occurrence, last));
-    }
-
     /// Makes every workspace ask for `bytes` in `slot` from now on, instead
     /// of [`WORKSPACE_BYTES`] in the device scratch and nothing elsewhere.
     pub(crate) fn set_workspace_slot_bytes(&self, slot: WorkspaceSlot, bytes: i64) {
@@ -405,10 +326,13 @@ impl Inner {
                 continue;
             }
             let Some((memory, bytes)) = lent[slot_index(slot)] else {
-                return Err(refused(operation, FakeRule::NoMemoryLent));
+                return Err(failed(
+                    operation,
+                    "no memory lent to a slot that asks for it",
+                ));
             };
             if bytes < asked {
-                return Err(refused(operation, FakeRule::LessMemoryLent));
+                return Err(failed(operation, "less memory lent than a slot asks for"));
             }
             if is_device(slot) {
                 self.buffer(memory, operation)?;

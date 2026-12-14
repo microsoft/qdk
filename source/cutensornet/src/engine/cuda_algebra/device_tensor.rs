@@ -83,11 +83,6 @@ impl DeviceTensor {
         }
         Ok(self.buffer)
     }
-
-    /// Whether `buffer` is this tensor's.
-    pub(super) fn uses_buffer(&self, buffer: DeviceBuffer) -> bool {
-        self.buffer == buffer
-    }
 }
 
 impl fmt::Debug for DeviceTensor {

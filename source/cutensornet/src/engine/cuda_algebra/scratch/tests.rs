@@ -86,8 +86,7 @@ impl WorkspaceLending {
     /// Lends the workspace what its slots ask, as a call does before its
     /// tensor work.
     fn lend(&mut self) -> Result<(), CudaAlgebraError> {
-        self.scratch
-            .lend(&self.session, self.workspace, &|buffer| Ok(buffer))
+        self.scratch.lend(&self.session, self.workspace)
     }
 
     /// The address of the memory `slot` is lent once it asks for `bytes`.

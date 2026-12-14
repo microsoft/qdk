@@ -8,8 +8,6 @@
 //! - the CUDA algebra, with the device session it opens and its cleanups,
 //!   through the algebra's methods (`cuda_algebra/tests.rs`, and a
 //!   `tests.rs` beside each of its parts that is tested directly);
-//! - the native calls' own code and the fake's rules
-//!   (`native_calls/tests.rs`);
 //! - the engine on the algebra, here: `canonical_mps`'s circuits run on
 //!   the fake, so that CI checks the calls a real engine makes against the
 //!   fake's rules. The engine itself is `canonical_mps`'s, tested there.

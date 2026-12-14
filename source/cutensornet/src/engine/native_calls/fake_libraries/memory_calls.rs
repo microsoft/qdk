@@ -5,7 +5,7 @@
 //! workspaces, whose slots ask for what the fake was told
 //! (`FakeLibraries::set_workspace_slot_bytes`).
 
-use super::{FakeLibraries, Object, failed, id, is_device, pointer, slot_index, to_usize};
+use super::{FakeLibraries, Object, failed, id, is_device, slot_index, to_usize};
 use crate::engine::CudaAlgebraError;
 use crate::engine::native_calls::{
     complex::{Complex64Abi, complex_bytes},
@@ -24,12 +24,6 @@ impl MemoryCalls for FakeLibraries {
     fn allocate(&self, bytes: usize) -> Result<DeviceBuffer, CudaAlgebraError> {
         let elements = bytes.div_ceil(size_of::<Complex64Abi>());
         let mut inner = self.call("allocate")?;
-        if let Some((left, aliased)) = inner.aliased_allocation.take() {
-            if left == 1 {
-                return Ok(pointer(aliased));
-            }
-            inner.aliased_allocation = Some((left - 1, aliased));
-        }
         Ok(inner.create(Object::Buffer(vec![Complex64Abi::default(); elements])))
     }
 

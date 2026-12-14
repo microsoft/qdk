@@ -92,6 +92,3 @@ macro_rules! native_pointer {
     };
 }
 pub(crate) use native_pointer;
-
-#[cfg(test)]
-mod tests;

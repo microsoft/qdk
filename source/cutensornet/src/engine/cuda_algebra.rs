@@ -191,8 +191,7 @@ impl CudaAlgebra {
     /// ([`CallScope::finish`]). A poisoned algebra runs nothing, not even
     /// the argument checks each method makes in `body`. Otherwise
     /// `operands`, the tensors the call reads, are refused if another
-    /// algebra made any, before any native call. The scope refuses an
-    /// allocation that returns one of their buffers.
+    /// algebra made any, before any native call.
     fn in_call_scope<T>(
         &self,
         operands: &[&DeviceTensor],
@@ -204,7 +203,7 @@ impl CudaAlgebra {
             operand.check_made_by(&self.session)?;
         }
         self.session.device_session().bind_device()?;
-        let mut scope = CallScope::new(&self.session, &mut resources, operands);
+        let mut scope = CallScope::new(&self.session, &mut resources);
         let result = body(&mut scope);
         scope.finish(result)
     }
@@ -245,9 +244,7 @@ impl std::fmt::Debug for CudaAlgebra {
 /// so the input tensors stay unchanged. It returns with the device idle, so
 /// the engine may use the outputs at once.
 ///
-/// The native calls go through `NativeCalls` (`native_calls.rs`): the CUDA
-/// Runtime and cuTensorNet on a GPU, fakes in host tests. Each method's
-/// doc names our call, then the library function it maps to.
+/// Each method's doc names our call, then the library function it maps to.
 impl SiteAlgebra for CudaAlgebra {
     type Tensor = DeviceTensor;
     type Error = CudaAlgebraError;
