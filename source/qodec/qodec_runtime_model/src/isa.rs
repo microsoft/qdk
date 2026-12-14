@@ -96,6 +96,8 @@ pub struct Signature {
     pub flags: usize,
     /// What it does, step by step, on the flat indices of its operands.
     pub action: Vec<ActionStep>,
+    /// Whether its steps update a Pauli frame without sampling noise.
+    pub noiseless: bool,
 }
 
 impl Signature {

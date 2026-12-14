@@ -11,7 +11,6 @@
 //! name. The name only breaks ties, in favor of the QIR gate of the
 //! operation, such as `__quantum__qis__x__body`.
 
-use crate::frames::is_frame;
 use qodec_runtime::{
     Isa, Operand, PauliExpr, Signature, StepAction,
     action::action_clifford,
@@ -84,7 +83,7 @@ fn find_prepare(isa: &Isa, ty: usize) -> Result<usize, String> {
             return None;
         }
         let touches_others = (creates && width > 1) || targets.len() > 1;
-        Some(((is_frame(sig), sig.flags > 0, touches_others), id))
+        Some(((sig.noiseless, sig.flags > 0, touches_others), id))
     });
     choose(
         isa,
@@ -105,7 +104,7 @@ fn find_flip(isa: &Isa, ty: usize) -> Result<usize, String> {
             .then(|| action_clifford(&sig.action, width))
             .flatten()
             .filter(|c| Some(c) == x.as_ref())
-            .map(|_| ((is_frame(sig), sig.flags > 0, false), id))
+            .map(|_| ((sig.noiseless, sig.flags > 0, false), id))
     });
     choose(isa, candidates, "x", "an X on logical qubit 0")
 }

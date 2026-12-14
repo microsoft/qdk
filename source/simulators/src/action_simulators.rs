@@ -34,7 +34,7 @@ mod paulis;
 mod stabilizer;
 
 pub use full_state::FullStateActionSimulator;
-pub use gates::{CircuitRecorder, GateActionSimulator, RecordedCircuit, RecordedOp, without_noise};
+pub use gates::{CircuitRecorder, GateActionSimulator, RecordedCircuit, RecordedOp};
 pub use stabilizer::StabilizerActionSimulator;
 
 #[cfg(test)]

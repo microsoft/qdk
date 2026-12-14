@@ -306,6 +306,7 @@ impl ActionTranslator {
             StepAction::Pauli(p) => ActionOp::Pauli {
                 pauli: flat.place(&resolve(p)?)?,
                 guard,
+                noiseless: sig.noiseless,
             },
             StepAction::Observe(paulis) => {
                 let paulis = paulis

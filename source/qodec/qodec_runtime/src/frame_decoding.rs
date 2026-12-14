@@ -27,7 +27,11 @@ use std::sync::Arc;
 pub struct FrameDecoding;
 
 impl Design for FrameDecoding {
-    fn layer(&self, layer: &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError> {
+    fn layer(
+        &self,
+        _index: usize,
+        layer: &Arc<LayerModel>,
+    ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
         Ok(Box::new(Stack::new(
             FrameDecoderPlan::plan(layer)?,
             GadgetEncoderPlan::<Never>::plan(layer)?,

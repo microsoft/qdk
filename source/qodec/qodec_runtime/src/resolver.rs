@@ -38,10 +38,18 @@ impl Resolver {
     /// never match.
     #[must_use]
     pub fn new(isa: &Isa) -> Self {
+        Self::matching(isa, |_| true)
+    }
+
+    /// Like [`Self::new`], indexing only instructions for which `filter` holds,
+    /// while keeping each instruction's original index in `isa`.
+    #[must_use]
+    pub fn matching(isa: &Isa, filter: impl Fn(&Signature) -> bool) -> Self {
         let semantics = isa
             .instructions
             .iter()
             .enumerate()
+            .filter(|(_, instruction)| filter(instruction))
             .filter_map(|(index, instruction)| semantics(index, instruction, &isa.types))
             .collect();
         Self { semantics }

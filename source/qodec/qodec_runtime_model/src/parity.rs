@@ -7,6 +7,7 @@
 //!
 //! [parity references]: https://github.com/microsoft/qdk-ec/blob/fabb5bd8b24615caff42163a2db9f14124cae925/qodec/docs/concepts/gadget.md#parity-equations-property-path-references
 
+use rustc_hash::FxHashMap;
 use std::ops::{BitXor, BitXorAssign};
 
 /// A system of XOR equations `p == 0`, solved by incremental Gaussian
@@ -63,6 +64,23 @@ impl BinarySystem {
             }
         }
         p
+    }
+
+    /// A satisfying assignment that sets every non-pivot variable to `false`.
+    #[must_use]
+    pub fn solution(&self) -> FxHashMap<Var, bool> {
+        let mut values = FxHashMap::default();
+        for &(pivot, ref row) in self.rows.iter().rev() {
+            let value = row
+                .vars()
+                .iter()
+                .filter(|&&v| v != pivot)
+                .fold(row.constant, |acc, v| {
+                    acc ^ values.get(v).copied().unwrap_or(false)
+                });
+            values.insert(pivot, value);
+        }
+        values
     }
 }
 

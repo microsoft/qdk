@@ -161,7 +161,7 @@ impl StabilizerActionSimulator {
                         self.clifford(images)?;
                     }
                 }
-                ActionOp::Pauli { pauli, guard } => {
+                ActionOp::Pauli { pauli, guard, .. } => {
                     if holds(guard, &outcomes)? {
                         self.check(pauli)?;
                         self.frame.left_mul_pauli(&sparse(pauli));

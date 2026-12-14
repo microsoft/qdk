@@ -10,9 +10,7 @@
 //! [`CircuitRecorder`]), so the circuit is the one every shot of a real run
 //! samples, provided nothing in the run depends on a measurement outcome.
 
-use crate::{
-    CallSite, Failure, RunError, Runner, SimulatorKind, frames::correcting_encoder, sink::QodecSink,
-};
+use crate::{CallSite, Failure, RunError, Runner, SimulatorKind, sink::QodecSink};
 use qdk_simulators::{
     OutputRecord,
     action_simulators::{CircuitRecorder, RecordedCircuit},
@@ -21,8 +19,8 @@ use qdk_simulators::{
 };
 use qodec_runtime::{
     ActionTranslator, Backend, BasicReadout, BlockRef, Blueprint, Call, Correction, Design, Fault,
-    Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam, PlanError, QodecModel,
-    Record, Reply, Stack, action::action_extent, layer_model::Arg, runtime,
+    GadgetEncoderPlan, Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam, PlanError,
+    QodecModel, Record, Reply, Stack, action::action_extent, layer_model::Arg, runtime,
 };
 use smallvec::SmallVec;
 use std::{
@@ -315,13 +313,17 @@ struct RecordingDesign {
 }
 
 impl Design for RecordingDesign {
-    fn layer(&self, layer: &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError> {
+    fn layer(
+        &self,
+        _index: usize,
+        layer: &Arc<LayerModel>,
+    ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
         Ok(Box::new(Stack::new(
             RecordingPlan {
                 model: Arc::clone(layer),
                 log: Arc::clone(&self.log),
             },
-            correcting_encoder(layer)?,
+            GadgetEncoderPlan::<Correction>::plan(layer)?,
         )))
     }
 }

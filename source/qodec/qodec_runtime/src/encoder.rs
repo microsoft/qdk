@@ -451,11 +451,48 @@ impl<C> GadgetEncoderPlan<C> {
 impl<C: PlannedFix> GadgetEncoderPlan<C> {
     /// Plans the encoders of `layer`. Fails if the lower ISA cannot apply the
     /// corrections they take.
+    ///
+    /// When `layer.lower` contains noiseless frame instructions
+    /// ([`Signature::noiseless`]), Pauli steps resolve through them alone so
+    /// logical Paulis and Pauli corrections update the frame without noise,
+    /// while non-Pauli steps resolve through the lower ISA's own instructions.
     pub fn plan(layer: &LayerModel) -> Result<Self, PlanError> {
-        let resolver = Arc::new(Resolver::new(&layer.lower));
-        let program = EncoderProgram::plan(layer, &resolver)?;
-        C::check(&resolver, &layer.lower)?;
-        Ok(Self::new(Arc::new(program)))
+        let lower = &layer.lower;
+        if lower.instructions.iter().any(|s| s.noiseless) {
+            let frames = Arc::new(Resolver::matching(lower, |s| s.noiseless));
+            let gates = Arc::new(Resolver::matching(lower, |s| !s.noiseless));
+            let mut program = EncoderProgram::plan(layer, &frames)?;
+            C::check(&frames, lower)?;
+            program.fixes = Arc::new(FrameFixes {
+                frames: ResolverFixes::new(frames, Arc::clone(lower)),
+                gates: ResolverFixes::new(gates, Arc::clone(lower)),
+            });
+            Ok(Self::new(Arc::new(program)))
+        } else {
+            let resolver = Arc::new(Resolver::new(lower));
+            let program = EncoderProgram::plan(layer, &resolver)?;
+            C::check(&resolver, lower)?;
+            Ok(Self::new(Arc::new(program)))
+        }
+    }
+}
+
+struct FrameFixes {
+    frames: ResolverFixes,
+    gates: ResolverFixes,
+}
+
+impl Fixes for FrameFixes {
+    fn resolve(
+        &self,
+        step: &Step,
+        qubits: &[(u64, usize)],
+        lower_type: &dyn Fn(u64) -> usize,
+    ) -> Result<Vec<(Call, CompiledSelect)>, Fault> {
+        match step {
+            Step::Pauli(_) => self.frames.resolve(step, qubits, lower_type),
+            _ => self.gates.resolve(step, qubits, lower_type),
+        }
     }
 }
 

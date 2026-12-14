@@ -36,13 +36,17 @@ fn engines(qubits: usize, seed: u32) -> Vec<(&'static str, Engine)> {
         (
             "gates on a stabilizer simulator",
             Box::new(GateActionSimulator::<StabilizerSimulator>::new(
-                qubits, seed, &noiseless,
+                qubits,
+                seed.into(),
+                &noiseless,
             )),
         ),
         (
             "gates on a full-state simulator",
             Box::new(GateActionSimulator::<FullStateSimulator>::new(
-                qubits, seed, &noiseless,
+                qubits,
+                seed.into(),
+                &noiseless,
             )),
         ),
     ]
@@ -277,6 +281,7 @@ fn guards_read_earlier_outcomes() {
                     outcomes: vec![0],
                     invert: false,
                 }),
+                noiseless: false,
             },
             observe(&["X_0"]),
         ],
@@ -400,27 +405,26 @@ fn basis_changes_and_sign_fixes_sample_no_noise() {
 fn the_gates_an_action_names_sample_noise() {
     let mut noise = NoiseConfig::NOISELESS;
     noise.x = always_fault("L");
-    let ops = [
-        allocate(1),
-        vec![
-            ActionOp::Pauli {
-                pauli: p("X_0"),
-                guard: None,
-            },
-            observe(&["Z_0"]),
-        ],
-    ]
-    .concat();
+    let ops = |noiseless| {
+        [
+            allocate(1),
+            vec![
+                ActionOp::Pauli {
+                    pauli: p("X_0"),
+                    guard: None,
+                    noiseless,
+                },
+                observe(&["Z_0"]),
+            ],
+        ]
+        .concat()
+    };
     for (name, mut engine) in gates(1, &noise) {
-        assert_eq!(engine.execute(ops.clone()), Ok(vec![None]), "{name}");
+        assert_eq!(engine.execute(ops(false)), Ok(vec![None]), "{name}");
     }
     // A decoder's Pauli correction is a frame update: it samples no noise.
     for (name, mut engine) in gates(1, &noise) {
-        assert_eq!(
-            super::without_noise(|| engine.execute(ops.clone())),
-            Ok(vec![Some(true)]),
-            "{name}"
-        );
+        assert_eq!(engine.execute(ops(true)), Ok(vec![Some(true)]), "{name}");
     }
 }
 
@@ -453,6 +457,7 @@ fn gates_on_a_lost_qubit_follow_the_loss_policy() {
     let lose_first = ActionOp::Pauli {
         pauli: p("X_0"),
         guard: None,
+        noiseless: false,
     };
     let cx = [
         allocate(2),

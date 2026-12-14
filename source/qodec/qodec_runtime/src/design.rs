@@ -29,19 +29,28 @@ where
 /// Chooses how to assemble each layer of a qodec.
 ///
 /// [`QodecPlan::new`](crate::QodecPlan::new) calls [`Self::layer`] once per
-/// layer, top first, so different layers may be assembled differently. A
-/// closure with the same signature is a design.
+/// layer, top first (`index` from `0`), so different layers may be assembled
+/// differently without interior mutability. A closure with the same signature
+/// is a design.
 pub trait Design {
-    /// The blueprint of `layer`.
-    fn layer(&self, layer: &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError>;
+    /// The blueprint of `layer`, at `index` in the qodec (`0` is the top).
+    fn layer(
+        &self,
+        index: usize,
+        layer: &Arc<LayerModel>,
+    ) -> Result<Box<dyn LayerBlueprint>, PlanError>;
 }
 
 /// Automatically implement [`Design`] for functions.
 impl<F> Design for F
 where
-    F: Fn(&Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError>,
+    F: Fn(usize, &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError>,
 {
-    fn layer(&self, layer: &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError> {
-        self(layer)
+    fn layer(
+        &self,
+        index: usize,
+        layer: &Arc<LayerModel>,
+    ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
+        self(index, layer)
     }
 }

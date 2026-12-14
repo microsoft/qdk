@@ -149,22 +149,34 @@ fn circuit_transport(
     };
 
     // The images under `u` of every input stabilizer and logical operator,
-    // each tagged with its input sign variable in `vars`.
-    let mut gens = Gf2Basis::default();
-    let mut vars = Vec::new();
+    // each tagged with its input sign variable.
+    let mut gens: Vec<(Var, DensePauli)> = Vec::new();
     for (e, encoding) in gadget.inputs.iter().enumerate() {
         for basis in [Basis::Stabilizers, Basis::X, Basis::Z] {
             for (k, p) in encoding.code.paulis(basis).iter().enumerate() {
                 let image = u.conjugate(&place(p, encoding)?);
-                let mut combo = vec![false; vars.len() + 1];
-                combo[vars.len()] = true;
-                vars.push(Var::Enc {
-                    side: Side::In,
-                    e,
-                    basis,
-                    k,
-                });
-                gens.add(image.bits(), combo);
+                gens.push((
+                    Var::Enc {
+                        side: Side::In,
+                        e,
+                        basis,
+                        k,
+                    },
+                    image,
+                ));
+            }
+        }
+    }
+    let mut x_eqs = vec![Parity::default(); width];
+    let mut z_eqs = vec![Parity::default(); width];
+    for &(var, ref image) in &gens {
+        let term = Parity::var(var);
+        for q in 0..width {
+            if image.x[q] {
+                x_eqs[q] ^= &term;
+            }
+            if image.z[q] {
+                z_eqs[q] ^= &term;
             }
         }
     }
@@ -174,13 +186,19 @@ fn circuit_transport(
             for (k, p) in encoding.code.paulis(basis).iter().enumerate() {
                 // Find the input generators whose product is this output
                 // logical operator `p`, up to sign.
-                let combo = gens
-                    .solve(place(p, encoding)?.bits())
-                    .ok_or("circuit does not preserve the code boundary")?;
+                let target = place(p, encoding)?;
+                let mut system = BinarySystem::new();
+                for q in 0..width {
+                    system
+                        .add(Parity::constant(target.x[q]) ^ &x_eqs[q])
+                        .and_then(|()| system.add(Parity::constant(target.z[q]) ^ &z_eqs[q]))
+                        .map_err(|Inconsistent| "circuit does not preserve the code boundary")?;
+                }
+                let solution = system.solution();
                 let mut t = Parity::default();
-                for (i, &used) in combo.iter().enumerate() {
-                    if used {
-                        t ^= Parity::var(vars[i]);
+                for &(var, _) in &gens {
+                    if solution.get(&var).copied().unwrap_or(false) {
+                        t ^= Parity::var(var);
                     }
                 }
                 transport.push(((e, basis, k), t));
@@ -188,51 +206,6 @@ fn circuit_transport(
         }
     }
     Ok(Some(transport))
-}
-
-/// Incremental GF(2) row basis that tracks which inputs make up each row.
-///
-/// `add` reduces every new row by all earlier rows, so no row has a bit set at
-/// an earlier row's pivot, and one pass over `rows` in insertion order fully
-/// reduces a vector. `BinarySystem` relies on the same invariant.
-#[derive(Default)]
-struct Gf2Basis {
-    /// (pivot, row, which inputs XOR to the row).
-    rows: Vec<(usize, Vec<bool>, Vec<bool>)>,
-}
-
-impl Gf2Basis {
-    fn add(&mut self, mut v: Vec<bool>, mut combo: Vec<bool>) {
-        for (pivot, row, row_combo) in &self.rows {
-            if v[*pivot] {
-                xor_into(&mut v, row);
-                xor_into(&mut combo, row_combo);
-            }
-        }
-        if let Some(pivot) = v.iter().position(|&b| b) {
-            self.rows.push((pivot, v, combo));
-        }
-    }
-
-    fn solve(&self, mut target: Vec<bool>) -> Option<Vec<bool>> {
-        let mut combo = Vec::new();
-        for (pivot, row, row_combo) in &self.rows {
-            if target[*pivot] {
-                xor_into(&mut target, row);
-                xor_into(&mut combo, row_combo);
-            }
-        }
-        target.iter().all(|b| !b).then_some(combo)
-    }
-}
-
-fn xor_into(a: &mut Vec<bool>, b: &[bool]) {
-    if a.len() < b.len() {
-        a.resize(b.len(), false);
-    }
-    for (x, y) in a.iter_mut().zip(b) {
-        *x ^= *y;
-    }
 }
 
 /// How many operators of each kind a code has.

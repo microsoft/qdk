@@ -1427,7 +1427,11 @@ impl DeqAtBottom {
 }
 
 impl Design for DeqAtBottom {
-    fn layer(&self, layer: &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError> {
+    fn layer(
+        &self,
+        index: usize,
+        layer: &Arc<LayerModel>,
+    ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
         let deq = layer.lower.name == self.bottom.name;
         self.picked
             .borrow_mut()
@@ -1438,7 +1442,7 @@ impl Design for DeqAtBottom {
                 GadgetEncoderPlan::<Never>::plan(layer)?,
             )))
         } else {
-            FrameDecoding.layer(layer)
+            FrameDecoding.layer(index, layer)
         }
     }
 }
@@ -1910,7 +1914,8 @@ fn the_action_translator_runs_bottom_calls_as_their_actions() {
             // `if: [c]` with `c = 1` always applies, and with `c = 0` never.
             ActionOp::Pauli {
                 pauli: pauli("X_1"),
-                guard: None
+                guard: None,
+                noiseless: false,
             },
             ActionOp::Observe(vec![pauli("Z_0")]),
             ActionOp::Release(0),

@@ -9,10 +9,7 @@ use crate::{
     resolve::consumed_outcome,
     trace::{SharedLog, TraceEvent, lock},
 };
-use qdk_simulators::{
-    MeasurementResult, QubitID, ResultID, action_simulators::without_noise,
-    bytecode::runtime::QuantumSink,
-};
+use qdk_simulators::{MeasurementResult, QubitID, ResultID, bytecode::runtime::QuantumSink};
 use qodec_runtime::{
     Backend, BasicReadout, Bit, Call, Fault, FaultKind, OwnedParam, QodecRuntime,
     QodecRuntimeError, Status,
@@ -234,12 +231,7 @@ impl<'s, 'r> QodecSink<'s, 'r> {
             parameters,
         };
         let traced = self.trace.as_ref().map(|t| lock(&t.log).events.len());
-        let execute = || self.runtime.execute(vec![call]);
-        let executed = if self.prepared.frames[instruction_id] {
-            without_noise(execute)
-        } else {
-            execute()
-        };
+        let executed = self.runtime.execute(vec![call]);
         let readout = executed
             .map_err(|e| match e {
                 QodecRuntimeError::Fault(Fault {

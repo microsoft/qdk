@@ -308,7 +308,7 @@ impl FullStateActionSimulator {
                         self.clifford(images)?;
                     }
                 }
-                ActionOp::Pauli { pauli, guard } => {
+                ActionOp::Pauli { pauli, guard, .. } => {
                     if holds(guard, &outcomes)? {
                         self.check(pauli.support())?;
                         self.pauli(pauli);

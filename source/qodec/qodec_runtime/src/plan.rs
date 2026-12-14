@@ -36,7 +36,7 @@ impl QodecPlan {
             .enumerate()
             .map(|(k, layer)| {
                 design
-                    .layer(layer)
+                    .layer(k, layer)
                     .map_err(|e| PlanError(format!("layer {k}: {e}")))
             })
             .collect::<Result<_, _>>()?;
@@ -103,5 +103,56 @@ impl<L: QodecLayer> Layer for AtLayer<L> {
         self.layer
             .execute(calls, below)
             .map_err(|fault| fault.at_layer(self.index))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::QodecPlan;
+    use crate::{Design, FrameDecoding, Isa, LayerModel, QodecModel, TypeTable};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn designs_receive_layer_indices_and_can_be_reused() {
+        let isa = |name: &str| {
+            Arc::new(Isa {
+                name: name.to_string(),
+                types: TypeTable::new([("q".to_string(), 1)]),
+                instructions: Vec::new(),
+            })
+        };
+        let (a, b, c) = (isa("top"), isa("mid"), isa("bot"));
+        let layer = |upper: &Arc<Isa>, lower: &Arc<Isa>| {
+            Arc::new(LayerModel {
+                upper: Arc::clone(upper),
+                lower: Arc::clone(lower),
+                codes: vec![None],
+                gadgets: Vec::new(),
+                gadget_of: Vec::new(),
+            })
+        };
+        let model = QodecModel {
+            layers: vec![layer(&a, &b), layer(&b, &c)],
+            top: a,
+            bottom: c,
+        };
+        let seen = Mutex::new(Vec::new());
+        let design = |index: usize, lm: &Arc<LayerModel>| {
+            seen.lock()
+                .expect("unpoisoned")
+                .push((index, lm.upper.name.clone()));
+            FrameDecoding::layer(&FrameDecoding, index, lm)
+        };
+        QodecPlan::new(&model, &design).expect("first plan");
+        QodecPlan::new(&model, &design).expect("reused design");
+        assert_eq!(
+            *seen.lock().expect("unpoisoned"),
+            vec![
+                (0, "top".to_string()),
+                (1, "mid".to_string()),
+                (0, "top".to_string()),
+                (1, "mid".to_string()),
+            ]
+        );
     }
 }

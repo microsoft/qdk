@@ -22,34 +22,9 @@ use qodec_runtime_interface::{
 use rand::{RngExt as _, SeedableRng as _, rngs::StdRng};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::{
-    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-
-thread_local! {
-    /// How many [`without_noise`] scopes this thread is in.
-    static NOISELESS_SCOPES: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Runs `f` with every [`GateActionSimulator`] on this thread noiseless: each
-/// batch it runs inside `f` samples no noise. A decoder's Pauli corrections
-/// run this way, as updates of a Pauli frame rather than as gates.
-pub fn without_noise<T>(f: impl FnOnce() -> T) -> T {
-    struct Scope;
-    impl Drop for Scope {
-        fn drop(&mut self) {
-            NOISELESS_SCOPES.with(|n| n.set(n.get() - 1));
-        }
-    }
-    NOISELESS_SCOPES.with(|n| n.set(n.get() + 1));
-    let _scope = Scope;
-    f()
-}
-
-fn in_noiseless_scope() -> bool {
-    NOISELESS_SCOPES.with(|n| n.get() > 0)
-}
 
 /// A gate of the simulator, on backend qubits.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -206,8 +181,6 @@ trait GateTarget {
 struct Lowering<T> {
     target: T,
     live: Vec<bool>,
-    /// Whether the batch being run samples no noise (see [`without_noise`]).
-    exact: bool,
 }
 
 impl<T: GateTarget> Lowering<T> {
@@ -215,7 +188,6 @@ impl<T: GateTarget> Lowering<T> {
         Self {
             target,
             live: vec![false; qubits],
-            exact: false,
         }
     }
 
@@ -231,7 +203,7 @@ impl<T: GateTarget> Lowering<T> {
 
     /// Applies `gate`, which samples the action's noise.
     fn apply(&mut self, gate: Gate) -> Result<(), String> {
-        self.target.apply(gate, !self.exact)
+        self.target.apply(gate, true)
     }
 
     fn noiseless(&mut self, gates: &[Gate]) -> Result<(), String> {
@@ -265,14 +237,15 @@ impl<T: GateTarget> Lowering<T> {
         Ok(())
     }
 
-    fn pauli(&mut self, p: &Pauli) -> Result<(), String> {
+    fn pauli(&mut self, p: &Pauli, noiseless: bool) -> Result<(), String> {
         self.check(p.support())?;
         for &(q, op) in p.terms() {
-            self.apply(match op {
+            let gate = match op {
                 PauliOp::X => Gate::X(q),
                 PauliOp::Y => Gate::Y(q),
                 PauliOp::Z => Gate::Z(q),
-            })?;
+            };
+            self.target.apply(gate, !noiseless)?;
         }
         Ok(())
     }
@@ -317,7 +290,7 @@ impl<T: GateTarget> Lowering<T> {
         let sign: &[Gate] = if p.negative { &[Gate::X(pivot)] } else { &[] };
         self.noiseless(&basis)?;
         self.noiseless(sign)?;
-        let outcome = self.target.measure(pivot, !self.exact)?;
+        let outcome = self.target.measure(pivot, true)?;
         self.noiseless(sign)?;
         self.noiseless(&adjoint(&basis))?;
         Ok(outcome)
@@ -371,7 +344,7 @@ impl<T: GateTarget> Lowering<T> {
                 .chain(controlled)
                 .collect();
             self.noiseless(&before)?;
-            self.target.reset(pivot, !self.exact)?;
+            self.target.reset(pivot, true)?;
             let after: Vec<Gate> = sign.iter().copied().chain(adjoint(&basis)).collect();
             self.noiseless(&after)?;
             previous.push(p);
@@ -391,7 +364,6 @@ impl<T: GateTarget> Lowering<T> {
     }
 
     fn run(&mut self, ops: &[ActionOp]) -> Result<Vec<Option<bool>>, String> {
-        self.exact = in_noiseless_scope();
         let mut outcomes = Vec::new();
         for op in ops {
             match op {
@@ -415,9 +387,13 @@ impl<T: GateTarget> Lowering<T> {
                         self.clifford(images)?;
                     }
                 }
-                ActionOp::Pauli { pauli, guard } => {
+                ActionOp::Pauli {
+                    pauli,
+                    guard,
+                    noiseless,
+                } => {
                     if self.holds(guard.as_ref(), &outcomes)? {
-                        self.pauli(pauli)?;
+                        self.pauli(pauli, *noiseless)?;
                     }
                 }
                 ActionOp::Rotate {
@@ -641,8 +617,8 @@ impl<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>> GateActionSimulator<S> {
     /// A simulator for at most `qubits` qubits at once, that samples `noise`,
     /// its randomness from `seed`.
     #[must_use]
-    pub fn new(qubits: usize, seed: u32, noise: &NoiseConfig<f64, f64>) -> Self {
-        let mut rng = StdRng::seed_from_u64(u64::from(seed));
+    pub fn new(qubits: usize, seed: u64, noise: &NoiseConfig<f64, f64>) -> Self {
+        let mut rng = StdRng::seed_from_u64(seed);
         let sim = S::new(
             qubits,
             1,

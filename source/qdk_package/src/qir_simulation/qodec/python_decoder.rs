@@ -21,9 +21,9 @@
 //!
 //! A session's `before` and `decode` are generators that yield corrections
 //! and return the call's `Decoded` readouts. Each correction is applied below
-//! before the generator goes on; a single-qubit Pauli as a noiseless frame
-//! update (see [`without_noise`]). The exceptions a session raises for a
-//! failed shot (`ExecutionRejected`, `ExecutionUnresolved` and
+//! before the generator goes on; a Pauli correction resolves through the
+//! encoder's noiseless frame instructions. The exceptions a session raises for
+//! a failed shot (`ExecutionRejected`, `ExecutionUnresolved` and
 //! `InconsistentParity`) fail the shot; any other is an error.
 
 use pyo3::{
@@ -32,21 +32,19 @@ use pyo3::{
     prelude::*,
     types::{PyDict, PyList, PyTuple},
 };
-use qdk_simulators::action_simulators::without_noise;
 use qodec_runtime::{
     Backend, BasicReadout, BlockRef, Blueprint, Call, Correction, Design, Fault, FaultKind,
-    GadgetId, Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam, PlanError, Record,
-    RecordLayout, Reply, Stack, Status, Step,
+    GadgetEncoderPlan, GadgetId, Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam,
+    PlanError, Record, RecordLayout, Reply, Stack, Status, Step,
     pauli::{Pauli, PauliOp},
     select::{accepts, recoverable},
 };
-use qodec_runtime_qir::correcting_encoder;
 use rustc_hash::FxHashMap;
 use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
 };
 
@@ -186,7 +184,6 @@ type PreparedLayer = (Arc<Py<PyAny>>, Arc<Py<PyAny>>);
 /// it.
 pub struct PythonDesign {
     layers: Vec<PreparedLayer>,
-    next: AtomicUsize,
     seeds: Arc<Seeds>,
     classes: Arc<Classes>,
 }
@@ -200,7 +197,6 @@ impl PythonDesign {
                 .into_iter()
                 .map(|(layer, factory)| (Arc::new(layer), Arc::new(factory)))
                 .collect(),
-            next: AtomicUsize::new(0),
             seeds: Arc::new(Seeds {
                 base: seed,
                 drawn: AtomicU64::new(0),
@@ -221,12 +217,15 @@ impl PythonDesign {
 }
 
 impl Design for PythonDesign {
-    fn layer(&self, layer: &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError> {
-        let k = self.next.fetch_add(1, Ordering::Relaxed);
+    fn layer(
+        &self,
+        index: usize,
+        layer: &Arc<LayerModel>,
+    ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
         let (py_layer, factory) = self
             .layers
-            .get(k)
-            .ok_or_else(|| PlanError(format!("no decoder is prepared for layer {k}")))?;
+            .get(index)
+            .ok_or_else(|| PlanError(format!("no decoder is prepared for layer {index}")))?;
         // Shots share decodings only under the contract of a factory that
         // prepares sessions for a batch, and only if they need no `before`.
         let batch = Python::attach(|py| {
@@ -253,7 +252,10 @@ impl Design for PythonDesign {
             classes: Arc::clone(&self.classes),
             batch,
         };
-        Ok(Box::new(Stack::new(decoder, correcting_encoder(layer)?)))
+        Ok(Box::new(Stack::new(
+            decoder,
+            GadgetEncoderPlan::<Correction>::plan(layer)?,
+        )))
     }
 }
 
@@ -345,12 +347,9 @@ impl Drop for PythonDecoder {
 
 type Below<'a> = dyn Backend<Vec<Lower<Correction>>, Result<Vec<Record>, Fault>> + 'a;
 
-/// Applies a correction below: a Pauli as a noiseless frame update, and any
-/// other step as the gates that implement it.
+/// Applies a correction below.
 fn apply(below: &mut Below<'_>, fix: Correction) -> Result<(), Fault> {
-    let frame = matches!(fix.step, Step::Pauli(_));
-    let run = || below.execute(vec![Lower::Fix(fix)]).map(drop);
-    if frame { without_noise(run) } else { run() }
+    below.execute(vec![Lower::Fix(fix)]).map(drop)
 }
 
 /// A call's decoded outcomes and flags.

@@ -86,6 +86,7 @@ pub fn signature(instruction: &Instruction, types: &TypeTable) -> Result<Signatu
         outcomes: instruction.observe_count(),
         flags: instruction.flags.len(),
         action,
+        noiseless: false,
     })
 }
 

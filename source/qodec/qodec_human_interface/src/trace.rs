@@ -253,9 +253,13 @@ pub struct Traced<D> {
 }
 
 impl<D: Design> Design for Traced<D> {
-    fn layer(&self, layer: &Arc<LayerModel>) -> Result<Box<dyn LayerBlueprint>, PlanError> {
+    fn layer(
+        &self,
+        index: usize,
+        layer: &Arc<LayerModel>,
+    ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
         Ok(Box::new(TapPlan {
-            inner: self.inner.layer(layer)?,
+            inner: self.inner.layer(index, layer)?,
             upper: Arc::clone(&layer.upper),
             journal: Arc::clone(&self.journal),
         }))

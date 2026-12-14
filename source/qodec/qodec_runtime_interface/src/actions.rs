@@ -72,6 +72,8 @@ pub enum ActionOp {
         pauli: Pauli,
         /// When it applies; always if `None`.
         guard: Option<Guard>,
+        /// Whether it updates a Pauli frame without sampling noise.
+        noiseless: bool,
     },
     /// `observe`: measures each Pauli in turn. Each outcome, `true` for the
     /// `-1` eigenvalue of the Pauli with its sign, or `None` if a qubit it

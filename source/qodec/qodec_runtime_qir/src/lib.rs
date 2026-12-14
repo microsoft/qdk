@@ -33,7 +33,8 @@ mod trace;
 #[cfg(test)]
 mod tests;
 
-pub use frames::{FrameDecoding, correcting_encoder, with_frame_instructions};
+pub use frames::with_frame_instructions;
+pub use qodec_runtime::FrameDecoding;
 pub use trace::{GadgetTrace, Trace, TraceError, TraceEvent, trace, trace_gadget};
 
 use qdk_simulators::{
@@ -46,7 +47,7 @@ use qdk_simulators::{
 };
 use qodec_runtime::{
     ActionBackend, ActionTranslator, Design, Isa, Operand, QodecModel, QodecPlan, Resources, Stack,
-    StepAction, action::action_extent, runtime,
+    action::action_extent, runtime,
 };
 use rand::{RngExt as _, SeedableRng as _, rngs::StdRng};
 use rayon::prelude::*;
@@ -180,9 +181,6 @@ pub(crate) struct Prepared {
     top: Arc<Isa>,
     sites: Vec<Site>,
     implicit: Implicit,
-    /// Per top instruction: whether a call of it updates the Pauli frame,
-    /// so it samples no noise.
-    frames: Vec<bool>,
     simulator: SimulatorKind,
     noise: NoiseConfig<f64, f64>,
     /// The qubits the simulator needs.
@@ -201,9 +199,9 @@ impl<'p> Runner<'p> {
     /// `model` with each layer assembled by `design`, on `simulator` with
     /// `noise`.
     ///
-    /// The design plans the model with frame instructions (see
-    /// [`with_frame_instructions`]), and its encoders must apply Paulis with
-    /// them, as [`FrameDecoding`] and [`correcting_encoder`] do.
+    /// The design plans the model with noiseless frame instructions (see
+    /// [`with_frame_instructions`]), which [`GadgetEncoderPlan::plan`](qodec_runtime::GadgetEncoderPlan::plan)
+    /// and [`FrameDecoding`] use automatically for Pauli steps.
     pub fn new(
         model: &QodecModel,
         design: &dyn Design,
@@ -220,22 +218,6 @@ impl<'p> Runner<'p> {
             .map(|site| resolve_site(&top, site))
             .collect::<Result<_, _>>()?;
         let capacity = capacity(model, program.num_qubits as usize)?;
-        let frames = top
-            .instructions
-            .iter()
-            .enumerate()
-            .map(|(id, sig)| {
-                // A Pauli without a gadget is the code's logical operator.
-                let logical = model.layers.first().is_some_and(|layer| {
-                    layer.gadget_of[id].is_none()
-                        && !sig.action.is_empty()
-                        && sig.action.iter().all(|step| {
-                            !step.guarded() && matches!(step.action, StepAction::Pauli(_))
-                        })
-                });
-                logical || frames::is_frame(sig)
-            })
-            .collect();
         Ok(Self {
             program,
             prepared: Prepared {
@@ -243,7 +225,6 @@ impl<'p> Runner<'p> {
                 plan,
                 top,
                 sites,
-                frames,
                 simulator,
                 noise,
                 capacity,
@@ -323,8 +304,6 @@ impl<'p> Runner<'p> {
 
     fn run_shot(&self, seed: u64) -> Result<Vec<OutputRecord>, Failure> {
         let prepared = &self.prepared;
-        #[allow(clippy::cast_possible_truncation)]
-        let seed = seed as u32;
         let (capacity, noise) = (prepared.capacity, &prepared.noise);
         let engine: Box<dyn ActionBackend> = match prepared.simulator {
             SimulatorKind::Stabilizer => Box::new(GateActionSimulator::<StabilizerSimulator>::new(
