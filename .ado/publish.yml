@@ -388,6 +388,16 @@ extends:
                   ${{ if eq(target.os, 'linux') }}:
                     authenticatedContainerRegistries:
                       - serviceConnection: qdkacr
+                    sdl:
+                      binskim:
+                        enabled: true
+                        enabledInLinux: true
+                        analyzeTargetGlob: "target/release/libqdk.so"
+                  ${{ if eq(target.os, 'windows') }}:
+                    sdl:
+                      binskim:
+                        enabled: true
+                        analyzeTargetGlob: 'target\release\qdk.dll'
                   outputs:
                     - output: pipelineArtifact
                       displayName: "Upload Python Artifacts Mac"

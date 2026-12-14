@@ -408,6 +408,150 @@ fn repeated_qubit_only_flags_proven_duplicates_on_standard_gates() {
 }
 
 #[test]
+fn repeated_qubit_in_multi_control_gates() {
+    let source = indoc! {"
+        import Std.Intrinsic.CCNOT as Toffoli;
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            Toffoli(qs[0x0], qs[0b0], qs[0]);
+            Adjoint CCNOT(qs[0], qs[1], qs[1]);
+            AND(qs[0], qs[0], qs[2]);
+            CCNOT(qs[0], qs[1], qs[2]);
+        }
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[0]", "this qubit is used more than once in this call"),
+            ("qs[1]", "this qubit is used more than once in this call"),
+            ("qs[0]", "this qubit is already a control"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_in_controlled_and_adjoint_calls() {
+    let source = indoc! {"
+        operation Run(qs : Qubit[], op : Qubit => Unit is Ctl) : Unit {
+            Controlled op([qs[0], qs[0]], qs[1]);
+            Controlled SWAP([qs[0]], (qs[1], qs[0]));
+            Adjoint Controlled Rz([qs[1]], (0.25, qs[1]));
+            Controlled Controlled X([qs[0x0]], ([qs[0]], qs[1]));
+            Controlled Adjoint CCNOT([qs[2]], (qs[0], qs[2], qs[1]));
+            Controlled CX([qs[0x0]], (qs[0b0], qs[0]));
+        }
+        operation Main() : Unit {}
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[0]", "this qubit is already a control"),
+            ("qs[0]", "this qubit is used more than once in this call"),
+            ("qs[1]", "this qubit is used more than once in this call"),
+            ("qs[0]", "this qubit is already a control"),
+            ("qs[2]", "this qubit is already a control"),
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[0]", "this qubit is used more than once in this call"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_in_control_registers() {
+    let source = indoc! {"
+        operation Run(qs : Qubit[], i : Int, r : Range, op : Qubit[] => Unit is Ctl) : Unit {
+            Controlled H(qs, qs[i]);
+            Controlled op([qs[i]], qs);
+            Controlled op([qs[i]], [qs[i]]);
+            Controlled H([qs[0]] + [qs[0b0]], qs[1]);
+            Controlled H([qs[1], size = 2], qs[0]);
+            Controlled H([qs[1], size = 0], qs[1]);
+            Controlled op(qs, qs);
+            Controlled op(qs[r], qs);
+        }
+        operation Main() : Unit {}
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[i]", "this qubit is used more than once in this call"),
+            (
+                "qs",
+                "this array contains a qubit that is already a control"
+            ),
+            ("qs[i]", "this qubit is used more than once in this call"),
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[1]", "this qubit is already a control"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_when_repeating_a_call_result() {
+    let source = indoc! {"
+        function Pick(qs : Qubit[], i : Int) : Qubit { qs[i] }
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            use target = Qubit();
+            Controlled H([Pick(qs, 0), size = 0], target);
+            Controlled H([Pick(qs, 1), size = 1], target);
+            Controlled H([Pick(qs, 2), size = 2], target);
+        }
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [("Pick(qs, 2)", "this qubit is already a control")]
+    );
+}
+
+#[test]
+fn repeated_qubit_does_not_reuse_an_index_after_a_write_in_controls() {
+    let source = indoc! {"
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            mutable i = 0;
+            Controlled Controlled H([qs[i]], ({ i += 1; [qs[2]] }, qs[i]));
+            i = 0;
+            Controlled H([qs[i]] + [{ i += 1; qs[2] }, size = 0], qs[i]);
+        }
+    "};
+    assert_eq!(repeated_qubit_messages(source), []);
+}
+
+#[test]
+fn repeated_qubit_leaves_valid_or_unknown_controls_alone() {
+    check(
+        "operation Twice(a : Qubit, b : Qubit) : Unit is Ctl { X(a); X(b); }
+         operation CCNOT(a : Qubit, b : Qubit, c : Qubit) : Unit { X(a); X(b); X(c); }
+         operation Run(ctls : Qubit[], qs : Qubit[], j : Int, k : Int) : Unit {
+             Controlled Twice([qs[0]], (qs[1], qs[1]));
+             Controlled H(ctls, qs[j]);
+             Controlled H([qs[j]], qs[k]);
+             CCNOT(qs[0], qs[0], qs[0]);
+             mutable i = 0;
+             Std.Intrinsic.CCNOT(qs[i], { i += 1; qs[2] }, qs[i]);
+         }",
+        &expect![[r#"
+            []
+        "#]],
+    );
+}
+
+fn repeated_qubit_messages(source: &str) -> Vec<(&str, &'static str)> {
+    let (lints, errors) = compile_and_collect_lints_with_errors(source, None);
+    assert!(
+        errors.is_empty(),
+        "unexpected compilation errors: {errors:#?}"
+    );
+    lints
+        .into_iter()
+        .filter(|lint| lint.kind == LintKind::Hir(crate::HirLint::RepeatedQubit))
+        .map(|lint| (&source[lint.span], lint.message))
+        .collect()
+}
+
+#[test]
 fn double_equality() {
     check(
         &wrap_in_callable("1.0 == 1.01;", CallableKind::Function),
@@ -1426,10 +1570,17 @@ fn check_that_hir_lints_are_deduplicated_in_operations_with_multiple_specializat
 }
 
 fn compile_and_collect_lints(source: &str, config: Option<&[LintOrGroupConfig]>) -> Vec<Lint> {
+    compile_and_collect_lints_with_errors(source, config).0
+}
+
+fn compile_and_collect_lints_with_errors(
+    source: &str,
+    config: Option<&[LintOrGroupConfig]>,
+) -> (Vec<Lint>, Vec<qsc::compile::Error>) {
     let mut store = PackageStore::new(compile::core());
     let std = store.insert(compile::std(&store, TargetCapabilityFlags::all()));
     let sources = SourceMap::new([("source.qs".into(), source.into())], None);
-    let (unit, _) = qsc::compile::compile(
+    let (unit, errors) = qsc::compile::compile(
         &store,
         &[(std, None)],
         sources,
@@ -1450,7 +1601,10 @@ fn compile_and_collect_lints(source: &str, config: Option<&[LintOrGroupConfig]>)
         actual_config.extend_from_slice(c);
     }
 
-    run_lints_without_deduplication(&store, unit, Some(&actual_config))
+    (
+        run_lints_without_deduplication(&store, unit, Some(&actual_config)),
+        errors,
+    )
 }
 
 #[test]
