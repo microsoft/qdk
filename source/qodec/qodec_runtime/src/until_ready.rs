@@ -4,10 +4,10 @@
 //! Controllers: what answers a decoder that is not ready to give a result.
 
 use super::{
-    backend::Backend,
     error::PlanError,
+    executor::{Adapter, Executor},
     isa::Operand,
-    layer::{Blueprint, Layer},
+    layer::Blueprint,
     layer_model::LayerModel,
     protocol::{BlockRef, Call, Fault, OwnedParam, Reply},
 };
@@ -77,7 +77,10 @@ impl Blueprint for UntilReadyPlan {
     type Instance = UntilReady;
 
     fn instantiate(&self) -> UntilReady {
-        UntilReady { plan: self.clone() }
+        UntilReady {
+            plan: self.clone(),
+            replies: Vec::new(),
+        }
     }
 }
 
@@ -85,13 +88,13 @@ impl Blueprint for UntilReadyPlan {
 /// decoder below is ready.
 ///
 /// ```text
-///   │ Vec<Call>   upper ISA                ▲ Result<Vec<Reply>, Fault>  final, in order
+///   │ Vec<Call>   upper ISA                ▲ Vec<Reply>  final, in order
 ///  ┌▼──────────────────────────────────────┴──────────────────────────────────┐
 ///  │ UntilReady                                                               │
 ///  │   while the answer ends in Pending(Rounds): one round on each block,     │
 ///  │   at most `max_rounds` times in a row                                    │
 ///  └┬──────────────────────────────────────▲──────────────────────────────────┘
-///   │ Vec<Call>   then QEC rounds          │ Result<Vec<Reply<Rounds>>, Fault>
+///   │ Vec<Call>   then QEC rounds          │ Vec<Reply<Rounds>>
 /// ```
 ///
 /// The decoder decides when it is ready; this only decides how to get it more
@@ -99,28 +102,38 @@ impl Blueprint for UntilReadyPlan {
 /// `max_rounds` requests in a row, the controller fails the shot.
 pub struct UntilReady {
     plan: UntilReadyPlan,
+    /// The decoder's replies to the last batch, reused across batches.
+    replies: Vec<Reply<Rounds>>,
 }
 
-impl Layer for UntilReady {
+impl Adapter for UntilReady {
     type Input = Vec<Call>;
-    type Output = Result<Vec<Reply>, Fault>;
-    type LowerInput = Vec<Call>;
-    type LowerOutput = Result<Vec<Reply<Rounds>>, Fault>;
+    type Output = Vec<Reply>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Call>;
+    type BelowOutput = Vec<Reply<Rounds>>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<Call>, Result<Vec<Reply<Rounds>>, Fault>>,
-    ) -> Result<Vec<Reply>, Fault> {
-        let mut results = Vec::new();
+        output: &mut Vec<Reply>,
+        below: &mut dyn Executor<
+            Input = Vec<Call>,
+            Output = Vec<Reply<Rounds>>,
+            ReturnTy = Result<(), Fault>,
+        >,
+    ) -> Result<(), Fault> {
         let mut batch = calls;
         let mut added = 0;
         loop {
+            self.replies.clear();
+            below.execute(batch, &mut self.replies)?;
             let mut pending = None;
-            for reply in below.execute(batch)? {
+            for reply in self.replies.drain(..) {
                 match reply {
                     Reply::Ready(readout) if pending.is_none() => {
-                        results.push(Reply::Ready(readout));
+                        output.push(Reply::Ready(readout));
                         added = 0;
                     }
                     Reply::Pending(rounds) if pending.is_none() => pending = Some(rounds),
@@ -128,7 +141,7 @@ impl Layer for UntilReady {
                 }
             }
             let Some(rounds) = pending else {
-                return Ok(results);
+                return Ok(());
             };
             if added == self.plan.max_rounds {
                 return Err(Fault::protocol(format!(

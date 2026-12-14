@@ -1,15 +1,14 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`ActionTranslator`]: a layer that runs the bottom ISA by its actions, on
-//! an [`ActionBackend`] such as a simulator.
+//! [`ActionTranslator`]: an adapter that runs the bottom ISA by its actions,
+//! on an [`ActionExecutor`](crate::ActionExecutor) such as a simulator.
 
 use super::{
     action::{ActionStep, Angle, PauliExpr, Predicate, StepAction},
     actions::{ActionOp, Generator, Guard, Qubit},
-    backend::Backend,
+    executor::{Adapter, Executor},
     isa::{BoundOperand, Isa, ParsedCall, Signature},
-    layer::Layer,
     pauli::Pauli,
     protocol::{BasicReadout, Call, OwnedParam, Status},
 };
@@ -18,19 +17,22 @@ use std::sync::Arc;
 
 /// Answers a batch of bottom-ISA calls by translating each call's action into
 /// [`ActionOp`]s on numbered qubits, and running the whole batch on the
-/// [`ActionBackend`](crate::ActionBackend) below, once.
+/// [`ActionExecutor`](crate::ActionExecutor) below, once.
 ///
 /// ```text
-///   │ Vec<Call>   bottom ISA       ▲ Result<Vec<BasicReadout>, String>
+///   │ Vec<Call>   bottom ISA       ▲ Vec<BasicReadout>
 ///  ┌▼──────────────────────────────┴┐
 ///  │ ActionTranslator               │  live blocks: label → type, qubits
 ///  └┬──────────────────────────────▲┘
-///   │ Vec<ActionOp>                │ Result<Vec<Option<bool>>, String>   outcomes
-///   ▼ an ActionBackend
+///   │ Vec<ActionOp>                │ Vec<Option<bool>>   outcomes
+///   ▼ an ActionExecutor
+///
+///   every call returns Result<(), String>
 /// ```
 ///
-/// Stacked on an action backend, it is a [`BatchBackend`](crate::BatchBackend)
-/// that a [`Runtime`](crate::Runtime) can drive.
+/// Composed on an action executor, it is a
+/// [`BatchExecutor`](crate::BatchExecutor) that a [`Runtime`](crate::Runtime)
+/// can drive.
 ///
 /// Each action step becomes the [`ActionOp`] of the same name. The qubits
 /// follow the spec's [flat index space](https://github.com/microsoft/qdk-ec/blob/fabb5bd8b24615caff42163a2db9f14124cae925/qodec/docs/concepts/instruction-set.md#instruction-structure):
@@ -55,6 +57,8 @@ pub struct ActionTranslator {
     qubits: Qubit,
     /// Whether an input on a block that is not live gets fresh qubits.
     allocate_on_use: bool,
+    /// The outcomes of the batch being run, reused across batches.
+    outcomes: Vec<Option<bool>>,
 }
 
 /// The qubits of one call: its boundary, then the temporaries introduced so
@@ -97,6 +101,7 @@ impl ActionTranslator {
             free: Vec::new(),
             qubits: 0,
             allocate_on_use: false,
+            outcomes: Vec::new(),
         }
     }
 
@@ -116,7 +121,7 @@ impl ActionTranslator {
     }
 
     /// The number of qubits ever in use at once: the qubits an action
-    /// backend needs.
+    /// executor needs.
     #[must_use]
     pub fn qubits_used(&self) -> usize {
         self.qubits
@@ -124,7 +129,7 @@ impl ActionTranslator {
 
     /// Makes `label` a live block of `block_type` on fresh qubits, as an
     /// input that no call made. Returns its qubits, and the operations that
-    /// allocate them, for the action backend to run.
+    /// allocate them, for the action executor to run.
     pub fn place(
         &mut self,
         label: u64,
@@ -370,17 +375,24 @@ fn number(call: &ParsedCall, name: &str) -> Result<f64, String> {
     }
 }
 
-impl Layer for ActionTranslator {
+impl Adapter for ActionTranslator {
     type Input = Vec<Call>;
-    type Output = Result<Vec<BasicReadout>, String>;
-    type LowerInput = Vec<ActionOp>;
-    type LowerOutput = Result<Vec<Option<bool>>, String>;
+    type Output = Vec<BasicReadout>;
+    type ReturnTy = Result<(), String>;
+    type BelowInput = Vec<ActionOp>;
+    type BelowOutput = Vec<Option<bool>>;
+    type BelowReturnTy = Result<(), String>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>>,
-    ) -> Self::Output {
+        output: &mut Vec<BasicReadout>,
+        below: &mut dyn Executor<
+            Input = Vec<ActionOp>,
+            Output = Vec<Option<bool>>,
+            ReturnTy = Result<(), String>,
+        >,
+    ) -> Result<(), String> {
         let mut ops = Vec::new();
         // Per call with a result: its first outcome, outcomes and flags.
         let mut shapes = Vec::new();
@@ -392,26 +404,23 @@ impl Layer for ActionTranslator {
             }
             measured += n;
         }
-        let outcomes = if ops.is_empty() {
-            Vec::new()
-        } else {
-            below.execute(ops)?
-        };
-        if outcomes.len() != measured {
+        self.outcomes.clear();
+        if !ops.is_empty() {
+            below.execute(ops, &mut self.outcomes)?;
+        }
+        if self.outcomes.len() != measured {
             return Err(format!(
-                "the action backend measured {} outcomes, not {measured}",
-                outcomes.len()
+                "the action executor measured {} outcomes, not {measured}",
+                self.outcomes.len()
             ));
         }
-        Ok(shapes
-            .into_iter()
-            .map(|(at, n, flags)| {
-                BasicReadout::new(
-                    &outcomes[at..at + n],
-                    &vec![Some(false); flags],
-                    Status::default(),
-                )
-            })
-            .collect())
+        output.extend(shapes.into_iter().map(|(at, n, flags)| {
+            BasicReadout::new(
+                &self.outcomes[at..at + n],
+                &vec![Some(false); flags],
+                Status::default(),
+            )
+        }));
+        Ok(())
     }
 }

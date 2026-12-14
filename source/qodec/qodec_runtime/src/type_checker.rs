@@ -5,9 +5,8 @@
 //! runtime.
 
 use super::{
-    backend::Backend,
+    executor::{Adapter, Executor},
     isa::Isa,
-    layer::Layer,
     protocol::{BasicReadout, Call, Fault},
     runtime::QodecRuntimeError,
 };
@@ -16,11 +15,11 @@ use std::{marker::PhantomData, sync::Arc};
 
 /// Rejects a batch of top-ISA calls, with nothing run, if one of its calls is
 /// ill-typed: an input operand that is not a live block of the type its
-/// instruction declares. Stack it on a [`Runtime`](crate::Runtime), which
+/// instruction declares. Compose it on a [`Runtime`](crate::Runtime), which
 /// would otherwise lose the shot over such a call.
 ///
 /// ```text
-///   │ Vec<Call>   top ISA        ▲ Result<Vec<BasicReadout>, QodecRuntimeError<E>>
+///   │ Vec<Call>   top ISA        ▲ Vec<BasicReadout>   Result<(), QodecRuntimeError<E>>
 ///  ┌▼────────────────────────────┴┐
 ///  │ TypeChecker<E>               │  live blocks: label → block type
 ///  │                              │  ill-typed batch: Rejected, nothing below
@@ -117,21 +116,28 @@ impl<E> TypeChecker<E> {
     }
 }
 
-impl<E> Layer for TypeChecker<E> {
+impl<E> Adapter for TypeChecker<E> {
     type Input = Vec<Call>;
-    type Output = Result<Vec<BasicReadout>, QodecRuntimeError<E>>;
-    type LowerInput = Vec<Call>;
-    type LowerOutput = Result<Vec<BasicReadout>, QodecRuntimeError<E>>;
+    type Output = Vec<BasicReadout>;
+    type ReturnTy = Result<(), QodecRuntimeError<E>>;
+    type BelowInput = Vec<Call>;
+    type BelowOutput = Vec<BasicReadout>;
+    type BelowReturnTy = Result<(), QodecRuntimeError<E>>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<Call>, Self::LowerOutput>,
-    ) -> Self::Output {
+        output: &mut Vec<BasicReadout>,
+        below: &mut dyn Executor<
+            Input = Vec<Call>,
+            Output = Vec<BasicReadout>,
+            ReturnTy = Self::BelowReturnTy,
+        >,
+    ) -> Self::ReturnTy {
         let undo = self
             .apply_all(&calls)
             .map_err(|e| QodecRuntimeError::Rejected(Fault::invalid(e).at_layer(0)))?;
-        let result = below.execute(calls);
+        let result = below.execute(calls, output);
         // The batch did not run below either: forget it here too.
         if let Err(QodecRuntimeError::Rejected(_)) = result {
             self.undo(undo);
@@ -144,8 +150,8 @@ impl<E> Layer for TypeChecker<E> {
 mod tests {
     use super::TypeChecker;
     use crate::{
-        Backend, BasicReadout, Call, Fault, Isa, Operand, OwnedParam, QodecRuntimeError, Signature,
-        Stack, TypeTable, from_fn,
+        BasicReadout, Call, Executor, Fault, Isa, Operand, OwnedParam, QodecRuntimeError,
+        Signature, TypeTable, compose, from_fn,
     };
     use std::sync::Arc;
 
@@ -195,14 +201,14 @@ mod tests {
 
         // A batch the runtime below rejects did not run: the checker forgets it.
         let reject = from_fn(
-            |_: Vec<Call>| -> Result<Vec<BasicReadout>, QodecRuntimeError<String>> {
+            |_: Vec<Call>, _: &mut Vec<BasicReadout>| -> Result<(), QodecRuntimeError<String>> {
                 Err(QodecRuntimeError::Rejected(Fault::invalid("no")))
             },
         );
-        let mut over_rejecting = Stack::new(checker, reject);
+        let mut over_rejecting = compose(checker, reject);
         over_rejecting
-            .execute(vec![call(0, 9)])
+            .execute(vec![call(0, 9)], &mut Vec::new())
             .expect_err("rejected below");
-        assert_eq!(over_rejecting.upper.live_type(9), None);
+        assert_eq!(over_rejecting.a.live_type(9), None);
     }
 }

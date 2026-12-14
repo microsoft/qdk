@@ -4,11 +4,12 @@
 //! What flows between the components of a qodec runtime, and the roles the
 //! components play: [`Encoder`], [`Decoder`] and [`Controller`].
 //!
-//! Every role is a [`Layer`] with fixed types: it takes a batch and returns
-//! the batch's answers, or a [`Fault`]. Only the messages the qodec spec
-//! defines are fixed for everyone: ISA calls ([`Call`]), ISA results
-//! ([`Reply`]) and a gadget's readout record ([`Record`]). The rest are type
-//! parameters agreed by the two neighbors that exchange them:
+//! Every role is an [`Adapter`] with fixed types: it takes a batch, appends
+//! the batch's answers to its caller's buffer, and returns `Ok(())` or a
+//! [`Fault`]. Only the messages the qodec spec defines are fixed for everyone:
+//! ISA calls ([`Call`]), ISA results ([`Reply`]) and a gadget's readout record
+//! ([`Record`]). The rest are type parameters agreed by the two neighbors that
+//! exchange them:
 //!
 //! - `N`, what a pending decoder asks its controller for ([`Reply::Pending`]);
 //! - `C`, the corrections a decoder sends its encoder ([`Lower::Fix`]).
@@ -18,23 +19,26 @@
 //! ISA call.
 //!
 //! ```text
-//!   │ Vec<Call>                          ▲ Result<Vec<Reply>, Fault>      (upper ISA)
+//!   │ Vec<Call>                          ▲ Vec<Reply>       (upper ISA)
 //!  ┌▼────────────────────────────────────┴┐
 //!  │ Controller<N>  (if a decoder pends)  │
 //!  └┬────────────────────────────────────▲┘
-//!   │ Vec<Call>                          │ Result<Vec<Reply<N>>, Fault>
+//!   │ Vec<Call>                          │ Vec<Reply<N>>
 //!  ┌▼────────────────────────────────────┴┐
 //!  │ Decoder<N, C>                        │
 //!  └┬────────────────────────────────────▲┘
-//!   │ Vec<Lower<C>>                      │ Result<Vec<Record>, Fault>     (gadget level)
+//!   │ Vec<Lower<C>>                      │ Vec<Record>      (gadget level)
 //!  ┌▼────────────────────────────────────┴┐
 //!  │ Encoder<C>                           │
 //!  └┬────────────────────────────────────▲┘
-//!   │ Vec<Call>                          │ Result<Vec<Reply>, Fault>      (lower ISA)
+//!   │ Vec<Call>                          │ Vec<Reply>       (lower ISA)
+//!
+//!   every call returns Result<(), Fault>
 //! ```
 
 use super::{
-    layer::{Chain, Layer},
+    executor::{Adapter, Executor},
+    layer::Chain,
     pauli::{Clifford, Pauli},
 };
 use smallvec::SmallVec;
@@ -85,7 +89,7 @@ pub enum FaultKind {
     NoImplementation,
     /// A neighbor broke the protocol, for example a result of the wrong shape.
     Protocol,
-    /// The backend at the bottom failed. Its error is reported separately.
+    /// The executor at the bottom failed. Its error is reported separately.
     Bottom,
     /// A recoverable condition (see [`Status`]) that a layer cannot report
     /// with a result, for example a decoder's verdict on a call that returns
@@ -134,7 +138,7 @@ impl fmt::Display for FaultKind {
             FaultKind::InvalidInstruction => "invalid instruction",
             FaultKind::NoImplementation => "instruction has no implementation",
             FaultKind::Protocol => "protocol violated",
-            FaultKind::Bottom => "the bottom backend failed",
+            FaultKind::Bottom => "the bottom executor failed",
             FaultKind::Recoverable(_) => "the shot failed",
         })
     }
@@ -489,16 +493,18 @@ impl Fix for Correction {
 // ── Roles ───────────────────────────────────────────────────────────────────
 
 /// Lowers a batch of upper calls, and corrections of type `C`, to lower calls,
-/// and answers with each call's readout record.
+/// and appends each call's readout record.
 ///
-/// It calls the backend below whenever a gadget needs a readout to go on, and
+/// It calls the executor below whenever a gadget needs a readout to go on, and
 /// once at the end of the batch.
 pub trait Encoder<C = Never>:
-    Layer<
+    Adapter<
         Input = Vec<Lower<C>>,
-        Output = Result<Vec<Record>, Fault>,
-        LowerInput = Vec<Call>,
-        LowerOutput = Result<Vec<Reply>, Fault>,
+        Output = Vec<Record>,
+        ReturnTy = Result<(), Fault>,
+        BelowInput = Vec<Call>,
+        BelowOutput = Vec<Reply>,
+        BelowReturnTy = Result<(), Fault>,
     >
 {
     /// Tells it that no result will ever come back, as when compiling ahead of
@@ -523,21 +529,25 @@ impl<C, E: Encoder<C> + ?Sized> Encoder<C> for Box<E> {
 /// corrections, and goes on, so that no later call uses a block before it is
 /// corrected.
 pub trait Decoder<N = Never, C = Never>:
-    Layer<
+    Adapter<
         Input = Vec<Call>,
-        Output = Result<Vec<Reply<N>>, Fault>,
-        LowerInput = Vec<Lower<C>>,
-        LowerOutput = Result<Vec<Record>, Fault>,
+        Output = Vec<Reply<N>>,
+        ReturnTy = Result<(), Fault>,
+        BelowInput = Vec<Lower<C>>,
+        BelowOutput = Vec<Record>,
+        BelowReturnTy = Result<(), Fault>,
     >
 {
 }
 
-impl<N, C, L> Decoder<N, C> for L where
-    L: Layer<
+impl<N, C, A> Decoder<N, C> for A where
+    A: Adapter<
             Input = Vec<Call>,
-            Output = Result<Vec<Reply<N>>, Fault>,
-            LowerInput = Vec<Lower<C>>,
-            LowerOutput = Result<Vec<Record>, Fault>,
+            Output = Vec<Reply<N>>,
+            ReturnTy = Result<(), Fault>,
+            BelowInput = Vec<Lower<C>>,
+            BelowOutput = Vec<Record>,
+            BelowReturnTy = Result<(), Fault>,
         > + ?Sized
 {
 }
@@ -545,21 +555,25 @@ impl<N, C, L> Decoder<N, C> for L where
 /// Answers a decoder's `Pending(N)` requests, for example by adding QEC
 /// rounds, and gives only final results above.
 pub trait Controller<N>:
-    Layer<
+    Adapter<
         Input = Vec<Call>,
-        Output = Result<Vec<Reply>, Fault>,
-        LowerInput = Vec<Call>,
-        LowerOutput = Result<Vec<Reply<N>>, Fault>,
+        Output = Vec<Reply>,
+        ReturnTy = Result<(), Fault>,
+        BelowInput = Vec<Call>,
+        BelowOutput = Vec<Reply<N>>,
+        BelowReturnTy = Result<(), Fault>,
     >
 {
 }
 
-impl<N, L> Controller<N> for L where
-    L: Layer<
+impl<N, A> Controller<N> for A where
+    A: Adapter<
             Input = Vec<Call>,
-            Output = Result<Vec<Reply>, Fault>,
-            LowerInput = Vec<Call>,
-            LowerOutput = Result<Vec<Reply<N>>, Fault>,
+            Output = Vec<Reply>,
+            ReturnTy = Result<(), Fault>,
+            BelowInput = Vec<Call>,
+            BelowOutput = Vec<Reply<N>>,
+            BelowReturnTy = Result<(), Fault>,
         > + ?Sized
 {
 }
@@ -567,34 +581,45 @@ impl<N, L> Controller<N> for L where
 /// A whole qodec layer: batches of ISA calls and their results on both sides.
 /// A qodec runtime chains one per layer ([`QodecLayers`]).
 pub trait QodecLayer:
-    Layer<
+    Adapter<
         Input = Vec<Call>,
-        Output = Result<Vec<Reply>, Fault>,
-        LowerInput = Vec<Call>,
-        LowerOutput = Result<Vec<Reply>, Fault>,
+        Output = Vec<Reply>,
+        ReturnTy = Result<(), Fault>,
+        BelowInput = Vec<Call>,
+        BelowOutput = Vec<Reply>,
+        BelowReturnTy = Result<(), Fault>,
     >
 {
 }
 
-impl<L> QodecLayer for L where
-    L: Layer<
+impl<A> QodecLayer for A where
+    A: Adapter<
             Input = Vec<Call>,
-            Output = Result<Vec<Reply>, Fault>,
-            LowerInput = Vec<Call>,
-            LowerOutput = Result<Vec<Reply>, Fault>,
+            Output = Vec<Reply>,
+            ReturnTy = Result<(), Fault>,
+            BelowInput = Vec<Call>,
+            BelowOutput = Vec<Reply>,
+            BelowReturnTy = Result<(), Fault>,
         > + ?Sized
 {
 }
 
 /// A boxed [`QodecLayer`].
 pub type BoxedLayer = Box<
-    dyn Layer<
+    dyn Adapter<
             Input = Vec<Call>,
-            Output = Result<Vec<Reply>, Fault>,
-            LowerInput = Vec<Call>,
-            LowerOutput = Result<Vec<Reply>, Fault>,
+            Output = Vec<Reply>,
+            ReturnTy = Result<(), Fault>,
+            BelowInput = Vec<Call>,
+            BelowOutput = Vec<Reply>,
+            BelowReturnTy = Result<(), Fault>,
         >,
 >;
 
+/// The executor below a qodec layer: it runs a batch of lower-ISA calls and
+/// appends their results.
+pub type LayerBelow<'a> =
+    dyn Executor<Input = Vec<Call>, Output = Vec<Reply>, ReturnTy = Result<(), Fault>> + 'a;
+
 /// The layers of a qodec, top first.
-pub type QodecLayers = Chain<Vec<Call>, Result<Vec<Reply>, Fault>>;
+pub type QodecLayers = Chain<Vec<Call>, Vec<Reply>, Result<(), Fault>>;

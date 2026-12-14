@@ -7,9 +7,8 @@
 //! how a [`Record`] becomes a result ([`Decode`]).
 
 use super::{
-    backend::Backend,
+    executor::{Adapter, Executor},
     isa::Isa,
-    layer::Layer,
     layer_model::LayerModel,
     protocol::{BasicReadout, Call, Fault, Lower, Record, Reply, Status},
     select::{self, CompiledSelect, SelectPolicy, accepts},
@@ -78,16 +77,16 @@ pub trait Decode {
 }
 
 /// Turns a [`Decode`] into a `Decoder<Never, Never>`: it sends its whole
-/// batch below in one call, decodes each record, and answers with the results
-/// of the calls that have observe outcomes or flags.
+/// batch below in one call, decodes each record, and appends the results of
+/// the calls that have observe outcomes or flags.
 ///
 /// ```text
-///   │ Vec<Call>          upper ISA        ▲ Result<Vec<Reply>, Fault>  in order
+///   │ Vec<Call>          upper ISA        ▲ Vec<Reply>  in order
 ///  ┌▼─────────────────────────────────────┴───────────────────────────────────┐
 ///  │ Passive<D>                                                               │
 ///  │   status   conditions raised so far; they stick for the rest of the shot │
 ///  └┬─────────────────────────────────────▲───────────────────────────────────┘
-///   │ Vec<Lower<Never>>  the same calls   │ Result<Vec<Record>, Fault>
+///   │ Vec<Lower<Never>>  the same calls   │ Vec<Record>
 /// ```
 ///
 /// It also checks the per-call `select` hints of each gadget body against the
@@ -99,6 +98,8 @@ pub struct Passive<D> {
     inner: D,
     policy: SelectPolicy,
     status: Status,
+    /// The records of the batch being decoded, reused across batches.
+    records: Vec<Record>,
 }
 
 impl<D> Passive<D> {
@@ -109,6 +110,7 @@ impl<D> Passive<D> {
             inner,
             policy: select::recoverable,
             status: Status::default(),
+            records: Vec::new(),
         }
     }
 
@@ -125,32 +127,41 @@ impl<D> Passive<D> {
     }
 }
 
-impl<D: Decode> Layer for Passive<D> {
+impl<D: Decode> Adapter for Passive<D> {
     type Input = Vec<Call>;
-    type Output = Result<Vec<Reply>, Fault>;
-    type LowerInput = Vec<Lower>;
-    type LowerOutput = Result<Vec<Record>, Fault>;
+    type Output = Vec<Reply>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Lower>;
+    type BelowOutput = Vec<Record>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<Lower>, Result<Vec<Record>, Fault>>,
-    ) -> Result<Vec<Reply>, Fault> {
+        output: &mut Vec<Reply>,
+        below: &mut dyn Executor<Input = Vec<Lower>, Output = Vec<Record>, ReturnTy = Result<(), Fault>>,
+    ) -> Result<(), Fault> {
         let n = calls.len();
-        let records = below.execute(calls.into_iter().map(Lower::Call).collect())?;
-        if records.len() != n {
-            return Err(Fault::protocol(format!(
-                "{} records for {n} calls",
-                records.len()
-            )));
-        }
-        let mut replies = Vec::new();
-        for record in &records {
-            if let Some(reply) = self.decode(record)? {
-                replies.push(reply);
-            }
-        }
-        Ok(replies)
+        let mut records = std::mem::take(&mut self.records);
+        records.clear();
+        let decoded = below
+            .execute(calls.into_iter().map(Lower::Call).collect(), &mut records)
+            .and_then(|()| {
+                if records.len() != n {
+                    return Err(Fault::protocol(format!(
+                        "{} records for {n} calls",
+                        records.len()
+                    )));
+                }
+                for record in &records {
+                    if let Some(reply) = self.decode(record)? {
+                        output.push(reply);
+                    }
+                }
+                Ok(())
+            });
+        self.records = records;
+        decoded
     }
 }
 

@@ -7,14 +7,14 @@ use super::{
 };
 use qodec::{InstructionSet, Qodec, SelectPattern};
 use qodec_runtime::{
-    ActionOp, ActionTranslator, Backend, BasicReadout, BlockRef, Blueprint, Call, Compiler,
-    CompilerPlan, Correction, Design, Encoder, Fault, FaultKind, FrameDecoder, FrameDecoderPlan,
-    FrameDecoding, GadgetEncoder, GadgetEncoderPlan, Generator, Guard, Isa, Layer, LayerBlueprint,
-    LayerModel, Lower, Never, OwnedParam, Passive, PlanError, QodecLayer, QodecPlan,
-    QodecRuntimeError, Record, Reply, Resources, Rounds, Runtime, Stack, Status, Step, TypeChecker,
-    UntilReadyPlan,
+    ActionOp, ActionTranslator, Adapter, BasicReadout, BlockRef, Blueprint, Call, Compiler,
+    CompilerPlan, Composition, Correction, Design, Encoder, Executor, Fault, FaultKind,
+    FrameDecoder, FrameDecoderPlan, FrameDecoding, GadgetEncoder, GadgetEncoderPlan, Generator,
+    Guard, Isa, LayerBlueprint, LayerModel, Lower, Never, OwnedParam, Passive, PlanError,
+    QodecLayer, QodecPlan, QodecRuntimeError, Record, Reply, Resources, Rounds, Runtime, Status,
+    Step, TypeChecker, UntilReadyPlan,
     action::Predicate,
-    check_pauli_corrections, from_fn,
+    check_pauli_corrections, compose, from_fn,
     parity::{Basis, Parity},
     pauli::{Pauli, PauliOp},
     resolver::Resolver,
@@ -23,6 +23,16 @@ use qodec_runtime::{
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use std::{cell::RefCell, collections::VecDeque, fmt::Write as _, sync::Arc};
+
+/// Runs `input` on an executor and returns what it appends, in a fresh buffer.
+trait Answer<T, E>: Executor<Output = Vec<T>, ReturnTy = Result<(), E>> {
+    fn answer(&mut self, input: Self::Input) -> Result<Vec<T>, E> {
+        let mut output = Vec::new();
+        self.execute(input, &mut output).map(|()| output)
+    }
+}
+
+impl<T, E, X: Executor<Output = Vec<T>, ReturnTy = Result<(), E>> + ?Sized> Answer<T, E> for X {}
 
 // ── Spec helpers ────────────────────────────────────────────────────────────
 
@@ -297,13 +307,20 @@ impl BitSim {
     }
 }
 
-impl Backend<Vec<Call>, Result<Vec<BasicReadout>, String>> for BitSim {
-    fn execute(&mut self, instructions: Vec<Call>) -> Result<Vec<BasicReadout>, String> {
+impl Executor for BitSim {
+    type Input = Vec<Call>;
+    type Output = Vec<BasicReadout>;
+    type ReturnTy = Result<(), String>;
+
+    fn execute(
+        &mut self,
+        instructions: Vec<Call>,
+        results: &mut Vec<BasicReadout>,
+    ) -> Result<(), String> {
         self.batches += 1;
         if self.fail {
             return Err("boom".to_string());
         }
-        let mut results = Vec::new();
         for ins in &instructions {
             self.log.push(ins.clone());
             for p in &ins.parameters {
@@ -343,7 +360,7 @@ impl Backend<Vec<Call>, Result<Vec<BasicReadout>, String>> for BitSim {
                 other => return Err(format!("unsupported instruction {other}")),
             }
         }
-        Ok(results)
+        Ok(())
     }
 }
 
@@ -367,12 +384,12 @@ fn on_sim<L>(qodec: &Qodec, layer: L) -> Runtime<L, BitSim, String> {
 }
 
 /// The reference layer, assembled by hand from its pieces.
-type FrameLayer = Stack<Passive<FrameDecoder>, GadgetEncoder>;
+type FrameLayer = Composition<Passive<FrameDecoder>, GadgetEncoder>;
 
 /// One shot of the top layer of `qodec`, directly over a fresh simulator.
 fn single_layer(qodec: &Qodec) -> Runtime<FrameLayer, BitSim, String> {
     let plan = top_layer_plan(qodec);
-    let blueprint = Stack::new(
+    let blueprint = compose(
         FrameDecoderPlan::plan(&plan).expect("decoder plans"),
         GadgetEncoderPlan::<Never>::plan(&plan).expect("encoder plans"),
     );
@@ -382,7 +399,7 @@ fn single_layer(qodec: &Qodec) -> Runtime<FrameLayer, BitSim, String> {
 fn support(layer: &Runtime<FrameLayer, BitSim, String>, label: u64) -> Vec<u64> {
     layer
         .layer()
-        .lower
+        .b
         .live_block(label)
         .expect("live")
         .support
@@ -436,12 +453,12 @@ fn logical_measurements_follow_logical_gates() {
     let mut layer = single_layer(&qodec);
 
     let batch = layer
-        .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(false)]);
 
     let batch = layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, X, &[0]),
             op(&isa, "idle", &[0]),
@@ -462,7 +479,7 @@ fn logical_paulis_apply_the_code_operator() {
     // `logical_x` has no gadget, so this applies the code's logical X, X on all
     // three data qubits, as Pauli corrections.
     let batch = layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, "logical_x", &[0]),
             op(&isa, "idle", &[0]),
@@ -470,7 +487,7 @@ fn logical_paulis_apply_the_code_operator() {
         ])
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(true)]);
-    assert_eq!(layer.backend().count("X"), 3);
+    assert_eq!(layer.executor().count("X"), 3);
 }
 
 #[test]
@@ -479,7 +496,7 @@ fn mresetz_reports_then_resets() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
     let batch = layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, X, &[0]),
             op(&isa, "__quantum__qis__mresetz__body", &[0]),
@@ -495,13 +512,13 @@ fn non_adaptive_batches_cost_one_lower_batch() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
     layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, "idle", &[0]),
             op(&isa, M, &[0]),
         ])
         .expect("runs");
-    assert_eq!(layer.backend().batches, 1);
+    assert_eq!(layer.executor().batches, 1);
 }
 
 #[test]
@@ -510,7 +527,7 @@ fn bit_parameters_thread_earlier_readouts() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
     let batch = layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, X, &[0]),
             op(&isa, "measure_reset", &[0]),
@@ -520,7 +537,7 @@ fn bit_parameters_thread_earlier_readouts() {
     assert_eq!(outcomes(&batch), vec![Some(true), Some(false)]);
     // `measure_reset` waits for `circuit.readouts[0]`, which takes a second
     // lower batch. The encoder holds the calls after it meanwhile.
-    assert_eq!(layer.backend().batches, 2);
+    assert_eq!(layer.executor().batches, 2);
 }
 
 #[test]
@@ -529,13 +546,13 @@ fn contradicting_syndromes_are_inconsistent() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
     layer
-        .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, "idle", &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0]), op(&isa, "idle", &[0])])
         .expect("runs");
     // A bit flip on the middle data qubit between two syndrome rounds.
     let data = usize::try_from(support(&layer, 0)[1]).expect("small id");
-    layer.backend_mut().bits[data] ^= true;
+    layer.executor_mut().bits[data] ^= true;
     let batch = layer
-        .execute(vec![op(&isa, "idle", &[0]), op(&isa, M, &[0])])
+        .answer(vec![op(&isa, "idle", &[0]), op(&isa, M, &[0])])
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![None]);
     assert!(batch[0].status.inconsistent);
@@ -547,7 +564,7 @@ fn lower_ids_are_allocated_on_demand_and_reused() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
     layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, "prepare_z", &[1]),
         ])
@@ -558,7 +575,7 @@ fn lower_ids_are_allocated_on_demand_and_reused() {
 
     // Released ids are reused, lowest first, before any fresh one.
     let batch = layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "discard", &[0]),
             op(&isa, "prepare_z", &[2]),
             op(&isa, X, &[2]),
@@ -566,7 +583,7 @@ fn lower_ids_are_allocated_on_demand_and_reused() {
         ])
         .expect("runs after release");
     assert_eq!(outcomes(&batch), vec![Some(true)]);
-    assert_eq!(layer.backend().bits.len(), 6);
+    assert_eq!(layer.executor().bits.len(), 6);
 }
 
 #[test]
@@ -575,7 +592,7 @@ fn malformed_calls_are_rejected_without_losing_the_shot() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
     let err = layer
-        .execute(vec![Call {
+        .answer(vec![Call {
             instruction_id: 99,
             parameters: SmallVec::new(),
         }])
@@ -583,7 +600,7 @@ fn malformed_calls_are_rejected_without_losing_the_shot() {
     assert!(matches!(err, QodecRuntimeError::Rejected(_)));
     assert!(!layer.is_poisoned());
     let batch = layer
-        .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
         .expect("the shot goes on");
     assert_eq!(outcomes(&batch), vec![Some(false)]);
 }
@@ -594,7 +611,7 @@ fn faults_lose_the_shot() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
     let err = layer
-        .execute(vec![op(&isa, "idle", &[0])])
+        .answer(vec![op(&isa, "idle", &[0])])
         .expect_err("block 0 is not live");
     let QodecRuntimeError::Fault(fault) = err else {
         panic!("expected a fault, got {err:?}");
@@ -602,7 +619,7 @@ fn faults_lose_the_shot() {
     assert_eq!(fault.kind, FaultKind::InvalidInstruction);
     assert!(layer.is_poisoned());
     let err = layer
-        .execute(vec![op(&isa, "prepare_z", &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0])])
         .expect_err("poisoned");
     assert_eq!(err, QodecRuntimeError::Poisoned);
 }
@@ -611,13 +628,13 @@ fn faults_lose_the_shot() {
 fn type_checkers_reject_ill_typed_batches_whole_without_losing_the_shot() {
     let qodec = repetition3();
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
-    let mut checked = Stack::new(
+    let mut checked = compose(
         TypeChecker::new(&Arc::new(spec::isa(&isa).expect("ISA reads"))),
         single_layer(&qodec),
     );
     // `prepare_z 0` is fine, but block 1 is not live, so nothing runs.
     let err = checked
-        .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, "idle", &[1])])
+        .answer(vec![op(&isa, "prepare_z", &[0]), op(&isa, "idle", &[1])])
         .expect_err("block 1 is not live");
     let QodecRuntimeError::Rejected(fault) = err else {
         panic!("expected a rejection, got {err:?}");
@@ -626,13 +643,13 @@ fn type_checkers_reject_ill_typed_batches_whole_without_losing_the_shot() {
         (fault.kind, fault.detail.as_str()),
         (FaultKind::InvalidInstruction, "block 1 is not live")
     );
-    let runtime = &checked.lower;
+    let runtime = &checked.b;
     assert!(!runtime.is_poisoned());
-    assert_eq!(runtime.backend().batches, 0);
-    assert!(runtime.layer().lower.live_block(0).is_none());
+    assert_eq!(runtime.executor().batches, 0);
+    assert!(runtime.layer().b.live_block(0).is_none());
 
     let batch = checked
-        .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
         .expect("the shot goes on");
     assert_eq!(outcomes(&batch), vec![Some(false)]);
 }
@@ -642,22 +659,22 @@ fn lower_errors_lose_the_shot() {
     let qodec = repetition3();
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = single_layer(&qodec);
-    layer.backend_mut().fail = true;
+    layer.executor_mut().fail = true;
     let err = layer
-        .execute(vec![op(&isa, "prepare_z", &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0])])
         .expect_err("lower fails");
     assert_eq!(err, QodecRuntimeError::Bottom("boom".to_string()));
     assert!(layer.is_poisoned());
-    layer.backend_mut().fail = false;
+    layer.executor_mut().fail = false;
     let err = layer
-        .execute(vec![op(&isa, "prepare_z", &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0])])
         .expect_err("poisoned");
     assert_eq!(err, QodecRuntimeError::Poisoned);
 
     // The shot is lost; the next one starts clean.
     let mut layer = single_layer(&qodec);
     let batch = layer
-        .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(false)]);
 }
@@ -1061,15 +1078,19 @@ measure.gadget.yaml:
     Qodec::from_bundle_str(&bundle).expect("bundle should load")
 }
 
-/// The backend below a wrapped decoder that never corrects: passes its calls
-/// on, and keeps a copy of the records that come back.
+/// The executor below a wrapped decoder that never corrects: passes its
+/// calls on, and keeps a copy of the records that come back.
 struct Tap<'a, C> {
-    below: &'a mut dyn Backend<Vec<Lower<C>>, Result<Vec<Record>, Fault>>,
+    below: &'a mut dyn Executor<Input = Vec<Lower<C>>, Output = Vec<Record>, ReturnTy = Result<(), Fault>>,
     records: Vec<Record>,
 }
 
-impl<C> Backend<Vec<Lower>, Result<Vec<Record>, Fault>> for Tap<'_, C> {
-    fn execute(&mut self, batch: Vec<Lower>) -> Result<Vec<Record>, Fault> {
+impl<C> Executor for Tap<'_, C> {
+    type Input = Vec<Lower>;
+    type Output = Vec<Record>;
+    type ReturnTy = Result<(), Fault>;
+
+    fn execute(&mut self, batch: Vec<Lower>, output: &mut Vec<Record>) -> Result<(), Fault> {
         let batch = batch
             .into_iter()
             .map(|m| match m {
@@ -1077,10 +1098,36 @@ impl<C> Backend<Vec<Lower>, Result<Vec<Record>, Fault>> for Tap<'_, C> {
                 Lower::Fix(never) => match never {},
             })
             .collect();
-        let records = self.below.execute(batch)?;
-        self.records.extend(records.iter().cloned());
-        Ok(records)
+        let start = output.len();
+        self.below.execute(batch, output)?;
+        self.records.extend(output[start..].iter().cloned());
+        Ok(())
     }
+}
+
+/// A decoder that never pends nor corrects.
+trait PlainDecoder:
+    Adapter<
+        Input = Vec<Call>,
+        Output = Vec<Reply>,
+        ReturnTy = Result<(), Fault>,
+        BelowInput = Vec<Lower>,
+        BelowOutput = Vec<Record>,
+        BelowReturnTy = Result<(), Fault>,
+    >
+{
+}
+
+impl<D> PlainDecoder for D where
+    D: Adapter<
+            Input = Vec<Call>,
+            Output = Vec<Reply>,
+            ReturnTy = Result<(), Fault>,
+            BelowInput = Vec<Lower>,
+            BelowOutput = Vec<Record>,
+            BelowReturnTy = Result<(), Fault>,
+        >
+{
 }
 
 /// A decoder that corrects: after every `prepare_z`, it flips each code qubit
@@ -1094,32 +1141,32 @@ struct FlipPrepared<D> {
     prepare: usize,
 }
 
-impl<D> Layer for FlipPrepared<D>
-where
-    D: Layer<
-            Input = Vec<Call>,
-            Output = Result<Vec<Reply>, Fault>,
-            LowerInput = Vec<Lower>,
-            LowerOutput = Result<Vec<Record>, Fault>,
-        >,
-{
+impl<D: PlainDecoder> Adapter for FlipPrepared<D> {
     type Input = Vec<Call>;
-    type Output = Result<Vec<Reply>, Fault>;
-    type LowerInput = Vec<Lower<Correction>>;
-    type LowerOutput = Result<Vec<Record>, Fault>;
+    type Output = Vec<Reply>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Lower<Correction>>;
+    type BelowOutput = Vec<Record>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<Lower<Correction>>, Result<Vec<Record>, Fault>>,
-    ) -> Result<Vec<Reply>, Fault> {
-        let mut replies = Vec::new();
+        output: &mut Vec<Reply>,
+        below: &mut dyn Executor<
+            Input = Vec<Lower<Correction>>,
+            Output = Vec<Record>,
+            ReturnTy = Result<(), Fault>,
+        >,
+    ) -> Result<(), Fault> {
+        // Corrections have no records.
+        let mut none = Vec::new();
         for call in calls {
             let mut tap = Tap {
                 below: &mut *below,
                 records: Vec::new(),
             };
-            replies.extend(self.inner.execute(vec![call], &mut tap)?);
+            self.inner.adapt(vec![call], output, &mut tap)?;
             for record in tap.records {
                 let Some(inv) = record
                     .invocation
@@ -1130,13 +1177,16 @@ where
                 let n = self.layer.gadgets[inv.gadget.0].outputs[0].code.n;
                 let x_all = Pauli::new(false, (0..n).map(|q| (q, PauliOp::X)).collect())
                     .expect("distinct qubits");
-                below.execute(vec![Lower::Fix(Correction {
-                    blocks: vec![inv.output_refs[0].clone()],
-                    step: Step::Pauli(x_all),
-                })])?;
+                below.execute(
+                    vec![Lower::Fix(Correction {
+                        blocks: vec![inv.output_refs[0].clone()],
+                        step: Step::Pauli(x_all),
+                    })],
+                    &mut none,
+                )?;
             }
         }
-        Ok(replies)
+        Ok(())
     }
 }
 
@@ -1155,12 +1205,12 @@ fn decoders_correct_live_blocks_through_their_encoder() {
     let encoder = GadgetEncoderPlan::<Correction>::plan(&plan)
         .expect("the lower ISA has `x` and `z`")
         .instantiate();
-    let mut layer = on_sim(&qodec, Stack::new(decoder, encoder));
+    let mut layer = on_sim(&qodec, compose(decoder, encoder));
     let batch = layer
-        .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
+        .answer(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(true)]);
-    assert_eq!(layer.backend().count("X"), 3);
+    assert_eq!(layer.executor().count("X"), 3);
 }
 
 #[test]
@@ -1239,30 +1289,27 @@ struct Held {
     seen: usize,
 }
 
-impl<D> Layer for Delayed<D>
-where
-    D: Layer<
-            Input = Vec<Call>,
-            Output = Result<Vec<Reply>, Fault>,
-            LowerInput = Vec<Lower>,
-            LowerOutput = Result<Vec<Record>, Fault>,
-        >,
-{
+impl<D: PlainDecoder> Adapter for Delayed<D> {
     type Input = Vec<Call>;
-    type Output = Result<Vec<Reply<Rounds>>, Fault>;
-    type LowerInput = Vec<Lower>;
-    type LowerOutput = Result<Vec<Record>, Fault>;
+    type Output = Vec<Reply<Rounds>>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Lower>;
+    type BelowOutput = Vec<Record>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<Lower>, Result<Vec<Record>, Fault>>,
-    ) -> Result<Vec<Reply<Rounds>>, Fault> {
+        output: &mut Vec<Reply<Rounds>>,
+        below: &mut dyn Executor<Input = Vec<Lower>, Output = Vec<Record>, ReturnTy = Result<(), Fault>>,
+    ) -> Result<(), Fault> {
         let mut tap = Tap {
             below,
             records: Vec::new(),
         };
-        let mut replies = self.inner.execute(calls, &mut tap)?.into_iter();
+        let mut replies = Vec::new();
+        self.inner.adapt(calls, &mut replies, &mut tap)?;
+        let mut replies = replies.into_iter();
         for record in &tap.records {
             let (operands, outputs) = record
                 .invocation
@@ -1294,7 +1341,6 @@ where
             }
         }
 
-        let mut out = Vec::new();
         while let Some(front) = self.held.front() {
             let live: Vec<BlockRef> = front
                 .labels
@@ -1302,14 +1348,14 @@ where
                 .filter_map(|l| self.live.get(l).cloned())
                 .collect();
             if front.seen < self.rounds && !live.is_empty() {
-                out.push(Reply::Pending(Rounds { blocks: live }));
+                output.push(Reply::Pending(Rounds { blocks: live }));
                 break;
             }
             if let Some(held) = self.held.pop_front() {
-                out.push(Reply::Ready(held.readout));
+                output.push(Reply::Ready(held.readout));
             }
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -1341,9 +1387,9 @@ fn delayed_layer(
     max_rounds: usize,
 ) -> impl Blueprint<Instance: QodecLayer> {
     let plan = top_layer_plan(qodec);
-    Stack::new(
+    compose(
         UntilReadyPlan::plan(&plan, max_rounds).expect("`idle` is a QEC round"),
-        Stack::new(
+        compose(
             DelayedPlan {
                 layer: Arc::clone(&plan),
                 frame: FrameDecoderPlan::plan(&plan).expect("decoder plans"),
@@ -1363,20 +1409,20 @@ fn controllers_add_rounds_until_the_decoder_is_ready() {
     // `mresetz` leaves block 0 live, so its result waits for two rounds, which
     // nothing else in the batch runs: the controller adds two `idle`s.
     let batch = layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, X, &[0]),
             op(&isa, "__quantum__qis__mresetz__body", &[0]),
         ])
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(true)]);
-    assert_eq!(layer.backend().count("CX"), 2 * 4);
-    assert_eq!(layer.backend().batches, 3);
+    assert_eq!(layer.executor().count("CX"), 2 * 4);
+    assert_eq!(layer.executor().batches, 3);
 
     // A destructive measurement leaves no block to wait on.
-    let batch = layer.execute(vec![op(&isa, M, &[0])]).expect("runs");
+    let batch = layer.answer(vec![op(&isa, M, &[0])]).expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(false)]);
-    assert_eq!(layer.backend().count("CX"), 2 * 4);
+    assert_eq!(layer.executor().count("CX"), 2 * 4);
 }
 
 #[test]
@@ -1385,7 +1431,7 @@ fn controllers_give_up_on_decoders_that_never_get_ready() {
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let mut layer = on_sim(&qodec, delayed_layer(&qodec, 3, 2).instantiate());
     let err = layer
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare_z", &[0]),
             op(&isa, "__quantum__qis__mresetz__body", &[0]),
         ])
@@ -1480,7 +1526,7 @@ impl Design for MajorityAtBottom {
             if bottom { "majority" } else { "frame" },
         ));
         if bottom {
-            Ok(Box::new(Stack::new(
+            Ok(Box::new(compose(
                 MajorityPlan::new(layer)?,
                 GadgetEncoderPlan::<Never>::plan(layer)?,
             )))
@@ -1513,7 +1559,7 @@ fn designs_mix_decoders_per_layer() {
         }
         ops.push(op(&isa, "measure", &[0]));
         let batch = shot(&qodec_plan, BitSim::new(&bottom_isa))
-            .execute(ops)
+            .answer(ops)
             .expect("runs");
         assert_eq!(outcomes(&batch), vec![Some(flip)]);
         assert_eq!(batch[0].status, Status::default());
@@ -1530,7 +1576,7 @@ fn designs_mix_decoders_per_layer() {
     };
     for qubit in 0..3 {
         let batch = shot(&qodec_plan, noisy(qubit))
-            .execute(&program[..])
+            .answer(program.to_vec())
             .expect("runs");
         assert_eq!(outcomes(&batch), vec![Some(true)], "flip on qubit {qubit}");
         assert_eq!(batch[0].status, Status::default());
@@ -1565,7 +1611,7 @@ physical.isa.yaml:
     // Instructions reach the backend unchanged, with the caller's block ids.
     let mut runtime = shot(&qodec_plan, BitSim::new(&isa));
     let batch = runtime
-        .execute(vec![
+        .answer(vec![
             op(&isa, "R", &[0]),
             op(&isa, "R", &[1]),
             op(&isa, "X", &[1]),
@@ -1588,7 +1634,7 @@ fn qodec_plans_instantiate_a_fresh_runtime_per_shot() {
     // layer runs through its X gadget.
     let mut runtime = shot(&qodec_plan, BitSim::new(&bottom_isa));
     let batch = runtime
-        .execute(vec![
+        .answer(vec![
             op(&isa, "prepare", &[0]),
             op(&isa, "flip", &[0]),
             op(&isa, "measure", &[0]),
@@ -1596,7 +1642,7 @@ fn qodec_plans_instantiate_a_fresh_runtime_per_shot() {
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(true)]);
     let err = runtime
-        .execute(vec![op(&isa, "measure", &[0])])
+        .answer(vec![op(&isa, "measure", &[0])])
         .expect_err("block 0 was consumed");
     let QodecRuntimeError::Fault(fault) = err else {
         panic!("expected a fault, got {err:?}");
@@ -1616,7 +1662,7 @@ fn qodec_plans_instantiate_a_fresh_runtime_per_shot() {
             ops.push(op(&isa, "flip", &[0]));
         }
         ops.push(op(&isa, "measure", &[0]));
-        let batch = shot(&qodec_plan, &mut sim).execute(ops).expect("runs");
+        let batch = shot(&qodec_plan, &mut sim).answer(ops).expect("runs");
         assert_eq!(outcomes(&batch), vec![Some(flip)]);
         sim.reset();
     }
@@ -1645,7 +1691,7 @@ fn plans_are_shared_by_shots_on_many_threads() {
                     }
                     ops.push(op(isa, "measure", &[0]));
                     let batch = shot(plan, BitSim::new(bottom_isa))
-                        .execute(ops)
+                        .answer(ops)
                         .expect("runs");
                     (flip, outcomes(&batch))
                 })
@@ -1675,7 +1721,7 @@ fn programs_need_not_know_their_size() {
     // The same plan runs a two-block program on a backend that grows on demand.
     let mut sim = BitSim::new(&bottom_isa);
     let batch = shot(&qodec_plan, &mut sim)
-        .execute(&program[..])
+        .answer(program.to_vec())
         .expect("runs");
     assert_eq!(outcomes(&batch), vec![Some(false), Some(true)]);
 
@@ -1698,7 +1744,7 @@ fn programs_need_not_know_their_size() {
 
     // A fixed backend too small for the program fails the shot itself.
     let mut runtime = shot(&qodec_plan, BitSim::fixed(&bottom_isa, 3));
-    let err = runtime.execute(&program[..]).expect_err("too small");
+    let err = runtime.answer(program.to_vec()).expect_err("too small");
     assert_eq!(
         err,
         QodecRuntimeError::Bottom("qubit 3 is out of range".to_string())
@@ -1729,7 +1775,7 @@ fn compilers_lower_like_runtimes_without_decoders() {
 
     let mut sim = BitSim::new(&bottom_isa);
     shot(&qodec_plan, &mut sim)
-        .execute(&program[..])
+        .answer(program.to_vec())
         .expect("runs");
     assert_eq!(compiled, sim.log);
 }
@@ -1743,16 +1789,20 @@ fn encoders_expecting_no_results_keep_nothing_for_them() {
         .instantiate();
     encoder.expect_no_results();
     let mut lowered = 0;
-    let mut collect = from_fn(|calls: Vec<Call>| -> Result<Vec<Reply>, Fault> {
-        lowered += calls.len();
-        Ok(Vec::new())
-    });
-    let records = encoder
-        .execute(
+    let mut collect = from_fn(
+        |calls: Vec<Call>, _: &mut Vec<Reply>| -> Result<(), Fault> {
+            lowered += calls.len();
+            Ok(())
+        },
+    );
+    let mut records = Vec::new();
+    encoder
+        .adapt(
             vec![
                 Lower::Call(op(&isa, "prepare_z", &[0])),
                 Lower::Call(op(&isa, M, &[0])),
             ],
+            &mut records,
             &mut collect,
         )
         .expect("lowers");
@@ -1771,13 +1821,14 @@ fn encoders_expecting_no_results_fail_adaptive_gadgets() {
         .expect("encoder plans")
         .instantiate();
     encoder.expect_no_results();
-    let mut collect = from_fn(|_: Vec<Call>| -> Result<Vec<Reply>, Fault> { Ok(Vec::new()) });
+    let mut collect = from_fn(|_: Vec<Call>, _: &mut Vec<Reply>| -> Result<(), Fault> { Ok(()) });
     let err = encoder
-        .execute(
+        .adapt(
             vec![
                 Lower::Call(op(&isa, "prepare_z", &[0])),
                 Lower::Call(op(&isa, "measure_reset", &[0])),
             ],
+            &mut Vec::new(),
             &mut collect,
         )
         .expect_err("`measure_reset` feeds a readout forward");
@@ -1866,22 +1917,26 @@ fn bottom_call(isa: &Isa, mnemonic: &str, operands: &[u64], args: &[OwnedParam])
     }
 }
 
-/// An action backend that records what it is given, and measures `true`
+/// An action executor that records what it is given, and measures `true`
 /// every time.
 fn recorder(
     log: &RefCell<Vec<ActionOp>>,
-) -> impl Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> + '_ {
-    from_fn(move |ops: Vec<ActionOp>| {
-        let n = ops
-            .iter()
-            .map(|op| match op {
-                ActionOp::Observe(paulis) => paulis.len(),
-                _ => 0,
-            })
-            .sum();
-        log.borrow_mut().extend(ops);
-        Ok(vec![Some(true); n])
-    })
+) -> impl Executor<Input = Vec<ActionOp>, Output = Vec<Option<bool>>, ReturnTy = Result<(), String>> + '_
+{
+    from_fn(
+        move |ops: Vec<ActionOp>, outcomes: &mut Vec<Option<bool>>| {
+            let n = ops
+                .iter()
+                .map(|op| match op {
+                    ActionOp::Observe(paulis) => paulis.len(),
+                    _ => 0,
+                })
+                .sum();
+            log.borrow_mut().extend(ops);
+            outcomes.extend(std::iter::repeat_n(Some(true), n));
+            Ok(())
+        },
+    )
 }
 
 #[test]
@@ -1889,10 +1944,10 @@ fn the_action_translator_runs_bottom_calls_as_their_actions() {
     let model = read(&repetition3()).expect("reads");
     let isa = Arc::clone(&model.bottom);
     let log = RefCell::new(Vec::new());
-    let mut shot = Stack::new(ActionTranslator::new(&isa), recorder(&log));
+    let mut shot = compose(ActionTranslator::new(&isa), recorder(&log));
     let c = |m: &str, ops: &[u64], args: &[OwnedParam]| bottom_call(&isa, m, ops, args);
     let results = shot
-        .execute(vec![
+        .answer(vec![
             c("R", &[7], &[]),
             c("R", &[8], &[]),
             c("CX", &[7, 8], &[]),
@@ -1942,12 +1997,12 @@ fn the_action_translator_runs_bottom_calls_as_their_actions() {
     );
     // A released qubit is reused; a block that ended is gone.
     log.borrow_mut().clear();
-    shot.execute(vec![c("R", &[9], &[])]).expect("runs");
+    shot.answer(vec![c("R", &[9], &[])]).expect("runs");
     assert_eq!(log.borrow()[0], ActionOp::Allocate(0));
-    assert_eq!(shot.upper.qubits_of(8), Some(&[1][..]));
-    assert_eq!(shot.upper.qubits_of(9), Some(&[0][..]));
-    assert_eq!(shot.upper.qubits_used(), 2);
-    let err = shot.execute(vec![c("M", &[7], &[])]).expect_err("7 ended");
+    assert_eq!(shot.a.qubits_of(8), Some(&[1][..]));
+    assert_eq!(shot.a.qubits_of(9), Some(&[0][..]));
+    assert_eq!(shot.a.qubits_used(), 2);
+    let err = shot.answer(vec![c("M", &[7], &[])]).expect_err("7 ended");
     assert!(err.contains("block 7 is not live"), "{err}");
 }
 
@@ -1964,9 +2019,9 @@ fn guards_on_outcomes_read_the_outcomes_of_their_call() {
     let model = read(&qodec).expect("reads");
     let isa = Arc::clone(&model.bottom);
     let log = RefCell::new(Vec::new());
-    let mut shot = Stack::new(ActionTranslator::new(&isa), recorder(&log));
+    let mut shot = compose(ActionTranslator::new(&isa), recorder(&log));
     let c = |m: &str| bottom_call(&isa, m, &[0], &[]);
-    let results = shot.execute(vec![c("R"), c("MR"), c("MR")]).expect("runs");
+    let results = shot.answer(vec![c("R"), c("MR"), c("MR")]).expect("runs");
     assert_eq!(results.len(), 2);
     let guards: Vec<Option<Guard>> = log
         .borrow()
@@ -2012,14 +2067,14 @@ fn inputs_and_outputs_share_their_flat_indices() {
     let model = read(&qodec).expect("reads");
     let isa = Arc::clone(&model.bottom);
     let log = RefCell::new(Vec::new());
-    let mut shot = Stack::new(ActionTranslator::new(&isa), recorder(&log));
+    let mut shot = compose(ActionTranslator::new(&isa), recorder(&log));
     let c = |m: &str| bottom_call(&isa, m, &[5], &[]);
-    shot.execute(vec![c("R"), c("grow")]).expect("runs");
+    shot.answer(vec![c("R"), c("grow")]).expect("runs");
     // The pair keeps the qubit's state in its first qubit.
-    assert_eq!(shot.upper.qubits_of(5), Some(&[0, 1][..]));
+    assert_eq!(shot.a.qubits_of(5), Some(&[0, 1][..]));
     assert_eq!(log.borrow()[2], ActionOp::Allocate(1));
-    shot.execute(vec![c("shrink")]).expect("runs");
-    assert_eq!(shot.upper.qubits_of(5), Some(&[0][..]));
+    shot.answer(vec![c("shrink")]).expect("runs");
+    assert_eq!(shot.a.qubits_of(5), Some(&[0][..]));
     assert_eq!(log.borrow().last(), Some(&ActionOp::Release(1)));
 }
 
@@ -2037,11 +2092,11 @@ fn an_unconditional_stabilize_introduces_the_temporaries_it_names() {
     let model = read(&qodec).expect("reads");
     let isa = Arc::clone(&model.bottom);
     let log = RefCell::new(Vec::new());
-    let mut shot = Stack::new(ActionTranslator::new(&isa), recorder(&log));
+    let mut shot = compose(ActionTranslator::new(&isa), recorder(&log));
     let c = |m: &str| bottom_call(&isa, m, &[0], &[]);
-    shot.execute(vec![c("R")]).expect("runs");
+    shot.answer(vec![c("R")]).expect("runs");
     log.borrow_mut().clear();
-    shot.execute(vec![c("MA")]).expect("runs");
+    shot.answer(vec![c("MA")]).expect("runs");
     assert_eq!(
         *log.borrow(),
         [
@@ -2062,6 +2117,6 @@ fn an_unconditional_stabilize_introduces_the_temporaries_it_names() {
             ActionOp::Release(1),
         ]
     );
-    assert_eq!(shot.upper.qubits_of(0), Some(&[0][..]));
-    assert_eq!(shot.upper.qubits_used(), 2);
+    assert_eq!(shot.a.qubits_of(0), Some(&[0][..]));
+    assert_eq!(shot.a.qubits_used(), 2);
 }

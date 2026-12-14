@@ -8,15 +8,15 @@
 
 use super::{
     action::{PauliExpr, StepAction, action_extent},
-    backend::Backend,
     error::PlanError,
+    executor::Adapter,
     isa::{BoundOperand, Isa, Operand, ParsedCall, Signature},
-    layer::{Blueprint, Layer},
+    layer::Blueprint,
     layer_model::{Arg, GadgetModel, LayerModel},
     pauli::{Pauli, PauliOp},
     protocol::{
-        BlockRef, Call, Correction, Encoder, Fault, Fix, GadgetId, Invocation, Lower, Never,
-        OwnedParam, Record, Reply, Status, Step,
+        BlockRef, Call, Correction, Encoder, Fault, Fix, GadgetId, Invocation, LayerBelow, Lower,
+        Never, OwnedParam, Record, Reply, Status, Step,
     },
     resolver::{Resolver, ResolverFixes},
     select::{self, CompiledSelect, SelectPolicy, accepts},
@@ -508,13 +508,13 @@ impl<C: Fix> Blueprint for GadgetEncoderPlan<C> {
 /// or a release when the layer has no gadget (see [`Lowering`]).
 ///
 /// ```text
-///   │ Vec<Lower<C>>  upper calls and corrections  ▲ Result<Vec<Record>, Fault>
+///   │ Vec<Lower<C>>  upper calls and corrections  ▲ Vec<Record>
 ///  ┌▼─────────────────────────────────────────────┴───────────────────────────┐
 ///  │ GadgetEncoder<C>                                                         │
 ///  │   live blocks  label → support (lower block ids, in code-qubit order)    │
 ///  │   lower ids    allocated on demand, densely from 0, lowest released first│
 ///  └┬─────────────────────────────────────────────▲───────────────────────────┘
-///   │ Vec<Call>  lower ISA                         │ Result<Vec<Reply>, Fault>
+///   │ Vec<Call>  lower ISA                         │ Vec<Reply>
 /// ```
 ///
 /// It buffers the lower calls of a batch and sends them below in one call at
@@ -543,6 +543,8 @@ pub struct GadgetEncoder<C = Never> {
     absorbed: Status,
     /// Whether results never come back (see [`Encoder::expect_no_results`]).
     no_results: bool,
+    /// The lower results of the last flush, reused across flushes.
+    replies: Vec<Reply>,
     fix: PhantomData<fn(C)>,
 }
 
@@ -561,15 +563,15 @@ pub struct LiveBlock {
     pub qubits: Vec<(u64, usize)>,
 }
 
-/// The lower backend an encoder calls.
-type Below<'b> = dyn Backend<Vec<Call>, Result<Vec<Reply>, Fault>> + 'b;
-
-/// The work of one `execute`.
+/// The work of one `adapt`.
 struct Batch<'a, 'b> {
-    below: &'a mut Below<'b>,
-    /// The records of the batch's calls so far.
-    records: Vec<Record>,
-    /// Per record: how many of its bits have arrived. Bits arrive in order.
+    below: &'a mut LayerBelow<'b>,
+    /// The caller's output. The batch's records are those from `base` on, and
+    /// a record's index is its index in `records`.
+    records: &'a mut Vec<Record>,
+    base: usize,
+    /// Per record of the batch: how many of its bits have arrived. Bits arrive
+    /// in order.
     filled: Vec<usize>,
     /// Lower calls not sent below yet.
     buffer: Vec<Call>,
@@ -589,6 +591,11 @@ impl Batch<'_, '_> {
         });
         self.filled.push(0);
         self.records.len() - 1
+    }
+
+    /// How many bits of `record` have arrived.
+    fn filled(&mut self, record: usize) -> &mut usize {
+        &mut self.filled[record - self.base]
     }
 }
 
@@ -622,6 +629,7 @@ impl<C> GadgetEncoder<C> {
             next_invocation: 0,
             absorbed: Status::default(),
             no_results: false,
+            replies: Vec::new(),
             fix: PhantomData,
         }
     }
@@ -639,20 +647,25 @@ impl<C> GadgetEncoder<C> {
     }
 }
 
-impl<C: Fix> Layer for GadgetEncoder<C> {
+impl<C: Fix> Adapter for GadgetEncoder<C> {
     type Input = Vec<Lower<C>>;
-    type Output = Result<Vec<Record>, Fault>;
-    type LowerInput = Vec<Call>;
-    type LowerOutput = Result<Vec<Reply>, Fault>;
+    type Output = Vec<Record>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Call>;
+    type BelowOutput = Vec<Reply>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         input: Vec<Lower<C>>,
-        below: &mut dyn Backend<Vec<Call>, Result<Vec<Reply>, Fault>>,
-    ) -> Result<Vec<Record>, Fault> {
+        output: &mut Vec<Record>,
+        below: &mut LayerBelow<'_>,
+    ) -> Result<(), Fault> {
+        output.reserve(input.len());
         let mut b = Batch {
             below,
-            records: Vec::with_capacity(input.len()),
+            base: output.len(),
+            records: output,
             filled: Vec::with_capacity(input.len()),
             buffer: Vec::new(),
             expected: Vec::new(),
@@ -664,11 +677,10 @@ impl<C: Fix> Layer for GadgetEncoder<C> {
             }
         }
         self.flush(&mut b)?;
-        let mut records = b.records;
-        if let Some(last) = records.last_mut() {
+        if let Some(last) = b.records[b.base..].last_mut() {
             last.status |= std::mem::take(&mut self.absorbed);
         }
-        Ok(records)
+        Ok(())
     }
 }
 
@@ -686,18 +698,35 @@ impl<C: Fix> GadgetEncoder<C> {
         }
         let calls = std::mem::take(&mut b.buffer);
         let expected = std::mem::take(&mut b.expected);
-        let results = b.below.execute(calls)?;
+        let mut replies = std::mem::take(&mut self.replies);
+        replies.clear();
+        let filed = b
+            .below
+            .execute(calls, &mut replies)
+            .and_then(|()| self.file(&mut replies, expected, b));
+        self.replies = replies;
+        filed
+    }
+
+    /// Files the lower results of a flush: each into its record's bits, or,
+    /// for a correction, into the conditions to add to a later record.
+    fn file(
+        &mut self,
+        replies: &mut Vec<Reply>,
+        expected: Vec<Expected>,
+        b: &mut Batch<'_, '_>,
+    ) -> Result<(), Fault> {
         if self.no_results {
             return Ok(());
         }
-        if results.len() != expected.len() {
+        if replies.len() != expected.len() {
             return Err(Fault::protocol(format!(
                 "{} lower results for {} calls that have results",
-                results.len(),
+                replies.len(),
                 expected.len()
             )));
         }
-        for (reply, expected) in results.into_iter().zip(expected) {
+        for (reply, expected) in replies.drain(..).zip(expected) {
             let readout = reply.into_ready();
             let (outcomes, flags) = match &expected {
                 Expected::Bits {
@@ -717,12 +746,12 @@ impl<C: Fix> GadgetEncoder<C> {
             match expected {
                 Expected::Bits { record, offset, .. } => {
                     // A gadget's lower results arrive in the order of its calls.
-                    debug_assert_eq!(offset, b.filled[record], "record bits arrive in order");
+                    debug_assert_eq!(offset, *b.filled(record), "record bits arrive in order");
                     let bits = readout.outcomes.iter().chain(&readout.flags);
                     for (slot, &bit) in b.records[record].bits[offset..].iter_mut().zip(bits) {
                         *slot = bit;
                     }
-                    b.filled[record] += outcomes + flags;
+                    *b.filled(record) += outcomes + flags;
                     b.records[record].status |= readout.status;
                 }
                 Expected::Absorb { select, .. } => {
@@ -908,7 +937,7 @@ impl<C: Fix> GadgetEncoder<C> {
                             .clone()
                     }
                     Arg::Readout(j) => {
-                        if *j >= b.filled[record] {
+                        if *j >= *b.filled(record) {
                             if self.no_results {
                                 return Err(Fault::no_implementation(format!(
                                     "gadget `{}` needs a readout to go on, and no results come back",
@@ -1165,7 +1194,7 @@ impl<C: Fix> GadgetEncoder<C> {
 
     /// Allocates a lower block id on demand: the lowest released id first,
     /// otherwise a fresh one. Ids therefore stay dense, so the next fresh id is
-    /// `type_of.len()`. There is no limit here: a backend below that cannot
+    /// `type_of.len()`. There is no limit here: an executor below that cannot
     /// hold the id fails it.
     fn allocate_lower(&mut self, lower_type: usize) -> u64 {
         if let Some(Reverse(lb)) = self.free.pop() {

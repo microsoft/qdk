@@ -7,18 +7,20 @@
 //! A layer above (such as `qodec_runtime::ActionTranslator`) knows the
 //! bottom ISA: its block types, its instructions and their actions, and which
 //! qubits each live block holds. It answers a batch of bottom calls with one
-//! batch of [`ActionOp`]s. An [`ActionBackend`] below knows none of that: it
-//! only runs the steps, and answers with the outcomes they measure.
+//! batch of [`ActionOp`]s. An [`ActionExecutor`] below knows none of that: it
+//! only runs the steps, and appends the outcomes they measure.
 //!
 //! ```text
-//!   │ Vec<Call>   (bottom ISA)         ▲ Result<Vec<BasicReadout>, String>
+//!   │ Vec<Call>   (bottom ISA)         ▲ Vec<BasicReadout>
 //!  ┌▼──────────────────────────────────┴┐
-//!  │ a translator (a Layer)             │
+//!  │ a translator (an Adapter)          │
 //!  └┬──────────────────────────────────▲┘
-//!   │ Vec<ActionOp>                    │ Result<Vec<Option<bool>>, String>
+//!   │ Vec<ActionOp>                    │ Vec<Option<bool>>
 //!  ┌▼──────────────────────────────────┴┐
-//!  │ an ActionBackend: a simulator      │
+//!  │ an ActionExecutor: a simulator     │
 //!  └────────────────────────────────────┘
+//!
+//!   every call returns Result<(), String>
 //! ```
 //!
 //! The steps are the spec's five [action steps](https://github.com/microsoft/qdk-ec/blob/fabb5bd8b24615caff42163a2db9f14124cae925/qodec/docs/concepts/instruction-set.md#actions),
@@ -27,20 +29,20 @@
 //! are folded into it. Two more operations make a qubit's lifecycle explicit.
 
 use super::{
-    backend::Backend,
+    executor::Executor,
     pauli::{Clifford, DensePauli, Pauli},
 };
 
-/// A qubit of an action backend. The layer above numbers them, and reuses a
+/// A qubit of an action executor. The layer above numbers them, and reuses a
 /// number once it has released the qubit.
 pub type Qubit = usize;
 
-/// One operation for an action backend: a qubit's lifecycle, or one of the
+/// One operation for an action executor: a qubit's lifecycle, or one of the
 /// spec's five [action steps](https://github.com/microsoft/qdk-ec/blob/fabb5bd8b24615caff42163a2db9f14124cae925/qodec/docs/concepts/instruction-set.md#actions),
-/// in the spec's order, on backend qubits.
+/// in the spec's order, on executor qubits.
 ///
 /// The steps say what the spec's say, with every name resolved: their
-/// qubits are backend qubits in use, and a guard reads the batch's outcomes
+/// qubits are executor qubits in use, and a guard reads the batch's outcomes
 /// (see [`Guard`]). They are guarded where the spec lets them be: every step
 /// but `observe`.
 ///
@@ -48,7 +50,7 @@ pub type Qubit = usize;
 /// instruction's boundary: indices past its inputs are fresh, an
 /// unconditional `stabilize` introduces temporaries, and whatever is absent
 /// from its outputs is traced out at its end. Here it is explicit, since a
-/// backend sees qubits, not instructions.
+/// executor sees qubits, not instructions.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ActionOp {
     // ── Lifecycle ──
@@ -175,12 +177,24 @@ impl Guard {
     }
 }
 
-/// What runs a batch of [`ActionOp`]s: it answers with every outcome its
-/// `Observe` operations measured, in order, `None` for a lost qubit, or
-/// fails, which loses the shot.
-pub trait ActionBackend: Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> {}
+/// What runs a batch of [`ActionOp`]s: it appends every outcome its `Observe`
+/// operations measure, in order, `None` for a lost qubit, or fails, which
+/// loses the shot.
+///
+/// The batch's outcomes are the ones it appends: a [`Guard`] indexes them from
+/// the length the output had when the batch started, not from the start of
+/// the buffer.
+pub trait ActionExecutor:
+    Executor<Input = Vec<ActionOp>, Output = Vec<Option<bool>>, ReturnTy = Result<(), String>>
+{
+}
 
-impl<B: Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> + ?Sized> ActionBackend for B {}
+impl<
+    E: Executor<Input = Vec<ActionOp>, Output = Vec<Option<bool>>, ReturnTy = Result<(), String>>
+        + ?Sized,
+> ActionExecutor for E
+{
+}
 
 #[cfg(test)]
 mod tests {

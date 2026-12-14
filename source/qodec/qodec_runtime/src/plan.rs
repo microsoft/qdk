@@ -6,7 +6,8 @@
 
 use super::design::{Design, LayerBlueprint};
 use qodec_runtime_model::{
-    Backend, Call, Fault, Isa, Layer, Link, PlanError, QodecLayer, QodecLayers, QodecModel, Reply,
+    Adapter, Call, Fault, Isa, LayerBelow, Link, PlanError, QodecLayer, QodecLayers, QodecModel,
+    Reply,
 };
 use std::sync::Arc;
 
@@ -14,12 +15,12 @@ use std::sync::Arc;
 /// [`Self::instantiate`] builds fresh layers per shot.
 ///
 /// It only assembles layers. To run a shot, stack them on a [`Runtime`](crate::Runtime)
-/// over a bottom backend:
+/// over a bottom executor:
 ///
 /// ```text
 /// let model = qodec_runtime_reader::read(&qodec)?;
 /// let plan = QodecPlan::new(&model, &design)?;
-/// let mut shot = Runtime::new(plan.instantiate(), backend, plan.top(), plan.bottom());
+/// let mut shot = Runtime::new(plan.instantiate(), executor, plan.top(), plan.bottom());
 /// ```
 pub struct QodecPlan {
     blueprints: Vec<Box<dyn LayerBlueprint>>,
@@ -69,7 +70,7 @@ impl QodecPlan {
             .iter()
             .enumerate()
             .map(
-                |(index, blueprint)| -> Link<Vec<Call>, Result<Vec<Reply>, Fault>> {
+                |(index, blueprint)| -> Link<Vec<Call>, Vec<Reply>, Result<(), Fault>> {
                     Box::new(AtLayer {
                         index,
                         layer: blueprint.instantiate_layer(),
@@ -89,19 +90,22 @@ pub struct AtLayer<L> {
     pub layer: L,
 }
 
-impl<L: QodecLayer> Layer for AtLayer<L> {
+impl<L: QodecLayer> Adapter for AtLayer<L> {
     type Input = Vec<Call>;
-    type Output = Result<Vec<Reply>, Fault>;
-    type LowerInput = Vec<Call>;
-    type LowerOutput = Result<Vec<Reply>, Fault>;
+    type Output = Vec<Reply>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Call>;
+    type BelowOutput = Vec<Reply>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(
+    fn adapt(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<Call>, Result<Vec<Reply>, Fault>>,
-    ) -> Result<Vec<Reply>, Fault> {
+        output: &mut Vec<Reply>,
+        below: &mut LayerBelow<'_>,
+    ) -> Result<(), Fault> {
         self.layer
-            .execute(calls, below)
+            .adapt(calls, output, below)
             .map_err(|fault| fault.at_layer(self.index))
     }
 }

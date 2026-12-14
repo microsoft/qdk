@@ -15,49 +15,57 @@
 //! qodec [lowering chain][lowering-chain]). The runtime runs programs for the
 //! top ISA on a backend for the bottom ISA.
 //!
-//! # Two interfaces
+//! # Roles and composition
 //!
-//! A [`Backend`] answers each input it is given. A [`Layer`] answers each
-//! input by calling the backend below it, as often as it needs: data flows
-//! down as arguments and up as return values.
+//! An [`Executor`] answers each input it is given. An [`Adapter`] answers
+//! each input by calling the executor below it, as often as it needs. A
+//! [`Driver`] drives an executor below it, and a [`Runnable`] runs on its own.
+//! Inputs flow down as arguments. Outputs flow up into a buffer the caller
+//! owns: each callee appends to it, so a caller can reuse one buffer across
+//! calls. Each role reports errors through its own `ReturnTy`.
 //!
 //! ```text
 //!  ┌─────────────────┐                  ┌─────────────────┐
 //!  │ Input           │                  │ Output          │
 //!  └─┬───────────────┘                  └─▲───────────────┘
-//!    │ execute(input, below)              │ return
+//!    │ adapt(input, &mut output, below)   │ appended
 //!  ┌─▼────────────────────────────────────┴───────────────┐
-//!  │                         Layer                        │
+//!  │                        Adapter                       │
 //!  └─┬────────────────────────────────────▲───────────────┘
-//!    │ below.execute(..), 0..n times      │ return
+//!    │ below.execute(..), 0..n times      │ appended
 //!  ┌─▼───────────────┐                  ┌─┴───────────────┐
 //!  │ LowerInput      │                  │ LowerOutput     │
 //!  └─────────────────┘                  └─────────────────┘
 //! ```
 //!
-//! [`Stack`] puts a layer on a backend, which makes a backend, or on another
-//! layer, which makes a layer. [`Chain`] stacks any number of layers. A
-//! [`Blueprint`] is the shot-independent plan of a component, from which a
-//! fresh one is built per shot; blueprints stack like their instances.
+//! [`compose()`] puts one piece on another ([`Composition`]): an adapter on an
+//! executor is an executor, an adapter on an adapter is an adapter, a driver
+//! on an adapter is a driver, and a driver on an executor is runnable.
+//! [`compose!`] composes any number of pieces, and [`Chain`] any number of
+//! boxed adapters. A [`Blueprint`] is the shot-independent plan of a
+//! component, from which a fresh one is built per shot; blueprints compose
+//! like their instances.
 //!
 //! # Three roles
 //!
 //! The [`protocol`] fixes what each layer takes and answers:
 //!
 //! ```text
-//!   │ Vec<Call>                          ▲ Result<Vec<Reply>, Fault>      (upper ISA)
+//!   │ Vec<Call>                          ▲ Vec<Reply>       (upper ISA)
 //!  ┌▼────────────────────────────────────┴┐
 //!  │ Controller<N>  (if a decoder pends)  │
 //!  └┬────────────────────────────────────▲┘
-//!   │ Vec<Call>                          │ Result<Vec<Reply<N>>, Fault>
+//!   │ Vec<Call>                          │ Vec<Reply<N>>
 //!  ┌▼────────────────────────────────────┴┐
 //!  │ Decoder<N, C>                        │
 //!  └┬────────────────────────────────────▲┘
-//!   │ Vec<Lower<C>>                      │ Result<Vec<Record>, Fault>     (gadget level)
+//!   │ Vec<Lower<C>>                      │ Vec<Record>      (gadget level)
 //!  ┌▼────────────────────────────────────┴┐
 //!  │ Encoder<C>                           │
 //!  └┬────────────────────────────────────▲┘
-//!   │ Vec<Call>                          │ Result<Vec<Reply>, Fault>      (lower ISA)
+//!   │ Vec<Call>                          │ Vec<Reply>       (lower ISA)
+//!
+//!   every call returns Result<(), Fault>
 //! ```
 //!
 //! - An [`Encoder`] lowers calls with the layer's gadgets, and answers with
@@ -77,10 +85,10 @@
 //!
 //! # Below the bottom ISA
 //!
-//! A runtime drives a backend for the bottom ISA. To simulate one, the
-//! [`actions`] protocol splits it in two: a layer that turns bottom calls
+//! A runtime drives an executor for the bottom ISA. To simulate one, the
+//! [`actions`] protocol splits it in two: an adapter that turns bottom calls
 //! into the steps of their actions, on numbered qubits ([`ActionOp`]), and
-//! an [`ActionBackend`] that runs them.
+//! an [`ActionExecutor`] that runs them.
 //!
 //! [lowering-chain]: https://github.com/microsoft/qdk-ec/blob/fabb5bd8b24615caff42163a2db9f14124cae925/qodec/docs/concepts/model.md#the-lowering-chain
 // Links to the qodec spec are pinned to the commit that `qodec` 0.2.1 was
@@ -88,16 +96,16 @@
 // together with the `qodec` dependency.
 
 pub mod actions;
-pub mod backend;
+pub mod executor;
 pub mod layer;
 pub mod pauli;
 pub mod protocol;
 
-pub use actions::{ActionBackend, ActionOp, Generator, Guard, Qubit, tableau};
-pub use backend::{Backend, FromFn, from_fn};
-pub use layer::{Blueprint, Chain, Layer, Link, Stack};
+pub use actions::{ActionExecutor, ActionOp, Generator, Guard, Qubit, tableau};
+pub use executor::{Adapter, Composition, Driver, Executor, FromFn, Runnable, compose, from_fn};
+pub use layer::{Blueprint, Chain, Link};
 pub use protocol::{
     BasicReadout, Bit, BlockRef, BoxedLayer, Call, Controller, Correction, Decoder, Encoder, Fault,
-    FaultKind, Fix, GadgetId, Invocation, Lower, Never, OwnedParam, QodecLayer, QodecLayers,
-    Record, Reply, Status, Step,
+    FaultKind, Fix, GadgetId, Invocation, LayerBelow, Lower, Never, OwnedParam, QodecLayer,
+    QodecLayers, Record, Reply, Status, Step,
 };

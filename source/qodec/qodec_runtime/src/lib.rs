@@ -47,20 +47,20 @@ pub use frame_decoding::FrameDecoding;
 pub use passive::{BodySelect, Decode, Passive, RecordLayout};
 pub use plan::{AtLayer, QodecPlan};
 pub use resolver::{Resolver, ResolverFixes};
-pub use runtime::{BatchBackend, QodecRuntime, QodecRuntimeError, Runtime};
+pub use runtime::{BatchExecutor, QodecRuntime, QodecRuntimeError, Runtime};
 pub use type_checker::TypeChecker;
 pub use until_ready::{Rounds, UntilReady, UntilReadyPlan};
 
-/// One shot of `plan`: its layers, fresh, on a [`Runtime`] over `backend`,
-/// which runs the bottom ISA. Pass `&mut backend` to reuse one backend across
-/// shots.
-pub fn runtime<'a, B, E>(plan: &QodecPlan, backend: B) -> QodecRuntime<'a, E>
+/// One shot of `plan`: its layers, fresh, on a [`Runtime`] over `executor`,
+/// which runs the bottom ISA. Pass `&mut executor` to reuse one executor
+/// across shots.
+pub fn runtime<'a, B, E>(plan: &QodecPlan, executor: B) -> QodecRuntime<'a, E>
 where
-    B: BatchBackend<E> + 'a,
+    B: BatchExecutor<E> + 'a,
 {
     Runtime::new(
         plan.instantiate(),
-        Box::new(backend),
+        Box::new(executor),
         plan.top(),
         plan.bottom(),
     )

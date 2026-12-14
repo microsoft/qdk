@@ -5,7 +5,7 @@
 
 use crate::{
     Design, FrameDecoderPlan, GadgetEncoderPlan, LayerBlueprint, LayerModel, Never, PlanError,
-    Stack,
+    compose,
 };
 use std::sync::Arc;
 
@@ -32,7 +32,7 @@ impl Design for FrameDecoding {
         _index: usize,
         layer: &Arc<LayerModel>,
     ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
-        Ok(Box::new(Stack::new(
+        Ok(Box::new(compose(
             FrameDecoderPlan::plan(layer)?,
             GadgetEncoderPlan::<Never>::plan(layer)?,
         )))

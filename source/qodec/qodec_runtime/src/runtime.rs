@@ -1,32 +1,38 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`Runtime`]: a qodec layer, or a chain of them, over a bottom backend, seen
-//! as one backend for batches of top-ISA calls.
+//! [`Runtime`]: a qodec layer, or a chain of them, over a bottom executor,
+//! seen as one executor for batches of top-ISA calls.
 
 use super::{
-    backend::Backend,
+    executor::Executor,
     isa::Isa,
     protocol::{BasicReadout, Call, Fault, FaultKind, QodecLayer, QodecLayers, Reply},
 };
 use std::{fmt, sync::Arc};
 
-/// What a [`Runtime`] asks of the backend at the bottom: it answers a batch of
-/// bottom-ISA calls with one result per call that has observe outcomes or
-/// flags, in call order, or fails with `E`, which loses the shot. Recoverable
-/// conditions go in each result's [`Status`](crate::Status) instead.
-pub trait BatchBackend<E>: Backend<Vec<Call>, Result<Vec<BasicReadout>, E>> {}
+/// What a [`Runtime`] asks of the executor at the bottom: it appends one
+/// result per bottom-ISA call that has observe outcomes or flags, in call
+/// order, or fails with `E`, which loses the shot. Recoverable conditions go
+/// in each result's [`Status`](crate::Status) instead.
+pub trait BatchExecutor<E>:
+    Executor<Input = Vec<Call>, Output = Vec<BasicReadout>, ReturnTy = Result<(), E>>
+{
+}
 
-impl<E, B: Backend<Vec<Call>, Result<Vec<BasicReadout>, E>> + ?Sized> BatchBackend<E> for B {}
+impl<E, X> BatchExecutor<E> for X where
+    X: Executor<Input = Vec<Call>, Output = Vec<BasicReadout>, ReturnTy = Result<(), E>> + ?Sized
+{
+}
 
 /// The runtime of one shot of a qodec: every layer chained over a bottom
-/// backend that fails with `E`.
-pub type QodecRuntime<'a, E> = Runtime<QodecLayers, Box<dyn BatchBackend<E> + 'a>, E>;
+/// executor that fails with `E`.
+pub type QodecRuntime<'a, E> = Runtime<QodecLayers, Box<dyn BatchExecutor<E> + 'a>, E>;
 
-/// A qodec layer `L` over a bottom backend `B` that fails with `E`.
+/// A qodec layer `L` over a bottom executor `B` that fails with `E`.
 ///
 /// ```text
-///   │ Vec<Call> or &[Call]   top ISA       ▲ Result<Vec<BasicReadout>, QodecRuntimeError<E>>
+///   │ Vec<Call>   top ISA                  ▲ Vec<BasicReadout>   Result<(), QodecRuntimeError<E>>
 ///  ┌▼──────────────────────────────────────┴───────────────────────────────────┐
 ///  │ Runtime   checks each call against the top ISA; any other error loses the │
 ///  │           shot                                                            │
@@ -34,77 +40,88 @@ pub type QodecRuntime<'a, E> = Runtime<QodecLayers, Box<dyn BatchBackend<E> + 'a
 ///  │ │ layer: L                                                              │ │
 ///  │ └───────────────────────────────────────────────────────────────────────┘ │
 ///  └┬──────────────────────────────────────▲───────────────────────────────────┘
-///   │ Vec<Call>              bottom ISA    │ Result<Vec<BasicReadout>, E>
+///   │ Vec<Call>   bottom ISA               │ Vec<BasicReadout>   Result<(), E>
 /// ```
 ///
-/// It answers like the [`BatchBackend`] it drives: one result per call that
-/// has observe outcomes or flags, in call order.
+/// It answers like the [`BatchExecutor`] it drives: one result per call that
+/// has observe outcomes or flags, in call order, appended to the caller's
+/// buffer.
 ///
 /// It checks only that each call is well formed. A call on a block that is not
-/// live, or of the wrong type, fails in the layers and loses the shot; stack a
+/// live, or of the wrong type, fails in the layers and loses the shot; compose a
 /// [`TypeChecker`](crate::TypeChecker) on top to reject such a batch instead.
 pub struct Runtime<L, B, E> {
     layer: L,
     bottom: Bottom<B, E>,
     top: Arc<Isa>,
     poisoned: bool,
+    /// The layer's replies to the batch being run, reused across batches.
+    replies: Vec<Reply>,
 }
 
-/// The bottom backend, seen by the layers.
+/// The bottom executor, seen by the layers.
 struct Bottom<B, E> {
-    backend: B,
+    executor: B,
     isa: Arc<Isa>,
-    /// The backend's error, while a [`FaultKind::Bottom`] fault carries the
+    /// The executor's error, while a [`FaultKind::Bottom`] fault carries the
     /// news up the layers.
     error: Option<E>,
+    /// The executor's results for the batch being run, reused across batches.
+    readouts: Vec<BasicReadout>,
 }
 
-impl<B: BatchBackend<E>, E> Backend<Vec<Call>, Result<Vec<Reply>, Fault>> for Bottom<B, E> {
-    fn execute(&mut self, calls: Vec<Call>) -> Result<Vec<Reply>, Fault> {
+impl<B: BatchExecutor<E>, E> Executor for Bottom<B, E> {
+    type Input = Vec<Call>;
+    type Output = Vec<Reply>;
+    type ReturnTy = Result<(), Fault>;
+
+    fn execute(&mut self, calls: Vec<Call>, output: &mut Vec<Reply>) -> Result<(), Fault> {
         let shapes: Vec<(usize, usize)> = calls
             .iter()
             .filter_map(|c| self.isa.shape(c.instruction_id))
             .collect();
-        let results = match self.backend.execute(calls) {
-            Ok(results) => results,
-            Err(e) => {
-                self.error = Some(e);
-                return Err(Fault::new(FaultKind::Bottom, ""));
-            }
-        };
-        if results.len() != shapes.len() {
+        self.readouts.clear();
+        if let Err(e) = self.executor.execute(calls, &mut self.readouts) {
+            self.error = Some(e);
+            return Err(Fault::new(FaultKind::Bottom, ""));
+        }
+        if self.readouts.len() != shapes.len() {
             return Err(Fault::protocol(format!(
-                "the backend returned {} results for {} calls that have results",
-                results.len(),
+                "the executor returned {} results for {} calls that have results",
+                self.readouts.len(),
                 shapes.len()
             )));
         }
-        if results
+        if self
+            .readouts
             .iter()
             .zip(&shapes)
             .any(|(r, &(outcomes, flags))| r.outcomes.len() != outcomes || r.flags.len() != flags)
         {
             return Err(Fault::protocol(
-                "the backend returned a result of the wrong shape",
+                "the executor returned a result of the wrong shape",
             ));
         }
-        Ok(results.into_iter().map(Reply::Ready).collect())
+        output.extend(self.readouts.drain(..).map(Reply::Ready));
+        Ok(())
     }
 }
 
 impl<L, B, E> Runtime<L, B, E> {
-    /// Runs `layer` from the `top` ISA down to `backend`, which runs the
+    /// Runs `layer` from the `top` ISA down to `executor`, which runs the
     /// `bottom` ISA.
-    pub fn new(layer: L, backend: B, top: &Arc<Isa>, bottom: &Arc<Isa>) -> Self {
+    pub fn new(layer: L, executor: B, top: &Arc<Isa>, bottom: &Arc<Isa>) -> Self {
         Self {
             layer,
             bottom: Bottom {
-                backend,
+                executor,
                 isa: Arc::clone(bottom),
                 error: None,
+                readouts: Vec::new(),
             },
             top: Arc::clone(top),
             poisoned: false,
+            replies: Vec::new(),
         }
     }
 
@@ -118,19 +135,19 @@ impl<L, B, E> Runtime<L, B, E> {
         &mut self.layer
     }
 
-    /// The backend.
-    pub fn backend(&self) -> &B {
-        &self.bottom.backend
+    /// The bottom executor.
+    pub fn executor(&self) -> &B {
+        &self.bottom.executor
     }
 
-    /// The backend, mutably.
-    pub fn backend_mut(&mut self) -> &mut B {
-        &mut self.bottom.backend
+    /// The bottom executor, mutably.
+    pub fn executor_mut(&mut self) -> &mut B {
+        &mut self.bottom.executor
     }
 
-    /// Ends the shot and returns the backend.
-    pub fn into_backend(self) -> B {
-        self.bottom.backend
+    /// Ends the shot and returns the bottom executor.
+    pub fn into_executor(self) -> B {
+        self.bottom.executor
     }
 
     /// Whether the shot is lost: every further batch fails.
@@ -152,54 +169,47 @@ impl<L, B, E> Runtime<L, B, E> {
     }
 }
 
-impl<L: QodecLayer, B: BatchBackend<E>, E> Runtime<L, B, E> {
-    /// Runs checked calls. Any error loses the shot.
-    fn run(&mut self, calls: Vec<Call>) -> Result<Vec<BasicReadout>, QodecRuntimeError<E>> {
+impl<L: QodecLayer, B: BatchExecutor<E>, E> Executor for Runtime<L, B, E> {
+    type Input = Vec<Call>;
+    type Output = Vec<BasicReadout>;
+    type ReturnTy = Result<(), QodecRuntimeError<E>>;
+
+    fn execute(
+        &mut self,
+        calls: Vec<Call>,
+        output: &mut Vec<BasicReadout>,
+    ) -> Result<(), QodecRuntimeError<E>> {
+        self.check(&calls)?;
         let expected = calls
             .iter()
             .filter(|c| self.top.shape(c.instruction_id).is_some())
             .count();
-        let result = self.layer.execute(calls, &mut self.bottom);
-        let replies = result.map_err(|fault| {
+        // Any error past the checks loses the shot.
+        self.replies.clear();
+        let result = self.layer.adapt(calls, &mut self.replies, &mut self.bottom);
+        if let Err(fault) = result {
             self.poisoned = true;
-            match self.bottom.error.take() {
+            return Err(match self.bottom.error.take() {
                 Some(e) if fault.kind == FaultKind::Bottom => QodecRuntimeError::Bottom(e),
                 _ => QodecRuntimeError::Fault(fault),
-            }
-        })?;
-        if replies.len() != expected {
+            });
+        }
+        if self.replies.len() != expected {
             self.poisoned = true;
             return Err(QodecRuntimeError::Fault(Fault::protocol(format!(
                 "{} results for {expected} calls that have results",
-                replies.len()
+                self.replies.len()
             ))));
         }
-        Ok(replies.into_iter().map(Reply::into_ready).collect())
-    }
-}
-
-impl<L: QodecLayer, B: BatchBackend<E>, E>
-    Backend<Vec<Call>, Result<Vec<BasicReadout>, QodecRuntimeError<E>>> for Runtime<L, B, E>
-{
-    fn execute(&mut self, calls: Vec<Call>) -> Result<Vec<BasicReadout>, QodecRuntimeError<E>> {
-        self.check(&calls)?;
-        self.run(calls)
-    }
-}
-
-impl<'c, L: QodecLayer, B: BatchBackend<E>, E>
-    Backend<&'c [Call], Result<Vec<BasicReadout>, QodecRuntimeError<E>>> for Runtime<L, B, E>
-{
-    fn execute(&mut self, calls: &'c [Call]) -> Result<Vec<BasicReadout>, QodecRuntimeError<E>> {
-        self.check(calls)?;
-        self.run(calls.to_vec())
+        output.extend(self.replies.drain(..).map(Reply::into_ready));
+        Ok(())
     }
 }
 
 /// An error of a [`Runtime`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QodecRuntimeError<E> {
-    /// The backend returned `Err`. The shot is lost.
+    /// The bottom executor returned `Err`. The shot is lost.
     Bottom(E),
     /// A call of the batch is malformed (an unknown instruction or a bad
     /// argument) or, with a [`TypeChecker`](crate::TypeChecker) on top,
@@ -215,7 +225,7 @@ pub enum QodecRuntimeError<E> {
 impl<E: fmt::Display> fmt::Display for QodecRuntimeError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            QodecRuntimeError::Bottom(e) => write!(f, "bottom backend error: {e}"),
+            QodecRuntimeError::Bottom(e) => write!(f, "bottom executor error: {e}"),
             QodecRuntimeError::Rejected(fault) | QodecRuntimeError::Fault(fault) => {
                 write!(f, "{fault}")
             }

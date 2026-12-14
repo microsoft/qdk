@@ -5,7 +5,7 @@
 //! time.
 
 use crate::{
-    Blueprint, Call, Encoder, Fault, GadgetEncoderPlan, Layer, Lower, Lowering, Never, PlanError,
+    Adapter, Blueprint, Call, Encoder, Fault, GadgetEncoderPlan, Lower, Lowering, Never, PlanError,
     QodecModel, Reply, from_fn,
 };
 
@@ -54,14 +54,23 @@ impl Compiler {
     /// live across calls, so a program can be lowered in pieces.
     pub fn lower(&mut self, calls: impl IntoIterator<Item = Call>) -> Result<Vec<Call>, Fault> {
         let mut calls: Vec<Call> = calls.into_iter().collect();
+        // Records are dropped: no results ever come back.
+        let mut records = Vec::new();
         for (k, encoder) in self.encoders.iter_mut().enumerate() {
             let mut lowered = Vec::new();
-            let mut collect = from_fn(|batch: Vec<Call>| -> Result<Vec<Reply>, Fault> {
-                lowered.extend(batch);
-                Ok(Vec::new())
-            });
+            let mut collect = from_fn(
+                |batch: Vec<Call>, _: &mut Vec<Reply>| -> Result<(), Fault> {
+                    lowered.extend(batch);
+                    Ok(())
+                },
+            );
+            records.clear();
             encoder
-                .execute(calls.into_iter().map(Lower::Call).collect(), &mut collect)
+                .adapt(
+                    calls.into_iter().map(Lower::Call).collect(),
+                    &mut records,
+                    &mut collect,
+                )
                 .map_err(|f| f.at_layer(k))?;
             calls = lowered;
         }
