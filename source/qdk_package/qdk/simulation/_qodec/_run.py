@@ -101,7 +101,7 @@ def _compile(
     """The program of ``module`` that calls ``qodec``'s top instructions, and
     its call sites as the Rust runtime takes them."""
     program = compile(module, dict(qodec.layers[0].instruction_set.instructions))
-    sites = [
+    sites: list[tuple[str, list[str], bool]] = [
         (site.mnemonic, list(site.arguments), not site.selected_flags)
         for site in program.instruction_calls
     ]
@@ -119,7 +119,7 @@ def _run_natively(
     on_shot_failure: ShotFailurePolicy,
     max_retries: int,
 ) -> list[object]:
-    from ..._native import run_qodec_adaptive  # type: ignore
+    from ..._native import run_qodec_adaptive
 
     recorder = OutputRecordingPass()
     recorder.run(module)
@@ -161,7 +161,7 @@ def _run_whole_circuit(
     circuit, with the gadget invocation behind each of its measurements and
     results. The decoder samples that circuit for every shot and decodes it.
     """
-    from ..._native import trace_qodec_adaptive  # type: ignore
+    from ..._native import trace_qodec_adaptive
     from .circuit_trace import (
         CircuitTrace,
         _CircuitCall,
@@ -217,7 +217,7 @@ def _run_whole_circuit(
         traced["num_qubits"],
         traced["num_measurements"],
         tuple(events),
-        tuple(tuple(source) for source in traced["sources"]),
+        tuple((call, readout) for call, readout in traced["sources"]),
         tuple(
             value if source is None else _Readout(source)
             for value, source in zip(traced["records"], traced["output_sources"])

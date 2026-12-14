@@ -1040,3 +1040,69 @@ def test_shot_failure_policy_does_not_catch_decoder_errors(policy, error_type):
         )
     assert raised.value is failure
     assert len(sessions) == 2
+
+
+def test_batch_decoder_propagates_unexpected_errors_and_notifies_discarded():
+    qodec = pytest.importorskip("qodec")
+    pytest.importorskip("stim")
+    from ec_tests.runtime import FIXTURES
+    from qdk import Result
+    from qdk.simulation.decoders import BatchUnsupported, prepare_syndrome_decoder
+
+    codec = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml"))
+    qir = _measure_one()
+
+    class BrokenBatchFactory:
+        def __init__(self, layer):
+            self.inner = prepare_syndrome_decoder(layer)
+
+        def __call__(self, seed):
+            return self.inner(seed)
+
+        def prepare_batch(self):
+            raise RuntimeError("prepare_batch failed")
+
+    with pytest.raises(RuntimeError, match="prepare_batch failed"):
+        run_qir(qir, shots=2, seed=7, qodec=codec, decoder=BrokenBatchFactory)
+
+    discarded_on_batch = []
+
+    class ObservingBatchFactory:
+        def __init__(self, layer):
+            self.inner = prepare_syndrome_decoder(layer)
+
+        def __call__(self, seed):
+            return self.inner(seed)
+
+        def prepare_batch(self):
+            inner = self.inner.prepare_batch()
+
+            class ObservingSession:
+                def decode(self, invocation, readouts):
+                    return (yield from inner.decode(invocation, readouts))
+
+                def prepare_readouts(self, invocation, count):
+                    return inner.prepare_readouts(invocation, count)
+
+                def discarded(self, blocks):
+                    discarded_on_batch.extend(blocks)
+                    inner.discarded(blocks)
+
+                def close(self):
+                    inner.close()
+
+            return ObservingSession()
+
+    assert run_qir(
+        qir, shots=3, seed=7, qodec=codec, decoder=ObservingBatchFactory
+    ) == [Result.One] * 3
+    assert [(b.label, b.generation) for b in discarded_on_batch] == [(0, 1), (0, 2)]
+
+    class UnsupportedBatchFactory(ObservingBatchFactory):
+        def prepare_batch(self):
+            raise BatchUnsupported("no batch")
+
+    assert run_qir(
+        qir, shots=2, seed=7, qodec=codec, decoder=UnsupportedBatchFactory
+    ) == [Result.One] * 2
+

@@ -8,17 +8,18 @@ from copy import deepcopy
 from qodec import Layer, Qodec
 
 
-def inline_bundle(qodec: Qodec) -> str:
+def inline_bundle(qodec: Qodec, *, copy: bool = True) -> str:
     """``qodec`` as a single-file bundle whose circuits are inline YAML.
 
     The Rust runtime reads only inline YAML circuits, so every circuit is
     rewritten as the calls its source parses to, in the object form of the
     inline format. JSON is YAML, and serializes the calls' values exactly.
-    ``qodec`` is left as it is.
+    When ``copy`` is true (the default), ``qodec`` is left as it is.
     """
     from qodec.gadgets import Circuit
 
-    qodec = deepcopy(qodec)
+    if copy:
+        qodec = deepcopy(qodec)
     for layer in qodec.layers:
         for gadget in layer.gadgets.values():
             circuit = gadget.circuit
@@ -47,4 +48,4 @@ def layer_bundle(layer: Layer) -> str:
         for gadget in layer.gadgets.values()
         if gadget.circuit is not None
     )
-    return inline_bundle(Qodec([deepcopy(layer), Layer(physical)]))
+    return inline_bundle(Qodec([deepcopy(layer), Layer(physical)]), copy=False)

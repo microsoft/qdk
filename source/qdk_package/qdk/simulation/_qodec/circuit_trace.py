@@ -25,7 +25,7 @@ from ..._native import (
     QirInstructionId,
     run_clifford,
 )
-from .protocols import Invocation
+from .protocols import BlockReference, Invocation
 from .selection import Selection
 
 OutputRecordValue: TypeAlias = Union[Result, bool, int, float]
@@ -157,7 +157,7 @@ class _CircuitCall:
 
 @dataclass(frozen=True)
 class _Discard:
-    blocks: tuple[object, ...]
+    blocks: tuple[BlockReference, ...]
 
 
 @dataclass(frozen=True)

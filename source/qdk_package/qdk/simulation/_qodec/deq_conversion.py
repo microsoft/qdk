@@ -207,7 +207,7 @@ class _LibraryBuilder:
     ) -> tuple[circuit.GadgetDefinition, int]:
         """The gadget's physical circuit, as the Rust runtime records it alone:
         its inputs on the first qubits, then its body."""
-        from ..._native import trace_qodec_gadget  # type: ignore
+        from ..._native import trace_qodec_gadget
 
         input_codes = [self.add_code(item.code) for item in plan.gadget.inputs]
         output_codes = [self.add_code(item.code) for item in plan.gadget.outputs]
