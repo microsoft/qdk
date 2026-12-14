@@ -554,10 +554,9 @@ extends:
                         CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
 
                   - ${{ if eq(target.os, 'windows') }}:
-                      - powershell: |
-                          $ErrorActionPreference = 'Stop'
-                          New-Item -ItemType Directory -Force -Path target\symbols | Out-Null
-                          Copy-Item -LiteralPath target\release\qdk.pdb -Destination target\symbols\qdk.pdb
+                      - script: |
+                          if not exist target\symbols (mkdir target\symbols || exit /b 1)
+                          copy /Y target\release\qdk.pdb target\symbols\qdk.pdb || exit /b 1
                         displayName: Stage Windows PDB debug symbols
 
                   - ${{ if eq(target.os, 'macOS') }}:
