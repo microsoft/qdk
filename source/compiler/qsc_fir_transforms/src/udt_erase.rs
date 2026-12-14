@@ -177,8 +177,51 @@ pub fn erase_udts_with_seeds(
 ///   output types in place.
 /// - Allocates field-extraction expressions and ordered operand bindings through
 ///   `assigner` for struct construction and field-update lowering.
-#[allow(clippy::too_many_lines)]
 fn erase_udts_in_package(package: &mut Package, udt_cache: &UdtCache, assigner: &mut Assigner) {
+    if package
+        .exprs
+        .values()
+        .any(|expr| needs_expr_erasure(expr, udt_cache))
+    {
+        erase_udts_in_exprs(package, udt_cache, assigner);
+    }
+    erase_declaration_types(package, udt_cache);
+}
+
+/// Scan before erasing types: Complex operators depend on their operands' original
+/// types, and even a constructor from another package can appear as an ordinary value.
+fn needs_expr_erasure(expr: &Expr, udt_cache: &UdtCache) -> bool {
+    contains_udt(&expr.ty)
+        || matches!(
+            expr.kind,
+            ExprKind::Struct(..)
+                | ExprKind::Field(_, Field::Path(_))
+                | ExprKind::AssignField(_, Field::Path(_), _)
+                | ExprKind::UpdateField(_, Field::Path(_), _)
+                | ExprKind::UnOp(UnOp::Unwrap, _)
+        )
+        || constructor_reference(expr, udt_cache).is_some()
+}
+
+fn constructor_reference(expr: &Expr, udt_cache: &UdtCache) -> Option<StoreItemId> {
+    let ExprKind::Var(Res::Item(item), _) = expr.kind else {
+        return None;
+    };
+    let id = (item.package, item.item).into();
+    udt_cache.contains_key(&id).then_some(id)
+}
+
+fn contains_udt(ty: &Ty) -> bool {
+    match ty {
+        Ty::Udt(_) => true,
+        Ty::Array(elem) => contains_udt(elem),
+        Ty::Tuple(elems) => elems.iter().any(contains_udt),
+        Ty::Arrow(arrow) => contains_udt(&arrow.input) || contains_udt(&arrow.output),
+        Ty::Prim(_) | Ty::Param(_) | Ty::Infer(_) | Ty::Err => false,
+    }
+}
+
+fn erase_udts_in_exprs(package: &mut Package, udt_cache: &UdtCache, assigner: &mut Assigner) {
     let complex_values = complex::find_values(package);
     // Parents can copy a child's kind, so every copied child must already be erased.
     let mut expr_ids = expressions_in_postorder(package);
@@ -269,7 +312,9 @@ fn erase_udts_in_package(package: &mut Package, udt_cache: &UdtCache, assigner: 
     }
 
     lower_constructor_values(package, udt_cache, assigner);
+}
 
+fn erase_declaration_types(package: &mut Package, udt_cache: &UdtCache) {
     // Rewrite all pattern types.
     let pat_ids: Vec<PatId> = package.pats.iter().map(|(id, _)| id).collect();
     for pat_id in pat_ids {
@@ -314,10 +359,8 @@ fn erase_udts_in_package(package: &mut Package, udt_cache: &UdtCache, assigner: 
 fn lower_constructor_values(package: &mut Package, udt_cache: &UdtCache, assigner: &mut Assigner) {
     let mut references = FxHashMap::default();
     let mut collect = |id, expr: &Expr| {
-        if let ExprKind::Var(Res::Item(item), _) = expr.kind
-            && udt_cache.contains_key(&(item.package, item.item).into())
-        {
-            references.insert(id, StoreItemId::from((item.package, item.item)));
+        if let Some(constructor) = constructor_reference(expr, udt_cache) {
+            references.insert(id, constructor);
         }
     };
     for item in package.items.values() {

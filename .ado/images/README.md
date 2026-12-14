@@ -71,6 +71,10 @@ Use the `build-images.yml` ADO pipeline to create the `qdk-build` image. This re
 a "Docker Registry" service connection has been set up in ADO that has Pull and Push permissions
 to the Azure Container Registry.
 
+After `build-images.yml` succeeds, update `parameters.qdkBuildTag` in `.ado/publish.yml` to
+`<BuildId>@<Digest>` using the `Digest: sha256:...` printed at the end of `publishImageManifest`
+(`docker buildx imagetools inspect`), and validate with a manual release pipeline branch run before merging.
+
 ## Updating artifacts
 
 Now and again the artifacts used within the `qdk-build` image will need updating. For example, let says you want to update
