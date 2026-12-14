@@ -48,7 +48,6 @@ resolver = "2"
 
 [workspace.package]
 authors = ["Microsoft"]
-homepage = "https://github.com/microsoft/qdk"
 repository = "https://github.com/microsoft/qdk"
 edition = "2024"
 license = "MIT"
@@ -65,7 +64,6 @@ criterion = { version = "0.8", default-features = false }
 deq-runtime = { version = "0.6.0", default-features = false, features = ["mwpm"] }
 difference = "2.0"
 enum-iterator = "2.3"
-env_logger = "0.11"
 expect-test = "1.5"
 futures = "0.3"
 futures-util = "0.3"
@@ -84,11 +82,8 @@ nalgebra = { version = "0.35" }
 ndarray = "0.17"
 num-bigint = "0.4"
 num-complex = "0.4"
-num-derive = "0.4"
 num-traits = "0.2"
 paulimer = "0.2.3"
-pauliverse = "0.1.1"
-pprof = { version = "0.15", features = ["criterion", "flamegraph"] }
 probability = "0.20"
 proptest = "1.10"
 qodec = "0.2.1"
@@ -105,8 +100,6 @@ serde_yaml = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
 smallvec = "1.15"
-sorted-vec = "0.8"
-sorted-iter = "0.1"
 wasm-bindgen = "0.2.127"
 wasm-bindgen-futures = "0.4"
 rand = "0.10.2"

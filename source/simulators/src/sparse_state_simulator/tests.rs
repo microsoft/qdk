@@ -83,6 +83,35 @@ fn test_measure() {
     sim.release(q);
 }
 
+/// The eigenstate checks must give the right answer and must not change the state.
+#[test]
+fn test_qubit_is_plus() {
+    let mut sim = SparseStateSim::default();
+    let q = sim.allocate();
+    assert!(!sim.qubit_is_plus(q), "|0⟩");
+    sim.h(q);
+    assert!(sim.qubit_is_plus(q), "|+⟩");
+    sim.z(q);
+    assert!(!sim.qubit_is_plus(q), "|-⟩");
+    sim.s(q);
+    assert!(!sim.qubit_is_plus(q), "|-i⟩");
+}
+
+/// The eigenstate checks must give the right answer and must not change the state.
+#[test]
+fn test_qubit_is_plus_i() {
+    let mut sim = SparseStateSim::default();
+    let q = sim.allocate();
+    assert!(!sim.qubit_is_plus_i(q), "|0⟩");
+    sim.h(q);
+    sim.s(q);
+    assert!(sim.qubit_is_plus_i(q), "|+i⟩");
+    sim.z(q);
+    assert!(!sim.qubit_is_plus_i(q), "|-i⟩");
+    sim.sadj(q);
+    assert!(!sim.qubit_is_plus_i(q), "|-⟩");
+}
+
 // Verify that out of order release of non-zero qubits behaves as expected, namely qubits that
 // are not released are still in the expected states, newly allocated qubits use the available spot
 // and start in a zero state.
@@ -157,6 +186,33 @@ fn test_joint_measurement() {
         if res { 1.0 } else { 0.0 },
         sim.joint_probability(&[q0, q1])
     ));
+    sim.release(q1);
+    sim.release(q0);
+}
+
+/// Verify joint collapse keeps only the states with the given parity, renormalized, without
+/// collapsing either qubit on its own.
+#[test]
+fn test_joint_collapse() {
+    let mut sim = SparseStateSim::default();
+    let q0 = sim.allocate();
+    let q1 = sim.allocate();
+    sim.h(q0);
+    sim.h(q1);
+    sim.flush_queue(&[q0, q1], FlushLevel::HRxRy);
+    let locs = [
+        *sim.id_map.get(q0).expect("q0 should be allocated"),
+        *sim.id_map.get(q1).expect("q1 should be allocated"),
+    ];
+    let prob = sim.check_joint_probability(&locs);
+    assert!(almost_equal(0.5, prob));
+    sim.joint_collapse(&locs, true, prob);
+    assert_eq!(sim.state.len(), 2);
+    assert!(almost_equal(1.0, sim.joint_probability(&[q0, q1])));
+    assert!(almost_equal(0.5, sim.joint_probability(&[q0])));
+    assert!(almost_equal(0.5, sim.joint_probability(&[q1])));
+    sim.force_collapse(true, q0);
+    assert!(almost_equal(0.0, sim.joint_probability(&[q1])));
     sim.release(q1);
     sim.release(q0);
 }

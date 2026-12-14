@@ -5,14 +5,17 @@
 //!
 //! This crate runs the production FIR rewrite pipeline after FIR lowering and
 //! before partial evaluation and codegen. The output is semantically
-//! equivalent to the input but lowered into forms that partial evaluation and
-//! codegen can consume.
+//! equivalent under codegen semantics and lowered into forms those consumers can
+//! handle. This pipeline is not run before ordinary interpreter simulation:
+//! simulation-only intrinsic bodies are discarded in favor of their external-call
+//! contracts. Built-in intrinsic handling and codegen no-op diagnostics retain
+//! their existing special cases.
 //!
 //! # What to know before diving in
 //!
 //! - **It is one ordered pipeline, not a toolbox of independent passes.**
-//!   Everything runs through [`run_pipeline_with_diagnostics`] in a fixed
-//!   order: ``monomorphize`` → ``return_unify`` → ``cond_normalize`` →
+//!   The pipeline entry points share a fixed order:
+//!   ``monomorphize`` → ``return_unify`` → ``cond_normalize`` →
 //!   ``defunctionalize`` → ``udt_erase`` → ``tuple_compare_lower`` →
 //!   ``tuple_decompose`` → ``arg_promote`` → (``tuple_decompose`` ⇄
 //!   ``arg_promote`` fixed point) → ``normalize_reachable_call_arg_types`` →
@@ -23,6 +26,13 @@
 //!   later pass relies on (e.g. defunctionalization is cleaned up by
 //!   ``udt_erase`` and ``tuple_compare_lower``). Do not reorder, remove, or run
 //!   passes in isolation without understanding the chain.
+//!   Intrinsic validation, simulation-body collapse, and orphan-node cleanup precede
+//!   monomorphization; codegen no-op intrinsic lowering follows it.
+//!
+//! - **Runtime preparation and the pipeline share specialization limits.**
+//!   [`run_pipeline_to_with_specialization_budget`] accepts the budget already used
+//!   for concrete runtime instances. Reusing a prepared source/argument pair does
+//!   not consume a second specialization slot.
 //!
 //! - **``tuple_decompose`` ↔ ``arg_promote`` run to a fixed point.** These two passes
 //!   iterate until convergence (capped), so
@@ -35,10 +45,10 @@
 //!   package owns an independent id arena, so passes that synthesize FIR nodes
 //!   mint fresh IDs from the assigner of the package they are mutating, never
 //!   from one global counter. Each package's
-//!   [`Assigner`](qsc_fir::assigner::Assigner) is seeded lazily from that
-//!   package's own id watermark via
-//!   [`Assigner::from_package`](qsc_fir::assigner::Assigner::from_package) the
-//!   first time it is touched, and the advanced watermark persists across passes. A
+//!   [`Assigner`](qsc_fir::assigner::Assigner) is seeded from that package's own
+//!   watermark via [`Assigner::from_package`](qsc_fir::assigner::Assigner::from_package).
+//!   The driver seeds all current packages before rewriting; missing entries can
+//!   still be initialized lazily. Advanced watermarks persist across passes. A
 //!   pass always selects the owning package's assigner at a cross-package
 //!   boundary, so entry-package ids are never minted into a foreign package's
 //!   arena. See the `package_assigners` module. The trailing metadata passes
@@ -102,6 +112,10 @@ use qsc_fir::{
 use thiserror::Error;
 
 use crate::package_assigners::PackageAssigners;
+pub use monomorphize::{
+    Error as MonomorphizationError, SpecializationBudget, instantiate_runtime_closure,
+    runtime_callable_parameters,
+};
 pub use qsc_data_structures::intrinsic_names::is_codegen_noop_intrinsic;
 
 /// Kinds of callable specializations that carry execution graphs.
@@ -140,6 +154,11 @@ const TUPLE_DECOMPOSE_ARG_PROMOTE_FIXPOINT_CAP: usize = 64;
 /// [`run_pipeline_to_with_diagnostics`], and other warning-aware result APIs.
 #[derive(Clone, Debug, Diagnostic, Error)]
 pub enum PipelineError {
+    /// Recursive generic specialization exceeded a compiler resource limit.
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    Monomorphize(#[from] monomorphize::Error),
+
     /// A return-unification error or warning (e.g., unsupported return type).
     #[error(transparent)]
     #[diagnostic(transparent)]
@@ -181,6 +200,7 @@ impl PipelineError {
     #[must_use]
     pub fn owner(&self) -> PackageId {
         match self {
+            Self::Monomorphize(error) => error.owner(),
             Self::ReturnUnify(error) => error.owner(),
             Self::Defunctionalize(error) => error.owner(),
             Self::IntrinsicPrecheck(error) => error.owner(),
@@ -264,15 +284,18 @@ pub enum PipelineStage {
 ///    before any structural rewrites and short-circuits with
 ///    [`PipelineError::IntrinsicPrecheck`] when an intrinsic callable has an
 ///    unsupported parameter or return type.
-/// 2. [`return_unify::unify_returns`] reports fatal diagnostics that abort
+/// 2. [`monomorphize::monomorphize_with_budget`] reports fatal specialization-count or
+///    type-expansion diagnostics before post-monomorphization invariants or
+///    any later pass may consume the intermediate store.
+/// 3. [`return_unify::unify_returns`] reports fatal diagnostics that abort
 ///    the schedule before defunctionalization runs.
-/// 3. [`defunctionalize::defunctionalize`] reports fatal diagnostics that
+/// 4. [`defunctionalize::defunctionalize`] reports fatal diagnostics that
 ///    abort the schedule before UDT erasure runs. Non-fatal defunctionalization
 ///    warnings are preserved on [`PipelineResult::warnings`] and the schedule
 ///    continues to the requested stage.
-/// 4. Pinned-item validation runs before seeded item DCE and exec graph
-///    rebuild. Missing or non-callable pins are fatal diagnostics because
-///    pinned items are explicit preservation requests from callers.
+/// 5. Pinned-item validation runs before seed-expanded UDT erasure, item DCE,
+///    and exec graph rebuild. Missing or non-callable pins are fatal diagnostics
+///    because pinned items are explicit preservation requests from callers.
 ///
 /// In every fatal case the intermediate FIR intentionally violates downstream
 /// invariants, so running later passes would produce misleading failures.
@@ -281,6 +304,7 @@ fn run_pipeline_to_impl(
     package_id: PackageId,
     stage: PipelineStage,
     pinned_items: &[StoreItemId],
+    specialization_budget: &mut SpecializationBudget,
 ) -> PipelineResult {
     assert!(
         store.get(package_id).entry.is_some(),
@@ -303,7 +327,15 @@ fn run_pipeline_to_impl(
 
     let mut result = PipelineResult::default();
 
-    monomorphize::monomorphize(store, package_id, &mut assigners);
+    if let Err(error) = monomorphize::monomorphize_with_budget(
+        store,
+        package_id,
+        &mut assigners,
+        specialization_budget,
+    ) {
+        result.errors.push(error.into());
+        return result;
+    }
     invariants::check(store, package_id, invariants::InvariantLevel::PostMono);
     if matches!(stage, PipelineStage::Mono) {
         return result;
@@ -343,9 +375,8 @@ fn run_pipeline_to_impl(
         return result;
     }
 
-    // Hoist side-effecting `if` conditions into single-evaluation `let`
-    // bindings before defunctionalization, so its guard reuse references only
-    // pure `Var` reads and never re-runs a condition's effects. This preserves
+    // Normalize statement guards and callable selections before defunctionalization
+    // so later dispatch reuses their selection-time values. This preserves
     // the `PostReturnUnify` invariants (it introduces no `Return` nodes), so no
     // additional checkpoint is required here.
     cond_normalize::normalize_conditions(store, package_id, &mut assigners);
@@ -363,6 +394,7 @@ fn run_pipeline_to_impl(
         &mut result,
         &mut assigners,
         &mut exemptions,
+        pinned_items,
     );
     if defunc_lowering_done {
         return result;
@@ -375,18 +407,12 @@ fn run_pipeline_to_impl(
         &mut result,
         &mut assigners,
         &exemptions,
+        pinned_items,
     ) {
         return result;
     }
 
-    finalize_pipeline(
-        store,
-        package_id,
-        stage,
-        &mut result,
-        pinned_items,
-        &exemptions,
-    );
+    finalize_pipeline(store, package_id, stage, pinned_items, &exemptions);
     result
 }
 
@@ -404,6 +430,7 @@ fn run_defunc_and_lowering_stages(
     result: &mut PipelineResult,
     assigners: &mut PackageAssigners,
     exemptions: &mut invariants::InvariantExemptions,
+    pinned_items: &[StoreItemId],
 ) -> bool {
     let defunctionalize::DefuncOutcome {
         diagnostics,
@@ -451,7 +478,12 @@ fn run_defunc_and_lowering_stages(
         return true;
     }
 
-    udt_erase::erase_udts(store, package_id, assigners);
+    let pinned_errors = validate_pinned_items(store, pinned_items);
+    if !pinned_errors.is_empty() {
+        result.errors = pinned_errors;
+        return true;
+    }
+    udt_erase::erase_udts_with_seeds(store, package_id, assigners, pinned_items);
     invariants::check_with_exemptions(
         store,
         package_id,
@@ -498,8 +530,9 @@ fn run_arg_promote_stages(
     result: &mut PipelineResult,
     assigners: &mut PackageAssigners,
     exemptions: &invariants::InvariantExemptions,
+    pinned_items: &[StoreItemId],
 ) -> bool {
-    arg_promote::arg_promote(store, package_id, assigners);
+    arg_promote::arg_promote_with_pins(store, package_id, assigners, pinned_items);
     invariants::check_with_exemptions(
         store,
         package_id,
@@ -510,13 +543,20 @@ fn run_arg_promote_stages(
         return true;
     }
 
-    tuple_decompose_arg_promote_fixed_point(store, package_id, result, assigners, exemptions);
+    tuple_decompose_arg_promote_fixed_point(
+        store,
+        package_id,
+        result,
+        assigners,
+        exemptions,
+        pinned_items,
+    );
 
     // Call-argument-type normalization is idempotent and candidate-neutral, so
     // it is hoisted to run exactly once after the loop converges rather than
     // per round (per-round runs cause `(T,)` wrapping churn that pollutes
     // change detection).
-    arg_promote::normalize_reachable_call_arg_types(store, package_id, assigners);
+    arg_promote::normalize_reachable_call_arg_types(store, package_id, assigners, pinned_items);
     invariants::check_with_exemptions(
         store,
         package_id,
@@ -669,28 +709,21 @@ fn assert_no_simulatable_intrinsics(store: &PackageStore) {
     );
 }
 
-/// Runs the backend stages after all structural transforms: pinned-item
-/// validation, item dead-code elimination, execution-graph rebuild, and the
-/// final `PostAll` invariant walk.
+/// Runs the backend stages after all structural transforms: item dead-code
+/// elimination, execution-graph rebuild, and the final `PostAll` invariant walk.
 ///
-/// Mutates `result` in place; a fatal pinned-item validation error stops the
-/// backend early with the errors recorded on `result`.
+/// Pins have already been validated before UDT erasure. Stops after the
+/// requested stage.
 fn finalize_pipeline(
     store: &mut PackageStore,
     package_id: PackageId,
     stage: PipelineStage,
-    result: &mut PipelineResult,
     pinned_items: &[StoreItemId],
     exemptions: &invariants::InvariantExemptions,
 ) {
     // Item DCE: remove unreachable callable items and dead type items.
     // Callers may pin items via `pinned_items` to keep them (and their
     // transitive dependencies) alive through DCE and exec-graph-rebuild.
-    let pinned_errors = validate_pinned_items(store, pinned_items);
-    if !pinned_errors.is_empty() {
-        result.errors = pinned_errors;
-        return;
-    }
     run_item_dce_and_gc(store, package_id, pinned_items);
     invariants::check_with_exemptions(
         store,
@@ -712,8 +745,9 @@ fn finalize_pipeline(
         return;
     }
 
-    // PostAll uses entry-only reachability. Pinned items (original target kept
-    // for fir_to_qir_from_callable) retain pre-transform types and are not checked.
+    // PostAll uses entry-only reachability. Pinned-only bodies have erased UDTs
+    // but can retain unpromoted inputs and other forms handled by the later
+    // signature-preserving sub-pipeline, so full-schedule checks do not apply.
     invariants::check_with_exemptions(
         store,
         package_id,
@@ -745,6 +779,7 @@ fn tuple_decompose_arg_promote_fixed_point(
     result: &mut PipelineResult,
     assigners: &mut PackageAssigners,
     exemptions: &invariants::InvariantExemptions,
+    pinned_items: &[StoreItemId],
 ) {
     let mut rounds = 0;
     let mut arg_promote_tmp_counter = 0;
@@ -756,6 +791,7 @@ fn tuple_decompose_arg_promote_fixed_point(
             package_id,
             assigners,
             &mut arg_promote_tmp_counter,
+            pinned_items,
         );
         // One PostArgPromote check per round, after both passes have run.
         // tuple-decompose preserves the PostArgPromote invariants (it only
@@ -833,18 +869,17 @@ fn validate_pinned_item(store: &PackageStore, item_id: StoreItemId) -> Result<()
 /// Runs item-level DCE with optional pinned-root expansion, followed by an
 /// unconditional GC pass.
 ///
-/// Item DCE runs in two forms: the entry package keeps every entry-reachable
-/// callable, while each foreign (library) package keeps only its
-/// entry-reachable callables (its public surface is not an entry point for a
-/// closed codegen compilation). GC then runs over the entire reachable package
+/// Item DCE retains entry- and pin-reachable callables in the entry package and
+/// each foreign package. A library's public surface is not an entry point for a
+/// closed codegen compilation. GC then runs over the entire reachable package
 /// closure because upstream rewrite passes leave orphaned arena nodes behind in
 /// every transformed package, regardless of whether item DCE removed any items.
 ///
-/// Pinned items are validated by `run_pipeline_to_impl` before this helper is
+/// Pinned items are validated before UDT erasure and before this helper is
 /// called. They are not invariant-checked; `PostAll` uses entry-only
-/// reachability. Pinning is needed when the original target ID is used
-/// by `fir_to_qir_from_callable` after defunc rewrites the entry `Call`
-/// to reference the specialized callable.
+/// reachability. Pinning is needed when `fir_to_qir_from_callable` will invoke a
+/// specific prepared target after the entry has been rewritten. That target may
+/// already be a private runtime specialization rather than an interpreter item.
 fn run_item_dce_and_gc(
     store: &mut PackageStore,
     package_id: PackageId,
@@ -857,9 +892,9 @@ fn run_item_dce_and_gc(
     };
     let _ = item_dce::eliminate_dead_items(package_id, store.get_mut(package_id), &reachable);
 
-    // Foreign packages: structural passes transformed only their entry-reachable
-    // callables, so each foreign package still holds entry-unreachable callables
-    // that reference erased UDTs and pre-promotion signatures. RCA and codegen
+    // Signature-changing passes transformed only entry-reachable callables, so
+    // foreign packages can still hold callers using pre-promotion signatures.
+    // UDT erasure, by contrast, rewrites whole selected packages. RCA and codegen
     // analyze every item in every package, so those stale callables must be
     // removed to keep each foreign package internally consistent with its
     // transformed reachable callables. Pinned callable items and their
@@ -868,15 +903,15 @@ fn run_item_dce_and_gc(
     let _ =
         item_dce::eliminate_unreachable_foreign_items(store, package_id, &reachable, pinned_items);
 
-    // Node-level GC runs across the whole reachable package closure, not just
-    // the entry package. Structural passes rewrite reachable callables in every
+    // Node-level GC runs across every package, not just the entry-reachable
+    // closure. Structural passes rewrite reachable callables in every
     // package and leave orphaned blocks/stmts/exprs/pats behind in those foreign
     // packages. GC never removes items (pinned items kept by item DCE keep their
     // nodes), but it is required: RCA's top-level statement scan
     // (`unanalyzed_stmts`) treats any package statement not reached through an
     // item body as a top-level statement, so orphaned synthesized statements in
     // foreign packages would otherwise be analyzed out of context and panic.
-    let gc_packages = reachability::collect_reachable_package_closure(package_id, &reachable);
+    let gc_packages: Vec<_> = store.iter().map(|(id, _)| id).collect();
     for gc_pkg in gc_packages {
         let _ = gc_unreachable::gc_unreachable(store.get_mut(gc_pkg));
     }
@@ -893,8 +928,8 @@ fn run_item_dce_and_gc(
 ///
 /// `pinned_items` must identify existing callable items. Invalid pins are
 /// reported as fatal [`PipelineError::MissingPinnedItem`] or
-/// [`PipelineError::PinnedItemNotCallable`] diagnostics before seeded item
-/// DCE runs.
+/// [`PipelineError::PinnedItemNotCallable`] diagnostics before seed-expanded
+/// UDT erasure runs.
 ///
 /// Callers may consume the transformed FIR only when [`PipelineResult::errors`]
 /// is empty; warnings do not block successful output.
@@ -906,7 +941,7 @@ fn run_item_dce_and_gc(
 /// package. The mutated store is a disposable codegen artifact — pass a fresh
 /// `lower_to_fir` store (or an explicit clone) and do **not** reuse it after the
 /// transforms. Item DCE and GC leave each package internally consistent only for
-/// the entry-rooted reachable closure, not for reuse as a general-purpose
+/// the entry- and pin-rooted compilation, not for reuse as a general-purpose
 /// package store. Production callers uphold this by re-lowering from HIR per
 /// request; it is a caller property, not a contract this function enforces.
 ///
@@ -919,7 +954,28 @@ pub fn run_pipeline_to_with_diagnostics(
     stage: PipelineStage,
     pinned_items: &[StoreItemId],
 ) -> PipelineResult {
-    run_pipeline_to_impl(store, package_id, stage, pinned_items)
+    run_pipeline_to_impl(
+        store,
+        package_id,
+        stage,
+        pinned_items,
+        &mut SpecializationBudget::default(),
+    )
+}
+
+/// Runs a pipeline stage sharing the budget already used to instantiate runtime callables.
+/// Fatal diagnostics prohibit consuming the partially transformed store.
+///
+/// # Panics
+/// Panics if the package has no entry expression.
+pub fn run_pipeline_to_with_specialization_budget(
+    store: &mut PackageStore,
+    package_id: PackageId,
+    stage: PipelineStage,
+    pinned_items: &[StoreItemId],
+    budget: &mut SpecializationBudget,
+) -> PipelineResult {
+    run_pipeline_to_impl(store, package_id, stage, pinned_items, budget)
 }
 
 /// Runs the full FIR optimization pipeline on the given package, returning
@@ -981,8 +1037,9 @@ pub fn run_pipeline_with_diagnostics(
 /// `monomorphize`, `defunctionalize`, `udt_erase`, or `arg_promote`: the pinned
 /// target's signature (arrow params, and any residual UDT/struct shape the main
 /// pipeline already erased consistently) must be preserved so the runtime
-/// `ReinvokeOriginal` value still matches it. `arg_promote` already skips the
-/// pinned target because it is not entry-reachable; the remaining passes are
+/// `ReinvokeOriginal` value still matches it. The main argument-promotion pass
+/// explicitly preserves pinned root signatures while updating calls inside
+/// their bodies to shared promoted callees; the remaining passes are
 /// simply not invoked here. Validation therefore uses the off-axis
 /// [`InvariantLevel::PostSignaturePreserving`](invariants::InvariantLevel::PostSignaturePreserving)
 /// level, which forbids residual `Return` while allowing the preserved
@@ -992,6 +1049,9 @@ pub fn run_pipeline_with_diagnostics(
 /// package's assigner continues allocation from that package's current id
 /// watermark, so seed bodies in foreign packages are rewritten with their own
 /// package's assigner without colliding with existing ids.
+///
+/// Orphaned arena nodes are collected across all packages before rebuilding
+/// execution graphs, so subsequent RCA cannot treat them as top-level statements.
 ///
 /// Returns warnings/fatal errors with the same partitioning contract as
 /// [`run_pipeline_with_diagnostics`]: consume the FIR only when
@@ -1044,6 +1104,13 @@ pub fn run_signature_preserving_subpipeline(
         seeds,
     );
     tuple_decompose::tuple_decompose_with_seeds(store, package_id, &mut assigners, seeds);
+
+    // RCA scans every package's statement arena for top-level code, so discard
+    // orphaned rewrite nodes before it can analyze them outside their callable.
+    let gc_packages: Vec<_> = store.iter().map(|(id, _)| id).collect();
+    for gc_pkg in gc_packages {
+        let _ = gc_unreachable::gc_unreachable(store.get_mut(gc_pkg));
+    }
 
     // The transforms above added statements and expressions to the pinned
     // bodies, invalidating the exec graphs the main pipeline rebuilt for them.

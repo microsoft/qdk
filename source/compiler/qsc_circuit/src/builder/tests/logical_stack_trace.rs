@@ -78,6 +78,18 @@ impl Tracer for TestTracer<'_> {
         let _ = writeln!(self.trace, "measure({name}, q_{q}, {r:?})");
     }
 
+    fn measure_joint(
+        &mut self,
+        stack: &[Frame],
+        name: &str,
+        q0: usize,
+        q1: usize,
+        r: &val::Result,
+    ) {
+        self.write_stack(stack);
+        let _ = writeln!(self.trace, "measure_joint({name}, q_{q0}, q_{q1}, {r:?})");
+    }
+
     fn reset(&mut self, stack: &[Frame], q: usize) {
         self.write_stack(stack);
         let _ = writeln!(self.trace, "reset(q_{q})");
@@ -206,8 +218,8 @@ fn gate() {
         ExecGraphConfig::NoDebug,
         &expect![[r#"
             Main@A.qs:1:4 -> qubit_allocate(q_0)
-            Main@A.qs:2:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
             Main@A.qs:1:4 -> qubit_release(q_0)
         "#]],
     );
@@ -547,8 +559,8 @@ fn while_loop() {
         ExecGraphConfig::Debug,
         &expect![[r#"
             Main@A.qs:1:4 -> qubit_allocate(q_0)
-            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[1] -> (1)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[2] -> (2)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[1] -> (1)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 2@A.qs:3:18[2] -> (2)@A.qs:4:8 -> Foo@A.qs:10:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
             Main@A.qs:1:4 -> qubit_release(q_0)
         "#]],
     );
@@ -584,11 +596,11 @@ fn while_loop_different_iterations() {
         ExecGraphConfig::Debug,
         &expect![[r#"
             Main@A.qs:1:4 -> qubit_allocate(q_0)
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[1] -> (1)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[2] -> (2)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[3] -> (3)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[4] -> (4)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[5] -> (5)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[1] -> (1)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[2] -> (2)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[3] -> (3)@A.qs:13:12 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[4] -> (4)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> loop: i < 7@A.qs:3:18[5] -> (5)@A.qs:11:12 -> Foo@A.qs:19:4 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
             Main@A.qs:1:4 -> qubit_release(q_0)
         "#]],
     );
@@ -616,12 +628,12 @@ fn nested_for_loop() {
         &expect![[r#"
             Main@A.qs:1:4 -> AllocateQubitArray@qsharp-library-source:core/qir.qs:21:8 -> loop: 0..size - 1@qsharp-library-source:core/qir.qs:21:29[1] -> (1)@qsharp-library-source:core/qir.qs:22:23 -> qubit_allocate(q_0)
             Main@A.qs:1:4 -> AllocateQubitArray@qsharp-library-source:core/qir.qs:21:8 -> loop: 0..size - 1@qsharp-library-source:core/qir.qs:21:29[2] -> (2)@qsharp-library-source:core/qir.qs:22:23 -> qubit_allocate(q_1)
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_1), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_1), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_1), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[1] -> (1)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[2] -> (2)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[1] -> (1)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> loop: 0..2@A.qs:2:18[3] -> (3)@A.qs:3:8 -> loop: 0..1@A.qs:3:22[2] -> (2)@A.qs:4:12 -> Foo@A.qs:10:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_1), controls=())
             Main@A.qs:1:4 -> ReleaseQubitArray@qsharp-library-source:core/qir.qs:39:8 -> loop: qs@qsharp-library-source:core/qir.qs:39:20[1] -> (1)@qsharp-library-source:core/qir.qs:40:12 -> qubit_release(q_0)
             Main@A.qs:1:4 -> ReleaseQubitArray@qsharp-library-source:core/qir.qs:39:8 -> loop: qs@qsharp-library-source:core/qir.qs:39:20[2] -> (2)@qsharp-library-source:core/qir.qs:40:12 -> qubit_release(q_1)
         "#]],
@@ -649,11 +661,11 @@ fn qubit_reuse() {
         ExecGraphConfig::Debug,
         &expect![[r#"
             Main@A.qs:2:8 -> qubit_allocate(q_0)
-            Main@A.qs:3:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
             Main@A.qs:4:8 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_0, Id(0))
             Main@A.qs:2:8 -> qubit_release(q_0)
             Main@A.qs:7:8 -> qubit_allocate(q_0)
-            Main@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
             Main@A.qs:9:8 -> MResetZ@qsharp-library-source:Std/Measurement.qs:135:4 -> measure(MResetZ, q_0, Id(1))
             Main@A.qs:7:8 -> qubit_release(q_0)
         "#]],
@@ -678,7 +690,7 @@ fn custom_intrinsic() {
         ExecGraphConfig::Debug,
         &expect![[r#"
             Main@A.qs:5:4 -> qubit_allocate(q_0)
-            Main@A.qs:6:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:6:4 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
             Main@A.qs:7:4 -> intrinsic(foo, (4, Qubit0))
             Main@A.qs:5:4 -> qubit_release(q_0)
         "#]],
@@ -706,10 +718,10 @@ fn adjoint_operation_implicit_specialization() {
         ExecGraphConfig::Debug,
         &expect![[r#"
             Main@A.qs:1:4 -> qubit_allocate(q_0)
-            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:2:4 -> Foo@A.qs:9:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> Foo†@A.qs:9:8 -> Y†@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> Foo†@A.qs:8:8 -> X†@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> Foo@A.qs:9:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> Foo†@A.qs:9:8 -> Y†@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> Foo†@A.qs:8:8 -> X†@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
             Main@A.qs:1:4 -> qubit_release(q_0)
         "#]],
     );
@@ -739,8 +751,8 @@ fn adjoint_operation_explicit_specialization() {
         ExecGraphConfig::Debug,
         &expect![[r#"
             Main@A.qs:1:4 -> qubit_allocate(q_0)
-            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1038:8 -> gate(X, targets=(q_0), controls=())
-            Main@A.qs:3:4 -> Foo†@A.qs:12:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Main@A.qs:2:4 -> Foo@A.qs:8:8 -> X@qsharp-library-source:Std/Intrinsic.qs:1130:8 -> gate(X, targets=(q_0), controls=())
+            Main@A.qs:3:4 -> Foo†@A.qs:12:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
             Main@A.qs:1:4 -> qubit_release(q_0)
         "#]],
     );
@@ -836,7 +848,7 @@ fn adjoint_operation_in_entry_expr() {
         ExecGraphConfig::Debug,
         &expect![[r#"
             AllocateQubitArray@qsharp-library-source:core/qir.qs:21:8 -> loop: 0..size - 1@qsharp-library-source:core/qir.qs:21:29[1] -> (1)@qsharp-library-source:core/qir.qs:22:23 -> qubit_allocate(q_0)
-            Foo†@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1082:8 -> gate(Y, targets=(q_0), controls=())
+            Foo†@A.qs:8:8 -> Y@qsharp-library-source:Std/Intrinsic.qs:1174:8 -> gate(Y, targets=(q_0), controls=())
             ReleaseQubitArray@qsharp-library-source:core/qir.qs:39:8 -> loop: qs@qsharp-library-source:core/qir.qs:39:20[1] -> (1)@qsharp-library-source:core/qir.qs:40:12 -> qubit_release(q_0)
         "#]],
     );
@@ -859,6 +871,33 @@ fn lambda_in_entry_expr() {
             AllocateQubitArray@qsharp-library-source:core/qir.qs:21:8 -> loop: 0..size - 1@qsharp-library-source:core/qir.qs:21:29[1] -> (1)@qsharp-library-source:core/qir.qs:22:23 -> qubit_allocate(q_0)
             .lambda_1@<entry>:2:10 -> H@qsharp-library-source:Std/Intrinsic.qs:205:8 -> gate(H, targets=(q_0), controls=())
             ReleaseQubitArray@qsharp-library-source:core/qir.qs:39:8 -> loop: qs@qsharp-library-source:core/qir.qs:39:20[1] -> (1)@qsharp-library-source:core/qir.qs:40:12 -> qubit_release(q_0)
+        "#]],
+    );
+}
+
+#[test]
+fn joint_measurements_are_traced_once_with_both_qubits() {
+    check_trace(
+        indoc! {"
+            operation Main() : Unit {
+                use (a, b) = (Qubit(), Qubit());
+                let _ = MXX(b, a);
+                let _ = MYY(a, b);
+                let _ = MZZ(b, a);
+                let _ = MZY(a, b);
+            }
+        "},
+        "A.Main()",
+        ExecGraphConfig::NoDebug,
+        &expect![[r#"
+            Main@A.qs:1:18 -> qubit_allocate(q_0)
+            Main@A.qs:1:27 -> qubit_allocate(q_1)
+            Main@A.qs:2:12 -> MXX@qsharp-library-source:Std/Measurement.qs:248:4 -> measure_joint(MXX, q_1, q_0, Id(0))
+            Main@A.qs:3:12 -> MYY@qsharp-library-source:Std/Measurement.qs:268:4 -> measure_joint(MYY, q_0, q_1, Id(1))
+            Main@A.qs:4:12 -> MZZ@qsharp-library-source:Std/Measurement.qs:288:4 -> measure_joint(MZZ, q_1, q_0, Id(2))
+            Main@A.qs:5:12 -> MZY@qsharp-library-source:Std/Measurement.qs:308:4 -> measure_joint(MZY, q_0, q_1, Id(3))
+            Main@A.qs:1:27 -> qubit_release(q_1)
+            Main@A.qs:1:18 -> qubit_release(q_0)
         "#]],
     );
 }

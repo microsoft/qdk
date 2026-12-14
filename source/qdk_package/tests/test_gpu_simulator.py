@@ -644,3 +644,73 @@ def test_gpu_reset_preserves_distribution():
     assert (
         abs(q1_one / shots - 0.067) < 0.05
     ), f"Expected ~6.7% |1⟩ for q1, got {q1_one}/{shots}"
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_gpu_zero_shots_returns_empty_results():
+    """Requesting zero shots must return no results instead of panicking
+    with a division by zero during batch computation."""
+    qsharp.init(target_profile=TargetProfile.Base)
+    qsharp.eval("operation Main() : Result { use q = Qubit(); H(q); MResetZ(q) }")
+    qir = str(qsharp.compile("Main()"))
+
+    assert run_qir_gpu(qir, shots=0) == []
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("profile", [TargetProfile.Base, TargetProfile.Adaptive_RI])
+def test_gpu_mx_my_on_eigenstates(profile: TargetProfile):
+    """MX/MY are lowered to basis change + MZ on the GPU. On X/Y eigenstates they
+    must be deterministic and leave the qubit in the measured eigenstate, so a
+    repeated measurement agrees."""
+    qsharp.init(target_profile=profile)
+    qsharp.eval("""
+        operation MxMyEigenstates() : Result[] {
+            use (a, b) = (Qubit(), Qubit());
+            X(a);
+            H(a); // |−⟩
+            H(b);
+            S(b); // |+i⟩
+            [MX(a), MY(b), MX(a), MY(b)]
+        }
+        """)
+
+    qir = str(qsharp.compile("MxMyEigenstates()"))
+    output = run_qir_gpu(qir, shots=100, seed=10)
+
+    assert all(result_array_to_string(r) == "1010" for r in output), Counter(
+        result_array_to_string(r) for r in output
+    )
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_gpu_joint_measurements_on_bell_pair():
+    """Joint measurements are lowered to Clifford gates + MZ on the GPU. They only reach the GPU
+    on Adaptive: Base reindexes them into ancilla parity checks first.
+
+    |Φ+⟩ is a joint eigenstate of ZZ, XX and YY with parities 0, 0 and 1. ZY anticommutes with ZZ, so the
+    first MZY is random; we correct it with bit-flip on first qubit so the second MZY is always Zero.
+    """
+    qsharp.init(target_profile=TargetProfile.Adaptive_RI)
+    qsharp.eval("""
+        operation JointMeasurementsOnBellPair() : Result[] {
+            import Std.Measurement.*;
+            use (a, b) = (Qubit(), Qubit());
+            H(a);
+            CNOT(a, b);
+            let zz = MZZ(a, b);
+            let xx = MXX(a, b);
+            let yy = MYY(a, b);
+            if MZY(a, b) == One { X(a); }
+            let zy = MZY(a, b);
+            ResetAll([a, b]);
+            [zz, xx, yy, zy]
+        }
+        """)
+
+    qir = str(qsharp.compile("JointMeasurementsOnBellPair()"))
+    output = run_qir_gpu(qir, shots=100, seed=10)
+
+    assert all(result_array_to_string(r) == "0010" for r in output), Counter(
+        result_array_to_string(r) for r in output
+    )

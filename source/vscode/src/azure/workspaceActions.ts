@@ -24,6 +24,7 @@ import {
 import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
+import { redactPayload, redactUriQuery } from "./logRedaction";
 
 function getQuantumOsRoot(): string {
   return (
@@ -549,7 +550,7 @@ export async function queryWorkspace(workspace: WorkspaceConnection) {
     log.debug(`Query returned ${jobs.value.length} jobs`);
 
     if (log.getLogLevel() >= 5) {
-      log.trace(`Got jobs: ${JSON.stringify(jobs, null, 2)}`);
+      log.trace(`Got jobs: ${redactPayload(jobs, 2)}`);
     }
 
     if (jobs.value.length === 0) {
@@ -653,7 +654,7 @@ export async function getJobFiles(
     body,
   );
   const sasUri = decodeURI(sasResponse.sasUri);
-  log.trace(`Got SAS URI: ${sasUri}`);
+  log.trace(`Got SAS URI: ${redactUriQuery(sasUri)}`);
 
   const file = await storageRequest(
     sasUri,

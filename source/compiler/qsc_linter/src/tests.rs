@@ -265,6 +265,293 @@ fn division_by_zero() {
 }
 
 #[test]
+fn repeated_qubit() {
+    check(
+        "import Std.Intrinsic.CNOT as Flip;
+         operation Run(q : Qubit, qs : Qubit[], i : Int) : Unit {
+             CX(q, q);
+             CX(qs[0x0], qs[0]);
+             Flip(qs[i], qs[i]);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[0]",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[i]",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_in_cy_and_cz() {
+    check(
+        "import Std.Canon.CZ as PhaseFlip;
+         operation Run(qs : Qubit[]) : Unit {
+             CY(qs[0], qs[0]);
+             PhaseFlip(qs[1], qs[1]);
+             CY(qs[0], qs[1]);
+             PhaseFlip(qs[1], qs[0]);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "qs[0]",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[1]",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_under_adjoint() {
+    check(
+        "import Std.Intrinsic.CNOT as Flip;
+         operation Run(q : Qubit, r : Qubit) : Unit {
+             Adjoint CX(q, q);
+             Adjoint Adjoint CZ(q, q);
+             Adjoint Flip(q, q);
+             Adjoint CY(q, r);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_in_generated_adjoint_is_reported_once() {
+    check_with_deduplication(
+        "operation Run(q : Qubit, r : Qubit) : Unit is Adj {
+             within { CX(q, q); } apply { X(r); }
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_only_flags_proven_duplicates_on_standard_gates() {
+    check(
+        "operation CX(a : Qubit, b : Qubit) : Unit { X(a); X(b); }
+         operation Run(qs : Qubit[], rs : Qubit[], i : Int, j : Int, next : Unit => Int) : Unit {
+             CX(qs[i], qs[i]);
+             CNOT(qs[0], qs[1]);
+             CNOT(qs[i], qs[j]);
+             CNOT(qs[i], rs[i]);
+             CNOT(qs[next()], qs[next()]);
+         }",
+        &expect![[r#"
+            []
+        "#]],
+    );
+}
+
+#[test]
+fn repeated_qubit_in_multi_control_gates() {
+    let source = indoc! {"
+        import Std.Intrinsic.CCNOT as Toffoli;
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            Toffoli(qs[0x0], qs[0b0], qs[0]);
+            Adjoint CCNOT(qs[0], qs[1], qs[1]);
+            AND(qs[0], qs[0], qs[2]);
+            CCNOT(qs[0], qs[1], qs[2]);
+        }
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[0]", "this qubit is used more than once in this call"),
+            ("qs[1]", "this qubit is used more than once in this call"),
+            ("qs[0]", "this qubit is already a control"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_in_controlled_and_adjoint_calls() {
+    let source = indoc! {"
+        operation Run(qs : Qubit[], op : Qubit => Unit is Ctl) : Unit {
+            Controlled op([qs[0], qs[0]], qs[1]);
+            Controlled SWAP([qs[0]], (qs[1], qs[0]));
+            Adjoint Controlled Rz([qs[1]], (0.25, qs[1]));
+            Controlled Controlled X([qs[0x0]], ([qs[0]], qs[1]));
+            Controlled Adjoint CCNOT([qs[2]], (qs[0], qs[2], qs[1]));
+            Controlled CX([qs[0x0]], (qs[0b0], qs[0]));
+        }
+        operation Main() : Unit {}
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[0]", "this qubit is already a control"),
+            ("qs[0]", "this qubit is used more than once in this call"),
+            ("qs[1]", "this qubit is used more than once in this call"),
+            ("qs[0]", "this qubit is already a control"),
+            ("qs[2]", "this qubit is already a control"),
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[0]", "this qubit is used more than once in this call"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_in_control_registers() {
+    let source = indoc! {"
+        operation Run(qs : Qubit[], i : Int, r : Range, op : Qubit[] => Unit is Ctl) : Unit {
+            Controlled H(qs, qs[i]);
+            Controlled op([qs[i]], qs);
+            Controlled op([qs[i]], [qs[i]]);
+            Controlled H([qs[0]] + [qs[0b0]], qs[1]);
+            Controlled H([qs[1], size = 2], qs[0]);
+            Controlled H([qs[1], size = 0], qs[1]);
+            Controlled op(qs, qs);
+            Controlled op(qs[r], qs);
+        }
+        operation Main() : Unit {}
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [
+            ("qs[i]", "this qubit is used more than once in this call"),
+            (
+                "qs",
+                "this array contains a qubit that is already a control"
+            ),
+            ("qs[i]", "this qubit is used more than once in this call"),
+            ("qs[0b0]", "this qubit is already a control"),
+            ("qs[1]", "this qubit is already a control"),
+        ]
+    );
+}
+
+#[test]
+fn repeated_qubit_when_repeating_a_call_result() {
+    let source = indoc! {"
+        function Pick(qs : Qubit[], i : Int) : Qubit { qs[i] }
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            use target = Qubit();
+            Controlled H([Pick(qs, 0), size = 0], target);
+            Controlled H([Pick(qs, 1), size = 1], target);
+            Controlled H([Pick(qs, 2), size = 2], target);
+        }
+    "};
+    assert_eq!(
+        repeated_qubit_messages(source),
+        [("Pick(qs, 2)", "this qubit is already a control")]
+    );
+}
+
+#[test]
+fn repeated_qubit_does_not_reuse_an_index_after_a_write_in_controls() {
+    let source = indoc! {"
+        operation Main() : Unit {
+            use qs = Qubit[3];
+            mutable i = 0;
+            Controlled Controlled H([qs[i]], ({ i += 1; [qs[2]] }, qs[i]));
+            i = 0;
+            Controlled H([qs[i]] + [{ i += 1; qs[2] }, size = 0], qs[i]);
+        }
+    "};
+    assert_eq!(repeated_qubit_messages(source), []);
+}
+
+#[test]
+fn repeated_qubit_leaves_valid_or_unknown_controls_alone() {
+    check(
+        "operation Twice(a : Qubit, b : Qubit) : Unit is Ctl { X(a); X(b); }
+         operation CCNOT(a : Qubit, b : Qubit, c : Qubit) : Unit { X(a); X(b); X(c); }
+         operation Run(ctls : Qubit[], qs : Qubit[], j : Int, k : Int) : Unit {
+             Controlled Twice([qs[0]], (qs[1], qs[1]));
+             Controlled H(ctls, qs[j]);
+             Controlled H([qs[j]], qs[k]);
+             CCNOT(qs[0], qs[0], qs[0]);
+             mutable i = 0;
+             Std.Intrinsic.CCNOT(qs[i], { i += 1; qs[2] }, qs[i]);
+         }",
+        &expect![[r#"
+            []
+        "#]],
+    );
+}
+
+fn repeated_qubit_messages(source: &str) -> Vec<(&str, &'static str)> {
+    let (lints, errors) = compile_and_collect_lints_with_errors(source, None);
+    assert!(
+        errors.is_empty(),
+        "unexpected compilation errors: {errors:#?}"
+    );
+    lints
+        .into_iter()
+        .filter(|lint| lint.kind == LintKind::Hir(crate::HirLint::RepeatedQubit))
+        .map(|lint| (&source[lint.span], lint.message))
+        .collect()
+}
+
+#[test]
 fn double_equality() {
     check(
         &wrap_in_callable("1.0 == 1.01;", CallableKind::Function),
@@ -1283,10 +1570,17 @@ fn check_that_hir_lints_are_deduplicated_in_operations_with_multiple_specializat
 }
 
 fn compile_and_collect_lints(source: &str, config: Option<&[LintOrGroupConfig]>) -> Vec<Lint> {
+    compile_and_collect_lints_with_errors(source, config).0
+}
+
+fn compile_and_collect_lints_with_errors(
+    source: &str,
+    config: Option<&[LintOrGroupConfig]>,
+) -> (Vec<Lint>, Vec<qsc::compile::Error>) {
     let mut store = PackageStore::new(compile::core());
     let std = store.insert(compile::std(&store, TargetCapabilityFlags::all()));
     let sources = SourceMap::new([("source.qs".into(), source.into())], None);
-    let (unit, _) = qsc::compile::compile(
+    let (unit, errors) = qsc::compile::compile(
         &store,
         &[(std, None)],
         sources,
@@ -1307,7 +1601,10 @@ fn compile_and_collect_lints(source: &str, config: Option<&[LintOrGroupConfig]>)
         actual_config.extend_from_slice(c);
     }
 
-    run_lints_without_deduplication(&store, unit, Some(&actual_config))
+    (
+        run_lints_without_deduplication(&store, unit, Some(&actual_config)),
+        errors,
+    )
 }
 
 #[test]

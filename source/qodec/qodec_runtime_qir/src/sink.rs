@@ -324,6 +324,10 @@ impl QuantumSink for QodecSink<'_, '_> {
         self.unsupported(&format!("the QIR measurement with op id {op_id}"));
     }
 
+    fn measure_joint(&mut self, op_id: u64, _q1: QubitID, _q2: QubitID, _result_id: ResultID) {
+        self.unsupported(&format!("the QIR measurement with op id {op_id}"));
+    }
+
     fn reset(&mut self, op_id: u64, _qubit: QubitID) {
         self.unsupported(&format!("the QIR reset with op id {op_id}"));
     }

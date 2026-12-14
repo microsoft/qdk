@@ -7,13 +7,14 @@
 //! Different invariant levels check progressively stronger properties as more
 //! passes have been applied.
 //!
-//! [`InvariantLevel`] variants correspond to pipeline stages in order:
+//! The main [`InvariantLevel`] variants correspond to pipeline stages in order.
+//! `PostSignaturePreserving` is an off-axis level for a restricted sub-pipeline.
 //!
 //! | Variant | Checked after |
 //! |---|---|
 //! | `PostMono` | Monomorphization — no `Ty::Param` in reachable code. |
 //! | `PostReturnUnify` | Return unification — no `ExprKind::Return`. |
-//! | `PostDefunc` | Defunctionalization — no `Ty::Arrow` / closures. |
+//! | `PostDefunc` | Defunctionalization — no arrow parameters / closures, except authorized residue. |
 //! | `PostUdtErase` | UDT erasure — no `Ty::Udt` / struct exprs. |
 //! | `PostTupleCompLower` | Tuple comparison lowering. |
 //! | `PostTupleDecompose` | tuple-decompose — tuple decomposition patterns match types. |
@@ -21,13 +22,14 @@
 //! | `PostItemDce` | Item DCE — no orphaned live-tree references after item pruning. |
 //! | `PostAll` | All passes — full structural + type checks. |
 //!
-//! # Two entry points
+//! # Scope and exemptions
 //!
 //! - [`check`] runs the staged invariant set on the target package's
 //!   entry-rooted reachability closure. At [`InvariantLevel::PostUdtErase`]
-//!   and later it additionally walks the reachable-package closure to apply
-//!   the package-wide UDT-erase invariants to every reachable external
-//!   package.
+//!   and later it additionally applies UDT-erase and ID-reference checks to
+//!   reachable items in every reachable package.
+//! - `check_with_exemptions` applies the pipeline's per-item return-unification
+//!   skips and per-item or entry-expression callable-residue allowances.
 //! - The reachable-spec exec-graph surface (structural well-formedness and
 //!   non-empty ranges) is validated for every reachable spec in every
 //!   reachable package at [`InvariantLevel::PostAll`], since
@@ -42,7 +44,7 @@ mod test_utils;
 use crate::fir_builder::functored_specs;
 use qsc_fir::fir::{
     BinOp, Block, BlockId, CallableDecl, CallableImpl, ExecGraphConfig, ExecGraphDebugNode,
-    ExecGraphNode, Expr, ExprId, ExprKind, Field, Functor, ItemId, ItemKind, Lit, LocalItemId,
+    ExecGraphNode, Expr, ExprId, ExprKind, Field, Functor, ItemId, ItemKind, LocalItemId,
     LocalVarId, Package, PackageId, PackageLookup, PackageStore, Pat, PatId, PatKind, Res,
     SpecDecl, Stmt, StmtId, StmtKind, StoreItemId, StringComponent, UnOp,
 };
@@ -75,7 +77,7 @@ pub enum InvariantLevel {
     /// special-cased in `InvariantLevel::enforces`.
     PostSignaturePreserving,
     /// After defunctionalization: additionally no `Ty::Arrow` params and no
-    /// `ExprKind::Closure` in reachable code.
+    /// `ExprKind::Closure` in reachable code, unless explicitly exempted as residue.
     PostDefunc,
     /// After UDT erasure: additionally no `Ty::Udt`, no
     /// `ExprKind::Struct`, and no `Field::Path` in `UpdateField`/`AssignField`.
@@ -118,9 +120,9 @@ enum StageCheck {
     Mono,
     /// Return unification: no `ExprKind::Return`.
     ReturnUnify,
-    /// Defunctionalization: no `Ty::Arrow` params / `ExprKind::Closure`.
+    /// Defunctionalization: no arrow parameters / closures outside authorized residue.
     Defunc,
-    /// UDT erasure: no `Ty::Udt` / `ExprKind::Struct` / `Field::Path`.
+    /// UDT erasure: no UDT types or struct constructors; tuple field reads remain valid.
     UdtErase,
     /// Tuple comparison lowering: no `BinOp(Eq/Neq)` on tuple operands.
     TupleCompLower,
@@ -256,13 +258,9 @@ pub(crate) fn check_with_seeds(
 /// `seeds` extends reachability beyond the entry expression to pinned
 /// `ReinvokeOriginal` target bodies and their transitive callees.
 ///
-/// # Generic-target assumption
-///
-/// Pinned `ReinvokeOriginal` targets are concrete user callables, so
-/// `PostSignaturePreserving` not enforcing [`StageCheck::Mono`] (no `Ty::Param`)
-/// is safe. If a generic target ever reaches this check, the no-`Ty::Param`
-/// invariant panics with a descriptive message, which serves as the assertion
-/// that the assumption was violated.
+/// `PostSignaturePreserving` does not enforce monomorphization. Generic types
+/// and functor parameters are therefore permitted at that level; this checker
+/// does not establish that a pinned target is concrete.
 pub(crate) fn check_with_exemptions_and_seeds(
     store: &PackageStore,
     package_id: qsc_fir::fir::PackageId,
@@ -389,7 +387,7 @@ fn check_package_udt_erase_invariants_in_reachable_items(
     target_package_id: qsc_fir::fir::PackageId,
 ) {
     let check_node = |pkg: &Package, node: CallableNode| match node {
-        CallableNode::Expr(id) => check_expr_udt_erase_invariants(pkg, id),
+        CallableNode::Expr(id) => check_expr_udt_erase_invariants(store, pkg, id),
         CallableNode::Pat(id) => {
             check_type_udt_erase_invariants(&pkg.get_pat(id).ty, &format!("Pat {id}"));
         }
@@ -491,15 +489,32 @@ fn check_id_references_in_reachable_items(
 }
 
 /// Validates that a single expression satisfies post-UDT-erasure invariants:
-/// no `Ty::Udt` in its type, no `ExprKind::Struct`, no `Field::Path` in
-/// `UpdateField`/`AssignField`, and `Field::Path` only on tuple-typed records.
+/// no UDT type, struct construction, or UDT constructor reference; no
+/// `Field::Path` in updates; and field projections only on tuple-typed records.
 ///
 /// # Panics
 ///
 /// Panics with a descriptive message if any UDT-erasure invariant is violated.
-fn check_expr_udt_erase_invariants(package: &Package, expr_id: ExprId) {
+fn check_expr_udt_erase_invariants(store: &PackageStore, package: &Package, expr_id: ExprId) {
     let expr = package.get_expr(expr_id);
     check_type_udt_erase_invariants(&expr.ty, &format!("Expr {expr_id}"));
+
+    let (reference, action) = match expr.kind {
+        ExprKind::Call(callee, _) => (package.get_expr(callee), "calls"),
+        _ => (expr, "references"),
+    };
+    if let ExprKind::Var(Res::Item(item), _) = reference.kind {
+        // Rolled-back incremental declarations retain their name-binding error;
+        // only an existing type item proves a residual constructor.
+        assert!(
+            !store
+                .get(item.package)
+                .items
+                .get(item.item)
+                .is_some_and(|item| matches!(item.kind, ItemKind::Ty(..))),
+            "PostUdtErase invariant violation: Expr {expr_id} {action} a UDT constructor"
+        );
+    }
 
     if matches!(&expr.kind, ExprKind::Struct(_, _, _)) {
         panic!(
@@ -567,9 +582,8 @@ fn check_type_udt_erase_invariants(ty: &Ty, context: &str) {
 ///
 /// # Panics
 ///
-/// Panics with a descriptive message if any non-Unit block lacks a matching
-/// trailing `StmtKind::Expr`. A trailing expression whose type differs from the
-/// block type is tolerated only when that expression diverges (`fail`/`return`).
+/// Panics if a non-Unit block lacks a matching trailing `StmtKind::Expr`,
+/// unless evaluating the block necessarily diverges (`fail`/`return`).
 pub(crate) fn check_non_unit_block_tails(
     store: &PackageStore,
     package_id: qsc_fir::fir::PackageId,
@@ -681,14 +695,21 @@ fn check_nested_block_expr_tails(package: &Package, expr_id: ExprId, context: &s
 ///
 /// # Panics
 ///
-/// Panics if the block has a non-Unit type but is empty, ends in a non-Expr
-/// statement, or ends in an expression whose type does not match the block
-/// type and does not diverge (`fail`/`return`). A divergent trailing expression
-/// is exempt because it never yields a value, so typeck may leave its type
-/// different from the enclosing block.
+/// Panics if a non-Unit block lacks a matching trailing expression, unless a
+/// necessarily evaluated statement diverges. Lazy or deferred failures do not
+/// exempt a mismatch.
 fn check_non_unit_block_tail(package: &Package, block_id: BlockId, context: &str) {
     let block = package.get_block(block_id);
     if block.ty == Ty::UNIT {
+        return;
+    }
+    if let Some(&stmt_id) = block.stmts.last()
+        && let StmtKind::Expr(expr_id) = package.get_stmt(stmt_id).kind
+        && package.get_expr(expr_id).ty == block.ty
+    {
+        return;
+    }
+    if block_diverges(package, block_id) {
         return;
     }
 
@@ -699,9 +720,14 @@ fn check_non_unit_block_tail(package: &Package, block_id: BlockId, context: &str
         );
     };
 
-    let stmt = package.get_stmt(stmt_id);
-    let expr_id = match &stmt.kind {
-        StmtKind::Expr(expr_id) => *expr_id,
+    match &package.get_stmt(stmt_id).kind {
+        StmtKind::Expr(expr_id) => {
+            let expr_ty = &package.get_expr(*expr_id).ty;
+            panic!(
+                "Non-Unit block-tail invariant violation: {context} Block {block_id} has type {:?} but trailing Expr {expr_id} has type {expr_ty:?}",
+                block.ty,
+            );
+        }
         StmtKind::Semi(expr_id) => {
             panic!(
                 "Non-Unit block-tail invariant violation: {context} Block {block_id} has type {:?} but ends with Semi Expr {expr_id}",
@@ -720,131 +746,77 @@ fn check_non_unit_block_tail(package: &Package, block_id: BlockId, context: &str
                 block.ty,
             );
         }
-    };
-
-    let expr_ty = &package.get_expr(expr_id).ty;
-    // A divergent trailing expression (`fail`/`return`, or an `if`/block that
-    // always diverges) never yields a value, so typeck may leave it with a
-    // type that differs from the enclosing non-Unit block. Tolerate that
-    // mismatch; any non-divergent type mismatch is still a real violation.
-    assert!(
-        expr_ty == &block.ty || expr_diverges(package, expr_id),
-        "Non-Unit block-tail invariant violation: {context} Block {block_id} has type {:?} but trailing Expr {expr_id} has type {expr_ty:?}",
-        block.ty,
-    );
+    }
 }
 
 /// Returns `true` if evaluating `expr_id` never yields a value because it always
-/// diverges (via `fail`, `return`, or a compound control-flow expression whose
-/// evaluated path always diverges).
+/// diverges (via `fail` or `return`).
 ///
 /// Typeck assigns a divergent expression a fresh divergent type that defaults to
 /// `Unit` when left unconstrained, so a divergent trailing expression can
-/// legitimately carry a type that differs from its enclosing non-Unit block. The
-/// predicate stays conservative: any unrecognized shape is treated as
-/// non-divergent so genuine value-type mismatches still surface. A `while` body
-/// contributes only when the first condition is provably `true`; its condition
-/// always contributes when evaluating it diverges.
+/// legitimately carry a type that differs from its enclosing non-Unit block.
+/// Only necessarily evaluated children establish divergence. Lazy operands,
+/// conditional bodies and deferred closure bodies are handled separately.
 fn expr_diverges(package: &Package, expr_id: ExprId) -> bool {
-    expr_diverges_with_known_bools(package, expr_id, &FxHashMap::default())
-}
-
-fn expr_diverges_with_known_bools(
-    package: &Package,
-    expr_id: ExprId,
-    known_bools: &FxHashMap<LocalVarId, bool>,
-) -> bool {
-    match &package.get_expr(expr_id).kind {
+    let kind = &package.get_expr(expr_id).kind;
+    match kind {
         ExprKind::Fail(_) | ExprKind::Return(_) => true,
-        ExprKind::Block(block_id) => {
-            block_diverges_with_known_bools(package, *block_id, known_bools)
+        ExprKind::Block(block_id) => block_diverges(package, *block_id),
+        ExprKind::If(condition, then, otherwise) => {
+            expr_diverges(package, *condition)
+                || otherwise.is_some_and(|otherwise| {
+                    expr_diverges(package, *then) && expr_diverges(package, otherwise)
+                })
         }
-        ExprKind::If(cond, then, Some(els)) => {
-            let no_known_bools = FxHashMap::default();
-            let branch_known_bools = if known_bool_value(package, *cond, known_bools).is_some() {
-                known_bools
-            } else {
-                &no_known_bools
-            };
-            expr_diverges_with_known_bools(package, *then, branch_known_bools)
-                && expr_diverges_with_known_bools(package, *els, branch_known_bools)
+        ExprKind::While(condition, _)
+        | ExprKind::BinOp(BinOp::AndL | BinOp::OrL, condition, _)
+        | ExprKind::AssignOp(BinOp::AndL | BinOp::OrL, condition, _) => {
+            expr_diverges(package, *condition)
         }
-        ExprKind::While(cond, body) => {
-            expr_diverges_with_known_bools(package, *cond, known_bools)
-                || (known_bool_value(package, *cond, known_bools) == Some(true)
-                    && block_diverges_with_known_bools(package, *body, known_bools))
+        ExprKind::Array(_)
+        | ExprKind::ArrayLit(_)
+        | ExprKind::ArrayRepeat(..)
+        | ExprKind::Assign(..)
+        | ExprKind::AssignOp(..)
+        | ExprKind::AssignField(..)
+        | ExprKind::AssignIndex(..)
+        | ExprKind::BinOp(..)
+        | ExprKind::Call(..)
+        | ExprKind::Field(..)
+        | ExprKind::Index(..)
+        | ExprKind::Parallel(..)
+        | ExprKind::Range(..)
+        | ExprKind::Struct(..)
+        | ExprKind::String(_)
+        | ExprKind::UpdateIndex(..)
+        | ExprKind::Tuple(_)
+        | ExprKind::UnOp(..)
+        | ExprKind::UpdateField(..) => {
+            let mut diverges = false;
+            crate::walk_utils::for_each_direct_child(kind, |child| {
+                diverges |= match child {
+                    crate::walk_utils::DirectChild::Expr(child) => expr_diverges(package, child),
+                    crate::walk_utils::DirectChild::Block(block) => block_diverges(package, block),
+                };
+            });
+            diverges
         }
-        _ => false,
+        ExprKind::Closure(..) | ExprKind::Hole | ExprKind::Lit(_) | ExprKind::Var(..) => false,
     }
 }
 
-/// Returns `true` if evaluating `block_id` cannot complete normally.
-///
-/// Loop unification lowers `repeat` to a block that initializes a synthetic
-/// Boolean condition to `true` before a `while`. Track that narrow constant
-/// fact so the guaranteed first iteration remains visible in FIR. Any other
-/// evaluated statement clears the facts because it may mutate a tracked local.
-fn block_diverges_with_known_bools(
-    package: &Package,
-    block_id: BlockId,
-    inherited_known_bools: &FxHashMap<LocalVarId, bool>,
-) -> bool {
+/// Returns `true` if evaluating a statement in `block_id` necessarily diverges.
+fn block_diverges(package: &Package, block_id: BlockId) -> bool {
     let block = package.get_block(block_id);
-    let mut known_bools = inherited_known_bools.clone();
-
-    for &stmt_id in &block.stmts {
-        match &package.get_stmt(stmt_id).kind {
-            StmtKind::Expr(expr_id) | StmtKind::Semi(expr_id) => {
-                if expr_diverges_with_known_bools(package, *expr_id, &known_bools) {
-                    return true;
-                }
-                known_bools.clear();
+    block
+        .stmts
+        .iter()
+        .any(|&stmt_id| match &package.get_stmt(stmt_id).kind {
+            StmtKind::Expr(expr_id) | StmtKind::Semi(expr_id) | StmtKind::Local(_, _, expr_id) => {
+                expr_diverges(package, *expr_id)
             }
-            StmtKind::Local(_, pat_id, expr_id) => {
-                if expr_diverges_with_known_bools(package, *expr_id, &known_bools) {
-                    return true;
-                }
-
-                let value = known_bool_value(package, *expr_id, &known_bools);
-                let pat = package.get_pat(*pat_id);
-                if let (PatKind::Bind(ident), Ty::Prim(Prim::Bool), Some(value)) =
-                    (&pat.kind, &pat.ty, value)
-                {
-                    known_bools.insert(ident.id, value);
-                } else {
-                    known_bools.clear();
-                }
-            }
-            StmtKind::Item(_) => {}
-        }
-    }
-
-    false
-}
-
-/// Evaluates the side-effect-free Boolean subset used by synthesized loop
-/// conditions from literals and previously proven local values.
-fn known_bool_value(
-    package: &Package,
-    expr_id: ExprId,
-    known_bools: &FxHashMap<LocalVarId, bool>,
-) -> Option<bool> {
-    match &package.get_expr(expr_id).kind {
-        ExprKind::Lit(Lit::Bool(value)) => Some(*value),
-        ExprKind::Var(Res::Local(id), _) => known_bools.get(id).copied(),
-        ExprKind::UnOp(UnOp::NotL, operand) => {
-            known_bool_value(package, *operand, known_bools).map(|value| !value)
-        }
-        ExprKind::BinOp(BinOp::AndL, lhs, rhs) => Some(
-            known_bool_value(package, *lhs, known_bools)?
-                && known_bool_value(package, *rhs, known_bools)?,
-        ),
-        ExprKind::BinOp(BinOp::OrL, lhs, rhs) => Some(
-            known_bool_value(package, *lhs, known_bools)?
-                || known_bool_value(package, *rhs, known_bools)?,
-        ),
-        _ => None,
-    }
+            StmtKind::Item(_) => false,
+        })
 }
 
 /// Verifies that all IDs referenced inside blocks, stmts, exprs, and pats
@@ -992,18 +964,16 @@ fn check_expr_sub_ids(package: &Package, parent_expr: ExprId, kind: &ExprKind) {
     }
 }
 
-/// Applies stage-gated callable checks to each reachable callable in the
-/// target package.
+/// Applies stage-gated callable checks to each reachable callable in its owning
+/// package.
 ///
 /// Depending on `level`, this dispatcher invokes:
 /// - `check_type_invariants` on callable output types.
 /// - `check_no_arrow_params` once defunctionalization should have removed
 ///   callable-valued parameters, except for `exemptions.defunc_residual_items`.
-///   Pinned items are excluded from this check because they are specialization
-///   targets that intentionally retain arrow-typed parameters for callable-args
-///   codegen.
-/// - `check_callable_input_pattern_shapes` once tuple-decompose and argument promotion may
-///   have synthesized tuple-shaped inputs.
+///   Pinned-only items are absent from an entry-rooted walk; a seed-rooted walk
+///   includes them and relies on its invariant level to select the checks.
+/// - `check_callable_input_pattern_shapes` at argument promotion and later.
 /// - `check_no_returns` once return unification should have removed
 ///   `ExprKind::Return`, except for `exemptions.return_unify_skipped_items`.
 /// - `check_spec_decl_types` on the body and explicit specializations,
@@ -1026,9 +996,8 @@ fn check_reachable_invariants(
         let item_pkg = store.get(item_id.package);
         let item = item_pkg.get_item(item_id.item);
         if let ItemKind::Callable(decl) = &item.kind {
-            // All reachable callables have been through the full pipeline
-            // via the entry expression and should pass all stage-specific
-            // invariant checks.
+            // Validate the guarantees established at the requested checkpoint,
+            // not those of pipeline stages that have yet to run.
             check_type_invariants(&decl.output, level, "callable output type");
 
             // Check the input parameter pattern types too: the
@@ -1144,8 +1113,8 @@ fn check_no_returns(package: &Package, decl: &CallableDecl) {
 /// fail-fast structural assertion in
 /// [`check_no_flag_writes_in_operand_position`]. They never drive transform or
 /// cleanup branch logic, which identify the same locals by `LocalVarId`
-/// identity. Keeping the assertion name-based is acceptable because it is a
-/// debug-only well-formedness check, not a semantic rewrite.
+/// identity. The name-based assertion checks well-formedness without driving
+/// semantic rewrites.
 ///
 /// Sourced from the centralized `return_unify::symbols` constants so this
 /// lookup automatically tracks the synthesized `.`-bearing in-memory spelling
@@ -1653,7 +1622,8 @@ fn check_spec_decl_types(
 /// - `check_local_pat_for_nested_tuple_arrow` after tuple-decompose, unless
 ///   deferred residue is allowed to continue downstream.
 /// - `check_expr_types` on the initializer expression.
-/// - a final initializer-type equality assertion at `PostAll`.
+/// - initializer assignment compatibility at `PostReturnUnify` and `PostAll` (unresolved
+///   types are tolerated only at the earlier checkpoint).
 ///
 /// Standalone expression statements are delegated directly to
 /// `check_expr_types`.
@@ -1690,7 +1660,7 @@ fn check_stmt_types(
                     || matches!(init_ty, Ty::Err | Ty::Infer(_));
                 if !has_unresolved || level == InvariantLevel::PostAll {
                     assert!(
-                        pat_ty == init_ty,
+                        crate::fir_builder::types_assignable(init_ty, pat_ty),
                         "PostReturnUnify invariant violation: local binding Pat {pat} has type \
                          {pat_ty:?} but initializer Expr {expr} has type {init_ty:?}",
                     );
@@ -1769,35 +1739,8 @@ fn check_expr_type(
         );
     }
 
-    // After UDT erasure, all Struct expressions must have been lowered.
     if enforces_stage(level, StageCheck::UdtErase) {
-        if matches!(&expr.kind, ExprKind::Struct(_, _, _)) {
-            panic!(
-                "PostUdtErase invariant violation: Expr {expr_id} contains \
-                 ExprKind::Struct after UDT erasure"
-            );
-        }
-
-        // Field::Path references UDT field paths that must be lowered by udt_erase.
-        if let ExprKind::UpdateField(_, Field::Path(_), _)
-        | ExprKind::AssignField(_, Field::Path(_), _) = &expr.kind
-        {
-            panic!(
-                "PostUdtErase invariant violation: Expr {expr_id} contains \
-                 Field::Path in UpdateField/AssignField after UDT erasure"
-            );
-        }
-
-        // After UDT erasure, every Field::Path target must be a Tuple.
-        if let ExprKind::Field(record_id, Field::Path(_)) = &expr.kind {
-            let record = package.get_expr(*record_id);
-            assert!(
-                matches!(&record.ty, Ty::Tuple(_)),
-                "PostUdtErase invariant violation: Expr {expr_id} has Field::Path \
-                 on non-tuple record Expr {record_id} (type: {:?})",
-                record.ty,
-            );
-        }
+        check_expr_udt_erase_invariants(store, package, expr_id);
     }
 
     // After tuple comparison lowering, no BinOp(Eq/Neq) on non-empty tuple operands.
@@ -1845,13 +1788,61 @@ fn assignment_kind_name(kind: &ExprKind) -> Option<&'static str> {
     }
 }
 
+/// Compares an argument type against a callee's declared input type, tolerating
+/// an operation value that carries more functors than the position requires.
+///
+/// Q# lets an `Adj + Ctl` operation bind to a plain `Qubit => Unit` slot, so the
+/// frontend accepts `[X, Y]` for a `(Qubit => Unit)[]` parameter. Comparing `Ty`
+/// with `==` includes the functor set and rejects that, turning a legal program
+/// into an invariant panic. A *missing* functor still fails, so signature drift
+/// introduced by a transform is still caught.
+fn ty_matches_allowing_extra_functors(actual: &Ty, expected: &Ty) -> bool {
+    match (actual, expected) {
+        (Ty::Array(actual), Ty::Array(expected)) => {
+            ty_matches_allowing_extra_functors(actual, expected)
+        }
+        (Ty::Tuple(actual), Ty::Tuple(expected)) => {
+            actual.len() == expected.len()
+                && actual
+                    .iter()
+                    .zip(expected.iter())
+                    .all(|(actual, expected)| ty_matches_allowing_extra_functors(actual, expected))
+        }
+        (Ty::Arrow(actual), Ty::Arrow(expected)) => {
+            actual.kind == expected.kind
+                && ty_matches_allowing_extra_functors(&actual.input, &expected.input)
+                && ty_matches_allowing_extra_functors(&actual.output, &expected.output)
+                && functors_cover(actual.functors, expected.functors)
+        }
+        _ => actual == expected,
+    }
+}
+
+/// True when `actual` supports at least the functors `expected` requires.
+/// Unevaluated sets (`Param`/`Infer`) are only accepted as an exact match, since
+/// nothing here can decide their membership.
+fn functors_cover(actual: FunctorSet, expected: FunctorSet) -> bool {
+    match (actual, expected) {
+        (FunctorSet::Value(actual), FunctorSet::Value(expected)) => {
+            actual.intersect(&expected) == expected
+        }
+        _ => actual == expected,
+    }
+}
+
 /// Verifies that a `ExprKind::Call` expression's argument type matches the
 /// callee's declared input type and that the call's result type matches the
 /// callee's declared output type.
 ///
 /// This is the post-`arg_promote` check that catches signature drift
 /// introduced by tuple-decomposing stages.
-fn check_call_shape_matches_callee(
+/// Extra argument functors are allowed. If the argument does not match the
+/// declared input, an exact match to the callee expression's stored input and
+/// output types is accepted as a fallback.
+///
+/// Exposed to the crate so transform regressions can assert against the exact
+/// contract a malformed call site violates, instead of restating it.
+pub(crate) fn check_call_shape_matches_callee(
     store: &PackageStore,
     package: &Package,
     call_expr_id: ExprId,
@@ -1871,7 +1862,7 @@ fn check_call_shape_matches_callee(
     };
 
     let call = package.get_expr(call_expr_id);
-    if arg.ty != expected_input {
+    if !ty_matches_allowing_extra_functors(&arg.ty, &expected_input) {
         if let Some((arrow_input, arrow_output)) = resolve_arrow_expr_signature(package, callee_id)
             && arg.ty == arrow_input
             && call.ty == arrow_output
@@ -2004,10 +1995,9 @@ fn check_type_invariants(ty: &Ty, level: InvariantLevel, context: &str) {
                 );
             }
             if enforces_stage(level, StageCheck::Defunc) {
-                // `Ty::Arrow` leaves are allowed on callable outputs and
-                // cross-package items; the `PostDefunc` invariant targets
-                // arrow-typed callable *parameters*, enforced by
-                // `check_no_arrow_params`.
+                // Arrow types are not rejected by this general type walk.
+                // Parameter and nested-local checks enforce the applicable
+                // defunctionalization restrictions separately.
             }
             check_type_invariants(&arrow.input, level, context);
             check_type_invariants(&arrow.output, level, context);
@@ -2034,6 +2024,27 @@ fn check_type_invariants(ty: &Ty, level: InvariantLevel, context: &str) {
     }
 }
 
+/// Checks local-scope consistency of every reachable callable, for use at a
+/// mutation site rather than at a stage boundary.
+///
+/// A pass that splices a `LocalVarId` from one callable's scope into another
+/// body produces FIR that survives until some later stage walks it, by which
+/// point the writer is several transforms away. Calling this right after a
+/// mutation names the offending callable while the writer is still on the
+/// stack. Debug builds only, since it re-walks every reachable callable.
+#[cfg(debug_assertions)]
+pub(crate) fn debug_check_local_scopes(store: &PackageStore, package_id: PackageId) {
+    let reachable = crate::reachability::collect_reachable_from_entry(store, package_id);
+    for store_id in &reachable {
+        let package = store.get(store_id.package);
+        if let Some(item) = package.items.get(store_id.item)
+            && let ItemKind::Callable(decl) = &item.kind
+        {
+            check_local_var_consistency(package, decl);
+        }
+    }
+}
+
 /// Verifies that every `Res::Local(id)` in a callable implementation refers to
 /// a `LocalVarId` that is visible in the current lexical scope:
 /// - the callable's input pattern,
@@ -2043,7 +2054,7 @@ fn check_type_invariants(ty: &Ty, level: InvariantLevel, context: &str) {
 /// # Panics
 ///
 /// Panics if a local reference is found that is not in the bound set.
-fn check_local_var_consistency(package: &Package, decl: &CallableDecl) {
+pub(crate) fn check_local_var_consistency(package: &Package, decl: &CallableDecl) {
     let mut callable_scope: FxHashSet<LocalVarId> = FxHashSet::default();
     collect_pat_bindings(package, decl.input, &mut callable_scope);
 

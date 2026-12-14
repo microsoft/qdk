@@ -14,7 +14,7 @@ use super::*;
 use expect_test::expect;
 
 // A partial application whose captured argument is computed by an effectful
-// call. The binding cannot be deleted, because `GetAngle` measures its qubit,
+// call. The binding cannot be deleted, because `GetAngle` applies `X` to its qubit,
 // but its callable value is consumed by the rewrite. Cleanup must drop that
 // dead value instead of blanking a closure that is still the result of an
 // arrow-typed block.
@@ -242,10 +242,7 @@ fn guarded_reassignment_callable_resolves_with_fallthrough_to_initial() {
             }
             operation Main() : Unit {
                 let q : Qubit = __quantum__rt__qubit_allocate();
-                mutable op : (Qubit => Unit is Adj + Ctl) = H;
-                if true {
-                    op = X;
-                }
+                if true {}
 
                 if true {
                     ApplyOp_AdjCtl__X_(q)
@@ -888,18 +885,7 @@ fn five_branch_conditional_callable_resolves_successfully() {
             operation Main() : Unit {
                 let q : Qubit = __quantum__rt__qubit_allocate();
                 let n : Int = 2;
-                mutable op : (Qubit => Unit is Adj + Ctl) = H;
-                if n == 0 {
-                    op = X;
-                } else if n == 1 {
-                    op = Y;
-                } else if n == 2 {
-                    op = Z;
-                } else if n == 3 {
-                    op = S;
-                } else {
-                    op = T;
-                }
+                if n == 0 {} else if n == 1 {} else if n == 2 {} else if n == 3 {} else {}
 
                 if n == 0 {
                     Apply_AdjCtl__X_(q)
@@ -1161,16 +1147,13 @@ fn controlled_functor_count_saturates_without_overflow() {
 }
 
 #[test]
-fn newtype_ctor_callable_field_cleanup() {
-    // Pins the cleanup behavior for closures inside legacy-`newtype` UDT
-    // constructor argument subtrees. The UDT-ctor guard in
-    // `cleanup_consumed_closures` lets these closures be replaced after
-    // their specialized callable is produced, ensuring convergence.
-    //
-    // Uses both `Choose(true)` and `Choose(false)` so each conditional
-    // branch is specialized at least once; otherwise a literal-conditioned
-    // projection leaves the unused branch's closure as dead-code and
-    // convergence cannot succeed independently of the UDT-ctor guard.
+fn consumed_newtype_callable_fields_keep_typed_replacements_and_live_data() {
+    // Specialize both Choose branches. Offset reads keep the constructed values
+    // live after callable reads become direct calls. The snapshot stops after
+    // defunctionalization, before UDT erasure removes the constructor calls.
+    // The unused F field still needs an Int -> Int value, so cleanup uses a
+    // stand-in rather than the lifted target with its incompatible (Int,) input.
+    // Direct calls must supply the lifted target's outer tuple.
     let source = r#"
         namespace Test {
           newtype Choice = (F : Int -> Int, Offset : Int);
@@ -1194,6 +1177,10 @@ fn newtype_ctor_callable_field_cleanup() {
         }
         "#;
     check_invariants(source);
+    crate::test_utils::check_semantic_equivalence_with_expected(
+        source,
+        qsc_eval::val::Value::Int(138),
+    );
     check_rewrite(
         source,
         &expect![[r#"
@@ -1227,9 +1214,9 @@ fn newtype_ctor_callable_field_cleanup() {
             newtype Choice = ((Int -> Int), Int);
             function Choose(flag : Bool) : __UDT_Item_1__Package_2_ {
                 if flag {
-                    Choice((), 100)
+                    Choice(__defunc_consumed_closure_6, 100)
                 } else {
-                    Choice((), 7)
+                    Choice(__defunc_consumed_closure_6, 7)
                 }
 
             }
@@ -1237,13 +1224,13 @@ fn newtype_ctor_callable_field_cleanup() {
                 let selectedT : __UDT_Item_1__Package_2_ = Choose(true);
                 let selectedF : __UDT_Item_1__Package_2_ = Choose(false);
                 ((if true {
-                    _lambda_4(10)
+                    _lambda_4(10, )
                 } else {
-                    _lambda_5(10)
+                    _lambda_5(10, )
                 } + if false {
-                    _lambda_4(10)
+                    _lambda_4(10, )
                 } else {
-                    _lambda_5(10)
+                    _lambda_5(10, )
                 }) + selectedT::Offset) + selectedF::Offset
             }
             function _lambda_4(x : Int, ) : Int {
@@ -1251,6 +1238,9 @@ fn newtype_ctor_callable_field_cleanup() {
             }
             function _lambda_5(x : Int, ) : Int {
                 x * 2
+            }
+            function __defunc_consumed_closure_6(_ : Int) : Int {
+                fail $"consumed closure stand-in invoked"
             }
             // entry
             Main()
@@ -1509,7 +1499,10 @@ fn struct_capture_select_op_threads_through_controlled_dispatch_pipeline() {
                     qubitIndices = [0],
                     signs = [1]
                 };
-                MakeControlledPrepSelPrepCircuit_AdjCtl__AdjCtl__ApplyPrepare__closure_(1, 1, params);
+                {
+                    let __capture : __UDT_Item_1__Package_2_ = params;
+                    MakeControlledPrepSelPrepCircuit_AdjCtl__AdjCtl__ApplyPrepare__closure_(1, 1, __capture)
+                };
             }
             operation _lambda_7(prepareOp : (Qubit[] => Unit), selectOp : ((Qubit[], Qubit[]) => Unit), numSystemQubits : Int, power : Int, (control : Qubit, allQubits : Qubit[])) : Unit {
                 {
@@ -1547,7 +1540,7 @@ fn struct_capture_select_op_threads_through_controlled_dispatch_pipeline() {
                 }
             }
             function MakeControlledPrepSelPrepOp_AdjCtl__AdjCtl_(prepareOp : (Qubit[] => Unit is Adj + Ctl), selectOp : ((Qubit[], Qubit[]) => Unit is Adj + Ctl), numSystemQubits : Int, power : Int) : ((Qubit, Qubit[]) => Unit) {
-                ()
+                / * closure item = 10 captures = [prepareOp, selectOp, numSystemQubits, power] * / _lambda_7
             }
             operation _lambda_7(prepareOp : (Qubit[] => Unit is Adj + Ctl), selectOp : ((Qubit[], Qubit[]) => Unit is Adj + Ctl), numSystemQubits : Int, power : Int, (control : Qubit, allQubits : Qubit[])) : Unit {
                 {
@@ -1585,9 +1578,9 @@ fn struct_capture_select_op_threads_through_controlled_dispatch_pipeline() {
                 __quantum__rt__qubit_release(control);
             }
             function MakeControlledPrepSelPrepOp_AdjCtl__AdjCtl__ApplyPrepare__closure_(numSystemQubits : Int, power : Int, __capture_0 : __UDT_Item_1__Package_2_) : ((Qubit, Qubit[]) => Unit) {
-                / * closure item = 14 captures = [numSystemQubits, power] * / _lambda_7
+                / * closure item = 14 captures = [__capture_0, numSystemQubits, power] * / _lambda_7
             }
-            operation _lambda_7(numSystemQubits : Int, power : Int, (control : Qubit, allQubits : Qubit[])) : Unit {
+            operation _lambda_7(__capture_0 : __UDT_Item_1__Package_2_, numSystemQubits : Int, power : Int, (control : Qubit, allQubits : Qubit[])) : Unit {
                 {
                     let systems : Qubit[] = allQubits[0..numSystemQubits - 1];
                     let ancilla : Qubit[] = allQubits[numSystemQubits...];
@@ -1599,7 +1592,7 @@ fn struct_capture_select_op_threads_through_controlled_dispatch_pipeline() {
                         while ((_step_id_354 > 0) and (_index_id_349 <= _end_id_359)) or ((_step_id_354 < 0) and (_index_id_349 >= _end_id_359)) {
                             let _ : Int = _index_id_349;
                             Controlled ApplyPrepare([control], systems);
-                            Controlled _lambda_8([control], (systems, ancilla));
+                            Controlled _lambda_8([control], (__capture_0, (systems, ancilla)));
                             _index_id_349 += _step_id_354;
                         }
 
@@ -1910,6 +1903,7 @@ fn deferrable_residue_preserves_local_binding_type_checks() {
         &mut result,
         &mut assigners,
         &mut exemptions,
+        &[],
     ));
     assert!(result.errors.is_empty());
     assert!(!crate::run_arg_promote_stages(
@@ -1919,13 +1913,13 @@ fn deferrable_residue_preserves_local_binding_type_checks() {
         &mut result,
         &mut assigners,
         &exemptions,
+        &[],
     ));
     assert_panics_with("has type Prim(Int) but initializer Expr", || {
         crate::finalize_pipeline(
             &mut store,
             package_id,
             crate::PipelineStage::Full,
-            &mut result,
             &[],
             &exemptions,
         );
@@ -2000,4 +1994,168 @@ fn fixpoint_residue_remains_authorized() {
         outcome.residue_items.contains(&main),
         "FixpointNotReached should authorize every terminal remaining owner"
     );
+}
+
+#[test]
+fn branch_local_capture_applied_outside_scope_declines_to_dynamic() {
+    let source = r#"
+        operation ApplyOp(op : Qubit => Unit, target : Qubit) : Unit {
+            op(target);
+        }
+        operation Main() : Unit {
+            use q = Qubit();
+            let flag = MResetZ(q) == One;
+            mutable op = H;
+            if flag {
+                let angle = 0.5;
+                op = Rx(angle, _);
+            }
+            ApplyOp(op, q);
+        }
+        "#;
+    check_errors(
+        source,
+        &expect!["callable argument could not be resolved statically"],
+    );
+
+    let direct_source = r#"
+        operation Main() : Unit {
+            use q = Qubit();
+            let flag = MResetZ(q) == One;
+            mutable op = H;
+            if flag {
+                let angle = 0.5;
+                set op = Rx(angle, _);
+            }
+            op(q);
+        }
+        "#;
+    let (mut fir_store, fir_pkg_id) = compile_to_monomorphized_fir(direct_source);
+    let result = super::run_prepass_and_analysis(&mut fir_store, fir_pkg_id);
+    let package = fir_store.get(fir_pkg_id);
+    let direct_sites = result
+        .direct_call_sites
+        .iter()
+        .filter(|site| {
+            let span = package.get_expr(site.call_expr_id).span;
+            &direct_source[span.lo as usize..span.hi as usize] == "op(q)"
+        })
+        .count();
+    let unresolved_sites = result
+        .unresolved_direct_call_sites
+        .iter()
+        .filter(|site| {
+            let span = package.get_expr(site.expr).span;
+            &direct_source[span.lo as usize..span.hi as usize] == "op(q)"
+        })
+        .count();
+    assert_eq!(
+        direct_sites, 0,
+        "an inadmissible candidate should prevent every direct-site record"
+    );
+    assert_eq!(
+        unresolved_sites, 1,
+        "the rejected direct Multi should have one unresolved route"
+    );
+    check_errors(
+        direct_source,
+        &expect!["callable argument could not be resolved statically"],
+    );
+}
+
+#[test]
+fn effectful_producer_returning_consumed_closure_declines_to_dynamic() {
+    let source = r#"
+        operation MakeOp(q : Qubit) : Qubit => Unit {
+            X(q);
+            Rx(0.0, _)
+        }
+        operation ApplyOp(op : Qubit => Unit, target : Qubit) : Unit {
+            op(target);
+        }
+        operation Main() : Unit {
+            use q = Qubit();
+            let op = MakeOp(q);
+            ApplyOp(op, q);
+        }
+        "#;
+    // An actionable diagnostic, not an internal assert. The diagnostic must
+    // survive the fixpoint loop's per-iteration `DynamicCallable` retain; a
+    // decline raised on one iteration and not re-derived on the last would be
+    // dropped silently.
+    check_errors(
+        source,
+        &expect!["callable argument could not be resolved statically"],
+    );
+    check_pipeline(source);
+}
+
+#[test]
+fn negative_index_callable_dispatch_preserves_semantics() {
+    for source in [
+        r#"
+        operation Main() : Result {
+            use q = Qubit();
+            let ops = [I, X];
+            ops[-2](q);
+            MResetZ(q)
+        }
+        "#,
+        r#"
+        operation Main() : Result {
+            use q = Qubit();
+            let ops = [I, X];
+            ops[-1](q);
+            MResetZ(q)
+        }
+        "#,
+        r#"
+        operation Main() : Result {
+            use q = Qubit();
+            let ops = [X, size = 2];
+            ops[-1](q);
+            MResetZ(q)
+        }
+        "#,
+        r#"
+        operation Main() : Result {
+            use q = Qubit();
+            let ops = [I, X];
+            let index = if MResetZ(q) == Zero { -2 } else { -2 };
+            ops[index](q);
+            MResetZ(q)
+        }
+        "#,
+        r#"
+        operation Main() : Result {
+            use q = Qubit();
+            let ops = [I, X];
+            ops[-3](q);
+            MResetZ(q)
+        }
+        "#,
+    ] {
+        crate::test_utils::check_semantic_equivalence(source);
+    }
+}
+
+/// A factory that only constructs a partial application remains eligible for
+/// specialization: expect no diagnostics and valid post-defunctionalization FIR.
+#[test]
+fn pure_partial_application_factory_specializes_without_residual_errors() {
+    let source = r#"
+        function MakeOp() : Qubit => Unit is Adj + Ctl {
+            Rx(0.0, _)
+        }
+        operation ApplyOp(op : Qubit => Unit is Adj + Ctl, target : Qubit) : Unit {
+            op(target);
+        }
+        operation Main() : Unit {
+            use q = Qubit();
+            let op = MakeOp();
+            ApplyOp(op, q);
+        }
+        "#;
+    check_errors(source, &expect!["(no error)"]);
+    check_invariants(source);
 }

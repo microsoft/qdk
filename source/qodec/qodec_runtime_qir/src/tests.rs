@@ -393,7 +393,7 @@ fn a_trace_records_the_circuit_and_the_call_behind_each_result() {
         kinds,
         ["R", "R", "R", "x", "x", "x", "M", "R", "M", "R", "M", "R"]
     );
-    assert!(trace.circuit.noiseless.is_empty());
+    assert_eq!(trace.circuit.noiseless, Vec::<usize>::new());
 }
 
 #[test]

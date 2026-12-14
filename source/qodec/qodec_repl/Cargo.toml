@@ -5,7 +5,6 @@ description = "A REPL that lowers top-ISA instructions of a qodec to its bottom 
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
-homepage.workspace = true
 license.workspace = true
 repository.workspace = true
 

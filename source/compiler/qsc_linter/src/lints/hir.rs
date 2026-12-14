@@ -2,14 +2,16 @@
 // Licensed under the MIT License.
 
 use qsc_data_structures::span::Span;
+use qsc_frontend::resolve::{self, NameKind};
 use qsc_hir::{
     hir::{
-        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, ItemKind, Res, SpecBody,
-        SpecDecl, Stmt, StmtKind, UnOp,
+        BinOp, Block, CallableDecl, CallableKind, Expr, ExprKind, Field, Functor, ItemId, ItemKind,
+        Lit, NodeId, Res, SpecBody, SpecDecl, Stmt, StmtKind, UnOp,
     },
     ty::{Prim, Ty},
     visit::{self, Visitor},
 };
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -36,6 +38,7 @@ use super::lint;
 //  in qsc_linter/lib.rs.
 declare_hir_lints! {
     (DoubleEquality, LintLevel::Warn, "strict comparison of doubles", "consider comparing them with some margin of error"),
+    (RepeatedQubit, LintLevel::Error, "this qubit is used more than once in this call", "this operation expects different qubits"),
     (NeedlessOperation, LintLevel::Allow, "operation does not contain any quantum operations", "this callable can be declared as a function instead"),
     (DeprecatedFunctionConstructor, LintLevel::Allow, "deprecated function constructors", "function constructors for struct types are deprecated, use `new` instead"),
     (DeprecatedWithOperator, LintLevel::Allow, "deprecated `w/` and `w/=` operators for structs", "`w/` and `w/=` operators for structs are deprecated, use `new` instead"),
@@ -69,6 +72,303 @@ impl HirLintPass for DoubleEquality {
             buffer.push(lint!(self, expr.span));
         }
     }
+}
+
+#[derive(Default)]
+struct RepeatedQubit {
+    level: LintLevel,
+    named_rules: Option<FxHashMap<ItemId, DistinctOperands>>,
+}
+
+// These scalar qubit arguments must be pairwise distinct. The role only selects
+// the diagnostic; an operation need not have any controls.
+type DistinctOperands = &'static [(usize, QubitRole)];
+
+impl HirLintPass for RepeatedQubit {
+    fn check_expr(&mut self, expr: &Expr, buffer: &mut Vec<Lint>, compilation: Compilation) {
+        let ExprKind::Call(callee, args) = &expr.kind else {
+            return;
+        };
+        let (mut callee, mut args) = (callee.as_ref(), args.as_ref());
+        let mut controls = SeenControls::default();
+
+        // Each Controlled layer adds (controls, original argument); Adjoint leaves the argument alone.
+        while let ExprKind::UnOp(UnOp::Functor(functor), inner) = &callee.kind {
+            if *functor == Functor::Ctl {
+                let ExprKind::Tuple(pair) = &args.kind else {
+                    return;
+                };
+                let [extra, rest] = pair.as_slice() else {
+                    return;
+                };
+                self.check_argument(extra, QubitRole::Control, &mut controls, buffer);
+                args = rest;
+            }
+            callee = inner;
+        }
+
+        if let ExprKind::Tuple(operands) = &args.kind
+            && let ExprKind::Var(Res::Item(id), _) = callee.kind
+            && id.package != compilation.compile_unit.package_id()
+            && let Some(rule) = self.named_rule(id, compilation)
+        {
+            self.check_distinct_operands(operands, rule, &mut controls, buffer);
+        } else if !controls.is_empty() {
+            self.check_argument(args, QubitRole::Operand, &mut controls, buffer);
+        }
+    }
+}
+
+impl RepeatedQubit {
+    fn named_rule(&mut self, id: ItemId, compilation: Compilation) -> Option<DistinctOperands> {
+        use QubitRole::{Control, Operand};
+        const SINGLE_CONTROL: DistinctOperands = &[(0, Control), (1, Operand)];
+        const DOUBLE_CONTROL: DistinctOperands = &[(0, Control), (1, Control), (2, Operand)];
+
+        self.named_rules
+            .get_or_insert_with(|| {
+                let globals = &compilation.compile_unit.ast.globals;
+                [
+                    ("Canon", "CX", SINGLE_CONTROL),
+                    ("Canon", "CY", SINGLE_CONTROL),
+                    ("Canon", "CZ", SINGLE_CONTROL),
+                    ("Intrinsic", "CNOT", SINGLE_CONTROL),
+                    ("Intrinsic", "CCNOT", DOUBLE_CONTROL),
+                    ("Intrinsic", "AND", DOUBLE_CONTROL),
+                ]
+                .into_iter()
+                .filter_map(|(namespace, name, rule)| {
+                    let id = globals
+                        .find_namespace(["Std", namespace], None)
+                        .and_then(|ns| globals.table(NameKind::Term).get(ns))
+                        .and_then(|items| items.get(name))
+                        .and_then(resolve::Res::item_id)?;
+                    Some((id, rule))
+                })
+                .collect()
+            })
+            .get(&id)
+            .copied()
+    }
+
+    fn check_distinct_operands(
+        &self,
+        args: &[Expr],
+        rule: DistinctOperands,
+        controls: &mut SeenControls,
+        buffer: &mut Vec<Lint>,
+    ) {
+        let mut seen = FxHashMap::default();
+        for (index, arg) in args.iter().enumerate() {
+            if let Some(&(_, role)) = rule.iter().find(|(position, _)| *position == index)
+                && arg.ty == Ty::Prim(Prim::Qubit)
+                && let Some(key) = Operand::from_expr(arg)
+            {
+                let previous = if controls.contains_qubit(&key) {
+                    Some(QubitRole::Control)
+                } else {
+                    seen.get(&key).copied()
+                };
+                // A later ordinary operand must not hide an earlier control.
+                if previous != Some(QubitRole::Control) {
+                    seen.insert(key, role);
+                }
+                if let Some(previous) = previous {
+                    buffer.push(
+                        if role == QubitRole::Control && previous == QubitRole::Control {
+                            self.duplicate_control(arg.span)
+                        } else {
+                            lint!(self, arg.span)
+                        },
+                    );
+                }
+            } else {
+                // Even an unselected argument (e.g. an angle) can change a later index.
+                if !seen.is_empty() && writes_local(arg) {
+                    seen.clear();
+                }
+                if !controls.is_empty() {
+                    self.check_argument(arg, QubitRole::Operand, controls, buffer);
+                }
+            }
+        }
+    }
+
+    fn check_argument(
+        &self,
+        expr: &Expr,
+        role: QubitRole,
+        controls: &mut SeenControls,
+        buffer: &mut Vec<Lint>,
+    ) {
+        match &expr.kind {
+            ExprKind::Array(items) | ExprKind::Tuple(items) => {
+                for item in items {
+                    self.check_argument(item, role, controls, buffer);
+                }
+            }
+            ExprKind::BinOp(BinOp::Add, left, right) if matches!(expr.ty, Ty::Array(_)) => {
+                self.check_argument(left, role, controls, buffer);
+                self.check_argument(right, role, controls, buffer);
+            }
+            ExprKind::ArrayRepeat(item, count)
+                if let ExprKind::Lit(Lit::Int(n)) = count.kind
+                    && n > 0 =>
+            {
+                let before = buffer.len();
+                self.check_argument(item, role, controls, buffer);
+                // Q# evaluates the item once, even when it is a call rather than a local read.
+                if n > 1 && matches!(role, QubitRole::Control) && buffer.len() == before {
+                    buffer.push(self.duplicate_control(item.span));
+                }
+            }
+            _ if let Some(key) = Operand::from_expr(expr) => {
+                if controls.check(key, &expr.ty, role) {
+                    let mut lint = match role {
+                        QubitRole::Control => self.duplicate_control(expr.span),
+                        QubitRole::Operand => lint!(self, expr.span),
+                    };
+                    if matches!(expr.ty, Ty::Array(_)) {
+                        lint.message = "this array contains a qubit that is already a control";
+                    }
+                    buffer.push(lint);
+                }
+            }
+            // An argument such as `{ i += 1; q[i] }` can invalidate earlier reads of q[i].
+            _ if !controls.is_empty() && writes_local(expr) => *controls = SeenControls::default(),
+            _ => {}
+        }
+    }
+
+    fn duplicate_control(&self, span: Span) -> Lint {
+        Lint {
+            message: "this qubit is already a control",
+            help: "use each control qubit only once",
+            ..lint!(self, span)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QubitRole {
+    Control,
+    Operand,
+}
+
+#[test]
+fn named_rule_compares_only_its_selected_qubits() {
+    let args: Vec<_> = (0..3)
+        .map(|lo| Expr {
+            kind: ExprKind::Var(Res::Local(NodeId::FIRST), Vec::new()),
+            ty: Ty::Prim(Prim::Qubit),
+            span: Span { lo, hi: lo + 1 },
+            ..Expr::default()
+        })
+        .collect();
+    let mut lints = Vec::new();
+    RepeatedQubit::new().check_distinct_operands(
+        &args,
+        &[(1, QubitRole::Operand), (2, QubitRole::Operand)],
+        &mut SeenControls::default(),
+        &mut lints,
+    );
+    let actual: Vec<_> = lints.iter().map(|lint| (lint.span, lint.message)).collect();
+    assert_eq!(
+        actual,
+        [(
+            args[2].span,
+            "this qubit is used more than once in this call"
+        )]
+    );
+}
+
+#[derive(Default)]
+struct SeenControls {
+    qubits: FxHashSet<Operand>,
+    registers: FxHashSet<Operand>,
+}
+
+impl SeenControls {
+    fn is_empty(&self) -> bool {
+        self.qubits.is_empty() && self.registers.is_empty()
+    }
+
+    fn contains_qubit(&self, key: &Operand) -> bool {
+        self.qubits.contains(key)
+            || key
+                .array()
+                .is_some_and(|array| self.registers.contains(array))
+    }
+
+    fn check(&mut self, key: Operand, ty: &Ty, role: QubitRole) -> bool {
+        let (overlaps, seen) = match ty {
+            Ty::Prim(Prim::Qubit) => (self.contains_qubit(&key), &mut self.qubits),
+            // Registers and slices may be empty. Only a qubit read from this register
+            // proves that it overlaps an earlier control.
+            Ty::Array(item) if **item == Ty::Prim(Prim::Qubit) => (
+                self.qubits.iter().any(|qubit| qubit.array() == Some(&key)),
+                &mut self.registers,
+            ),
+            _ => return false,
+        };
+        if matches!(role, QubitRole::Control) {
+            seen.insert(key);
+        }
+        overlaps
+    }
+}
+
+// Compare locals, integer literals, and indexed reads. Don't fold arithmetic or assume
+// two calls with identical source text return the same qubits or indices.
+#[derive(PartialEq, Eq, Hash)]
+enum Operand {
+    Local(NodeId),
+    Int(i64),
+    Index(Box<(Self, Self)>),
+}
+
+impl Operand {
+    fn array(&self) -> Option<&Self> {
+        match self {
+            Self::Index(parts) => Some(&parts.0),
+            _ => None,
+        }
+    }
+
+    fn from_expr(expr: &Expr) -> Option<Self> {
+        match &expr.kind {
+            ExprKind::Var(Res::Local(id), _) => Some(Self::Local(*id)),
+            ExprKind::Lit(Lit::Int(value)) => Some(Self::Int(*value)),
+            ExprKind::Index(array, index) => Some(Self::Index(Box::new((
+                Self::from_expr(array)?,
+                Self::from_expr(index)?,
+            )))),
+            _ => None,
+        }
+    }
+}
+
+fn writes_local(expr: &Expr) -> bool {
+    #[derive(Default)]
+    struct WritesLocal(bool);
+    impl Visitor<'_> for WritesLocal {
+        fn visit_expr(&mut self, expr: &Expr) {
+            if matches!(
+                expr.kind,
+                ExprKind::Assign(..)
+                    | ExprKind::AssignOp(..)
+                    | ExprKind::AssignIndex(..)
+                    | ExprKind::AssignField(..)
+            ) {
+                self.0 = true;
+            } else if !self.0 {
+                visit::walk_expr(self, expr);
+            }
+        }
+    }
+    let mut visitor = WritesLocal::default();
+    visitor.visit_expr(expr);
+    visitor.0
 }
 
 /// Helper to check if an operation has desired operation characteristics

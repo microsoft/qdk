@@ -5,7 +5,6 @@ description = "Runs Adaptive Profile QIR programs on a qodec runtime."
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
-homepage.workspace = true
 license.workspace = true
 repository.workspace = true
 

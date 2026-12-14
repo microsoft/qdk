@@ -145,8 +145,14 @@ const OPID_CZ: u64 = 16;
 const OPID_RXX: u64 = 17;
 const OPID_RYY: u64 = 18;
 const OPID_RZZ: u64 = 19;
+const OPID_MX: u64 = 30;
+const OPID_MY: u64 = 31;
 const OPID_MZ: u64 = 21;
 const OPID_MRESETZ: u64 = 22;
+const OPID_MXX: u64 = 32;
+const OPID_MYY: u64 = 33;
+const OPID_MZZ: u64 = 34;
+const OPID_MZY: u64 = 35;
 const OPID_SWAP: u64 = 24;
 const OPID_MOVE: u64 = 28;
 const OPID_CY: u64 = 29;
@@ -165,8 +171,11 @@ const VOID_RETURN: u64 = 0xFFFF_FFFF_FFFF_FFFF;
 
 struct CallStackFrame {
     block_id: u64,
+    previous_block_id: u64,
     return_pc: u64,
     return_reg: u64,
+    registers: Vec<u64>,
+    memory_size: usize,
 }
 
 struct Runtime {
@@ -259,8 +268,11 @@ pub trait QuantumSink {
     /// Applies the correlated noise intrinsic `intrinsic_id` to `targets`.
     fn correlated_noise(&mut self, intrinsic_id: u32, targets: &[QubitID]);
 
-    /// Runs the measurement `op_id` of `qubit` into `result_id`.
+    /// Runs the single-qubit measurement `op_id` of `qubit` into `result_id`.
     fn measure(&mut self, op_id: u64, qubit: QubitID, result_id: ResultID);
+
+    /// Runs the joint measurement `op_id` of `q1` and `q2` into `result_id`.
+    fn measure_joint(&mut self, op_id: u64, q1: QubitID, q2: QubitID, result_id: ResultID);
 
     /// Runs the reset `op_id` of `qubit`.
     fn reset(&mut self, op_id: u64, qubit: QubitID);
@@ -326,9 +338,21 @@ impl<S: Simulator> QuantumSink for S {
 
     fn measure(&mut self, op_id: u64, qubit: QubitID, result_id: ResultID) {
         match op_id {
+            OPID_MX => self.mx(qubit, result_id),
+            OPID_MY => self.my(qubit, result_id),
             OPID_MZ => self.mz(qubit, result_id),
             OPID_MRESETZ => self.mresetz(qubit, result_id),
             _ => panic!("unsupported measure op_id={op_id}"),
+        }
+    }
+
+    fn measure_joint(&mut self, op_id: u64, q1: QubitID, q2: QubitID, result_id: ResultID) {
+        match op_id {
+            OPID_MXX => self.mxx(q1, q2, result_id),
+            OPID_MYY => self.myy(q1, q2, result_id),
+            OPID_MZZ => self.mzz(q1, q2, result_id),
+            OPID_MZY => self.mzy(q1, q2, result_id),
+            _ => panic!("unsupported joint measure op_id={op_id}"),
         }
     }
 
@@ -407,9 +431,18 @@ fn dispatch_measure<Q: QuantumSink + ?Sized>(
     rt: &Runtime,
 ) {
     let op = &program.quantum_ops[instr.aux0 as usize];
-    let qubit = rt.resolve_u64(instr.aux1, instr.opcode, 4) as QubitID;
-    let result_id = rt.resolve_u64(instr.aux2, instr.opcode, 5) as ResultID;
-    sink.measure(op.op_id, qubit, result_id);
+    let q1 = rt.resolve_u64(instr.aux1, instr.opcode, 4) as QubitID;
+    match op.op_id {
+        OPID_MXX | OPID_MYY | OPID_MZZ | OPID_MZY => {
+            let q2 = rt.resolve_u64(instr.aux2, instr.opcode, 5) as QubitID;
+            let result_id = rt.resolve_u64(instr.aux3, instr.opcode, 6) as ResultID;
+            sink.measure_joint(op.op_id, q1, q2, result_id);
+        }
+        _ => {
+            let result_id = rt.resolve_u64(instr.aux2, instr.opcode, 5) as ResultID;
+            sink.measure(op.op_id, q1, result_id);
+        }
+    }
 }
 
 fn dispatch_reset<Q: QuantumSink + ?Sized>(
@@ -427,13 +460,16 @@ fn dispatch_reset<Q: QuantumSink + ?Sized>(
 // Main interpreter entry point
 // ---------------------------------------------------------------------------
 
+/// Runs a single shot of `program` on `sim` and returns the recorded outputs.
+///
+/// The interpreter runs until the program returns, or until `sim` halts
+/// (see [`QuantumSink::halted`]); a program that never returns will not
+/// terminate.
 #[allow(clippy::too_many_lines)]
 pub fn run_shot<Q: QuantumSink + ?Sized>(
     program: &AdaptiveProgram<u64>,
     sim: &mut Q,
 ) -> Vec<OutputRecord> {
-    const MAX_STEPS: u64 = 10_000_000;
-
     let entry_pc = program.block_table[program.entry_block as usize].instr_offset;
     let mut rt = Runtime::new(
         program.num_registers,
@@ -445,7 +481,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
     // Output records captured during this shot, in execution order.
     let mut records: Vec<OutputRecord> = Vec::new();
 
-    for _ in 0..MAX_STEPS {
+    loop {
         let instr = program.instructions[rt.pc as usize];
         let op = instr.primary_opcode();
         let subcode = instr.sub_opcode();
@@ -456,7 +492,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
 
             OP_RET => {
                 rt.exit_code = rt.resolve_u64(instr.dst, flags, 2);
-                break;
+                return records;
             }
 
             OP_JUMP => {
@@ -499,14 +535,19 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
 
                 rt.call_stack.push(CallStackFrame {
                     block_id: rt.current_block_id,
+                    previous_block_id: rt.previous_block_id,
                     return_pc: rt.pc + 1,
                     return_reg: instr.dst,
+                    registers: rt.registers.clone(),
+                    memory_size: rt.memory.len(),
                 });
 
                 let param_base = func.param_base_reg;
                 for i in 0..arg_count {
                     let arg_reg = program.call_args[arg_offset + i];
-                    let val = rt.read_reg(arg_reg);
+                    // Read the saved caller state so overlapping argument registers are safe.
+                    let val = rt.call_stack.last().expect("caller frame exists").registers
+                        [arg_reg as usize];
                     rt.write_reg(param_base + i as u64, val);
                 }
 
@@ -516,15 +557,17 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
 
             OP_CALL_RETURN => {
                 let frame = rt.call_stack.pop().expect("call stack underflow");
-                let return_block = frame.block_id;
-                let return_pc = frame.return_pc;
                 let return_reg = frame.return_reg;
-
-                rt.current_block_id = return_block;
-                rt.pc = return_pc;
-                if return_reg != VOID_RETURN {
-                    let ret_val = rt.resolve_u64(instr.src0, flags, 0);
-                    rt.write_reg(return_reg, ret_val);
+                let return_value =
+                    (return_reg != VOID_RETURN).then(|| rt.resolve_u64(instr.src0, flags, 0));
+                rt.current_block_id = frame.block_id;
+                rt.previous_block_id = frame.previous_block_id;
+                rt.pc = frame.return_pc;
+                rt.registers = frame.registers;
+                // Retain writes through caller-owned pointers; discard only callee allocations.
+                rt.memory.truncate(frame.memory_size);
+                if let Some(value) = return_value {
+                    rt.write_reg(return_reg, value);
                 }
             }
 
@@ -533,7 +576,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 dispatch_quantum_gate(program, sim, &instr, &rt);
                 rt.pc += 1;
                 if sim.halted() {
-                    break;
+                    return records;
                 }
             }
 
@@ -541,7 +584,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 dispatch_measure(program, sim, &instr, &rt);
                 rt.pc += 1;
                 if sim.halted() {
-                    break;
+                    return records;
                 }
             }
 
@@ -549,7 +592,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 dispatch_reset(program, sim, &instr, &rt);
                 rt.pc += 1;
                 if sim.halted() {
-                    break;
+                    return records;
                 }
             }
 
@@ -559,7 +602,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 rt.write_reg(instr.dst, val);
                 rt.pc += 1;
                 if sim.halted() {
-                    break;
+                    return records;
                 }
             }
 
@@ -585,7 +628,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 rt.write_reg(instr.dst, val);
                 rt.pc += 1;
                 if sim.halted() {
-                    break;
+                    return records;
                 }
             }
 
@@ -902,7 +945,7 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
             // ----- Memory operations -----
             OP_ALLOCA => {
                 let num_words = rt.resolve_u64(instr.src0, flags, 0);
-                let addr = rt.resolve_u64(instr.src1, flags, 1);
+                let addr = rt.memory.len() as u64;
                 let end = (addr + num_words) as usize;
                 if end > rt.memory.len() {
                     rt.memory.resize(end, 0);
@@ -937,8 +980,6 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
             _ => panic!("unsupported opcode 0x{op:02X} at pc={}", rt.pc),
         }
     }
-
-    records
 }
 
 fn block_pc(program: &AdaptiveProgram<u64>, block_id: u64) -> u64 {
