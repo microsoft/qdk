@@ -19,6 +19,7 @@ export async function run(): Promise<void> {
         require("./language-service.test"); // eslint-disable-line @typescript-eslint/no-require-imports
         require("./notebookExercises.test"); // eslint-disable-line @typescript-eslint/no-require-imports
         require("./azureLogRedaction.test"); // eslint-disable-line @typescript-eslint/no-require-imports
+        require("./endpointValidation.test"); // eslint-disable-line @typescript-eslint/no-require-imports
       },
       { timeout: TEST_TIMEOUT_MS },
     );
