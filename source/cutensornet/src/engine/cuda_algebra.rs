@@ -312,14 +312,8 @@ impl SiteAlgebra for CudaAlgebra {
     /// (`TensorCalls::gate_split`, `cutensornetGateSplit`), set up in
     /// `gate_split.rs`. Its SVD settings (`TensorCalls::configure_svd`,
     /// `cutensornetTensorSVDConfigSetAttribute`) carry the contract's
-    /// rules:
-    ///
-    /// - **truncation:** the call's `cutoff` is cuTensorNet's
-    ///   discarded-weight cutoff. `max_extent` caps the new bond: the
-    ///   factors' descriptors give it the largest bond the split may keep.
-    /// - **norm:** the kept singular values are divided by their L2 norm.
-    /// - **centre:** the values go into the factor on the centre's side
-    ///   (partition `US` or `SV`), so the other factor is an isometry.
+    /// truncation, norm and centre; the crate's `docs/engine.md`
+    /// ("Numerics") lists them.
     ///
     /// cuTensorNet reports the bond it kept and the weight it discarded. A
     /// report outside the contract's bounds fails the call with
@@ -355,13 +349,10 @@ impl SiteAlgebra for CudaAlgebra {
     ///    centre (`contract` again).
     ///
     /// A QR truncates nothing: the move rewrites the state's representation
-    /// without changing the state, apart from its rounding. The contractions
-    /// run on cuTensorNet contraction networks. A network costs a path search
-    /// (`optimize_contraction`, `cutensornetContractionOptimize`) and a
-    /// preparation (`prepare_contraction`,
-    /// `cutensornetNetworkPrepareContraction`), so the algebra keeps one
-    /// per shape and reuses it (`contraction.rs`): a run's moves repeat
-    /// their shapes.
+    /// without changing the state, apart from its rounding. The algebra
+    /// keeps the contractions' networks, one per shape (`contraction.rs`):
+    /// a network costs a path search and a preparation, and a run's moves
+    /// repeat their shapes.
     fn qr_move(
         &self,
         call: &QrMoveCall<'_, DeviceTensor>,

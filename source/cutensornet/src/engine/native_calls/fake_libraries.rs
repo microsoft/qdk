@@ -17,7 +17,9 @@
 //!
 //! The fake checks how its callers use the libraries, not what they
 //! compute. What the algebra returns is checked by `canonical_mps`'s
-//! conformance kit, which CI runs on the algebra over this fake.
+//! conformance kit, which CI runs on the algebra over this fake. The fake
+//! has no tests of its own: it is exercised by the algebra's tests and the
+//! kit, which fail if the algebra makes a misuse its rules refuse.
 //!
 //! The rules on memory, streams and handles, refused with status 1:
 //!

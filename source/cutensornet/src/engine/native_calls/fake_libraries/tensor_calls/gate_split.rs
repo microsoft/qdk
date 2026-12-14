@@ -141,15 +141,14 @@ pub(super) fn split(
     cutoff: f64,
     partition: Partition,
 ) -> Result<Split, &'static str> {
-    let Svd {
-        u,
-        singular_values: values,
-        v_adjoint,
-    } = Svd::of(MatrixRef::new(rows, cols, theta)).map_err(|_| "the SVD failed")?;
-    let (left, right) = (u.elements(), v_adjoint.elements());
-    let squares: Vec<f64> = values.iter().map(|value| value * value).collect();
+    let svd = Svd::of(MatrixRef::new(rows, cols, theta)).map_err(|_| "the SVD failed")?;
+    let squares: Vec<f64> = svd
+        .singular_values
+        .iter()
+        .map(|value| value * value)
+        .collect();
     let total: f64 = squares.iter().sum();
-    let rank = values.len();
+    let rank = squares.len();
     let mut discarded = 0.0;
     let dropped = squares
         .iter()
@@ -165,31 +164,22 @@ pub(super) fn split(
         .iter()
         .fold(0.0, |sum, square| sum + square)
         / total;
-    let mut kept = values[..reduced].to_vec();
+    let Svd {
+        mut u,
+        singular_values: mut kept,
+        mut v_adjoint,
+    } = svd.truncated(reduced);
     let norm = kept.iter().map(|value| value * value).sum::<f64>().sqrt();
     for value in &mut kept {
         *value /= norm;
     }
-    let mut u_matrix = left[..rows * reduced].to_vec();
-    let mut v_matrix: Vec<Complex64> = (0..cols)
-        .flat_map(|col| (0..reduced).map(move |row| (row, col)))
-        .map(|(row, col)| right[row + col * rank])
-        .collect();
     match partition {
-        Partition::Us => {
-            for (at, element) in u_matrix.iter_mut().enumerate() {
-                *element *= kept[at / rows];
-            }
-        }
-        Partition::Sv => {
-            for (at, element) in v_matrix.iter_mut().enumerate() {
-                *element *= kept[at % reduced];
-            }
-        }
+        Partition::Us => u.multiply_columns_by(&kept),
+        Partition::Sv => v_adjoint.multiply_rows_by(&kept),
     }
     Ok(Split {
-        left: u_matrix,
-        right: v_matrix,
+        left: u.into_elements(),
+        right: v_adjoint.into_elements(),
         reduced,
         discarded_weight,
     })

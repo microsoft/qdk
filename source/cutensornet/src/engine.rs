@@ -58,10 +58,8 @@ pub use cuda_algebra_error::CudaAlgebraError;
 /// ```
 ///
 /// Its states' sites are its algebra's tensors, which another algebra
-/// refuses. A method given another engine's state that passes its sites to
-/// the algebra (a fork, for instance) returns
-/// `CanonicalMpsError::Algebra(CudaAlgebraError::ForeignTensor)`. A
-/// poisoned algebra returns `Poisoned` instead, as every method then does.
+/// refuses: a method given another engine's state that passes its sites to
+/// the algebra (a fork, for instance) fails as [`CudaAlgebra`] says.
 ///
 /// It runs only where its libraries do, so this example compiles on Linux
 /// x86-64 and no test runs it:
