@@ -203,7 +203,7 @@ impl CudaAlgebra {
             operand.check_made_by(&self.session)?;
         }
         self.session.device_session().bind_device()?;
-        let mut scope = CallScope::new(&self.session, &mut resources);
+        let mut scope = CallScope::new(&self.session, &mut resources, operands);
         let result = body(&mut scope);
         scope.finish(result)
     }

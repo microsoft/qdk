@@ -20,6 +20,7 @@
 
 use super::algebra_session::{AlgebraSession, NativeObject, Retired};
 use super::device_session::DeviceSession;
+use super::device_tensor::DeviceTensor;
 use super::extents::native_extents;
 use super::resources::AlgebraResources;
 use super::tensor_layout::TensorLayout;
@@ -47,6 +48,9 @@ pub(super) struct CallScope<'a> {
     /// What the algebra keeps across calls (its workspace, its scratch, its
     /// buffers, its prepared networks), which the call may grow or add to.
     pub(super) resources: &'a mut AlgebraResources,
+    /// The tensors the call reads, which no buffer it allocates aliases
+    /// (`debug_assert_aliases_no_input`).
+    inputs: &'a [&'a DeviceTensor],
     /// The call's own objects and intermediate buffers, released in the
     /// reverse order of their creation.
     owned: Vec<NativeObject>,
@@ -58,12 +62,18 @@ pub(super) struct CallScope<'a> {
 }
 
 impl<'a> CallScope<'a> {
-    /// The scope of a call, before it makes anything. Every method of the
-    /// algebra opens one, so that what it makes is released in one place.
-    pub(super) fn new(session: &'a AlgebraSession, resources: &'a mut AlgebraResources) -> Self {
+    /// The scope of a call that reads `inputs`, before it makes anything.
+    /// Every method of the algebra opens one, so that what it makes is
+    /// released in one place.
+    pub(super) fn new(
+        session: &'a AlgebraSession,
+        resources: &'a mut AlgebraResources,
+        inputs: &'a [&'a DeviceTensor],
+    ) -> Self {
         Self {
             session,
             resources,
+            inputs,
             owned: Vec::new(),
             outputs: Vec::new(),
             copied: false,
@@ -104,7 +114,11 @@ impl<'a> CallScope<'a> {
     pub(super) fn lend_workspace(&mut self) -> Result<(), CudaAlgebraError> {
         let workspace = self.workspace();
         let device_session = self.device_session();
-        self.resources.scratch.lend(device_session, workspace)
+        self.resources.scratch.lend(device_session, workspace)?;
+        for buffer in self.resources.scratch.device_buffers() {
+            debug_assert_aliases_no_input(self.inputs, buffer);
+        }
+        Ok(())
     }
 
     /// Waits for the work queued on the algebra's stream.
@@ -234,6 +248,7 @@ impl<'a> CallScope<'a> {
         let grown = self
             .calls()
             .allocate(complex_bytes(elements, "singular values")?)?;
+        debug_assert_aliases_no_input(self.inputs, grown);
         self.resources.singular_values = Some((grown, elements));
         match previous {
             Some(old) => self.calls().free(old).map(|()| grown),
@@ -313,9 +328,24 @@ impl<'a> CallScope<'a> {
     /// A buffer of `elements` complex doubles. `intermediate` and `output`
     /// share it, and differ only in who frees the buffer.
     fn allocate(&self, elements: usize) -> Result<DeviceBuffer, CudaAlgebraError> {
-        self.calls()
-            .allocate(complex_bytes(elements, "device tensor")?)
+        let buffer = self
+            .calls()
+            .allocate(complex_bytes(elements, "device tensor")?)?;
+        debug_assert_aliases_no_input(self.inputs, buffer);
+        Ok(buffer)
     }
+}
+
+/// Asserts, in debug builds, that `buffer`, a device buffer of the call, is
+/// none of `inputs`' buffers, which the call must leave unchanged.
+fn debug_assert_aliases_no_input(inputs: &[&DeviceTensor], buffer: DeviceBuffer) {
+    // Debug only: it documents that CUDA's allocator never hands out a live
+    // allocation, and costs nothing in release builds.
+    debug_assert!(
+        !inputs.iter().any(|input| input.uses_buffer(buffer)),
+        "a new device buffer is an input tensor's: the allocator is assumed \
+         never to hand out a live allocation"
+    );
 }
 
 #[cfg(test)]

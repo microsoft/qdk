@@ -81,6 +81,12 @@ impl Scratch {
         Ok(())
     }
 
+    /// The device buffers the scratch holds, lent or detached.
+    pub(super) fn device_buffers(&self) -> impl Iterator<Item = DeviceBuffer> + '_ {
+        let held = self.device.iter().flatten().map(|&(buffer, _)| buffer);
+        held.chain(self.detached.iter().copied())
+    }
+
     /// Frees every device buffer, once the descriptor that held them is
     /// destroyed; attempts every free and returns the first failure.
     pub(super) fn release(&mut self, calls: &dyn NativeCalls) -> Result<(), CudaAlgebraError> {
