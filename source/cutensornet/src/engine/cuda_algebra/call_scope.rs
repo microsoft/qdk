@@ -115,6 +115,8 @@ impl<'a> CallScope<'a> {
         let workspace = self.workspace();
         let device_session = self.device_session();
         self.resources.scratch.lend(device_session, workspace)?;
+        // Checked once the lending succeeded: a lend that fails after
+        // growing a buffer returns before this check.
         for buffer in self.resources.scratch.device_buffers() {
             debug_assert_aliases_no_input(self.inputs, buffer);
         }
