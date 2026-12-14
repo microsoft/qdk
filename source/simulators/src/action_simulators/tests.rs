@@ -243,6 +243,14 @@ fn rotations_turn_the_right_way() {
         .execute(eighth.clone())
         .expect_err("not a Clifford");
     assert!(err.contains("only by multiples of π/2"), "{err}");
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(
+            StabilizerActionSimulator::new(0)
+                .execute(then(vec![rotate("Z_0", bad)]))
+                .is_err(),
+            "{bad} must fail"
+        );
+    }
     let twice = [eighth, vec![rotate("Z_0", FRAC_PI_4), observe(&["Y_0"])]].concat();
     assert_eq!(
         FullStateActionSimulator::new(1, 0).execute(twice),

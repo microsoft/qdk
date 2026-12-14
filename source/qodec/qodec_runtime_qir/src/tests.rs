@@ -457,3 +457,104 @@ fn a_gadget_trace_places_inputs_first_and_reports_its_ports() {
         .count();
     assert_eq!(gates, 4);
 }
+
+#[test]
+fn a_trace_reports_execution_errors_as_invalid() {
+    let model = model(REPETITION3);
+    let (program, sites) = assemble(2, &[(X, &[0, 1], &[])], &[]);
+    let error = trace(&model, &program, sites, &NoiseConfig::NOISELESS)
+        .expect_err("wrong operand count is invalid, not unrecordable");
+    assert!(
+        matches!(error, TraceError::Invalid(RunError::Execution(ref m)) if m.contains("expects 1 operands")),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn halted_sinks_stop_loops_after_unsupported_operations() {
+    const OP_JUMP: u64 = 0x04;
+    const OP_PEEK_LOSS: u64 = 0x16;
+    const OP_READOUT_NOISE: u64 = 0x17;
+    const OP_WRITE_RESULT: u64 = 0x18;
+    const FLAG_DST_IMM: u64 = 1 << 18;
+    const FLAG_SRC0_IMM: u64 = 1 << 16;
+    const FLAG_SRC1_IMM: u64 = 1 << 17;
+    const FLAG_AUX0_IMM: u64 = 1 << 19;
+    const FLAG_AUX1_IMM: u64 = 1 << 20;
+    const FLAG_AUX2_IMM: u64 = 1 << 21;
+
+    let loop_on = |op: Instruction<u64>| AdaptiveProgram {
+        num_qubits: 1,
+        num_results: 1,
+        num_registers: 1,
+        entry_block: 0,
+        block_table: vec![Block {
+            instr_offset: 0,
+            instr_count: 2,
+        }],
+        instructions: vec![
+            op,
+            Instruction {
+                opcode: OP_JUMP | FLAG_DST_IMM,
+                dst: 0,
+                src0: 0,
+                src1: 0,
+                aux0: 0,
+                aux1: 0,
+                aux2: 0,
+                aux3: 0,
+            },
+        ],
+        function_table: vec![Function::default()],
+        phi_entries: vec![PhiNodeEntry::default()],
+        switch_cases: vec![SwitchCase::default()],
+        call_args: vec![0],
+        constant_data: vec![0],
+        quantum_ops: Vec::new(),
+    };
+    let model = model(REPETITION3);
+    for (opcode, expected) in [
+        (OP_PEEK_LOSS | FLAG_AUX0_IMM | FLAG_AUX1_IMM, "loss query"),
+        (
+            OP_READOUT_NOISE | FLAG_AUX0_IMM | FLAG_AUX1_IMM | FLAG_AUX2_IMM,
+            "readout-noise",
+        ),
+    ] {
+        let prog = loop_on(Instruction {
+            opcode,
+            dst: 0,
+            src0: 0,
+            src1: 0,
+            aux0: 0,
+            aux1: 0,
+            aux2: 0,
+            aux3: 0,
+        });
+        let err = Runner::new(
+            &model,
+            &FrameDecoding,
+            &prog,
+            Vec::new(),
+            SimulatorKind::Stabilizer,
+            NoiseConfig::NOISELESS,
+        )
+        .expect("prepares")
+        .run(1, Some(1), ShotPolicy::Raise)
+        .expect_err("unsupported op halts the loop");
+        assert!(matches!(err, RunError::Execution(m) if m.contains(expected)));
+    }
+
+    let write = loop_on(Instruction {
+        opcode: OP_WRITE_RESULT | FLAG_SRC0_IMM | FLAG_SRC1_IMM,
+        dst: 0,
+        src0: 0,
+        src1: 0,
+        aux0: 0,
+        aux1: 0,
+        aux2: 0,
+        aux3: 0,
+    });
+    let err = trace(&model, &write, Vec::new(), &NoiseConfig::NOISELESS)
+        .expect_err("write_result halts the trace loop");
+    assert!(matches!(err, TraceError::Unrecordable(m) if m.contains("writes a result")));
+}

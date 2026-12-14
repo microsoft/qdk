@@ -615,6 +615,9 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 let result_id = rt.resolve_u64(instr.src1, flags, 1) as ResultID;
                 sim.write_result(value, result_id);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_READ_LOSS => {
@@ -637,6 +640,9 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 let result_id = rt.resolve_u64(instr.aux1, flags, 4) as ResultID;
                 sim.peek_loss(target, result_id);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_READOUT_NOISE => {
@@ -645,6 +651,9 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                 let result_id = rt.resolve_u64(instr.aux2, flags, 5) as ResultID;
                 sim.readout_noise(p_zero_as_one, p_one_as_zero, result_id);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_RECORD_OUTPUT => {
@@ -670,6 +679,9 @@ pub fn run_shot<Q: QuantumSink + ?Sized>(
                     _ => {}
                 }
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             // ----- Integer arithmetic -----

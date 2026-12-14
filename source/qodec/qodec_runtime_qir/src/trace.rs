@@ -152,8 +152,14 @@ pub fn trace(
         )
         .tracing(Arc::clone(&log));
         let records = run_shot(program, &mut sink);
-        if let Some(Failure::Shot(_, message) | Failure::Execution(message)) = sink.failure {
-            return Err(unrecordable(message));
+        match sink.failure {
+            Some(Failure::Execution(message)) => {
+                return Err(TraceError::Invalid(RunError::Execution(message)));
+            }
+            Some(Failure::Unrecordable(message) | Failure::Shot(_, message)) => {
+                return Err(unrecordable(message));
+            }
+            None => {}
         }
         (records, sink.trace.take().expect("the sink traces"))
     };

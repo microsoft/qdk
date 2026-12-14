@@ -124,6 +124,8 @@ pub enum FailureKind {
 pub(crate) enum Failure {
     /// The shot failed; the run may go on.
     Shot(FailureKind, String),
+    /// A trace could not record the run as one fixed circuit.
+    Unrecordable(String),
     /// The program or the qodec can't run.
     Execution(String),
 }
@@ -283,7 +285,9 @@ impl<'p> Runner<'p> {
         for attempt in 0..=retries {
             match self.run_shot(attempt_seeds.random()) {
                 Ok(records) => return Ok(Some(records)),
-                Err(Failure::Execution(message)) => return Err(RunError::Execution(message)),
+                Err(Failure::Execution(message) | Failure::Unrecordable(message)) => {
+                    return Err(RunError::Execution(message));
+                }
                 Err(Failure::Shot(kind, message)) => {
                     if policy == ShotPolicy::Discard {
                         return Ok(None);

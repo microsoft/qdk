@@ -90,7 +90,7 @@ impl StabilizerActionSimulator {
     fn rotate(&mut self, pauli: &Pauli, angle: f64) -> Result<(), String> {
         self.check(pauli)?;
         let turns = angle / FRAC_PI_2;
-        if (turns - turns.round()).abs() > 1e-9 {
+        if !angle.is_finite() || (turns - turns.round()).abs() > 1e-9 {
             return Err(format!(
                 "a stabilizer simulator can't rotate about `{pauli}` by {angle}: only by multiples of π/2"
             ));

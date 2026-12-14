@@ -128,7 +128,8 @@ pub fn compile_action(instruction: &Instruction) -> Result<Vec<ActionStep>, Stri
                 Action::Pauli(p) => parse(p).map(StepAction::Pauli),
                 Action::Rotate { pauli, angle } => {
                     let angle = match angle {
-                        Scalar::Literal(a) => Ok(Angle::Literal(*a)),
+                        Scalar::Literal(a) if a.is_finite() => Ok(Angle::Literal(*a)),
+                        Scalar::Literal(a) => Err(format!("the angle `{a}` is not finite")),
                         Scalar::Parameter(name) => instruction
                             .parameters
                             .iter()

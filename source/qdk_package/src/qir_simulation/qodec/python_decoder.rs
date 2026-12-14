@@ -55,6 +55,7 @@ pub(crate) struct Classes {
     invocation: Py<PyAny>,
     instruction_call: Py<PyAny>,
     readout_table: Py<PyAny>,
+    batch_unsupported: Py<PyAny>,
     rejected: Py<PyAny>,
     unresolved: Py<PyAny>,
     inconsistent: Py<PyAny>,
@@ -73,6 +74,7 @@ impl Classes {
             invocation: protocols.getattr("Invocation")?.unbind(),
             instruction_call: instructions.getattr("InstructionCall")?.unbind(),
             readout_table: protocols.getattr("ReadoutTable")?.unbind(),
+            batch_unsupported: protocols.getattr("BatchUnsupported")?.unbind(),
             rejected: protocols.getattr("ExecutionRejected")?.unbind(),
             unresolved: protocols.getattr("ExecutionUnresolved")?.unbind(),
             inconsistent: equations.getattr("InconsistentParity")?.unbind(),
@@ -121,14 +123,17 @@ enum Entry {
     /// A terminal invocation, whose readouts depend on its records alone:
     /// the table's entry for them, indexed by the little-endian record bits.
     Table(Key, Arc<Vec<Result<Vec<Option<bool>>, Fault>>>),
+    /// A release call (without an invocation) that ended these blocks.
+    Release(Vec<BlockRef>),
     /// Any other invocation: each shot's session decodes it.
     Shot(Key),
 }
 
 impl Entry {
-    fn key(&self) -> &Key {
+    fn key(&self) -> Option<&Key> {
         match self {
-            Entry::Fixed(key, ..) | Entry::Table(key, _) | Entry::Shot(key) => key,
+            Entry::Fixed(key, ..) | Entry::Table(key, _) | Entry::Shot(key) => Some(key),
+            Entry::Release(_) => None,
         }
     }
 }
@@ -137,6 +142,7 @@ impl Entry {
 /// reach them first, with one session prepared for the batch.
 struct Batch {
     session: Py<PyAny>,
+    discarded: bool,
     entries: Mutex<Vec<Entry>>,
 }
 
@@ -228,21 +234,35 @@ impl Design for PythonDesign {
             .ok_or_else(|| PlanError(format!("no decoder is prepared for layer {index}")))?;
         // Shots share decodings only under the contract of a factory that
         // prepares sessions for a batch, and only if they need no `before`.
-        let batch = Python::attach(|py| {
+        let batch = Python::attach(|py| -> Result<Option<Arc<Batch>>, PlanError> {
             let factory = factory.bind(py);
             if !factory.hasattr("prepare_batch").unwrap_or(false) {
-                return None;
+                return Ok(None);
             }
-            let session = factory.call_method0("prepare_batch").ok()?;
+            let session = match factory.call_method0("prepare_batch") {
+                Ok(session) => session,
+                Err(e) if e.is_instance(py, self.classes.batch_unsupported.bind(py)) => {
+                    return Ok(None);
+                }
+                Err(e) => {
+                    self.classes.keep(py, &e);
+                    return Err(PlanError(format!(
+                        "the decoder factory failed to prepare a batch: {}",
+                        describe(py, &e)
+                    )));
+                }
+            };
             if session.hasattr("before").unwrap_or(true) {
                 let _ = session.call_method0("close");
-                return None;
+                return Ok(None);
             }
-            Some(Arc::new(Batch {
+            let discarded = session.hasattr("discarded").unwrap_or(false);
+            Ok(Some(Arc::new(Batch {
                 session: session.unbind(),
+                discarded,
                 entries: Mutex::default(),
-            }))
-        });
+            })))
+        })?;
         let decoder = PythonDecoderPlan {
             model: Arc::clone(layer),
             layout: Arc::new(RecordLayout::plan(layer)),
@@ -433,6 +453,7 @@ impl PythonDecoder {
                 )));
             }
         };
+        let ended: Vec<BlockRef> = record.ended().cloned().collect();
         let mut status = record.status;
         let decoded = match &record.invocation {
             Some(invocation) => {
@@ -446,15 +467,19 @@ impl PythonDecoder {
                         status |= recoverable(accepts(&call.select, flags));
                     }
                 }
-                Some(self.decode(py, invocation, &record.bits, below)?)
+                Some(self.decode(py, invocation, &record.bits, &ended, below)?)
             }
             None => None,
         };
         self.track(&record);
-        let ended: Vec<BlockRef> = record.ended().cloned().collect();
         if !ended.is_empty() {
-            if self.batch.is_some() {
-                self.skipped.push(Skipped::Discard(ended));
+            if let Some(batch) = self.batch.clone() {
+                if record.invocation.is_none() && !self.shared_release(py, &batch, &ended)? {
+                    self.leave_batch(py)?;
+                    self.discarded(py, &ended)?;
+                } else {
+                    self.skipped.push(Skipped::Discard(ended));
+                }
             } else {
                 self.discarded(py, &ended)?;
             }
@@ -486,10 +511,11 @@ impl PythonDecoder {
         py: Python<'_>,
         invocation: &Invocation,
         bits: &[Option<bool>],
+        ended: &[BlockRef],
         below: &mut Below<'_>,
     ) -> Result<Decoded, Fault> {
         if let Some(batch) = self.batch.clone() {
-            if let Some(decoded) = self.shared(py, &batch, invocation, bits, below)? {
+            if let Some(decoded) = self.shared(py, &batch, invocation, bits, ended, below)? {
                 return Ok(decoded);
             }
             self.leave_batch(py)?;
@@ -512,6 +538,7 @@ impl PythonDecoder {
         batch: &Batch,
         invocation: &Invocation,
         bits: &[Option<bool>],
+        ended: &[BlockRef],
         below: &mut Below<'_>,
     ) -> Result<Option<Decoded>, Fault> {
         let key = Key::of(invocation, bits.len());
@@ -520,17 +547,17 @@ impl PythonDecoder {
         let entry = {
             let mut entries = batch.entries.lock().unwrap_or_else(PoisonError::into_inner);
             if position == entries.len() {
-                let entry = self.learn(py, batch, invocation, bits, key.clone())?;
+                let entry = self.learn(py, batch, invocation, bits, ended, key.clone())?;
                 entries.push(entry);
             }
             entries[position].clone()
         };
-        if *entry.key() != key {
+        if entry.key() != Some(&key) {
             // This shot took another path than the shots before it.
             return Ok(None);
         }
         let decoded = match entry {
-            Entry::Shot(_) => return Ok(None),
+            Entry::Shot(_) | Entry::Release(_) => return Ok(None),
             Entry::Fixed(_, corrections, decoded) => {
                 for fix in corrections.iter() {
                     apply(below, fix.clone())?;
@@ -565,6 +592,24 @@ impl PythonDecoder {
         Ok(Some(decoded))
     }
 
+    /// Records a standalone release at the next shared batch position.
+    fn shared_release(
+        &mut self,
+        py: Python<'_>,
+        batch: &Batch,
+        ended: &[BlockRef],
+    ) -> Result<bool, Fault> {
+        let position = self.position;
+        self.position += 1;
+        let mut entries = batch.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if position == entries.len() {
+            self.batch_discarded(py, batch, ended)?;
+            entries.push(Entry::Release(ended.to_vec()));
+            return Ok(true);
+        }
+        Ok(matches!(&entries[position], Entry::Release(prev) if prev == ended))
+    }
+
     /// How every shot decodes the invocation at the next position, learned
     /// with the batch session.
     fn learn(
@@ -573,16 +618,20 @@ impl PythonDecoder {
         batch: &Batch,
         invocation: &Invocation,
         bits: &[Option<bool>],
+        ended: &[BlockRef],
         key: Key,
     ) -> Result<Entry, Fault> {
         let session = batch.session.bind(py);
         let py_invocation = self.invocation(py, invocation)?;
         if invocation.output_refs.is_empty() {
-            let Ok(prepared) =
-                session.call_method1("prepare_readouts", (py_invocation, bits.len()))
-            else {
-                return Ok(Entry::Shot(key));
-            };
+            let prepared =
+                match session.call_method1("prepare_readouts", (py_invocation, bits.len())) {
+                    Ok(prepared) => prepared,
+                    Err(e) if e.is_instance(py, self.classes.batch_unsupported.bind(py)) => {
+                        return Ok(Entry::Shot(key));
+                    }
+                    Err(e) => return Err(self.fault(py, &e)),
+                };
             if prepared.is_none()
                 || !prepared
                     .is_instance(self.classes.readout_table.bind(py))
@@ -603,6 +652,7 @@ impl PythonDecoder {
                     }
                 })
                 .collect::<Result<Vec<_>, Fault>>()?;
+            self.batch_discarded(py, batch, ended)?;
             return Ok(Entry::Table(key, Arc::new(values)));
         }
         if !bits.is_empty() {
@@ -618,7 +668,30 @@ impl PythonDecoder {
             Ok(())
         })?;
         let decoded = self.decoded(py, &decoded)?;
+        self.batch_discarded(py, batch, ended)?;
         Ok(Entry::Fixed(key, Arc::new(corrections), decoded))
+    }
+
+    fn batch_discarded(
+        &self,
+        py: Python<'_>,
+        batch: &Batch,
+        blocks: &[BlockRef],
+    ) -> Result<(), Fault> {
+        if !batch.discarded || blocks.is_empty() {
+            return Ok(());
+        }
+        let blocks = blocks
+            .iter()
+            .map(|r| self.block_reference(py, r))
+            .collect::<Result<Vec<_>, _>>()?;
+        let blocks = PyTuple::new(py, blocks).map_err(|e| self.fault(py, &e))?;
+        batch
+            .session
+            .bind(py)
+            .call_method1("discarded", (blocks,))
+            .map(drop)
+            .map_err(|e| self.fault(py, &e))
     }
 
     /// Stops sharing decodings: the shot's session catches up on what it

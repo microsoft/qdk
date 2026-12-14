@@ -194,7 +194,7 @@ impl<'s, 'r> QodecSink<'s, 'r> {
     fn restore(&mut self, label: u64) -> Result<(), Failure> {
         if let Some(value) = self.measured.remove(&label) {
             if self.trace.is_some() {
-                return Err(Failure::Execution(format!(
+                return Err(Failure::Unrecordable(format!(
                     "qubit {label} is used after a measurement consumed it, so the circuit depends on the outcome"
                 )));
             }
@@ -242,6 +242,9 @@ impl<'s, 'r> QodecSink<'s, 'r> {
                     Err(Failure::Shot(kind, _)) => Failure::Shot(kind, detail),
                     _ => Failure::Execution(detail),
                 },
+                QodecRuntimeError::Bottom(detail) if self.trace.is_some() => {
+                    Failure::Unrecordable(detail)
+                }
                 e => Failure::Execution(e.to_string()),
             })?
             .pop();
@@ -337,7 +340,7 @@ impl QuantumSink for QodecSink<'_, '_> {
 
     fn write_result(&mut self, value: bool, result_id: ResultID) {
         if self.trace.is_some() {
-            self.fail(Failure::Execution(
+            self.fail(Failure::Unrecordable(
                 "the program writes a result, so its circuit may depend on an outcome".to_string(),
             ));
         }
