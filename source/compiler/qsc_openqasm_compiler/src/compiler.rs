@@ -52,7 +52,7 @@ use qdk_openqasm::{
         },
         broadcast::{ScalarGateCall, expand_gate_call},
         symbols::{IOKind, Symbol, SymbolId, SymbolTable},
-        types::{Type, promote_types},
+        types::Type,
         visit::{Visitor, walk_stmt},
     },
     stdlib::complex::Complex,
@@ -2318,20 +2318,19 @@ impl QasmCompiler {
         // https://openqasm.com/language/types.html#casting-from-angle
         match ty {
             Type::Angle(..) => {
-                // we know they are both angles, here we promote the width.
-                let promoted_ty = promote_types(expr_ty, ty);
-                if promoted_ty.width().is_some() && promoted_ty.width() != expr_ty.width() {
-                    // we need to convert the angle to a different width
-                    let width = promoted_ty.width().expect("width should be set");
-                    build_angle_convert_call_with_two_params(
-                        "AdjustAngleSizeNoTruncation",
-                        expr,
-                        build_lit_int_expr(width.into(), span),
-                        span,
-                        span,
-                    )
-                } else {
-                    expr
+                // Convert to the width of the target, as the const evaluator does.
+                // A narrowing cast rounds to the nearest value, with ties to even.
+                match ty.width() {
+                    Some(width) if Some(width) != expr_ty.width() => {
+                        build_angle_convert_call_with_two_params(
+                            "AdjustAngleSizeNoTruncation",
+                            expr,
+                            build_lit_int_expr(width.into(), span),
+                            span,
+                            span,
+                        )
+                    }
+                    _ => expr,
                 }
             }
             Type::Bit(..) => build_angle_cast_call_by_name("AngleAsResult", expr, span, span),

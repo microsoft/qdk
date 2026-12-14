@@ -549,7 +549,7 @@ fn angle_to_sized_angle() {
                 Value = 0,
                 Size = 53
             };
-            a;
+            Std.OpenQASM.Angle.AdjustAngleSizeNoTruncation(a, 32);
         "#]],
     );
 }
@@ -606,7 +606,7 @@ fn sized_angle_to_sized_angle_truncating() {
                 Value = 0,
                 Size = 53
             };
-            a;
+            Std.OpenQASM.Angle.AdjustAngleSizeNoTruncation(a, 16);
         "#]],
     );
 }
@@ -626,6 +626,42 @@ fn sized_angle_to_sized_angle_expanding() {
                 Size = 53
             };
             Std.OpenQASM.Angle.AdjustAngleSizeNoTruncation(a, 64);
+        "#]],
+    );
+}
+
+#[test]
+fn sized_angle_to_narrower_sized_angle_is_rounded_to_the_target_width() {
+    let source = "
+        angle[8] a = pi / 3;
+        angle[4] r = angle[4](a);
+        angle[4] b = 3 * pi / 8;
+        bool same = r == b;
+    ";
+    check(
+        source,
+        &expect![[r#"
+            import Std.OpenQASM.Intrinsic.*;
+            mutable a = Std.OpenQASM.Angle.DoubleAsAngle(Std.Math.PI() / 3., 8);
+            mutable r = Std.OpenQASM.Angle.AdjustAngleSizeNoTruncation(a, 4);
+            mutable b = Std.OpenQASM.Angle.DoubleAsAngle(3. * Std.Math.PI() / 8., 4);
+            mutable same = Std.OpenQASM.Angle.AngleEq(r, b);
+        "#]],
+    );
+}
+
+#[test]
+fn sized_angle_assigned_to_narrower_sized_angle() {
+    let source = "
+        angle[8] a = pi / 3;
+        angle[4] r = a;
+    ";
+    check(
+        source,
+        &expect![[r#"
+            import Std.OpenQASM.Intrinsic.*;
+            mutable a = Std.OpenQASM.Angle.DoubleAsAngle(Std.Math.PI() / 3., 8);
+            mutable r = Std.OpenQASM.Angle.AdjustAngleSizeNoTruncation(a, 4);
         "#]],
     );
 }
