@@ -1407,17 +1407,59 @@ fn rounds_are_found_by_their_action() {
     );
 }
 
-// ── deq decoders ────────────────────────────────────────────────────────────
+// ── Custom per-layer decoders ───────────────────────────────────────────────
 
-/// Assembles the layer that lowers to `bottom` with a [`DeqPlan`] decoder, and
-/// every other layer as [`FrameDecoding`] does. Records each choice by the
-/// layer's upper ISA.
-struct DeqAtBottom {
+struct MajorityPlan {
+    records: Arc<qodec_runtime::RecordLayout>,
+    frame: FrameDecoderPlan,
+}
+
+impl MajorityPlan {
+    fn new(layer: &LayerModel) -> Result<Self, PlanError> {
+        Ok(Self {
+            records: Arc::new(qodec_runtime::RecordLayout::plan(layer)),
+            frame: FrameDecoderPlan::plan(layer)?,
+        })
+    }
+}
+
+struct MajorityDecoder {
+    frame: FrameDecoder,
+}
+
+impl qodec_runtime::Decode for MajorityDecoder {
+    fn decode(&mut self, record: &Record) -> BasicReadout {
+        if let [Some(a), Some(b), Some(c)] = record.bits.as_slice() {
+            let majority = usize::from(*a) + usize::from(*b) + usize::from(*c) >= 2;
+            let corrected = Record {
+                bits: vec![Some(majority); 3],
+                ..record.clone()
+            };
+            return self.frame.decode(&corrected);
+        }
+        self.frame.decode(record)
+    }
+}
+
+impl Blueprint for MajorityPlan {
+    type Instance = Passive<MajorityDecoder>;
+
+    fn instantiate(&self) -> Self::Instance {
+        Passive::new(
+            Arc::clone(&self.records),
+            MajorityDecoder {
+                frame: self.frame.decoder(),
+            },
+        )
+    }
+}
+
+struct MajorityAtBottom {
     bottom: Arc<InstructionSet>,
     picked: RefCell<Vec<(String, &'static str)>>,
 }
 
-impl DeqAtBottom {
+impl MajorityAtBottom {
     fn new(bottom: &Arc<InstructionSet>) -> Self {
         Self {
             bottom: Arc::clone(bottom),
@@ -1426,19 +1468,20 @@ impl DeqAtBottom {
     }
 }
 
-impl Design for DeqAtBottom {
+impl Design for MajorityAtBottom {
     fn layer(
         &self,
         index: usize,
         layer: &Arc<LayerModel>,
     ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
-        let deq = layer.lower.name == self.bottom.name;
-        self.picked
-            .borrow_mut()
-            .push((layer.upper.name.clone(), if deq { "deq" } else { "frame" }));
-        if deq {
+        let bottom = layer.lower.name == self.bottom.name;
+        self.picked.borrow_mut().push((
+            layer.upper.name.clone(),
+            if bottom { "majority" } else { "frame" },
+        ));
+        if bottom {
             Ok(Box::new(Stack::new(
-                DeqPlan::new(layer)?,
+                MajorityPlan::new(layer)?,
                 GadgetEncoderPlan::<Never>::plan(layer)?,
             )))
         } else {
@@ -1447,27 +1490,22 @@ impl Design for DeqAtBottom {
     }
 }
 
-mod deq;
-
-use deq::DeqPlan;
-
 #[test]
 fn designs_mix_decoders_per_layer() {
     let qodec = outer_over_logical_over_repetition3();
     let isa = Arc::clone(&qodec.layers()[0].instruction_set);
     let bottom_isa = Arc::clone(&qodec.layers()[3].instruction_set);
-    let design = DeqAtBottom::new(&bottom_isa);
+    let design = MajorityAtBottom::new(&bottom_isa);
     let qodec_plan = qodec_plan(&qodec, &design).expect("qodec plans");
     assert_eq!(
         design.picked.take(),
         [
             ("outer".to_string(), "frame"),
             ("logical".to_string(), "frame"),
-            ("repetition3".to_string(), "deq"),
+            ("repetition3".to_string(), "majority"),
         ]
     );
 
-    // `measure` runs the repetition3 measurement gadget, which deq decodes.
     for flip in [false, true] {
         let mut ops = vec![op(&isa, "prepare", &[0])];
         if flip {
@@ -1480,13 +1518,7 @@ fn designs_mix_decoders_per_layer() {
         assert_eq!(outcomes(&batch), vec![Some(flip)]);
         assert_eq!(batch[0].status, Status::default());
     }
-}
 
-#[test]
-fn deq_corrects_a_bit_flip_that_the_frame_decoder_misses() {
-    let qodec = outer_over_logical_over_repetition3();
-    let isa = Arc::clone(&qodec.layers()[0].instruction_set);
-    let bottom_isa = Arc::clone(&qodec.layers()[3].instruction_set);
     let program = [
         op(&isa, "prepare", &[0]),
         op(&isa, "flip", &[0]),
@@ -1496,27 +1528,13 @@ fn deq_corrects_a_bit_flip_that_the_frame_decoder_misses() {
         flips: vec![qubit],
         ..BitSim::new(&bottom_isa)
     };
-
-    // `prepare` puts the repetition code on physical qubits 0 to 2. Flip each
-    // in turn right before the final measurement: deq corrects it.
-    let with_deq = qodec_plan(&qodec, &DeqAtBottom::new(&bottom_isa)).expect("qodec plans");
     for qubit in 0..3 {
-        let batch = shot(&with_deq, noisy(qubit))
+        let batch = shot(&qodec_plan, noisy(qubit))
             .execute(&program[..])
             .expect("runs");
         assert_eq!(outcomes(&batch), vec![Some(true)], "flip on qubit {qubit}");
         assert_eq!(batch[0].status, Status::default());
     }
-
-    // The frame decoder alone misses the flip of qubit 0, the one the logical
-    // readout reads. No gadget's checks determine the stabilizer signs that
-    // `prepare_z` leaves, so the measurement's checks only solve for them.
-    let frame_only = qodec_plan(&qodec, &FrameDecoding).expect("qodec plans");
-    let batch = shot(&frame_only, noisy(0))
-        .execute(&program[..])
-        .expect("runs");
-    assert_eq!(outcomes(&batch), vec![Some(false)]);
-    assert_eq!(batch[0].status, Status::default());
 }
 
 // ── Whole qodecs ────────────────────────────────────────────────────────────
