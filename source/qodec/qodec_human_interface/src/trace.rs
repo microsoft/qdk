@@ -25,7 +25,7 @@
 //! journal keeps them as a tree, and a batch's depth in it is its boundary:
 //! 0 for the top ISA, and one more per layer down to the bottom ISA.
 
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     Backend, BasicReadout, Blueprint, BoxedLayer, Call, Design, Fault, Isa, Layer, LayerBlueprint,
     LayerModel, PlanError, Reply, Status,
 };

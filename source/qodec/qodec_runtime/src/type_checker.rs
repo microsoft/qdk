@@ -139,3 +139,70 @@ impl<E> Layer for TypeChecker<E> {
         result
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::TypeChecker;
+    use crate::{
+        Backend, BasicReadout, Call, Fault, Isa, Operand, OwnedParam, QodecRuntimeError, Signature,
+        Stack, TypeTable, from_fn,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn type_checkers_track_live_blocks_and_undo_rejected_batches() {
+        let types = TypeTable::new([("a".to_string(), 1), ("b".to_string(), 1)]);
+        let op = |t| Operand {
+            block: t,
+            variadic: false,
+        };
+        let sig = |inputs: Vec<Operand>, outputs: Vec<Operand>| Signature {
+            mnemonic: "test".to_string(),
+            inputs,
+            outputs,
+            ..Signature::default()
+        };
+        let isa = Arc::new(Isa {
+            name: "two types".to_string(),
+            types,
+            instructions: vec![
+                sig(vec![], vec![op(0)]),
+                sig(vec![op(1)], vec![op(1)]),
+                sig(vec![op(0)], vec![]),
+            ],
+        });
+        let call = |id, block| Call {
+            instruction_id: id,
+            parameters: [OwnedParam::Block(block)].into_iter().collect(),
+        };
+        let mut checker = TypeChecker::<String>::new(&isa);
+        checker.check(&[call(0, 7)]).expect("prepares an `a`");
+        assert_eq!(checker.live_type(7), Some("a"));
+
+        let err = checker.check(&[call(1, 7)]).expect_err("7 is not a `b`");
+        assert_eq!(err, "operand has type `a`, expected `b`");
+
+        // The last call fails, so the earlier ones are undone too.
+        let err = checker
+            .check(&[call(2, 7), call(0, 8), call(1, 8)])
+            .expect_err("8 is not a `b`");
+        assert_eq!(err, "operand has type `a`, expected `b`");
+        assert_eq!(checker.live_type(7), Some("a"));
+        assert_eq!(checker.live_type(8), None);
+
+        checker.check(&[call(2, 7)]).expect("measures 7");
+        assert_eq!(checker.live_type(7), None);
+
+        // A batch the runtime below rejects did not run: the checker forgets it.
+        let reject = from_fn(
+            |_: Vec<Call>| -> Result<Vec<BasicReadout>, QodecRuntimeError<String>> {
+                Err(QodecRuntimeError::Rejected(Fault::invalid("no")))
+            },
+        );
+        let mut over_rejecting = Stack::new(checker, reject);
+        over_rejecting
+            .execute(vec![call(0, 9)])
+            .expect_err("rejected below");
+        assert_eq!(over_rejecting.upper.live_type(9), None);
+    }
+}

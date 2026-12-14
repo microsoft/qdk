@@ -21,11 +21,11 @@ use qdk_simulators::{
     action_simulators::{RecordedCircuit, RecordedOp},
     noise_config,
 };
+use qodec_runtime::{Design, OwnedParam, QodecModel};
 use qodec_runtime_qir::{
     ArgKind, CallSite, FailureKind, FrameDecoding, RunError, Runner, ShotPolicy, SimulatorKind,
     TraceError, TraceEvent, trace, trace_gadget,
 };
-use qodec_runtime_recipes::{Design, OwnedParam, QodecModel};
 use std::collections::BTreeMap;
 
 /// Runs `shots` shots of `program`, an adaptive program whose instruction

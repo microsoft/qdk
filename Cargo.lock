@@ -2800,9 +2800,9 @@ dependencies = [
  "qdk_openqasm",
  "qdk_simulators",
  "qodec",
+ "qodec_runtime",
  "qodec_runtime_qir",
  "qodec_runtime_reader",
- "qodec_runtime_recipes",
  "qre",
  "qsc",
  "rand 0.10.2",
@@ -2875,8 +2875,8 @@ version = "0.0.0"
 dependencies = [
  "expect-test",
  "qodec",
+ "qodec_runtime",
  "qodec_runtime_reader",
- "qodec_runtime_recipes",
  "ratatui",
  "serde_yaml",
  "smallvec",
@@ -2891,18 +2891,20 @@ dependencies = [
  "criterion",
  "expect-test",
  "qodec",
+ "qodec_runtime",
  "qodec_runtime_reader",
- "qodec_runtime_recipes",
  "rustyline",
  "serde_yaml",
  "smallvec",
 ]
 
 [[package]]
-name = "qodec_runtime_builder"
+name = "qodec_runtime"
 version = "0.0.0"
 dependencies = [
  "qodec_runtime_model",
+ "rustc-hash",
+ "smallvec",
 ]
 
 [[package]]
@@ -2921,22 +2923,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "qodec_runtime_pieces"
-version = "0.0.0"
-dependencies = [
- "qodec_runtime_model",
- "rustc-hash",
- "smallvec",
-]
-
-[[package]]
 name = "qodec_runtime_qir"
 version = "0.0.0"
 dependencies = [
  "qdk_simulators",
  "qodec",
+ "qodec_runtime",
  "qodec_runtime_reader",
- "qodec_runtime_recipes",
  "rand 0.10.2",
  "rayon",
  "rustc-hash",
@@ -2950,19 +2943,11 @@ dependencies = [
  "deq-runtime",
  "qdk_simulators",
  "qodec",
+ "qodec_runtime",
  "qodec_runtime_model",
- "qodec_runtime_recipes",
  "rustc-hash",
  "serde_json",
  "smallvec",
-]
-
-[[package]]
-name = "qodec_runtime_recipes"
-version = "0.0.0"
-dependencies = [
- "qodec_runtime_builder",
- "qodec_runtime_pieces",
 ]
 
 [[package]]

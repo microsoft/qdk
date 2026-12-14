@@ -4,7 +4,7 @@
 //! What flows below the bottom ISA when a qodec is simulated: each bottom
 //! call's action, step by step, on numbered qubits.
 //!
-//! A layer above (such as `qodec_runtime_pieces::ActionTranslator`) knows the
+//! A layer above (such as `qodec_runtime::ActionTranslator`) knows the
 //! bottom ISA: its block types, its instructions and their actions, and which
 //! qubits each live block holds. It answers a batch of bottom calls with one
 //! batch of [`ActionOp`]s. An [`ActionBackend`] below knows none of that: it

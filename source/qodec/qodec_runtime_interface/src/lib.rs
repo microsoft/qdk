@@ -7,9 +7,8 @@
 //! compose, what flows between them, and the roles they play. Implementations
 //! live elsewhere: `qodec_runtime_model` is the model of a qodec that pieces
 //! plan from, `qodec_runtime_reader` reads a qodec into it,
-//! `qodec_runtime_pieces` is a library of pieces, `qodec_runtime_builder`
-//! assembles them, and `qodec_runtime_recipes` has ready-made designs. This
-//! crate only shapes the system.
+//! `qodec_runtime` has the runtime pieces, plan assembly, and ready-made
+//! designs. This crate only shapes the system.
 //!
 //! A qodec is a stack of instruction sets (ISAs): each layer's gadgets
 //! implement the layer's instructions as circuits of the ISA below (see the

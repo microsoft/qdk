@@ -463,3 +463,37 @@ impl PauliOp {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Clifford, DensePauli, Pauli};
+
+    #[test]
+    fn named_cliffords_compose() {
+        let named = |name, arity| Clifford::named(name, arity).expect("known Clifford");
+        let (h, s, s_adj) = (named("h", 1), named("s", 1), named("s_adj", 1));
+        assert_eq!(h.then(&h), Clifford::identity(1));
+        assert_eq!(s.then(&s_adj), Clifford::identity(1));
+        assert_eq!(s.then(&s), named("z", 1));
+        // X then Z is Z·X = iY. A tableau has no global phase, so the Cliffords
+        // are equal.
+        assert_eq!(named("x", 1).then(&named("z", 1)), named("y", 1));
+        // CY = S_t · CX · S_t†.
+        let cy = s_adj
+            .embed(&[1], 2)
+            .then(&named("cx", 2))
+            .then(&s.embed(&[1], 2));
+        assert_eq!(cy, named("cy", 2));
+    }
+
+    #[test]
+    fn clifford_conjugates_signed_paulis() {
+        let dense = |text, width| {
+            DensePauli::from_pauli(&Pauli::parse(text).expect("pauli"), width).expect("fits")
+        };
+        let cx = Clifford::named("cx", 2).expect("cx");
+        assert_eq!(cx.conjugate(&dense("X_0", 2)), dense("X_0 X_1", 2));
+        let x = Clifford::named("x", 1).expect("x");
+        assert_eq!(x.conjugate(&dense("Z", 1)), dense("-Z_0", 1));
+    }
+}

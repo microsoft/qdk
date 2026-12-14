@@ -33,14 +33,14 @@ use pyo3::{
     types::{PyDict, PyList, PyTuple},
 };
 use qdk_simulators::action_simulators::without_noise;
-use qodec_runtime_qir::correcting_encoder;
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     Backend, BasicReadout, BlockRef, Blueprint, Call, Correction, Design, Fault, FaultKind,
     GadgetId, Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam, PlanError, Record,
     RecordLayout, Reply, Stack, Status, Step,
     pauli::{Pauli, PauliOp},
     select::{accepts, recoverable},
 };
+use qodec_runtime_qir::correcting_encoder;
 use rustc_hash::FxHashMap;
 use std::{
     collections::BTreeMap,

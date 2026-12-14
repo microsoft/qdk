@@ -18,7 +18,7 @@
 //! ([`frame_fixes`]), so the ISA needs no Pauli instructions of its own. A
 //! correction that isn't a Pauli runs as the lower ISA's own instructions.
 
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     ActionStep, Call, CompiledSelect, Correction, Design, Fault, Fixes, FrameDecoderPlan,
     GadgetEncoderPlan, Isa, LayerBlueprint, LayerModel, Never, Operand, PauliExpr, PlanError,
     QodecModel, Resolver, ResolverFixes, Signature, Stack, Step, StepAction,
@@ -133,7 +133,7 @@ impl Fixes for FrameFixes {
 }
 
 /// The frame decoder on each layer's gadget encoder, which applies Paulis as
-/// frame updates: [`FrameDecoding`](qodec_runtime_recipes::FrameDecoding) for
+/// frame updates: [`FrameDecoding`](qodec_runtime::FrameDecoding) for
 /// a model with frame instructions.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameDecoding;

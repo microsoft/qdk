@@ -13,7 +13,7 @@
 //! with both bits set is `Y = i·X·Z`. Its sign is kept apart.
 
 use crate::gf2::{Bits, Form};
-use qodec_runtime_recipes::pauli::{Clifford, DensePauli, Pauli as SparsePauli};
+use qodec_runtime::pauli::{Clifford, DensePauli, Pauli as SparsePauli};
 
 /// A Hermitian Pauli operator on a fixed number of qubits, without its sign.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -406,7 +406,7 @@ fn hermitian_phase(p: &DensePauli) -> usize {
 mod tests {
     use super::{Found, Pauli, Tableau};
     use crate::gf2::Form;
-    use qodec_runtime_recipes::pauli::Clifford;
+    use qodec_runtime::pauli::Clifford;
 
     fn z(q: usize) -> Pauli {
         Pauli::single(q, false, true)

@@ -8,7 +8,7 @@
 //! ```text
 //!   │ Vec<Call>   bottom ISA       ▲ Result<Vec<BasicReadout>, String>
 //!  ┌▼──────────────────────────────┴┐
-//!  │ ActionTranslator               │  (qodec_runtime_pieces)
+//!  │ ActionTranslator               │  (qodec_runtime)
 //!  └┬──────────────────────────────▲┘
 //!   │ Vec<ActionOp>                │ Result<Vec<Option<bool>>, String>
 //!  ┌▼──────────────────────────────┴┐

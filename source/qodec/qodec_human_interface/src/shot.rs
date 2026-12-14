@@ -13,7 +13,7 @@ use crate::{
     trace::{self, Bench, Journal, Node, Outcomes, SharedJournal, Traced},
 };
 use qodec::{InstructionSet, Qodec};
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     Backend, BasicReadout, Call, FrameDecoding, Isa, QodecModel, QodecPlan, QodecRuntimeError,
     Stack, TypeChecker,
 };
@@ -163,7 +163,7 @@ impl Engine {
             journal: Arc::clone(&self.journal),
             outcomes,
         };
-        let runtime = qodec_runtime_recipes::runtime(&self.plan, bench);
+        let runtime = qodec_runtime::runtime(&self.plan, bench);
         let mut runtime: ShotRuntime<'_> = if self.model.layers.is_empty() {
             // Calls go straight to the bottom backend, which has no blocks to
             // check.

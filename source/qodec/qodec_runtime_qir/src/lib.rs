@@ -44,8 +44,8 @@ use qdk_simulators::{
     noise_config::NoiseConfig,
     stabilizer_simulator::StabilizerSimulator,
 };
-use qodec_runtime_recipes::{
-    ActionBackend, ActionTranslator, Design, Isa, QodecModel, QodecPlan, Resources, Stack,
+use qodec_runtime::{
+    ActionBackend, ActionTranslator, Design, Isa, Operand, QodecModel, QodecPlan, Resources, Stack,
     StepAction, action::action_extent, runtime,
 };
 use rand::{RngExt as _, SeedableRng as _, rngs::StdRng};
@@ -387,7 +387,7 @@ fn capacity(model: &QodecModel, qubits: usize) -> Result<usize, RunError> {
         let only = bottom.types.only().map_or(1, |t| bottom.types.caps[t]);
         blocks + r.qubits * only
     });
-    let width = |operands: &[qodec_runtime_recipes::Operand]| -> usize {
+    let width = |operands: &[Operand]| -> usize {
         operands.iter().map(|o| bottom.types.caps[o.block]).sum()
     };
     let per_call = bottom

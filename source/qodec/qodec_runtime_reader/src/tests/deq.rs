@@ -13,7 +13,7 @@ use deq_runtime::{
     },
     misc::{bit_vector, validation},
 };
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     BasicReadout, Blueprint, Decode, FrameDecoder, FrameDecoderPlan, GadgetModel, LayerModel,
     Passive, PlanError, Record, RecordLayout,
     parity::{Basis, Parity, Side, Var},

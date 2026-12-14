@@ -457,3 +457,73 @@ fn unique_type_assignment<T: Eq + Hash>(
         _ => Err("ambiguous variadic types".to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Operand, Signature, TypeTable};
+    use rustc_hash::FxHashMap;
+
+    fn types(blocks: &[(&str, usize)]) -> TypeTable {
+        TypeTable::new(blocks.iter().map(|(n, c)| ((*n).to_string(), *c)))
+    }
+
+    fn sig(types: &TypeTable, inputs: &[(&str, bool)], outputs: &[(&str, bool)]) -> Signature {
+        let side = |ops: &[(&str, bool)]| {
+            ops.iter()
+                .map(|(name, variadic)| Operand {
+                    block: types.get(name).expect("declared"),
+                    variadic: *variadic,
+                })
+                .collect()
+        };
+        Signature {
+            mnemonic: "test".to_string(),
+            inputs: side(inputs),
+            outputs: side(outputs),
+            ..Signature::default()
+        }
+    }
+
+    #[test]
+    fn bind_operands_assigns_flat_offsets() {
+        let types = types(&[("a", 2), ("b", 1)]);
+        let s = sig(&types, &[("a", false), ("b", false)], &[("a", false)]);
+        let (ins, outs) = s
+            .bind(&types, &[7u64, 8], &FxHashMap::default())
+            .expect("binds");
+        assert_eq!(
+            ins.iter()
+                .map(|b| (b.label, b.offset, b.width))
+                .collect::<Vec<_>>(),
+            vec![(7, 0, 2), (8, 2, 1)]
+        );
+        assert_eq!(outs.len(), 1);
+    }
+
+    #[test]
+    fn bind_operands_resolves_variadics_with_known_types() {
+        let types = types(&[("a", 1), ("b", 1)]);
+        let s = sig(&types, &[("a", true), ("b", true)], &[]);
+        let targets = [1u64, 2, 3];
+        // Without types, the split between the two variadics is ambiguous.
+        assert!(s.bind(&types, &targets, &FxHashMap::default()).is_err());
+        let id = |name| types.get(name).expect("declared");
+        let known: FxHashMap<u64, usize> = [(1, id("a")), (2, id("a")), (3, id("b"))]
+            .into_iter()
+            .collect();
+        let (ins, _) = s.bind(&types, &targets, &known).expect("unique split");
+        assert_eq!(
+            ins.iter()
+                .map(|b| types.names[b.block_type].as_str())
+                .collect::<Vec<_>>(),
+            vec!["a", "a", "b"]
+        );
+    }
+
+    #[test]
+    fn bind_operands_requires_distinct_targets() {
+        let types = types(&[("a", 1)]);
+        let s = sig(&types, &[("a", false), ("a", false)], &[]);
+        assert!(s.bind(&types, &[1u64, 1], &FxHashMap::default()).is_err());
+    }
+}

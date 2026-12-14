@@ -13,7 +13,7 @@ use qdk_simulators::{
     MeasurementResult, QubitID, ResultID, action_simulators::without_noise,
     bytecode::runtime::QuantumSink,
 };
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     Backend, BasicReadout, Bit, Call, Fault, FaultKind, OwnedParam, QodecRuntime,
     QodecRuntimeError, Status,
 };

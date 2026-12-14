@@ -21,7 +21,7 @@ qdk_simulators = { path = "../simulators", features = ["gpu"] }
 qodec = { workspace = true }
 qodec_runtime_qir = { path = "../qodec/qodec_runtime_qir" }
 qodec_runtime_reader = { path = "../qodec/qodec_runtime_reader" }
-qodec_runtime_recipes = { path = "../qodec/qodec_runtime_recipes" }
+qodec_runtime = { path = "../qodec/qodec_runtime" }
 resource_estimator = { path = "../resource_estimator" }
 qre = { path = "../qre" }
 miette = { workspace = true, features = ["fancy"] }

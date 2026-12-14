@@ -14,7 +14,7 @@
 //! interface can color them without parsing them again.
 
 use qodec::{Instruction, InstructionSet, ParameterKind};
-use qodec_runtime_recipes::{Call, OwnedParam};
+use qodec_runtime::{Call, OwnedParam};
 use smallvec::SmallVec;
 
 /// What a piece of rendered text is, for coloring it.

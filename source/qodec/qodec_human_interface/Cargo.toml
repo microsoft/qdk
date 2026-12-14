@@ -11,7 +11,7 @@ repository.workspace = true
 [dependencies]
 qodec = { workspace = true }
 qodec_runtime_reader = { path = "../qodec_runtime_reader" }
-qodec_runtime_recipes = { path = "../qodec_runtime_recipes" }
+qodec_runtime = { path = "../qodec_runtime" }
 ratatui = { workspace = true }
 serde_yaml = { workspace = true }
 smallvec = { workspace = true }

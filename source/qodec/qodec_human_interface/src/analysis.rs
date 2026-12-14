@@ -28,7 +28,7 @@ use qodec::{
     Action, Argument, Code, Gadget, Instruction, InstructionSet, ParameterKind, ParityEquation,
     ParityTerm, Reference, ReferenceSegment,
 };
-use qodec_runtime_recipes::pauli::{Clifford, Pauli as SparsePauli};
+use qodec_runtime::pauli::{Clifford, Pauli as SparsePauli};
 use std::{collections::BTreeMap, fmt::Write};
 
 /// What a sign belongs to.

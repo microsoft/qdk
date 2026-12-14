@@ -13,7 +13,7 @@ use crate::{
     trace::BitId,
 };
 use qodec::{Action, Instruction, InstructionSet, ParameterKind, Qodec};
-use qodec_runtime_recipes::{BasicReadout, Bit, Status};
+use qodec_runtime::{BasicReadout, Bit, Status};
 use std::fmt::Write;
 
 /// The names of an instruction's result bits: each outcome by the observable

@@ -10,7 +10,7 @@ use crate::{
     stabilizer::Pauli,
 };
 use qodec::Code;
-use qodec_runtime_recipes::pauli::Pauli as SparsePauli;
+use qodec_runtime::pauli::Pauli as SparsePauli;
 
 /// One operator of a code, by its role.
 #[derive(Clone, Debug)]

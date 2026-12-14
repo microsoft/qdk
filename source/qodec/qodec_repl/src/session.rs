@@ -12,7 +12,7 @@ use crate::{
     syntax::{self, Ins},
 };
 use qodec::{InstructionSet, Qodec};
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     Backend, BasicReadout, Bit, FaultKind, FrameDecoding, PlanError, QodecPlan, QodecRuntime,
     QodecRuntimeError, Stack, TypeChecker,
 };
@@ -846,7 +846,7 @@ fn instantiate(
     log: &Rc<RefCell<Log>>,
     oracle: &Rc<RefCell<Oracle>>,
 ) -> Runtime {
-    let runtime: QodecRuntime<'static, String> = qodec_runtime_recipes::runtime(
+    let runtime: QodecRuntime<'static, String> = qodec_runtime::runtime(
         plan,
         Recorder {
             isa: Arc::clone(layers.last().expect("a planned qodec has a layer")),

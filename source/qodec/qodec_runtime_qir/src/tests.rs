@@ -15,7 +15,7 @@ use qdk_simulators::{
     },
     noise_config::{self, NoiseConfig},
 };
-use qodec_runtime_recipes::QodecModel;
+use qodec_runtime::QodecModel;
 
 /// The Python runtime tests' repetition-code fixture, whose top instructions
 /// are named after QIR gates.

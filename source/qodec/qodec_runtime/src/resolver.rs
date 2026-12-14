@@ -402,3 +402,151 @@ impl Fixes for ResolverFixes {
             .collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ResolveCache, Resolver};
+    use crate::{
+        ActionStep, Angle, CliffordMap, Isa, Operand, ParamKind, Parameter, PauliExpr, Signature,
+        Step, StepAction, TypeTable,
+        pauli::{Pauli, PauliOp},
+    };
+
+    fn pauli(text: &str) -> Pauli {
+        Pauli::parse(text).expect("valid Pauli")
+    }
+
+    fn steps_isa() -> Isa {
+        let q = || Operand {
+            block: 0,
+            variadic: false,
+        };
+        let step = |action| ActionStep {
+            condition: None,
+            action,
+        };
+        let lit = |text| PauliExpr::Literal(pauli(text));
+        Isa {
+            name: "steps".to_string(),
+            types: TypeTable::new([("qubit".to_string(), 1)]),
+            instructions: vec![
+                Signature {
+                    mnemonic: "X".to_string(),
+                    inputs: vec![q()],
+                    outputs: vec![q()],
+                    action: vec![step(StepAction::Pauli(lit("X_0")))],
+                    ..Signature::default()
+                },
+                Signature {
+                    mnemonic: "Z".to_string(),
+                    inputs: vec![q()],
+                    outputs: vec![q()],
+                    action: vec![step(StepAction::Pauli(lit("Z_0")))],
+                    ..Signature::default()
+                },
+                Signature {
+                    mnemonic: "XX".to_string(),
+                    inputs: vec![q(), q()],
+                    outputs: vec![q(), q()],
+                    action: vec![step(StepAction::Pauli(lit("X_0 X_1")))],
+                    ..Signature::default()
+                },
+                Signature {
+                    mnemonic: "CX".to_string(),
+                    inputs: vec![q(), q()],
+                    outputs: vec![q(), q()],
+                    action: vec![step(StepAction::Clifford(CliffordMap::from_iter([
+                        ((0, true), pauli("X_0 X_1")),
+                        ((1, false), pauli("Z_0 Z_1")),
+                    ])))],
+                    ..Signature::default()
+                },
+                Signature {
+                    mnemonic: "RZ".to_string(),
+                    inputs: vec![q()],
+                    outputs: vec![q()],
+                    parameters: vec![Parameter {
+                        name: "theta".to_string(),
+                        kind: ParamKind::Number,
+                    }],
+                    action: vec![step(StepAction::Rotate {
+                        pauli: lit("Z_0"),
+                        angle: Angle::Param(0),
+                    })],
+                    ..Signature::default()
+                },
+                Signature {
+                    mnemonic: "T".to_string(),
+                    inputs: vec![q()],
+                    outputs: vec![q()],
+                    action: vec![step(StepAction::Rotate {
+                        pauli: lit("Z_0"),
+                        angle: Angle::Literal(std::f64::consts::FRAC_PI_4),
+                    })],
+                    ..Signature::default()
+                },
+            ],
+        }
+    }
+
+    type Applied = Vec<(String, Vec<u64>, Vec<String>)>;
+
+    fn resolved(isa: &Isa, step: &Step, slots: &[(u64, usize)]) -> Option<Applied> {
+        let resolver = Resolver::new(isa);
+        let ops = resolver.resolve(step, slots, |_| 0, &isa.types, &mut ResolveCache::default())?;
+        Some(
+            ops.into_iter()
+                .map(|op| {
+                    let sig = &isa.instructions[op.resolved.index];
+                    let args = sig
+                        .parameters
+                        .iter()
+                        .zip(&op.resolved.args)
+                        .map(|(p, v)| format!("{}={v:?}", p.name))
+                        .collect();
+                    (sig.mnemonic.clone(), op.operands, args)
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn steps_resolve_by_their_action() {
+        let isa = steps_isa();
+        let named = |name, targets| Step::named(name, targets).expect("known Clifford");
+        let plain = |m: &str, operands: &[u64]| (m.to_string(), operands.to_vec(), Vec::new());
+
+        assert_eq!(
+            resolved(&isa, &named("cx", vec![0, 1]), &[(4, 0), (2, 0)]),
+            Some(vec![plain("CX", &[4, 2])])
+        );
+        // A whole Pauli first, then one qubit at a time, `Y` as `X` then `Z`.
+        assert_eq!(
+            resolved(&isa, &Step::Pauli(pauli("X_0 X_1")), &[(0, 0), (1, 0)]),
+            Some(vec![plain("XX", &[0, 1])])
+        );
+        assert_eq!(
+            resolved(&isa, &Step::Pauli(pauli("X_0 Y_1")), &[(0, 0), (1, 0)]),
+            Some(vec![plain("X", &[0]), plain("X", &[1]), plain("Z", &[1])])
+        );
+        // A literal angle beats a parameter; other angles fill the parameter.
+        let rotate = |p, angle| Step::Rotate {
+            pauli: pauli(p),
+            angle,
+        };
+        assert_eq!(
+            resolved(&isa, &rotate("Z_0", std::f64::consts::FRAC_PI_4), &[(3, 0)]),
+            Some(vec![plain("T", &[3])])
+        );
+        assert_eq!(
+            resolved(&isa, &rotate("Z_0", 0.5), &[(3, 0)]),
+            Some(vec![(
+                "RZ".to_string(),
+                vec![3],
+                vec!["theta=Float(0.5)".to_string()]
+            )])
+        );
+        assert_eq!(resolved(&isa, &rotate("X_0", 0.5), &[(3, 0)]), None);
+        assert!(Resolver::new(&isa).binds_directly(PauliOp::X, 0, 0, &isa.types));
+    }
+}

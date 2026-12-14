@@ -19,7 +19,7 @@ use qdk_simulators::{
     bytecode::{AdaptiveProgram, runtime::run_shot},
     noise_config::NoiseConfig,
 };
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     ActionTranslator, Backend, BasicReadout, BlockRef, Blueprint, Call, Correction, Design, Fault,
     Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam, PlanError, QodecModel,
     Record, Reply, Stack, action::action_extent, layer_model::Arg, runtime,

@@ -112,3 +112,30 @@ pub fn accepts(compiled: &CompiledSelect, flags: &[Bit]) -> Selection {
     }
     Selection::Satisfied
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Selection, accepts};
+
+    #[test]
+    fn accepts_is_exact_when_every_completion_matches() {
+        // A per-pattern scan would answer Undetermined here.
+        let select = vec![vec![(0, false)], vec![(0, true)]];
+        assert_eq!(accepts(&select, &[None]), Selection::Satisfied);
+    }
+
+    #[test]
+    fn accepts_is_three_valued() {
+        let select = vec![vec![(0, true), (1, false)]];
+        assert_eq!(
+            accepts(&select, &[Some(true), Some(false)]),
+            Selection::Satisfied
+        );
+        assert_eq!(accepts(&select, &[Some(false), None]), Selection::Violated);
+        assert_eq!(
+            accepts(&select, &[Some(true), None]),
+            Selection::Undetermined
+        );
+        assert_eq!(accepts(&Vec::new(), &[None]), Selection::Satisfied);
+    }
+}

@@ -3,60 +3,28 @@
 
 use super::{
     read,
-    spec::{self, compile_select, encode_arg, matches, signature, type_table},
+    spec::{self, compile_select, encode_arg, matches},
 };
-use qodec::{BlockOperand, Instruction, InstructionSet, Qodec, SelectPattern};
-use qodec_runtime_recipes::{
-    ActionOp, ActionTranslator, Backend, BasicReadout, BlockRef, Blueprint, Call, CompiledSelect,
-    Compiler, CompilerPlan, Correction, Design, Encoder, Fault, FaultKind, FrameDecoder,
-    FrameDecoderPlan, FrameDecoding, GadgetEncoder, GadgetEncoderPlan, Generator, Guard, Layer,
-    LayerBlueprint, LayerModel, Lower, Never, OwnedParam, Passive, PlanError, QodecLayer,
-    QodecPlan, QodecRuntimeError, Record, Reply, Resources, Rounds, Runtime, Selection, Stack,
-    Status, Step, TypeChecker, TypeTable, UntilReadyPlan,
+use qodec::{InstructionSet, Qodec, SelectPattern};
+use qodec_runtime::{
+    ActionOp, ActionTranslator, Backend, BasicReadout, BlockRef, Blueprint, Call, Compiler,
+    CompilerPlan, Correction, Design, Encoder, Fault, FaultKind, FrameDecoder, FrameDecoderPlan,
+    FrameDecoding, GadgetEncoder, GadgetEncoderPlan, Generator, Guard, Isa, Layer, LayerBlueprint,
+    LayerModel, Lower, Never, OwnedParam, Passive, PlanError, QodecLayer, QodecPlan,
+    QodecRuntimeError, Record, Reply, Resources, Rounds, Runtime, Stack, Status, Step, TypeChecker,
+    UntilReadyPlan,
     action::Predicate,
     check_pauli_corrections, from_fn,
-    parity::{Basis, BinarySystem, Inconsistent, Parity, Var},
-    pauli::{Clifford, DensePauli, Pauli, PauliOp},
-    resolver::{ResolveCache, Resolver},
+    parity::{Basis, Parity},
+    pauli::{Pauli, PauliOp},
+    resolver::Resolver,
     runtime as shot,
-    select::accepts,
 };
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use std::{cell::RefCell, collections::VecDeque, fmt::Write as _, sync::Arc};
 
 // ── Spec helpers ────────────────────────────────────────────────────────────
-
-fn compiled(flags: &[&str], patterns: &[&[(&str, u8)]]) -> CompiledSelect {
-    let flags: Vec<String> = flags.iter().map(ToString::to_string).collect();
-    let patterns: Vec<SelectPattern> = patterns
-        .iter()
-        .map(|p| p.iter().map(|(k, v)| ((*k).to_string(), *v)).collect())
-        .collect();
-    compile_select(&flags, &patterns).expect("select should compile")
-}
-
-#[test]
-fn accepts_is_exact_when_every_completion_matches() {
-    // A per-pattern scan would answer Undetermined here.
-    let select = compiled(&["f0"], &[&[("f0", 0)], &[("f0", 1)]]);
-    assert_eq!(accepts(&select, &[None]), Selection::Satisfied);
-}
-
-#[test]
-fn accepts_is_three_valued() {
-    let select = compiled(&["f0", "f1"], &[&[("f0", 1), ("flags[1]", 0)]]);
-    assert_eq!(
-        accepts(&select, &[Some(true), Some(false)]),
-        Selection::Satisfied
-    );
-    assert_eq!(accepts(&select, &[Some(false), None]), Selection::Violated);
-    assert_eq!(
-        accepts(&select, &[Some(true), None]),
-        Selection::Undetermined
-    );
-    assert_eq!(accepts(&Vec::new(), &[None]), Selection::Satisfied);
-}
 
 #[test]
 fn compile_select_rejects_conflicts_and_unknown_flags() {
@@ -65,154 +33,6 @@ fn compile_select_rejects_conflicts_and_unknown_flags() {
     assert!(compile_select(&flags, &[conflicting]).is_err());
     let unknown: SelectPattern = [("nope".to_string(), 0)].into();
     assert!(compile_select(&flags, &[unknown]).is_err());
-}
-
-#[test]
-fn binary_system_detects_inconsistency_with_insertion_order() {
-    // A system that sorted its rows and pivoted on the largest variable would
-    // wrongly accept {a⊕c=0, a⊕b=0, b=1, c=0}. Insertion order catches it.
-    let (a, b, c) = (Var::Rec(0), Var::Rec(1), Var::Rec(2));
-    let mut sys = BinarySystem::new();
-    sys.add(Parity::var(a) ^ Parity::var(c)).expect("a ^ c = 0");
-    sys.add(Parity::var(a) ^ Parity::var(b)).expect("a ^ b = 0");
-    sys.add(Parity::var(b) ^ Parity::constant(true))
-        .expect("b = 1");
-    assert_eq!(sys.value(Parity::var(c)), Some(true));
-    assert_eq!(sys.add(Parity::var(c)), Err(Inconsistent));
-}
-
-#[test]
-fn binary_system_reports_unknown_values() {
-    let mut sys = BinarySystem::new();
-    sys.add(Parity::var(Var::Rec(0)) ^ Parity::var(Var::Rec(1)))
-        .expect("consistent");
-    assert_eq!(sys.value(Parity::var(Var::Rec(0))), None);
-    assert_eq!(
-        sys.value(Parity::var(Var::Rec(0)) ^ Parity::var(Var::Rec(1))),
-        Some(false)
-    );
-}
-
-fn instruction(inputs: &[(&str, bool)], outputs: &[(&str, bool)]) -> Instruction {
-    let operands = |ops: &[(&str, bool)]| {
-        ops.iter()
-            .map(|(block, is_variadic)| BlockOperand {
-                block: (*block).to_string(),
-                is_variadic: *is_variadic,
-            })
-            .collect()
-    };
-    Instruction {
-        mnemonic: "test".to_string(),
-        description: String::new(),
-        inputs: operands(inputs),
-        outputs: operands(outputs),
-        parameters: Vec::new(),
-        action: Vec::new(),
-        flags: Vec::new(),
-        metadata: qodec::Metadata::default(),
-    }
-}
-
-fn types(blocks: &[(&str, usize)]) -> TypeTable {
-    type_table(&InstructionSet {
-        name: "test".to_string(),
-        description: String::new(),
-        blocks: blocks
-            .iter()
-            .map(|(name, encodes)| qodec::Block {
-                name: (*name).to_string(),
-                encodes: *encodes,
-            })
-            .collect(),
-        instructions: Vec::new(),
-        metadata: qodec::Metadata::default(),
-    })
-}
-
-#[test]
-fn bind_operands_assigns_flat_offsets() {
-    let types = types(&[("a", 2), ("b", 1)]);
-    let i = instruction(&[("a", false), ("b", false)], &[("a", false)]);
-    let (ins, outs) = signature(&i, &types)
-        .expect("signature")
-        .bind(&types, &[7u64, 8], &FxHashMap::default())
-        .expect("binds");
-    assert_eq!(
-        ins.iter()
-            .map(|b| (b.label, b.offset, b.width))
-            .collect::<Vec<_>>(),
-        vec![(7, 0, 2), (8, 2, 1)]
-    );
-    assert_eq!(outs.len(), 1);
-}
-
-#[test]
-fn bind_operands_resolves_variadics_with_known_types() {
-    let types = types(&[("a", 1), ("b", 1)]);
-    let i = instruction(&[("a", true), ("b", true)], &[]);
-    let targets = [1u64, 2, 3];
-    let signature = signature(&i, &types).expect("signature");
-    // Without types, the split between the two variadics is ambiguous.
-    assert!(
-        signature
-            .bind(&types, &targets, &FxHashMap::default())
-            .is_err()
-    );
-    let id = |name| types.get(name).expect("declared");
-    let known: FxHashMap<u64, usize> = [(1, id("a")), (2, id("a")), (3, id("b"))]
-        .into_iter()
-        .collect();
-    let (ins, _) = signature
-        .bind(&types, &targets, &known)
-        .expect("unique split");
-    assert_eq!(
-        ins.iter()
-            .map(|b| types.names[b.block_type].as_str())
-            .collect::<Vec<_>>(),
-        vec!["a", "a", "b"]
-    );
-}
-
-#[test]
-fn bind_operands_requires_distinct_targets() {
-    let types = types(&[("a", 1)]);
-    let i = instruction(&[("a", false), ("a", false)], &[]);
-    let signature = signature(&i, &types).expect("signature");
-    assert!(
-        signature
-            .bind(&types, &[1u64, 1], &FxHashMap::default())
-            .is_err()
-    );
-}
-
-#[test]
-fn named_cliffords_compose() {
-    let named = |name, arity| Clifford::named(name, arity).expect("known Clifford");
-    let (h, s, s_adj) = (named("h", 1), named("s", 1), named("s_adj", 1));
-    assert_eq!(h.then(&h), Clifford::identity(1));
-    assert_eq!(s.then(&s_adj), Clifford::identity(1));
-    assert_eq!(s.then(&s), named("z", 1));
-    // X then Z is Z·X = iY. A tableau has no global phase, so the Cliffords
-    // are equal.
-    assert_eq!(named("x", 1).then(&named("z", 1)), named("y", 1));
-    // CY = S_t · CX · S_t†.
-    let cy = s_adj
-        .embed(&[1], 2)
-        .then(&named("cx", 2))
-        .then(&s.embed(&[1], 2));
-    assert_eq!(cy, named("cy", 2));
-}
-
-#[test]
-fn clifford_conjugates_signed_paulis() {
-    let dense = |text, width| {
-        DensePauli::from_pauli(&Pauli::parse(text).expect("pauli"), width).expect("fits")
-    };
-    let cx = Clifford::named("cx", 2).expect("cx");
-    assert_eq!(cx.conjugate(&dense("X_0", 2)), dense("X_0 X_1", 2));
-    let x = Clifford::named("x", 1).expect("x");
-    assert_eq!(x.conjugate(&dense("Z", 1)), dense("-Z_0", 1));
 }
 
 // ── End-to-end ──────────────────────────────────────────────────────────────
@@ -815,63 +635,6 @@ fn type_checkers_reject_ill_typed_batches_whole_without_losing_the_shot() {
         .execute(vec![op(&isa, "prepare_z", &[0]), op(&isa, M, &[0])])
         .expect("the shot goes on");
     assert_eq!(outcomes(&batch), vec![Some(false)]);
-}
-
-#[test]
-fn type_checkers_track_live_blocks_and_undo_rejected_batches() {
-    let isa = Arc::new(InstructionSet {
-        name: "two types".to_string(),
-        description: String::new(),
-        blocks: vec![
-            qodec::Block {
-                name: "a".to_string(),
-                encodes: 1,
-            },
-            qodec::Block {
-                name: "b".to_string(),
-                encodes: 1,
-            },
-        ],
-        instructions: vec![
-            instruction(&[], &[("a", false)]),
-            instruction(&[("b", false)], &[("b", false)]),
-            instruction(&[("a", false)], &[]),
-        ],
-        metadata: qodec::Metadata::default(),
-    });
-    let call = |id, block| Call {
-        instruction_id: id,
-        parameters: [OwnedParam::Block(block)].into_iter().collect(),
-    };
-    let mut checker = TypeChecker::<String>::new(&Arc::new(spec::isa(&isa).expect("ISA reads")));
-    checker.check(&[call(0, 7)]).expect("prepares an `a`");
-    assert_eq!(checker.live_type(7), Some("a"));
-
-    let err = checker.check(&[call(1, 7)]).expect_err("7 is not a `b`");
-    assert_eq!(err, "operand has type `a`, expected `b`");
-
-    // The last call fails, so the earlier ones are undone too.
-    let err = checker
-        .check(&[call(2, 7), call(0, 8), call(1, 8)])
-        .expect_err("8 is not a `b`");
-    assert_eq!(err, "operand has type `a`, expected `b`");
-    assert_eq!(checker.live_type(7), Some("a"));
-    assert_eq!(checker.live_type(8), None);
-
-    checker.check(&[call(2, 7)]).expect("measures 7");
-    assert_eq!(checker.live_type(7), None);
-
-    // A batch the runtime below rejects did not run: the checker forgets it.
-    let reject = from_fn(
-        |_: Vec<Call>| -> Result<Vec<BasicReadout>, QodecRuntimeError<String>> {
-            Err(QodecRuntimeError::Rejected(Fault::invalid("no")))
-        },
-    );
-    let mut over_rejecting = Stack::new(checker, reject);
-    over_rejecting
-        .execute(vec![call(0, 9)])
-        .expect_err("rejected below");
-    assert_eq!(over_rejecting.upper.live_type(9), None);
 }
 
 #[test]
@@ -1920,104 +1683,8 @@ fn programs_need_not_know_their_size() {
     );
 }
 
-// ── Resolving steps ─────────────────────────────────────────────────────────
-
-/// A one-qubit-block ISA whose actions cover every kind of step.
-fn steps_isa() -> Arc<InstructionSet> {
-    let bundle = r"qodec.yaml:
-  name: steps
-  layers:
-    - instruction_set: steps.isa.yaml
----
-steps.isa.yaml:
-  name: steps
-  blocks: {qubit: 1}
-  instructions:
-    - {mnemonic: X, description: '', in: [qubit], out: [qubit], action: [pauli: X_0]}
-    - {mnemonic: Z, description: '', in: [qubit], out: [qubit], action: [pauli: Z_0]}
-    - {mnemonic: XX, description: '', in: [qubit, qubit], out: [qubit, qubit], action: [pauli: X_0 X_1]}
-    - {mnemonic: CX, description: '', in: [qubit, qubit], out: [qubit, qubit], action: [clifford: {X_0: X_0 X_1, Z_1: Z_0 Z_1}]}
-    - {mnemonic: RZ, description: '', in: [qubit], out: [qubit], parameters: {theta: number}, action: [rotate: {pauli: Z_0, angle: theta}]}
-    - {mnemonic: T, description: '', in: [qubit], out: [qubit], action: [rotate: {pauli: Z_0, angle: 0.7853981633974483}]}
-";
-    let qodec = Qodec::from_bundle_str(bundle).expect("bundle should load");
-    Arc::clone(&qodec.layers()[0].instruction_set)
-}
-
-/// Lower instructions as (mnemonic, operands, arguments).
-type Applied = Vec<(String, Vec<u64>, Vec<String>)>;
-
-/// The lower instructions that apply `step` on `slots`.
-fn resolved(isa: &InstructionSet, step: &Step, slots: &[(u64, usize)]) -> Option<Applied> {
-    let model = spec::isa(isa).expect("ISA reads");
-    let resolver = Resolver::new(&model);
-    let ops = resolver.resolve(
-        step,
-        slots,
-        |_| 0,
-        &model.types,
-        &mut ResolveCache::default(),
-    )?;
-    Some(
-        ops.into_iter()
-            .map(|op| {
-                let parameters = &model.instructions[op.resolved.index].parameters;
-                let args = parameters
-                    .iter()
-                    .zip(&op.resolved.args)
-                    .map(|(parameter, value)| format!("{}={value:?}", parameter.name))
-                    .collect();
-                (
-                    isa.instructions[op.resolved.index].mnemonic.clone(),
-                    op.operands,
-                    args,
-                )
-            })
-            .collect(),
-    )
-}
-
 fn pauli(text: &str) -> Pauli {
     Pauli::parse(text).expect("valid Pauli")
-}
-
-#[test]
-fn steps_resolve_by_their_action() {
-    let isa = steps_isa();
-    let named = |name, targets| Step::named(name, targets).expect("known Clifford");
-    let plain = |m: &str, operands: &[u64]| (m.to_string(), operands.to_vec(), Vec::new());
-
-    assert_eq!(
-        resolved(&isa, &named("cx", vec![0, 1]), &[(4, 0), (2, 0)]),
-        Some(vec![plain("CX", &[4, 2])])
-    );
-    // A whole Pauli first, then one qubit at a time, `Y` as `X` then `Z`.
-    assert_eq!(
-        resolved(&isa, &Step::Pauli(pauli("X_0 X_1")), &[(0, 0), (1, 0)]),
-        Some(vec![plain("XX", &[0, 1])])
-    );
-    assert_eq!(
-        resolved(&isa, &Step::Pauli(pauli("X_0 Y_1")), &[(0, 0), (1, 0)]),
-        Some(vec![plain("X", &[0]), plain("X", &[1]), plain("Z", &[1])])
-    );
-    // A literal angle beats a parameter; other angles fill the parameter.
-    let rotate = |p, angle| Step::Rotate {
-        pauli: pauli(p),
-        angle,
-    };
-    assert_eq!(
-        resolved(&isa, &rotate("Z_0", std::f64::consts::FRAC_PI_4), &[(3, 0)]),
-        Some(vec![plain("T", &[3])])
-    );
-    assert_eq!(
-        resolved(&isa, &rotate("Z_0", 0.5), &[(3, 0)]),
-        Some(vec![(
-            "RZ".to_string(),
-            vec![3],
-            vec!["theta=Float(0.5)".to_string()]
-        )])
-    );
-    assert_eq!(resolved(&isa, &rotate("X_0", 0.5), &[(3, 0)]), None);
 }
 
 // ── Compilers ───────────────────────────────────────────────────────────────
@@ -2162,12 +1829,7 @@ chain.gadget.yaml:
 
 /// A call of instruction `mnemonic` of `isa` on blocks `operands`, with
 /// arguments `args`.
-fn bottom_call(
-    isa: &qodec_runtime_recipes::Isa,
-    mnemonic: &str,
-    operands: &[u64],
-    args: &[OwnedParam],
-) -> Call {
+fn bottom_call(isa: &Isa, mnemonic: &str, operands: &[u64], args: &[OwnedParam]) -> Call {
     let instruction_id = isa
         .instructions
         .iter()

@@ -12,7 +12,7 @@ repository.workspace = true
 qdk_simulators = { path = "../../simulators", default-features = false }
 qodec = { workspace = true }
 qodec_runtime_reader = { path = "../qodec_runtime_reader" }
-qodec_runtime_recipes = { path = "../qodec_runtime_recipes" }
+qodec_runtime = { path = "../qodec_runtime" }
 rand = { workspace = true }
 rayon = { workspace = true }
 rustc-hash = { workspace = true }

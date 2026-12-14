@@ -4,13 +4,13 @@
 //! What is live at a boundary, and when.
 //!
 //! Every call is read with the runtime model's own rules
-//! ([`Isa::parse_call`] and [`Signature::bind`](qodec_runtime_recipes::Signature::bind)),
+//! ([`Isa::parse_call`] and [`Signature::bind`](qodec_runtime::Signature::bind)),
 //! as the type checker reads it: a call's inputs end, and its outputs begin
 //! with their declared types. So what is shown as live is what the runtime
 //! holds live.
 
 use crate::shot::{Event, Shot};
-use qodec_runtime_recipes::Isa;
+use qodec_runtime::Isa;
 use std::collections::BTreeMap;
 
 /// The blocks one call ends and begins.

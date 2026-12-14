@@ -5,7 +5,7 @@
 //! simulators through the `ActionTranslator`.
 
 use qdk_simulators::action_simulators::{FullStateActionSimulator, StabilizerActionSimulator};
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     ActionOp, ActionTranslator, Backend, BasicReadout, Call, FrameDecoding, Isa, OwnedParam,
     QodecPlan, QodecRuntimeError, Stack, runtime,
 };

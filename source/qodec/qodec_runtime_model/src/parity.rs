@@ -221,3 +221,34 @@ pub enum Basis {
 /// An equation added to a [`BinarySystem`] contradicts the earlier ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Inconsistent;
+
+#[cfg(test)]
+mod tests {
+    use super::{BinarySystem, Inconsistent, Parity, Var};
+
+    #[test]
+    fn binary_system_detects_inconsistency_with_insertion_order() {
+        // A system that sorted its rows and pivoted on the largest variable would
+        // wrongly accept {a⊕c=0, a⊕b=0, b=1, c=0}. Insertion order catches it.
+        let (a, b, c) = (Var::Rec(0), Var::Rec(1), Var::Rec(2));
+        let mut sys = BinarySystem::new();
+        sys.add(Parity::var(a) ^ Parity::var(c)).expect("a ^ c = 0");
+        sys.add(Parity::var(a) ^ Parity::var(b)).expect("a ^ b = 0");
+        sys.add(Parity::var(b) ^ Parity::constant(true))
+            .expect("b = 1");
+        assert_eq!(sys.value(Parity::var(c)), Some(true));
+        assert_eq!(sys.add(Parity::var(c)), Err(Inconsistent));
+    }
+
+    #[test]
+    fn binary_system_reports_unknown_values() {
+        let mut sys = BinarySystem::new();
+        sys.add(Parity::var(Var::Rec(0)) ^ Parity::var(Var::Rec(1)))
+            .expect("consistent");
+        assert_eq!(sys.value(Parity::var(Var::Rec(0))), None);
+        assert_eq!(
+            sys.value(Parity::var(Var::Rec(0)) ^ Parity::var(Var::Rec(1))),
+            Some(false)
+        );
+    }
+}

@@ -35,7 +35,7 @@ mod syntax;
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use qodec::Qodec;
-use qodec_runtime_recipes::{
+use qodec_runtime::{
     Backend, BasicReadout, Blueprint, Call, CompilerPlan, FrameDecoding, QodecPlan, Status,
 };
 use std::{
@@ -282,7 +282,7 @@ fn runtime_throughput(c: &mut Criterion, examples: &[Example]) {
     for example in examples {
         let count = Rc::new(Cell::new(0));
         let runtime = || {
-            qodec_runtime_recipes::runtime(
+            qodec_runtime::runtime(
                 &example.plan,
                 Sink {
                     readouts: Rc::clone(&example.readouts),

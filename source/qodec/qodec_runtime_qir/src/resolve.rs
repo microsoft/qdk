@@ -12,8 +12,8 @@
 //! operation, such as `__quantum__qis__x__body`.
 
 use crate::frames::is_frame;
-use qodec_runtime_recipes::{
-    Isa, PauliExpr, Signature, StepAction,
+use qodec_runtime::{
+    Isa, Operand, PauliExpr, Signature, StepAction,
     action::action_clifford,
     pauli::{Clifford, Pauli, PauliOp},
 };
@@ -212,6 +212,6 @@ fn is_static(sig: &Signature) -> bool {
         })
 }
 
-fn types_of(operands: &[qodec_runtime_recipes::Operand]) -> impl Iterator<Item = usize> + '_ {
+fn types_of(operands: &[Operand]) -> impl Iterator<Item = usize> + '_ {
     operands.iter().map(|o| o.block)
 }
