@@ -21,20 +21,19 @@ Single-qubit Pauli corrections are tracked in a noiseless Pauli frame: they
 sample no gate noise and never lose a qubit. Any other correction operation
 runs as a physical gate with its configured noise.
 
-With syndrome, frame, or custom session decoders, Clifford programs on the stabilizer
-backend with one encoded layer, Pauli gate and measurement/reset noise without
-loss, and no measurement-dependent feedback run in the native shot loop.
-Decoding then takes one of two forms. When every measurement is recorded by a
-terminal gadget and the prepared factory implements the optional
-``BatchDecoderFactory`` capability, its ``prepare_batch()`` session provides
-``ReadoutBatch`` evaluators through ``prepare_readouts()``; ``ReadoutTable``
-implements one for deterministic finite tables. The supplied syndrome and frame
-factories implement this capability, and wrappers that return them
-retain it. Otherwise, including for custom factories without the capability,
-each shot replays a fresh, seeded decoder session on its native records, with
-its Pauli corrections flipping the records they reach. A correction that is
-not a single-qubit Pauli reruns every shot in the interpreter. Other programs,
-backends, and the retry policy use the interpreter with these session decoders.
+Programs run on the Rust qodec runtime. ``prepare_frame_decoder`` decodes in
+Rust. The syndrome decoder and custom session decoders run as Python sessions
+that the runtime drives shot by shot, in order. When the prepared factory
+implements the optional ``BatchDecoderFactory`` capability, shots share the
+decodings of its ``prepare_batch()`` session: an invocation without circuit
+records decodes once for all shots, and a terminal invocation decodes through
+the ``ReadoutTable`` that ``prepare_readouts()`` returns. A shot that takes
+another path, loses a record, or meets another ``ReadoutBatch`` decodes with
+its own fresh, seeded session, which first catches up on what the shot shared.
+The supplied syndrome and frame factories implement this capability, and
+wrappers that return them retain it. An exception a decoder raises, other than
+the shot failures ``ExecutionRejected``, ``ExecutionUnresolved`` and
+``InconsistentParity``, stops the run and propagates as it is.
 
 To decode the physical circuit with deq::
 
@@ -131,10 +130,12 @@ Logical results and rejection rates can differ from the default syndrome decoder
 including noiseless rejection of known nonzero incoming syndromes.
 Each run uses a seeded deq stream and isolated shot instances; exact stochastic
 answers are not promised to match other decoders or deq versions.
-One program lowering records the physical circuit, gadget connections, and result
-maps; QIR is not rewritten to introduce composite intrinsics. Each used gadget
-specialization is lowered locally and compiled once. Equation/frame contracts
-remain local to conversion; execution retains only compiled models and routing.
+The Rust runtime records the program's physical circuit, gadget connections,
+and result maps once, from one run that decodes nothing; QIR is not rewritten
+to introduce composite intrinsics. Each used gadget specialization is recorded
+alone, as the runtime runs its circuit, and compiled once. Equation/frame
+contracts remain local to conversion; execution retains only compiled models
+and routing.
 Decoded-bit destinations are prepared once, not rebuilt per shot.
 Explicit ``PROPAGATE`` statements describe logical frame transport before
 primitive compilation; compiled matrices are not patched. The declared
@@ -174,9 +175,8 @@ only the execution trace must be independent of their values. QIR compilation
 resolves quantum calls against the top-level Qodec ISA and rejects undeclared
 calls. Allocation and output recording remain supported. QDK does not propagate
 physical or logical frames between gadgets for deq; the default decoder's frame
-handling is unchanged. Deq tracing records only calls, records, and connections,
-without the physical-qubit probes needed by replay decoders. Layer preparation
-and static-gadget checks are reused within each run.
+handling is unchanged. The recorded circuit holds only calls, records, and
+connections. Each gadget is recorded and checked once per run.
 It supports a
 single Pauli mechanism per noise table and depolarizing channels with total
 nonidentity probability at most 3/4 (one qubit) or 15/16 (two qubits). General Pauli channels

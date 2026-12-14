@@ -10,10 +10,9 @@
 //!  ┌▼──────────────────────────────┴┐
 //!  │ ActionTranslator               │  (qodec_runtime_pieces)
 //!  └┬──────────────────────────────▲┘
-//!   │ Vec<ActionOp>                │ Result<Vec<bool>, String>
+//!   │ Vec<ActionOp>                │ Result<Vec<Option<bool>>, String>
 //!  ┌▼──────────────────────────────┴┐
-//!  │ StabilizerActionSimulator  or  │  (this module)
-//!  │ FullStateActionSimulator       │
+//!  │ an action simulator            │  (this module)
 //!  └────────────────────────────────┘
 //! ```
 //!
@@ -21,18 +20,21 @@
 //! |---|---|---|
 //! | [`StabilizerActionSimulator`] | a `paulimer` Clifford frame | Paulis, Cliffords, measurements, preparations, rotations by multiples of π/2 |
 //! | [`FullStateActionSimulator`] | a state vector ([`cpu_full_state_simulator`](crate::cpu_full_state_simulator)) | all of that, and any rotation |
+//! | [`GateActionSimulator`] | a noiseless [`Simulator`](crate::Simulator)'s | all of that, as QIR gates whose noise it samples from a noise configuration |
 //!
-//! Both are noiseless, and lose no qubit. Both prepare a `stabilize` step's
-//! state the same way: they measure each Pauli, and flip a `-1` outcome with
-//! a Pauli that anticommutes with that Pauli alone.
+//! The first two are noiseless, and lose no qubit. They prepare a
+//! `stabilize` step's state the same way: they measure each Pauli, and flip a
+//! `-1` outcome with a Pauli that anticommutes with that Pauli alone.
 //!
 //! [`ActionBackend`]: qodec_runtime_interface::ActionBackend
 
 mod full_state;
+mod gates;
 mod paulis;
 mod stabilizer;
 
 pub use full_state::FullStateActionSimulator;
+pub use gates::{CircuitRecorder, GateActionSimulator, RecordedCircuit, RecordedOp, without_noise};
 pub use stabilizer::StabilizerActionSimulator;
 
 #[cfg(test)]

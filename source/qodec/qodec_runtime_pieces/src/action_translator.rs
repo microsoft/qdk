@@ -25,7 +25,7 @@ use std::sync::Arc;
 ///  ┌▼──────────────────────────────┴┐
 ///  │ ActionTranslator               │  live blocks: label → type, qubits
 ///  └┬──────────────────────────────▲┘
-///   │ Vec<ActionOp>                │ Result<Vec<bool>, String>   outcomes
+///   │ Vec<ActionOp>                │ Result<Vec<Option<bool>>, String>   outcomes
 ///   ▼ an ActionBackend
 /// ```
 ///
@@ -53,6 +53,8 @@ pub struct ActionTranslator {
     free: Vec<Qubit>,
     /// The number of qubits ever used.
     qubits: Qubit,
+    /// Whether an input on a block that is not live gets fresh qubits.
+    allocate_on_use: bool,
 }
 
 /// The qubits of one call: its boundary, then the temporaries introduced so
@@ -94,7 +96,17 @@ impl ActionTranslator {
             blocks: FxHashMap::default(),
             free: Vec::new(),
             qubits: 0,
+            allocate_on_use: false,
         }
+    }
+
+    /// Makes a call's input on a block that is not live use fresh qubits in
+    /// `|0⟩`, as a stim circuit's qubits start, instead of failing. A gadget
+    /// may then use an ancilla its circuit never resets.
+    #[must_use]
+    pub fn allocating_on_use(mut self) -> Self {
+        self.allocate_on_use = true;
+        self
     }
 
     /// The qubits of the live block `label`, if any.
@@ -108,6 +120,29 @@ impl ActionTranslator {
     #[must_use]
     pub fn qubits_used(&self) -> usize {
         self.qubits
+    }
+
+    /// Makes `label` a live block of `block_type` on fresh qubits, as an
+    /// input that no call made. Returns its qubits, and the operations that
+    /// allocate them, for the action backend to run.
+    pub fn place(
+        &mut self,
+        label: u64,
+        block_type: usize,
+    ) -> Result<(Vec<Qubit>, Vec<ActionOp>), String> {
+        if self.blocks.contains_key(&label) {
+            return Err(format!("block {label} is already live"));
+        }
+        let width = *self
+            .isa
+            .types
+            .caps
+            .get(block_type)
+            .ok_or_else(|| format!("unknown block type {block_type}"))?;
+        let mut ops = Vec::new();
+        let qubits: Vec<Qubit> = (0..width).map(|_| self.allocate(&mut ops)).collect();
+        self.blocks.insert(label, (block_type, qubits.clone()));
+        Ok((qubits, ops))
     }
 
     fn allocate(&mut self, ops: &mut Vec<ActionOp>) -> Qubit {
@@ -154,6 +189,12 @@ impl ActionTranslator {
             match self.blocks.get(&b.label) {
                 Some((_, qubits)) if qubits.len() == b.width => {
                     flat.boundary.extend(qubits);
+                }
+                None if self.allocate_on_use => {
+                    for _ in 0..b.width {
+                        let q = self.allocate(ops);
+                        flat.boundary.push(q);
+                    }
                 }
                 _ => return Err(format!("block {} is not live", b.label)),
             }
@@ -332,12 +373,12 @@ impl Layer for ActionTranslator {
     type Input = Vec<Call>;
     type Output = Result<Vec<BasicReadout>, String>;
     type LowerInput = Vec<ActionOp>;
-    type LowerOutput = Result<Vec<bool>, String>;
+    type LowerOutput = Result<Vec<Option<bool>>, String>;
 
     fn execute(
         &mut self,
         calls: Vec<Call>,
-        below: &mut dyn Backend<Vec<ActionOp>, Result<Vec<bool>, String>>,
+        below: &mut dyn Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>>,
     ) -> Self::Output {
         let mut ops = Vec::new();
         // Per call with a result: its first outcome, outcomes and flags.
@@ -364,9 +405,11 @@ impl Layer for ActionTranslator {
         Ok(shapes
             .into_iter()
             .map(|(at, n, flags)| {
-                let bits: Vec<Option<bool>> =
-                    outcomes[at..at + n].iter().map(|&b| Some(b)).collect();
-                BasicReadout::new(&bits, &vec![Some(false); flags], Status::default())
+                BasicReadout::new(
+                    &outcomes[at..at + n],
+                    &vec![Some(false); flags],
+                    Status::default(),
+                )
             })
             .collect())
     }

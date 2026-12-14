@@ -1,31 +1,23 @@
+"""``run_qir(qodec=...)``: run a program on a qodec with the Rust qodec runtime."""
+
 from __future__ import annotations
 
-import sys
-from typing import cast, Literal, TypeAlias, TypeVar
+from typing import cast, Literal, TypeAlias
 
-from qodec import Qodec
+from pyqir import Module
+from qodec import Layer, Qodec
 
 from ..._adaptive_pass import AdaptiveProgram
 from ..._types import QirInputData
 from .. import NoiseConfig
 from .._simulation import OutputRecordingPass, preprocess_simulation_input
-from .adaptive_runtime import AdaptiveRuntime, OutputRecordValue
+from .bundle import inline_bundle
 from .bytecode import compile
 from .decoding import prepare_syndrome_decoder
-from .executor import Executor
-from .protocols import (
-    BatchUnsupported,
-    CircuitDecoderFactory,
-    ExecutionRejected,
-    ExecutionUnresolved,
-    PrepareDecoder,
-    QuantumBackendFactory,
-)
-from .quantum_backend import full_state_backend, stabilizer_backend
-from .readout_equations import InconsistentParity
+from .protocols import CircuitDecoderFactory, DecoderFactory, PrepareDecoder
 
-ResultT = TypeVar("ResultT")
 ShotFailurePolicy: TypeAlias = Literal["discard", "raise", "retry"]
+Simulator: TypeAlias = Literal["stabilizer", "cpu", "gpu", "clifford"]
 
 
 def run_qir_with_qodec(
@@ -36,68 +28,32 @@ def run_qir_with_qodec(
     seed: int | None = None,
     *,
     decoder: PrepareDecoder | None = None,
-    quantum_backend_factory: QuantumBackendFactory = stabilizer_backend,
-    type: Literal["stabilizer", "cpu", "gpu", "clifford"] | None = None,
+    type: Simulator | None = None,
     on_shot_failure: ShotFailurePolicy = "discard",
     max_retries: int = 3,
 ) -> list[object]:
-    match type:
-        case "cpu":
-            quantum_backend_factory = full_state_backend
-        case "clifford" | "stabilizer":
-            quantum_backend_factory = stabilizer_backend
-        case "gpu":
-            raise NotImplementedError("Qodec execution does not support GPU simulation")
-        case None:
-            pass
-        case _:
-            raise ValueError(f"Invalid simulator type: {type}")
+    if type == "gpu":
+        raise NotImplementedError("Qodec execution does not support GPU simulation")
+    if type not in (None, "cpu", "clifford", "stabilizer"):
+        raise ValueError(f"Invalid simulator type: {type}")
     module, shots, noise, seed = preprocess_simulation_input(qir, shots, noise, seed)
-    executor = Executor[AdaptiveProgram, list[OutputRecordValue]](
-        qodec,
-        prepare_syndrome_decoder if decoder is None else decoder,
-        noise,
-        AdaptiveRuntime,
-        quantum_backend_factory,
-    )
-    executor.set_seed(seed)
-    recorder = OutputRecordingPass()
-    recorder.run(module)
     _validate_shot_policy(on_shot_failure, max_retries)
-    program = compile(
-        module, executor.pipeline_factory.program_instructions.declarations
+    qodec, decoders = _prepare(qodec, decoder)
+    circuit = next(
+        (
+            factory
+            for _, factory in decoders or ()
+            if isinstance(factory, CircuitDecoderFactory)
+        ),
+        None,
     )
-    if on_shot_failure == "retry" and any(
-        isinstance(factory, CircuitDecoderFactory)
-        for _, factory in executor.pipeline_factory.prepared
-    ):
-        raise NotImplementedError("deq does not support the retry policy")
-    records = None
-    if shots > 0 and on_shot_failure != "retry":
-        from .native_batch import prepare_batch
-
-        batch = prepare_batch(program, executor.pipeline_factory)
-        if batch is not None:
-            try:
-                records = batch.run(
-                    shots, noise, seed=seed, on_shot_failure=on_shot_failure
-                )
-            except BatchUnsupported:
-                # A replayed decoder issued a correction that cannot be carried
-                # as a Pauli frame; rerun every shot in the interpreter.
-                records = None
-    if records is None:
-        records = run_qir_raw_records(
-            program,
-            executor,
-            shots,
-            on_shot_failure=on_shot_failure,
-            max_retries=max_retries,
+    if circuit is not None:
+        return _run_whole_circuit(
+            module, qodec, circuit, shots, noise, seed, type, on_shot_failure
         )
-    return [
-        recorder.process_output(cast(list[object], shot_records))
-        for shot_records in records
-    ]
+    return _run_natively(
+        module, qodec, decoders, shots, noise, seed, type, on_shot_failure, max_retries
+    )
 
 
 def _validate_shot_policy(on_shot_failure: ShotFailurePolicy, max_retries: int) -> None:
@@ -107,38 +63,178 @@ def _validate_shot_policy(on_shot_failure: ShotFailurePolicy, max_retries: int) 
         raise ValueError("max_retries must be a non-negative integer")
 
 
-def run_qir_raw_records(
-    bytecode: AdaptiveProgram,
-    executor: Executor[AdaptiveProgram, ResultT],
+PreparedDecoders: TypeAlias = "list[tuple[Layer, DecoderFactory]] | None"
+
+
+def _prepare(
+    qodec: Qodec, decoder: PrepareDecoder | None
+) -> tuple[Qodec, PreparedDecoders]:
+    """The validated qodec and the decoder factory of each encoded layer, top
+    first, or ``None`` for the Rust frame decoder.
+
+    The frame decoder runs in Rust. Every other decoder that prepares a
+    session factory, the default syndrome decoder included, runs in Python
+    sessions that the Rust runtime drives. A whole-circuit decoder (deq)
+    decodes a circuit the Rust runtime records (see `_run_whole_circuit`).
+    """
+    from copy import deepcopy
+
+    from .frame_runtime import prepare_frame_decoder
+
+    if not isinstance(qodec, Qodec):
+        raise TypeError("qodec must be a qodec.Qodec")
+    qodec = deepcopy(qodec)
+    qodec.validate()
+    if not qodec.layers:
+        raise ValueError("A Qodec must contain a physical instruction set")
+    if decoder is prepare_frame_decoder:
+        return qodec, None
+    prepare = prepare_syndrome_decoder if decoder is None else decoder
+    if len(qodec.layers) > 1 and not callable(prepare):
+        raise TypeError("decoder must be a callable that prepares a layer")
+    return qodec, [(layer, prepare(layer)) for layer in qodec.layers[:-1]]
+
+
+def _compile(
+    module: Module, qodec: Qodec
+) -> tuple[AdaptiveProgram, list[tuple[str, list[str], bool]]]:
+    """The program of ``module`` that calls ``qodec``'s top instructions, and
+    its call sites as the Rust runtime takes them."""
+    program = compile(module, dict(qodec.layers[0].instruction_set.instructions))
+    sites = [
+        (site.mnemonic, list(site.arguments), not site.selected_flags)
+        for site in program.instruction_calls
+    ]
+    return program, sites
+
+
+def _run_natively(
+    module: Module,
+    qodec: Qodec,
+    decoders: PreparedDecoders,
     shots: int,
-    *,
-    on_shot_failure: ShotFailurePolicy = "discard",
-    max_retries: int = 3,
-) -> list[ResultT]:
-    _validate_shot_policy(on_shot_failure, max_retries)
-    records: list[ResultT] = []
-    for shot_index in range(shots):
-        for attempt in range(max_retries + 1):
-            try:
-                records.append(executor.run(bytecode))
-                break
-            except (
-                ExecutionRejected,
-                ExecutionUnresolved,
-                InconsistentParity,
-            ) as error:
-                if on_shot_failure == "raise":
-                    raise
-                if on_shot_failure == "discard":
-                    break
-                if attempt == max_retries:
-                    note = (
-                        f"Shot {shot_index + 1} failed after {attempt + 1} attempts "
-                        f"(max_retries={max_retries})."
-                    )
-                    if sys.version_info >= (3, 11):
-                        error.add_note(note)
-                    else:
-                        error.args = (*error.args, note)
-                    raise
-    return records
+    noise: NoiseConfig | None,
+    seed: int | None,
+    type: Simulator | None,
+    on_shot_failure: ShotFailurePolicy,
+    max_retries: int,
+) -> list[object]:
+    from ..._native import run_qodec_adaptive  # type: ignore
+
+    recorder = OutputRecordingPass()
+    recorder.run(module)
+    program, sites = _compile(module, qodec)
+    records = run_qodec_adaptive(
+        program.as_dict(),
+        sites,
+        inline_bundle(qodec),
+        shots,
+        noise,
+        seed,
+        "full_state" if type == "cpu" else "stabilizer",
+        on_shot_failure,
+        max_retries,
+        decoders,
+    )
+    return [recorder.process_output(shot_records) for shot_records in records]
+
+
+_DEQ_SCOPE = (
+    "deq requires one encoded layer, the stabilizer backend, and "
+    "measurement-independent Clifford execution without loss"
+)
+
+
+def _run_whole_circuit(
+    module: Module,
+    qodec: Qodec,
+    decoder: CircuitDecoderFactory,
+    shots: int,
+    noise: NoiseConfig | None,
+    seed: int,
+    type: Simulator | None,
+    on_shot_failure: ShotFailurePolicy,
+) -> list[object]:
+    """Run ``module`` with a decoder that decodes a whole circuit at once.
+
+    The Rust runtime records the program's run as one fixed physical
+    circuit, with the gadget invocation behind each of its measurements and
+    results. The decoder samples that circuit for every shot and decodes it.
+    """
+    from ..._native import trace_qodec_adaptive  # type: ignore
+    from .circuit_trace import (
+        CircuitTrace,
+        _CircuitCall,
+        _Discard,
+        _Readout,
+        gate_name,
+    )
+    from .selection import prepare_selection
+
+    if on_shot_failure == "retry":
+        raise NotImplementedError("deq does not support the retry policy")
+    if shots == 0:
+        return []
+    if (
+        len(qodec.layers) != 2
+        or type == "cpu"
+        or (noise is not None and noise.mresetz.loss > 0)
+    ):
+        raise NotImplementedError(_DEQ_SCOPE)
+    recorder = OutputRecordingPass()
+    recorder.run(module)
+    program, sites = _compile(module, qodec)
+    try:
+        traced = trace_qodec_adaptive(
+            program.as_dict(),
+            sites,
+            inline_bundle(qodec),
+            noise,
+            qodec.layers[0],
+        )
+    except NotImplementedError as error:
+        raise NotImplementedError(f"{_DEQ_SCOPE}: {error}") from error
+    instructions = tuple(tuple(instruction) for instruction in traced["instructions"])
+    noiseless = frozenset(traced["noiseless"])
+    if noise is not None and any(
+        _has_loss(getattr(noise, name), len(targets))
+        for position, (opcode, *targets) in enumerate(instructions)
+        if position not in noiseless and (name := gate_name(opcode)) is not None
+    ):
+        raise NotImplementedError(_DEQ_SCOPE)
+    events: list[_CircuitCall | _Discard] = []
+    for event in traced["events"]:
+        if event[0] == "call":
+            _, invocation, start, width = event
+            selection = prepare_selection(
+                invocation.gadget.implements.flags, invocation.call.select
+            )
+            events.append(_CircuitCall(invocation, start, width, selection))
+        else:
+            events.append(_Discard(tuple(event[1])))
+    trace = CircuitTrace(
+        instructions,
+        traced["num_qubits"],
+        traced["num_measurements"],
+        tuple(events),
+        tuple(tuple(source) for source in traced["sources"]),
+        tuple(
+            value if source is None else _Readout(source)
+            for value, source in zip(traced["records"], traced["output_sources"])
+        ),
+        noiseless=noiseless,
+    )
+    batch = decoder.prepare_circuit(trace, noise)
+    records = batch.run(shots, noise, seed=seed, on_shot_failure=on_shot_failure)
+    return [recorder.process_output(cast(list[object], shot)) for shot in records]
+
+
+def _has_loss(table: object, width: int) -> bool:
+    """Whether a gate's noise table loses a qubit."""
+    from itertools import product
+
+    return any(
+        getattr(table, "".join(fault))
+        for fault in product("IXYZL", repeat=width)
+        if "L" in fault
+    )

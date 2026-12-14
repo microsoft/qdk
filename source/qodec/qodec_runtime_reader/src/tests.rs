@@ -2186,7 +2186,7 @@ fn bottom_call(
 /// every time.
 fn recorder(
     log: &RefCell<Vec<ActionOp>>,
-) -> impl Backend<Vec<ActionOp>, Result<Vec<bool>, String>> + '_ {
+) -> impl Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> + '_ {
     from_fn(move |ops: Vec<ActionOp>| {
         let n = ops
             .iter()
@@ -2196,7 +2196,7 @@ fn recorder(
             })
             .sum();
         log.borrow_mut().extend(ops);
-        Ok(vec![true; n])
+        Ok(vec![Some(true); n])
     })
 }
 

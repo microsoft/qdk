@@ -281,9 +281,9 @@ impl FullStateActionSimulator {
         Ok(())
     }
 
-    fn run(&mut self, ops: &[ActionOp]) -> Result<Vec<bool>, String> {
+    fn run(&mut self, ops: &[ActionOp]) -> Result<Vec<Option<bool>>, String> {
         let mut outcomes = Vec::new();
-        let holds = |guard: &Option<Guard>, outcomes: &[bool]| {
+        let holds = |guard: &Option<Guard>, outcomes: &[Option<bool>]| {
             guard.as_ref().map_or(Ok(true), |g| g.holds(outcomes))
         };
         for op in ops {
@@ -326,7 +326,7 @@ impl FullStateActionSimulator {
                 ActionOp::Observe(paulis) => {
                     for p in paulis {
                         let outcome = self.measure(p)?;
-                        outcomes.push(outcome);
+                        outcomes.push(Some(outcome));
                     }
                 }
                 ActionOp::Stabilize { paulis, guard } => {
@@ -340,8 +340,8 @@ impl FullStateActionSimulator {
     }
 }
 
-impl Backend<Vec<ActionOp>, Result<Vec<bool>, String>> for FullStateActionSimulator {
-    fn execute(&mut self, ops: Vec<ActionOp>) -> Result<Vec<bool>, String> {
+impl Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> for FullStateActionSimulator {
+    fn execute(&mut self, ops: Vec<ActionOp>) -> Result<Vec<Option<bool>>, String> {
         self.run(&ops)
     }
 }

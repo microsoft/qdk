@@ -15,7 +15,7 @@
 //!  ┌▼──────────────────────────────────┴┐
 //!  │ a translator (a Layer)             │
 //!  └┬──────────────────────────────────▲┘
-//!   │ Vec<ActionOp>                    │ Result<Vec<bool>, String>
+//!   │ Vec<ActionOp>                    │ Result<Vec<Option<bool>>, String>
 //!  ┌▼──────────────────────────────────┴┐
 //!  │ an ActionBackend: a simulator      │
 //!  └────────────────────────────────────┘
@@ -74,8 +74,9 @@ pub enum ActionOp {
         guard: Option<Guard>,
     },
     /// `observe`: measures each Pauli in turn. Each outcome, `true` for the
-    /// `-1` eigenvalue of the Pauli with its sign, is appended to the batch's
-    /// outcomes. Never guarded: the number of outcomes is fixed.
+    /// `-1` eigenvalue of the Pauli with its sign, or `None` if a qubit it
+    /// reads was lost, is appended to the batch's outcomes. Never guarded:
+    /// the number of outcomes is fixed.
     Observe(Vec<Pauli>),
     /// `rotate`: applies `exp(-i angle/2 P)`.
     Rotate {
@@ -158,24 +159,26 @@ pub struct Guard {
 
 impl Guard {
     /// Whether it holds, given the outcomes measured so far. Fails if it
-    /// reads an outcome not measured yet.
-    pub fn holds(&self, outcomes: &[bool]) -> Result<bool, String> {
+    /// reads an outcome not measured yet, or one that is unknown because its
+    /// qubit was lost.
+    pub fn holds(&self, outcomes: &[Option<bool>]) -> Result<bool, String> {
         let mut parity = false;
         for &i in &self.outcomes {
             parity ^= outcomes
                 .get(i)
-                .copied()
-                .ok_or_else(|| format!("a guard reads outcome {i}, which is not measured yet"))?;
+                .ok_or_else(|| format!("a guard reads outcome {i}, which is not measured yet"))?
+                .ok_or_else(|| format!("a guard reads outcome {i}, whose qubit was lost"))?;
         }
         Ok(parity != self.invert)
     }
 }
 
 /// What runs a batch of [`ActionOp`]s: it answers with every outcome its
-/// `Observe` operations measured, in order, or fails, which loses the shot.
-pub trait ActionBackend: Backend<Vec<ActionOp>, Result<Vec<bool>, String>> {}
+/// `Observe` operations measured, in order, `None` for a lost qubit, or
+/// fails, which loses the shot.
+pub trait ActionBackend: Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> {}
 
-impl<B: Backend<Vec<ActionOp>, Result<Vec<bool>, String>> + ?Sized> ActionBackend for B {}
+impl<B: Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> + ?Sized> ActionBackend for B {}
 
 #[cfg(test)]
 mod tests {
@@ -188,14 +191,24 @@ mod tests {
             outcomes: vec![0, 2],
             invert: false,
         };
-        assert_eq!(guard.holds(&[true, false, false]), Ok(true));
-        assert_eq!(guard.holds(&[true, false, true]), Ok(false));
+        assert_eq!(
+            guard.holds(&[Some(true), Some(false), Some(false)]),
+            Ok(true)
+        );
+        assert_eq!(
+            guard.holds(&[Some(true), Some(false), Some(true)]),
+            Ok(false)
+        );
         let unless = Guard {
             invert: true,
             ..guard.clone()
         };
-        assert_eq!(unless.holds(&[true, false, true]), Ok(true));
-        assert!(guard.holds(&[true]).is_err());
+        assert_eq!(
+            unless.holds(&[Some(true), Some(false), Some(true)]),
+            Ok(true)
+        );
+        assert!(guard.holds(&[Some(true)]).is_err());
+        assert!(guard.holds(&[Some(true), Some(false), None]).is_err());
     }
 
     #[test]

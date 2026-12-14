@@ -12,7 +12,7 @@ use qodec_runtime_recipes::{
 use smallvec::SmallVec;
 use std::path::PathBuf;
 
-type Engine = Box<dyn Backend<Vec<ActionOp>, Result<Vec<bool>, String>>>;
+type Engine = Box<dyn Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>>>;
 
 /// Both action simulators, seeded with `seed`, for `qubits` qubits at most.
 fn engines(qubits: usize, seed: u32) -> [(&'static str, Engine); 2] {

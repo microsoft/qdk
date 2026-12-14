@@ -8,7 +8,6 @@ Flags use only local physical measurements and never receive frame corrections.
 from __future__ import annotations
 
 from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
-from contextlib import closing
 from dataclasses import dataclass
 from itertools import product
 from math import expm1, log1p
@@ -30,15 +29,12 @@ from ...ec._analysis.channel_action import ChannelAction, _action_of, declared_a
 from ...ec._analysis.propagation.frames import FrameGroup, PauliFrame
 from ...ec._analysis.propagation.pauli import Pauli, complex_conjugate_of, relabel
 from ...ec._layout import ProgramLayout
-from .call_binding import validate_arguments
-from .circuit_runtime import CallListRuntime
+from .bundle import layer_bundle
+from .call_binding import bind_operands, validate_arguments
+from .circuit_trace import _GATES, _TABLE_WIDTHS
 from .clifford_semantics import pauli
-from .encoding_layout import EncodingLayout
-from .instruction_set import InstructionRuntime, InstructionSet, PreparedAction
-from .layer_runtime import GadgetPlan, LayerPlan
-from .native_batch import _GATES, _RecordingBackend, _TABLE_WIDTHS
-from .protocols import ExecutionUnresolved, Readouts, Requests, Resources
-from .quantum_operations import Operation
+from .encoding_layout import EncodingLayout, layout_boundary
+from .protocols import ExecutionUnresolved
 from .readout_equations import (
     Parity,
     _local_parities,
@@ -74,15 +70,75 @@ class _GadgetModel:
     flags: tuple[_Parity, ...]
 
 
+@dataclass(frozen=True)
+class _GadgetPlan:
+    """A gadget's static body and where its operands' blocks live in it."""
+
+    gadget: Gadget
+    calls: tuple[InstructionCall, ...]
+    labels: tuple[str, ...]
+    inputs: tuple[EncodingLayout, ...]
+    outputs: tuple[EncodingLayout, ...]
+    label_types: Mapping[str, str]
+
+
+def _plan_gadget(layer: Layer, gadget: Gadget) -> _GadgetPlan:
+    if gadget.circuit is None:
+        raise NotImplementedError("deq requires a static Clifford gadget circuit")
+    circuit_isa = gadget.circuit.instruction_set
+    try:
+        calls = tuple(gadget.circuit.calls())
+    except Exception as error:
+        raise NotImplementedError(
+            "deq requires a static Clifford gadget circuit"
+        ) from error
+    capacities = {block.name: block.encodes for block in layer.instruction_set.blocks}
+    lower = {block.name: block.encodes for block in circuit_isa.blocks}
+    inputs = layout_boundary(
+        gadget.implements.inputs, gadget.inputs, layer.codes, capacities, lower
+    )
+    outputs = layout_boundary(
+        gadget.implements.outputs, gadget.outputs, layer.codes, capacities, lower
+    )
+    label_types: dict[str, str] = {}
+    for call in calls:
+        declaration = circuit_isa.instructions[call.mnemonic]
+        if call.arguments or call.select or declaration.flags:
+            raise NotImplementedError("deq requires a static Clifford gadget circuit")
+        binding = bind_operands(circuit_isa, call.mnemonic, call.operands)
+        label_types.update(
+            (str(operand.label), operand.block_type)
+            for operand in (*binding.inputs, *binding.outputs)
+        )
+    for layout in (*inputs, *outputs):
+        label_types.update(zip(layout.labels, layout.lower_types))
+    labels = tuple(
+        dict.fromkeys(
+            label
+            for group in (
+                *(encoding.support for encoding in gadget.inputs),
+                (str(operand) for call in calls for operand in call.operands),
+                *(encoding.support for encoding in gadget.outputs),
+            )
+            for label in group
+        )
+    )
+    if len(lower) == 1:
+        for label in labels:
+            label_types.setdefault(label, next(iter(lower)))
+    return _GadgetPlan(gadget, calls, labels, inputs, outputs, label_types)
+
+
 class _LibraryBuilder:
-    def __init__(self, layer: Layer | LayerPlan, noise: NoiseConfig | None) -> None:
-        self.plan = layer if isinstance(layer, LayerPlan) else LayerPlan(layer)
+    def __init__(self, layer: Layer, noise: NoiseConfig | None) -> None:
+        self.layer = layer
         self.noise = noise
         self.codes: dict[str, circuit.CodeDefinition] = {}
         self.gadgets: list[circuit.GadgetDefinition] = []
         self.cached: dict[tuple[str, str], _GadgetModel] = {}
         self.discards: dict[str, _GadgetModel] = {}
-        self.physical: dict[int, InstructionRuntime] = {}
+        self.plans: dict[str, _GadgetPlan] = {}
+        self._bundle: str | None = None
 
     def add_code(self, code: Code) -> str:
         source = _code_source(code)
@@ -98,17 +154,21 @@ class _LibraryBuilder:
         key = mnemonic, repr(sorted(arguments.items()))
         if key in self.cached:
             return self.cached[key]
-        if mnemonic not in self.plan.gadgets:
+        if mnemonic not in self.layer.gadgets:
             raise NotImplementedError(
                 f"deq requires a top-level Qodec ISA gadget for {mnemonic!r}"
             )
-        plan = self.plan.gadgets[mnemonic]
+        if mnemonic not in self.plans:
+            self.plans[mnemonic] = _plan_gadget(
+                self.layer, self.layer.gadgets[mnemonic]
+            )
+        plan = self.plans[mnemonic]
         gadget = plan.gadget
         validate_arguments(gadget.implements, arguments)
         for name in gadget.parameter_bindings:
             if name not in arguments:
                 raise ValueError(f"Gadget parameter binding {name!r} has no argument")
-        definition, width = self._gadget_definition(plan)
+        definition, width = self._gadget_definition(mnemonic, plan, arguments)
         flags = _flag_parities(gadget, width)
         defaults = _channel_defaults(plan, width, arguments)
         _apply_contract(definition, _local_contract(gadget, width, defaults), defaults)
@@ -140,60 +200,28 @@ class _LibraryBuilder:
         return source, build_jit_library_artifacts(source, jobs=1)
 
     def _gadget_definition(
-        self, plan: GadgetPlan
+        self,
+        mnemonic: str,
+        plan: _GadgetPlan,
+        arguments: Mapping[str, InstructionCall.Argument],
     ) -> tuple[circuit.GadgetDefinition, int]:
+        """The gadget's physical circuit, as the Rust runtime records it alone:
+        its inputs on the first qubits, then its body."""
+        from ..._native import trace_qodec_gadget  # type: ignore
+
         input_codes = [self.add_code(item.code) for item in plan.gadget.inputs]
         output_codes = [self.add_code(item.code) for item in plan.gadget.outputs]
-        body = plan.body.create_runtime()
-        isa = plan.gadget.circuit.instruction_set
-        if id(isa) not in self.physical:
-            self.physical[id(isa)] = InstructionRuntime(InstructionSet(isa))
-        prepared = self.physical[id(isa)]
-        physical = InstructionRuntime(
-            prepared.instructions, operations=prepared.operations
-        )
-        if not isinstance(body, CallListRuntime) or any(
-            call.call.arguments
-            or call.call.select
-            or call.declaration.flags
-            or isinstance(physical.operations[call.call.mnemonic], PreparedAction)
-            for call in body.calls
-        ):
-            raise NotImplementedError("deq requires a static Clifford gadget circuit")
-        capacity = sum(
-            physical.instructions.capacities[plan.label_types[label]]
-            for label in plan.labels
-        )
-        physical.start(Resources(qubits=capacity))
-        assert physical.layout is not None
-        placement = physical.layout
-        backend = _RecordingBackend(self.noise)
-        backend.start(Resources(qubits=capacity))
-        for layout in plan.inputs:
-            for label, block_type in zip(layout.labels, layout.lower_types):
-                placement.allocate(
-                    label, block_type, physical.instructions.capacities[block_type]
-                )
-
-        def boundary(layouts: Sequence[EncodingLayout]) -> list[list[int]]:
-            return [
-                [
-                    backend._target(qubit)
-                    for label in layout.labels
-                    for qubit in placement.blocks[label].qubits
-                ]
-                for layout in layouts
-            ]
-
-        inputs = boundary(plan.inputs)
-        # Static calls have no arguments, selections, or flags to interpret.
-        for prepared in body.calls:
-            call = InstructionCall(
-                prepared.call.mnemonic,
-                operands=[str(operand) for operand in prepared.call.operands],
+        if self._bundle is None:
+            self._bundle = layer_bundle(self.layer)
+        try:
+            traced = trace_qodec_gadget(
+                self._bundle, mnemonic, dict(arguments), self.noise
             )
-            _record_operations(physical.handle(call), backend)
-        outputs = boundary(plan.outputs)
+        except NotImplementedError as error:
+            raise NotImplementedError(
+                f"deq requires a static Clifford gadget circuit: {error}"
+            ) from error
+        inputs, outputs = traced["inputs"], traced["outputs"]
         occupied = {qubit for port in inputs for qubit in port}
         definition = circuit.GadgetDefinition(
             f"Gadget{len(self.gadgets) + 1}",
@@ -204,11 +232,13 @@ class _LibraryBuilder:
                 ),
                 *(
                     circuit.Instruction("R", targets=[circuit.QubitTarget(qubit)])
-                    for qubit in range(backend.num_qubits)
+                    for qubit in range(traced["num_qubits"])
                     if qubit not in occupied
                 ),
                 *_physical_instructions(
-                    backend.instructions, self.noise, backend.noiseless
+                    [tuple(instruction) for instruction in traced["instructions"]],
+                    self.noise,
+                    frozenset(traced["noiseless"]),
                 ),
                 *(
                     circuit.OutputPort(code, port)
@@ -216,22 +246,7 @@ class _LibraryBuilder:
                 ),
             ],
         )
-        return definition, backend.num_measurements
-
-
-def _record_operations(
-    requests: Requests[Readouts], backend: _RecordingBackend
-) -> Readouts:
-    with closing(requests):
-        reply = None
-        while True:
-            try:
-                operation = requests.send(reply)
-            except StopIteration as completed:
-                return completed.value
-            if not isinstance(operation, Operation):
-                raise NotImplementedError("deq requires physical Clifford operations")
-            reply = backend.execute(operation)
+        return definition, traced["num_measurements"]
 
 
 def _physical_instructions(
@@ -468,7 +483,7 @@ def _channel_equations(
 
 
 def _channel_defaults(
-    plan: GadgetPlan, width: int, arguments: Mapping[str, InstructionCall.Argument]
+    plan: _GadgetPlan, width: int, arguments: Mapping[str, InstructionCall.Argument]
 ) -> dict[tuple[int, str, int], _Parity]:
     gadget = plan.gadget
     layout = ProgramLayout.of(gadget.circuit)

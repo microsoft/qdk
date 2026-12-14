@@ -118,90 +118,6 @@ def test_deq_missing_dependency_has_install_instructions(
         )
 
 
-@pytest.mark.parametrize("failure", [None, "start", "execute"])
-def test_pipeline_routes_readouts_and_closes_each_component(failure):
-    pytest.importorskip("qodec")
-    from qdk.simulation._qodec.execution_pipeline import ExecutionPipeline
-    from qdk.simulation._qodec.protocols import Readouts, Requests, Resources
-    from qdk.simulation._qodec.quantum_operations import Operation
-
-    closed = []
-
-    class Runtime:
-        def required_resources(self, program: str) -> Resources:
-            return Resources(qubits=1)
-
-        def run(self, program: str) -> Requests[Readouts]:
-            readouts = yield Operation("measure", (0,))
-            assert readouts is not None
-            return readouts
-
-        def close(self):
-            closed.append("runtime")
-
-    class Layer:
-        def required_resources(self, upper: Resources) -> Resources:
-            return Resources(qubits=upper.qubits * 3)
-
-        def handle(self, request) -> Requests[Readouts]:
-            readouts = yield request
-            assert readouts is not None
-            return tuple(not bit for bit in readouts)
-
-        def close(self):
-            closed.append("layer")
-
-    class Backend:
-        def start(self, resources: Resources):
-            assert resources == Resources(qubits=3)
-            if failure == "start":
-                raise RuntimeError("start")
-
-        def execute(self, request: Operation) -> Readouts:
-            assert request == Operation("measure", (0,))
-            if failure == "execute":
-                raise RuntimeError("execute")
-            return (False,)
-
-        def close(self):
-            closed.append("backend")
-
-    pipeline = ExecutionPipeline(Runtime(), [Layer()], Backend())
-    if failure:
-        with pytest.raises(RuntimeError, match=failure):
-            pipeline.run("program")
-    else:
-        assert pipeline.run("program") == (True,)
-    assert closed == ["runtime", "layer", "backend"]
-    with pytest.raises(RuntimeError, match="closed"):
-        pipeline.run("program")
-
-
-@pytest.mark.parametrize("measurement", [False, True])
-def test_adaptive_runtime_branches_on_returned_readouts(measurement):
-    pytest.importorskip("qodec")
-    from qdk import Result
-    from qdk.simulation._qodec.adaptive_runtime import AdaptiveRuntime
-    from qdk.simulation._qodec.bytecode import compile
-    from qdk.simulation._qodec.execution_pipeline import ExecutionPipeline
-    from qdk.simulation._simulation import preprocess_simulation_input
-    from test_adaptive_cpu_quantum_ops import MEASURE_AND_CORRECT_QIR
-
-    operations = []
-
-    class Backend:
-        def execute(self, request):
-            operations.append(request.name)
-            return (measurement,) if request.name == "measure" else ()
-
-    module, _, _, _ = preprocess_simulation_input(MEASURE_AND_CORRECT_QIR)
-    pipeline = ExecutionPipeline(AdaptiveRuntime(), [], Backend())
-    assert pipeline.run(compile(module)) == [Result.One if measurement else Result.Zero]
-    assert operations == ["prepare", "h", "measure", "prepare"] + (
-        ["x"] if measurement else []
-    )
-
-
 @pytest.mark.parametrize("simulator_type", [None, "clifford", "cpu"])
 @pytest.mark.parametrize("decoder_name", [None, "syndrome", "frame"])
 def test_public_qodec_runner_matches_adaptive_physical_results(
@@ -371,10 +287,8 @@ def test_measurement_intrinsics_return_instruction_outcomes(tmp_path):
 def test_program_intrinsic_arguments_bind_operands_and_parameters():
     qodec = pytest.importorskip("qodec")
     from ec_tests.runtime import FIXTURES
-    from qdk.simulation._qodec.adaptive_runtime import AdaptiveRuntime
     from qdk.simulation._qodec.bytecode import compile
     from qdk.simulation._simulation import preprocess_simulation_input
-    from qodec.instructions import InstructionCall
 
     module, _, _, _ = preprocess_simulation_input("""
         %Qubit = type opaque
@@ -395,10 +309,14 @@ def test_program_intrinsic_arguments_bind_operands_and_parameters():
         parameters=rotation.parameters,
         action=rotation.action,
     )
-    requests = AdaptiveRuntime(initialize=False).run(compile(module, declarations))
+    (site,) = compile(module, declarations).instruction_calls
 
-    assert next(requests) == InstructionCall(
-        "turn", operands=[1], arguments={"theta": 0.5}
+    # The runtime binds qubits to block operands and other values to
+    # parameters, each in order.
+    assert (site.mnemonic, site.arguments, site.parameters) == (
+        "turn",
+        ("double", "qubit"),
+        ("theta",),
     )
 
 
@@ -867,28 +785,27 @@ def test_deq_decodes_signed_pauli_measurements(program, one):
     )
 
 
-@pytest.mark.parametrize(
-    "program",
-    [
-        "prepare_y(a); measure_minus_y(a)",
-        "prepare_ghz(a, b, c); measure_yyx(a, b, c)",
-    ],
-)
-def test_pauli_measurements_skip_the_per_shot_interpreter(monkeypatch, program):
+def test_batched_python_decoder_decodes_lost_records_per_shot():
     qodec = pytest.importorskip("qodec")
+    import qdk
+    import qdk.openqasm
     from ec_tests.runtime import FIXTURES
-    from qdk import Result
-    from qdk.simulation._qodec._run import run_qir_with_qodec
-    from qdk.simulation._qodec.executor import Executor
+    from qdk.simulation import NoiseConfig
+    from qdk.simulation.decoders import prepare_frame_decoder
 
-    def unexpected_shot(*args):
-        pytest.fail("Eligible shots must not enter the per-shot Python interpreter")
-
-    monkeypatch.setattr(Executor, "run", unexpected_shot)
-    codec = qodec.Qodec.load(str(FIXTURES / "signed_paulis.qodec.yaml"))
-    qir = _signed_pauli_qir(program)
-
-    assert run_qir_with_qodec(qir, codec, None, shots=10, seed=7) == [Result.One] * 10
+    codec = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml"))
+    qir = qdk.openqasm.compile(
+        'include "stdgates.inc"; qubit target; x target; bit result = measure target;',
+        target_profile=qdk.TargetProfile.Adaptive,
+    )
+    noise = NoiseConfig()
+    noise.mresetz.loss = 0.05
+    options = dict(shots=200, seed=5, noise=noise, qodec=codec)
+    # A lost qubit that the readout doesn't use leaves the shot decodable, as
+    # with the Rust frame decoder.
+    assert run_qir(
+        qir, decoder=lambda layer: prepare_frame_decoder(layer), **options
+    ) == run_qir(qir, decoder=prepare_frame_decoder, **options)
 
 
 def test_custom_decoder_changes_public_results_and_closes_each_shot():
@@ -1056,60 +973,65 @@ def test_deq_dependency_is_only_required_when_selected(missing_dependency):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("policy", ["raise", "discard", "retry"])
-@pytest.mark.parametrize(
-    "failure_type", ["ExecutionRejected", "ExecutionUnresolved", "InconsistentParity"]
-)
-def test_shot_failure_policy_preserves_order_and_attempt_count(policy, failure_type):
-    pytest.importorskip("qodec")
-    from qdk.simulation._qodec import _run
+def _failing_second_session(failure):
+    """A decoder whose second session raises ``failure`` when it decodes, and
+    the list of sessions it made."""
+    from qdk.simulation.decoders import prepare_syndrome_decoder
 
-    failure = getattr(_run, failure_type)("failed shot")
-    outcomes = iter(["first", failure, "second", "third"])
-    attempts = []
+    sessions = []
 
-    class Executor:
-        def set_seed(self, _seed):
-            pass
+    def prepare(layer):
+        create = prepare_syndrome_decoder(layer)
 
-        def run(self, program):
-            attempts.append(program)
-            outcome = next(outcomes)
-            if isinstance(outcome, Exception):
-                raise outcome
-            return outcome
+        def factory(seed):
+            sessions.append(seed)
+            if len(sessions) != 2:
+                return create(seed)
 
-    program = object()
-    if policy == "raise":
-        with pytest.raises(type(failure)) as raised:
-            _run.run_qir_raw_records(program, Executor(), 3, on_shot_failure=policy)
-        assert raised.value is failure
-        assert len(attempts) == 2
-    else:
-        records = _run.run_qir_raw_records(
-            program, Executor(), 3, on_shot_failure=policy
-        )
-        assert records == (
-            ["first", "second"] if policy == "discard" else ["first", "second", "third"]
-        )
-        assert len(attempts) == (3 if policy == "discard" else 4)
+            class Failing:
+                def decode(self, invocation, readouts):
+                    raise failure
+                    yield
+
+                def close(self):
+                    pass
+
+            return Failing()
+
+        return factory
+
+    return prepare, sessions
+
+
+def _measure_one():
+    import qdk
+    import qdk.openqasm
+
+    return qdk.openqasm.compile(
+        'include "stdgates.inc"; qubit target; x target; bit result = measure target;',
+        target_profile=qdk.TargetProfile.Adaptive,
+    )
 
 
 @pytest.mark.parametrize("policy", ["raise", "discard", "retry"])
 @pytest.mark.parametrize(
     "error_type", [ValueError, TypeError, RuntimeError, NotImplementedError]
 )
-def test_shot_failure_policy_does_not_catch_execution_errors(policy, error_type):
-    pytest.importorskip("qodec")
-    from qdk.simulation._qodec._run import run_qir_raw_records
+def test_shot_failure_policy_does_not_catch_decoder_errors(policy, error_type):
+    qodec = pytest.importorskip("qodec")
+    from ec_tests.runtime import FIXTURES
 
-    failure = error_type("backend failed")
-
-    class Executor:
-        def run(self, program):
-            raise failure
-
-    program = object()
+    failure = error_type("decoder failed")
+    prepare, sessions = _failing_second_session(failure)
+    codec = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml"))
     with pytest.raises(error_type) as raised:
-        run_qir_raw_records(program, Executor(), 1, on_shot_failure=policy)
+        run_qir(
+            _measure_one(),
+            shots=3,
+            seed=7,
+            qodec=codec,
+            decoder=prepare,
+            on_shot_failure=policy,
+        )
     assert raised.value is failure
+    assert len(sessions) == 2

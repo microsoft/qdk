@@ -30,6 +30,7 @@ use crate::{
         gpu_full_state::{
             GpuContext, run_adaptive_parallel_shots, run_parallel_shots, try_create_gpu_adapter,
         },
+        qodec::{run_qodec_adaptive, trace_qodec_adaptive, trace_qodec_gadget},
         unbind_noise_config,
     },
     qre::register_qre_submodule,
@@ -146,6 +147,9 @@ fn _native<'a>(py: Python<'a>, m: &Bound<'a, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_clifford_adaptive, m)?)?;
     m.add_function(wrap_pyfunction!(run_parallel_shots, m)?)?;
     m.add_function(wrap_pyfunction!(run_adaptive_parallel_shots, m)?)?;
+    m.add_function(wrap_pyfunction!(run_qodec_adaptive, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_qodec_adaptive, m)?)?;
+    m.add_function(wrap_pyfunction!(trace_qodec_gadget, m)?)?;
     m.add("QSharpError", py.get_type::<QSharpError>())?;
     register_noisy_simulator_submodule(py, m)?;
     register_generic_estimator_submodule(m)?;

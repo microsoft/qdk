@@ -87,6 +87,11 @@ pub enum FaultKind {
     Protocol,
     /// The backend at the bottom failed. Its error is reported separately.
     Bottom,
+    /// A recoverable condition (see [`Status`]) that a layer cannot report
+    /// with a result, for example a decoder's verdict on a call that returns
+    /// none. It loses the shot, but a caller may run the shot again, as it
+    /// would for a result with that status.
+    Recoverable(Status),
 }
 
 impl Fault {
@@ -130,6 +135,7 @@ impl fmt::Display for FaultKind {
             FaultKind::NoImplementation => "instruction has no implementation",
             FaultKind::Protocol => "protocol violated",
             FaultKind::Bottom => "the bottom backend failed",
+            FaultKind::Recoverable(_) => "the shot failed",
         })
     }
 }

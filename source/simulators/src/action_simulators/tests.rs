@@ -2,7 +2,13 @@
 // Licensed under the MIT License.
 
 use super::{
-    FullStateActionSimulator, StabilizerActionSimulator, full_state::synthesize, paulis::letter,
+    FullStateActionSimulator, GateActionSimulator, StabilizerActionSimulator,
+    full_state::synthesize, paulis::letter,
+};
+use crate::{
+    cpu_full_state_simulator::FullStateSimulator,
+    noise_config::{LossPolicy, NoiseConfig, NoiseTable, encode_pauli},
+    stabilizer_simulator::StabilizerSimulator,
 };
 use paulimer::{Clifford as _, CliffordUnitary, pauli::Pauli as _};
 use qodec_runtime_interface::{
@@ -12,11 +18,13 @@ use qodec_runtime_interface::{
 use rand::{SeedableRng as _, rngs::StdRng};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-type Engine = Box<dyn Backend<Vec<ActionOp>, Result<Vec<bool>, String>>>;
+type Engine = Box<dyn Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>>>;
 
-/// Both simulators, seeded with `seed`, for `qubits` qubits at most.
-fn engines(qubits: usize, seed: u32) -> [(&'static str, Engine); 2] {
-    [
+/// Every simulator, noiseless, seeded with `seed`, for `qubits` qubits at
+/// most.
+fn engines(qubits: usize, seed: u32) -> Vec<(&'static str, Engine)> {
+    let noiseless = NoiseConfig::NOISELESS;
+    vec![
         (
             "stabilizer",
             Box::new(StabilizerActionSimulator::new(seed.into())),
@@ -24,6 +32,18 @@ fn engines(qubits: usize, seed: u32) -> [(&'static str, Engine); 2] {
         (
             "full state",
             Box::new(FullStateActionSimulator::new(qubits, seed)),
+        ),
+        (
+            "gates on a stabilizer simulator",
+            Box::new(GateActionSimulator::<StabilizerSimulator>::new(
+                qubits, seed, &noiseless,
+            )),
+        ),
+        (
+            "gates on a full-state simulator",
+            Box::new(GateActionSimulator::<FullStateSimulator>::new(
+                qubits, seed, &noiseless,
+            )),
         ),
     ]
 }
@@ -80,11 +100,12 @@ fn allocate(n: usize) -> Vec<ActionOp> {
 /// `ops`, run by each simulator with seeds `0..seeds`: the outcomes must be
 /// `expected` every time.
 fn always(qubits: usize, seeds: u32, ops: &[ActionOp], expected: &[bool]) {
+    let expected: Vec<Option<bool>> = expected.iter().copied().map(Some).collect();
     for seed in 0..seeds {
         for (name, mut engine) in engines(qubits, seed) {
             assert_eq!(
-                engine.execute(ops.to_vec()).as_deref(),
-                Ok(expected),
+                engine.execute(ops.to_vec()),
+                Ok(expected.clone()),
                 "{name}, seed {seed}"
             );
         }
@@ -150,7 +171,7 @@ fn both_simulators_prepare_the_stabilizer_states_of_cliffords() {
         for (name, mut engine) in engines(n, round) {
             assert_eq!(
                 engine.execute(ops.clone()),
-                Ok(vec![false; n]),
+                Ok(vec![Some(false); n]),
                 "{name}, round {round}"
             );
         }
@@ -172,9 +193,9 @@ fn a_bell_pair_measures_alike_and_randomly() {
     for seed in 0..20 {
         for (name, mut engine) in engines(2, seed) {
             let out = engine.execute(ops.clone()).expect("runs");
-            assert!(!out[0], "{name}");
+            assert_eq!(out[0], Some(false), "{name}");
             assert_eq!(out[1], out[2], "{name}");
-            seen[usize::from(out[1])] = true;
+            seen[usize::from(out[1] == Some(true))] = true;
         }
     }
     assert_eq!(seen, [true, true]);
@@ -221,7 +242,7 @@ fn rotations_turn_the_right_way() {
     let twice = [eighth, vec![rotate("Z_0", FRAC_PI_4), observe(&["Y_0"])]].concat();
     assert_eq!(
         FullStateActionSimulator::new(1, 0).execute(twice),
-        Ok(vec![false])
+        Ok(vec![Some(false)])
     );
 }
 
@@ -264,7 +285,7 @@ fn guards_read_earlier_outcomes() {
     for seed in 0..10 {
         for (name, mut engine) in engines(1, seed) {
             let out = engine.execute(ops.clone()).expect("runs");
-            assert!(!out[1], "{name}, seed {seed}");
+            assert_eq!(out[1], Some(false), "{name}, seed {seed}");
         }
     }
 }
@@ -307,5 +328,191 @@ fn qubits_must_be_in_use() {
     for (name, mut engine) in engines(1, 0) {
         let ops = [allocate(1), vec![clifford(&broken, &[0])]].concat();
         assert!(engine.execute(ops).is_err(), "{name}");
+    }
+}
+
+// ── Gates and noise ─────────────────────────────────────────────────────────
+
+/// A table that always applies `fault`, such as `X` or `LL`.
+fn always_fault(fault: &str) -> NoiseTable<f64> {
+    NoiseTable {
+        qubits: u32::try_from(fault.len()).expect("a short fault"),
+        pauli_strings: vec![encode_pauli(fault)],
+        probabilities: vec![1.0],
+        on_loss: LossPolicy::Skip,
+    }
+}
+
+fn gates(qubits: usize, noise: &NoiseConfig<f64, f64>) -> [(&'static str, Engine); 2] {
+    [
+        (
+            "stabilizer",
+            Box::new(GateActionSimulator::<StabilizerSimulator>::new(
+                qubits, 3, noise,
+            )),
+        ),
+        (
+            "full state",
+            Box::new(GateActionSimulator::<FullStateSimulator>::new(
+                qubits, 3, noise,
+            )),
+        ),
+    ]
+}
+
+fn stabilize(paulis: &[&str]) -> ActionOp {
+    ActionOp::Stabilize {
+        paulis: paulis.iter().map(|t| p(t)).collect(),
+        guard: None,
+    }
+}
+
+#[test]
+fn basis_changes_and_sign_fixes_sample_no_noise() {
+    // Every gate that only realizes a step would lose a qubit.
+    let mut noise = NoiseConfig::NOISELESS;
+    for table in [&mut noise.h, &mut noise.s, &mut noise.s_adj, &mut noise.x] {
+        *table = always_fault("L");
+    }
+    for table in [&mut noise.cx, &mut noise.cy, &mut noise.cz] {
+        *table = always_fault("LL");
+    }
+    let ops = [
+        allocate(3),
+        vec![
+            stabilize(&["X_0 X_1", "Z_0 Z_1"]),
+            observe(&["Y_0 Y_1", "-X_0 X_1"]),
+            stabilize(&["-Y_2"]),
+            observe(&["Y_2"]),
+        ],
+    ]
+    .concat();
+    for (name, mut engine) in gates(3, &noise) {
+        assert_eq!(
+            engine.execute(ops.clone()),
+            Ok(vec![Some(true), Some(true), Some(true)]),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn the_gates_an_action_names_sample_noise() {
+    let mut noise = NoiseConfig::NOISELESS;
+    noise.x = always_fault("L");
+    let ops = [
+        allocate(1),
+        vec![
+            ActionOp::Pauli {
+                pauli: p("X_0"),
+                guard: None,
+            },
+            observe(&["Z_0"]),
+        ],
+    ]
+    .concat();
+    for (name, mut engine) in gates(1, &noise) {
+        assert_eq!(engine.execute(ops.clone()), Ok(vec![None]), "{name}");
+    }
+    // A decoder's Pauli correction is a frame update: it samples no noise.
+    for (name, mut engine) in gates(1, &noise) {
+        assert_eq!(
+            super::without_noise(|| engine.execute(ops.clone())),
+            Ok(vec![Some(true)]),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn measurements_sample_the_mresetz_table() {
+    let ops = [allocate(1), vec![observe(&["Z_0"]), observe(&["Z_0"])]].concat();
+    let mut flips = NoiseConfig::NOISELESS;
+    flips.mresetz = always_fault("X");
+    for (name, mut engine) in gates(1, &flips) {
+        assert_eq!(
+            engine.execute(ops.clone()),
+            Ok(vec![Some(false), Some(true)]),
+            "{name}"
+        );
+    }
+    let mut ignored = NoiseConfig::NOISELESS;
+    ignored.mz = always_fault("X");
+    for (name, mut engine) in gates(1, &ignored) {
+        assert_eq!(
+            engine.execute(ops.clone()),
+            Ok(vec![Some(false), Some(false)]),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn gates_on_a_lost_qubit_follow_the_loss_policy() {
+    // `x` loses qubit 0, so each two-qubit gate on it then meets its policy.
+    let lose_first = ActionOp::Pauli {
+        pauli: p("X_0"),
+        guard: None,
+    };
+    let cx = [
+        allocate(2),
+        vec![lose_first.clone(), named("cx", &[0, 1]), observe(&["Z_1"])],
+    ]
+    .concat();
+    // Rzz(π) on |+⟩ degrades to Rz(π), which makes it |−⟩.
+    let rzz = [
+        allocate(2),
+        vec![
+            named("h", &[1]),
+            lose_first,
+            rotate("Z_0 Z_1", PI),
+            observe(&["X_1"]),
+        ],
+    ]
+    .concat();
+    let cases = [
+        ("cx", LossPolicy::Skip, &cx, Some(false)),
+        ("cx", LossPolicy::Propagate, &cx, None),
+        ("rzz", LossPolicy::Skip, &rzz, Some(false)),
+        ("rzz", LossPolicy::Degrade, &rzz, Some(true)),
+    ];
+    for (gate, policy, ops, expected) in cases {
+        let mut noise = NoiseConfig::NOISELESS;
+        noise.x = always_fault("L");
+        match gate {
+            "cx" => noise.cx.on_loss = policy,
+            _ => noise.rzz.on_loss = policy,
+        }
+        for (name, mut engine) in gates(2, &noise) {
+            assert_eq!(
+                engine.execute(ops.clone()),
+                Ok(vec![expected]),
+                "{name}: {gate} under {policy:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn gates_on_a_stabilizer_simulator_rotate_by_any_angle() {
+    // Two eighth turns about Z take |+⟩ to |+i⟩.
+    let ops = [
+        allocate(1),
+        vec![
+            named("h", &[0]),
+            rotate("Z_0", FRAC_PI_4),
+            rotate("Z_0", FRAC_PI_4),
+            observe(&["Y_0"]),
+        ],
+    ]
+    .concat();
+    for seed in 0..5 {
+        let mut engine =
+            GateActionSimulator::<StabilizerSimulator>::new(1, seed, &NoiseConfig::NOISELESS);
+        assert_eq!(
+            engine.execute(ops.clone()),
+            Ok(vec![Some(false)]),
+            "seed {seed}"
+        );
     }
 }

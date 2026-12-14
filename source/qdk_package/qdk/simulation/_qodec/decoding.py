@@ -10,7 +10,7 @@ from qodec import Code, Gadget, Layer
 from qodec.instructions import InstructionCall
 from scipy.optimize import Bounds, LinearConstraint, milp
 
-from .instruction_set import pauli
+from .clifford_semantics import pauli
 from .protocols import (
     BatchDecoderSession,
     BlockReference,

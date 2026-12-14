@@ -33,6 +33,7 @@ members = [
     "source/qodec/qodec_runtime_interface",
     "source/qodec/qodec_runtime_model",
     "source/qodec/qodec_runtime_pieces",
+    "source/qodec/qodec_runtime_qir",
     "source/qodec/qodec_runtime_reader",
     "source/qodec/qodec_runtime_recipes",
     "source/simulators",

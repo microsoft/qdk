@@ -19,6 +19,10 @@ qsc = { path = "../compiler/qsc" }
 qdk_openqasm = { path = "../qdk_openqasm" }
 stim_compiler = { path = "../compiler/stim_compiler" }
 qdk_simulators = { path = "../simulators", features = ["gpu"] }
+qodec = { workspace = true }
+qodec_runtime_qir = { path = "../qodec/qodec_runtime_qir" }
+qodec_runtime_reader = { path = "../qodec/qodec_runtime_reader" }
+qodec_runtime_recipes = { path = "../qodec/qodec_runtime_recipes" }
 resource_estimator = { path = "../resource_estimator" }
 qre = { path = "../qre" }
 miette = { workspace = true, features = ["fancy"] }

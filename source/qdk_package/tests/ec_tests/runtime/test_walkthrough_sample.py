@@ -248,7 +248,7 @@ def test_walkthrough_same_qir_uses_scores_without_adding_flags(
 ):
     pytest.importorskip("deq")
     pytest.importorskip("deq_runtime")
-    from qdk.simulation._qodec.native_batch import CircuitTrace
+    from qdk.simulation._qodec.circuit_trace import CircuitTrace
 
     protocol, _ = walkthrough
     original = protocol.dumps()
