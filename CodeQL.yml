@@ -1,6 +1,5 @@
 path_classifiers:
   library:
-    - source/allocator/mimalloc-sys/mimalloc
     - "**/node_modules/**"
   test:
     - test

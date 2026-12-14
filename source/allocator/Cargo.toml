@@ -6,8 +6,11 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+local_dynamic_tls = ["mimalloc/local_dynamic_tls"]
+
 [target.'cfg(not(any(target_family = "wasm")))'.dependencies]
-mimalloc-sys = { path = "./mimalloc-sys" }
+mimalloc = { workspace = true }
 
 [lints]
 workspace = true

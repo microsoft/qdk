@@ -1,3 +1,6 @@
+[env]
+MIMALLOC_DEFINES = "MI_PROFILE=0"
+
 [target.x86_64-apple-darwin]
 rustflags = [
   "-C", "link-arg=-undefined",
