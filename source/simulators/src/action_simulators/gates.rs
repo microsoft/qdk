@@ -16,7 +16,7 @@ use crate::{
 };
 use qodec_runtime_interface::{
     actions::{ActionOp, Generator, Guard, tableau},
-    backend::Backend,
+    executor::Executor,
     pauli::{Clifford, Pauli, PauliOp},
 };
 use rand::{RngExt as _, SeedableRng as _, rngs::StdRng};
@@ -26,7 +26,7 @@ use std::{
     sync::Arc,
 };
 
-/// A gate of the simulator, on backend qubits.
+/// A gate of the simulator, on executor qubits.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Gate {
     X(QubitID),
@@ -363,8 +363,9 @@ impl<T: GateTarget> Lowering<T> {
         }
     }
 
-    fn run(&mut self, ops: &[ActionOp]) -> Result<Vec<Option<bool>>, String> {
-        let mut outcomes = Vec::new();
+    fn run(&mut self, ops: &[ActionOp], output: &mut Vec<Option<bool>>) -> Result<(), String> {
+        // A guard reads the outcomes of this batch only.
+        let start = output.len();
         for op in ops {
             match op {
                 ActionOp::Allocate(q) => match self.live.get_mut(*q) {
@@ -383,7 +384,7 @@ impl<T: GateTarget> Lowering<T> {
                     self.live[*q] = false;
                 }
                 ActionOp::Clifford { images, guard } => {
-                    if self.holds(guard.as_ref(), &outcomes)? {
+                    if self.holds(guard.as_ref(), &output[start..])? {
                         self.clifford(images)?;
                     }
                 }
@@ -392,7 +393,7 @@ impl<T: GateTarget> Lowering<T> {
                     guard,
                     noiseless,
                 } => {
-                    if self.holds(guard.as_ref(), &outcomes)? {
+                    if self.holds(guard.as_ref(), &output[start..])? {
                         self.pauli(pauli, *noiseless)?;
                     }
                 }
@@ -401,24 +402,24 @@ impl<T: GateTarget> Lowering<T> {
                     angle,
                     guard,
                 } => {
-                    if self.holds(guard.as_ref(), &outcomes)? {
+                    if self.holds(guard.as_ref(), &output[start..])? {
                         self.rotate(pauli, *angle)?;
                     }
                 }
                 ActionOp::Observe(paulis) => {
                     for p in paulis {
                         let outcome = self.observe(p)?;
-                        outcomes.push(outcome);
+                        output.push(outcome);
                     }
                 }
                 ActionOp::Stabilize { paulis, guard } => {
-                    if self.holds(guard.as_ref(), &outcomes)? {
+                    if self.holds(guard.as_ref(), &output[start..])? {
                         self.stabilize(paulis)?;
                     }
                 }
             }
         }
-        Ok(outcomes)
+        Ok(())
     }
 }
 
@@ -582,7 +583,7 @@ impl<S: Simulator> GateTarget for Noisy<S> {
     }
 }
 
-/// An [`ActionBackend`](qodec_runtime_interface::ActionBackend) that runs
+/// An [`ActionExecutor`](qodec_runtime_interface::ActionExecutor) that runs
 /// each action step as the QIR gates a program would run, and samples a
 /// [`NoiseConfig`] for them as a noisy simulator samples it for a QIR
 /// program's gates:
@@ -634,11 +635,17 @@ impl<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>> GateActionSimulator<S> {
     }
 }
 
-impl<S: Simulator> Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>>
-    for GateActionSimulator<S>
-{
-    fn execute(&mut self, ops: Vec<ActionOp>) -> Result<Vec<Option<bool>>, String> {
-        self.0.run(&ops)
+impl<S: Simulator> Executor for GateActionSimulator<S> {
+    type Input = Vec<ActionOp>;
+    type Output = Vec<Option<bool>>;
+    type ReturnTy = Result<(), String>;
+
+    fn execute(
+        &mut self,
+        ops: Vec<ActionOp>,
+        outcomes: &mut Vec<Option<bool>>,
+    ) -> Result<(), String> {
+        self.0.run(&ops, outcomes)
     }
 }
 
@@ -692,7 +699,7 @@ struct Recording {
     noisy_reset: bool,
     /// Released qubits whose reset waits for their next use.
     pending: FxHashSet<QubitID>,
-    /// The circuit qubit that stands for each moved backend qubit.
+    /// The circuit qubit that stands for each moved executor qubit.
     moved: FxHashMap<QubitID, QubitID>,
     fresh: usize,
 }
@@ -708,7 +715,7 @@ impl Recording {
         Ok(())
     }
 
-    /// The circuit qubit of backend qubit `q`, used for an operation other
+    /// The circuit qubit of executor qubit `q`, used for an operation other
     /// than a reset: a pending qubit moves to a fresh one, in `|0⟩`.
     fn target(&mut self, q: QubitID) -> Result<QubitID, String> {
         if self.pending.remove(&q) {
@@ -772,7 +779,7 @@ impl GateTarget for Recording {
     }
 }
 
-/// An [`ActionBackend`](qodec_runtime_interface::ActionBackend) that
+/// An [`ActionExecutor`](qodec_runtime_interface::ActionExecutor) that
 /// records, instead of running, the gates a [`GateActionSimulator`] would
 /// run, as one fixed circuit: a measurement is `false`, and a step that
 /// depends on an outcome is an error. So are rotations, and the noiseless
@@ -807,16 +814,24 @@ impl CircuitRecorder {
         &self.0.target.circuit
     }
 
-    /// The circuit qubit that holds backend qubit `q` now. A released qubit
+    /// The circuit qubit that holds executor qubit `q` now. A released qubit
     /// whose reset waits moves to a fresh qubit (see [`Self::new`]).
     pub fn qubit(&mut self, q: QubitID) -> Result<QubitID, String> {
         self.0.target.target(q)
     }
 }
 
-impl Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> for CircuitRecorder {
-    fn execute(&mut self, ops: Vec<ActionOp>) -> Result<Vec<Option<bool>>, String> {
-        self.0.run(&ops)
+impl Executor for CircuitRecorder {
+    type Input = Vec<ActionOp>;
+    type Output = Vec<Option<bool>>;
+    type ReturnTy = Result<(), String>;
+
+    fn execute(
+        &mut self,
+        ops: Vec<ActionOp>,
+        outcomes: &mut Vec<Option<bool>>,
+    ) -> Result<(), String> {
+        self.0.run(&ops, outcomes)
     }
 }
 

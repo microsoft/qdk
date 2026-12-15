@@ -1,19 +1,21 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! Action simulators: [`ActionBackend`]s that run the steps of qodec
-//! actions on qubits, so a qodec runs without a backend written for its
+//! Action simulators: [`ActionExecutor`]s that run the steps of qodec
+//! actions on qubits, so a qodec runs without an executor written for its
 //! bottom ISA.
 //!
 //! ```text
-//!   │ Vec<Call>   bottom ISA       ▲ Result<Vec<BasicReadout>, String>
+//!   │ Vec<Call>   bottom ISA       ▲ Vec<BasicReadout>
 //!  ┌▼──────────────────────────────┴┐
 //!  │ ActionTranslator               │  (qodec_runtime)
 //!  └┬──────────────────────────────▲┘
-//!   │ Vec<ActionOp>                │ Result<Vec<Option<bool>>, String>
+//!   │ Vec<ActionOp>                │ Vec<Option<bool>>
 //!  ┌▼──────────────────────────────┴┐
 //!  │ an action simulator            │  (this module)
 //!  └────────────────────────────────┘
+//!
+//!   every call returns Result<(), String>
 //! ```
 //!
 //! | Simulator | State | Runs |
@@ -26,7 +28,7 @@
 //! `stabilize` step's state the same way: they measure each Pauli, and flip a
 //! `-1` outcome with a Pauli that anticommutes with that Pauli alone.
 //!
-//! [`ActionBackend`]: qodec_runtime_interface::ActionBackend
+//! [`ActionExecutor`]: qodec_runtime_interface::ActionExecutor
 
 mod full_state;
 mod gates;

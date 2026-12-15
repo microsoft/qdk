@@ -11,11 +11,11 @@ use crate::{
 use paulimer::{Clifford as _, CliffordMutable as _, CliffordUnitary, pauli::Pauli as _};
 use qodec_runtime_interface::{
     actions::{ActionOp, Generator, Guard, tableau},
-    backend::Backend,
+    executor::Executor,
     pauli::{Pauli, PauliOp},
 };
 
-/// An [`ActionBackend`](qodec_runtime_interface::ActionBackend) that keeps
+/// An [`ActionExecutor`](qodec_runtime_interface::ActionExecutor) that keeps
 /// the full state vector, so it runs any action, rotations included.
 ///
 /// It drives the CPU full-state simulator through its gates: a Clifford is
@@ -281,8 +281,9 @@ impl FullStateActionSimulator {
         Ok(())
     }
 
-    fn run(&mut self, ops: &[ActionOp]) -> Result<Vec<Option<bool>>, String> {
-        let mut outcomes = Vec::new();
+    fn run(&mut self, ops: &[ActionOp], output: &mut Vec<Option<bool>>) -> Result<(), String> {
+        // A guard reads the outcomes of this batch only.
+        let start = output.len();
         let holds = |guard: &Option<Guard>, outcomes: &[Option<bool>]| {
             guard.as_ref().map_or(Ok(true), |g| g.holds(outcomes))
         };
@@ -304,12 +305,12 @@ impl FullStateActionSimulator {
                     self.live[*q] = false;
                 }
                 ActionOp::Clifford { images, guard } => {
-                    if holds(guard, &outcomes)? {
+                    if holds(guard, &output[start..])? {
                         self.clifford(images)?;
                     }
                 }
                 ActionOp::Pauli { pauli, guard, .. } => {
-                    if holds(guard, &outcomes)? {
+                    if holds(guard, &output[start..])? {
                         self.check(pauli.support())?;
                         self.pauli(pauli);
                     }
@@ -319,29 +320,37 @@ impl FullStateActionSimulator {
                     angle,
                     guard,
                 } => {
-                    if holds(guard, &outcomes)? {
+                    if holds(guard, &output[start..])? {
                         self.rotate(pauli, *angle)?;
                     }
                 }
                 ActionOp::Observe(paulis) => {
                     for p in paulis {
                         let outcome = self.measure(p)?;
-                        outcomes.push(Some(outcome));
+                        output.push(Some(outcome));
                     }
                 }
                 ActionOp::Stabilize { paulis, guard } => {
-                    if holds(guard, &outcomes)? {
+                    if holds(guard, &output[start..])? {
                         self.stabilize(paulis)?;
                     }
                 }
             }
         }
-        Ok(outcomes)
+        Ok(())
     }
 }
 
-impl Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>> for FullStateActionSimulator {
-    fn execute(&mut self, ops: Vec<ActionOp>) -> Result<Vec<Option<bool>>, String> {
-        self.run(&ops)
+impl Executor for FullStateActionSimulator {
+    type Input = Vec<ActionOp>;
+    type Output = Vec<Option<bool>>;
+    type ReturnTy = Result<(), String>;
+
+    fn execute(
+        &mut self,
+        ops: Vec<ActionOp>,
+        outcomes: &mut Vec<Option<bool>>,
+    ) -> Result<(), String> {
+        self.run(&ops, outcomes)
     }
 }

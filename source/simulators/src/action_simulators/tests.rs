@@ -12,13 +12,23 @@ use crate::{
 };
 use paulimer::{Clifford as _, CliffordUnitary, pauli::Pauli as _};
 use qodec_runtime_interface::{
-    ActionOp, Backend, Generator, Guard,
+    ActionExecutor, ActionOp, Generator, Guard,
     pauli::{Clifford, DensePauli, Pauli, PauliOp},
 };
 use rand::{SeedableRng as _, rngs::StdRng};
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-type Engine = Box<dyn Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>>>;
+type Engine = Box<dyn ActionExecutor>;
+
+/// Runs `ops` and returns the outcomes they measure, in a fresh buffer.
+trait Answer: ActionExecutor {
+    fn answer(&mut self, ops: Vec<ActionOp>) -> Result<Vec<Option<bool>>, String> {
+        let mut outcomes = Vec::new();
+        self.execute(ops, &mut outcomes).map(|()| outcomes)
+    }
+}
+
+impl<X: ActionExecutor + ?Sized> Answer for X {}
 
 /// Every simulator, noiseless, seeded with `seed`, for `qubits` qubits at
 /// most.
@@ -108,7 +118,7 @@ fn always(qubits: usize, seeds: u32, ops: &[ActionOp], expected: &[bool]) {
     for seed in 0..seeds {
         for (name, mut engine) in engines(qubits, seed) {
             assert_eq!(
-                engine.execute(ops.to_vec()),
+                engine.answer(ops.to_vec()),
                 Ok(expected.clone()),
                 "{name}, seed {seed}"
             );
@@ -174,7 +184,7 @@ fn both_simulators_prepare_the_stabilizer_states_of_cliffords() {
         ops.push(ActionOp::Observe(c.z_images.iter().map(signed).collect()));
         for (name, mut engine) in engines(n, round) {
             assert_eq!(
-                engine.execute(ops.clone()),
+                engine.answer(ops.clone()),
                 Ok(vec![Some(false); n]),
                 "{name}, round {round}"
             );
@@ -196,7 +206,7 @@ fn a_bell_pair_measures_alike_and_randomly() {
     let mut seen = [false; 2];
     for seed in 0..20 {
         for (name, mut engine) in engines(2, seed) {
-            let out = engine.execute(ops.clone()).expect("runs");
+            let out = engine.answer(ops.clone()).expect("runs");
             assert_eq!(out[0], Some(false), "{name}");
             assert_eq!(out[1], out[2], "{name}");
             seen[usize::from(out[1] == Some(true))] = true;
@@ -240,20 +250,20 @@ fn rotations_turn_the_right_way() {
     // Only the full state turns by π/4; twice is a quarter turn.
     let eighth = then(vec![rotate("Z_0", FRAC_PI_4)]);
     let err = StabilizerActionSimulator::new(0)
-        .execute(eighth.clone())
+        .answer(eighth.clone())
         .expect_err("not a Clifford");
     assert!(err.contains("only by multiples of π/2"), "{err}");
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(
             StabilizerActionSimulator::new(0)
-                .execute(then(vec![rotate("Z_0", bad)]))
+                .answer(then(vec![rotate("Z_0", bad)]))
                 .is_err(),
             "{bad} must fail"
         );
     }
     let twice = [eighth, vec![rotate("Z_0", FRAC_PI_4), observe(&["Y_0"])]].concat();
     assert_eq!(
-        FullStateActionSimulator::new(1, 0).execute(twice),
+        FullStateActionSimulator::new(1, 0).answer(twice),
         Ok(vec![Some(false)])
     );
 }
@@ -297,9 +307,36 @@ fn guards_read_earlier_outcomes() {
     .concat();
     for seed in 0..10 {
         for (name, mut engine) in engines(1, seed) {
-            let out = engine.execute(ops.clone()).expect("runs");
+            let out = engine.answer(ops.clone()).expect("runs");
             assert_eq!(out[1], Some(false), "{name}, seed {seed}");
         }
+    }
+}
+
+#[test]
+fn guards_index_the_outcomes_of_their_own_batch() {
+    // The caller's buffer already holds a `true`: a guard on outcome 0 reads
+    // the batch's first outcome, a `false`, so the flip never applies.
+    let ops = [
+        allocate(1),
+        vec![
+            observe(&["Z_0"]),
+            ActionOp::Pauli {
+                pauli: p("X_0"),
+                guard: Some(Guard {
+                    outcomes: vec![0],
+                    invert: false,
+                }),
+                noiseless: false,
+            },
+            observe(&["Z_0"]),
+        ],
+    ]
+    .concat();
+    for (name, mut engine) in engines(1, 0) {
+        let mut outcomes = vec![Some(true)];
+        engine.execute(ops.clone(), &mut outcomes).expect("runs");
+        assert_eq!(outcomes, [Some(true), Some(false), Some(false)], "{name}");
     }
 }
 
@@ -323,16 +360,16 @@ fn released_qubits_come_back_in_zero() {
 fn qubits_must_be_in_use() {
     for (name, mut engine) in engines(2, 0) {
         let err = engine
-            .execute(vec![observe(&["Z_1"])])
+            .answer(vec![observe(&["Z_1"])])
             .expect_err("not allocated");
         assert!(err.contains("qubit 1 is not in use"), "{name}: {err}");
         let err = engine
-            .execute(vec![ActionOp::Allocate(0), ActionOp::Allocate(0)])
+            .answer(vec![ActionOp::Allocate(0), ActionOp::Allocate(0)])
             .expect_err("twice");
         assert!(err.contains("already in use"), "{name}: {err}");
     }
     let err = FullStateActionSimulator::new(2, 0)
-        .execute(vec![ActionOp::Allocate(2)])
+        .answer(vec![ActionOp::Allocate(2)])
         .expect_err("too many");
     assert!(err.contains("past the 2 qubits"), "{err}");
     // A tableau whose images do not commute as they should is no Clifford.
@@ -340,7 +377,7 @@ fn qubits_must_be_in_use() {
     broken.z_images[0] = broken.x_images[0].clone();
     for (name, mut engine) in engines(1, 0) {
         let ops = [allocate(1), vec![clifford(&broken, &[0])]].concat();
-        assert!(engine.execute(ops).is_err(), "{name}");
+        assert!(engine.answer(ops).is_err(), "{name}");
     }
 }
 
@@ -402,7 +439,7 @@ fn basis_changes_and_sign_fixes_sample_no_noise() {
     .concat();
     for (name, mut engine) in gates(3, &noise) {
         assert_eq!(
-            engine.execute(ops.clone()),
+            engine.answer(ops.clone()),
             Ok(vec![Some(true), Some(true), Some(true)]),
             "{name}"
         );
@@ -428,11 +465,11 @@ fn the_gates_an_action_names_sample_noise() {
         .concat()
     };
     for (name, mut engine) in gates(1, &noise) {
-        assert_eq!(engine.execute(ops(false)), Ok(vec![None]), "{name}");
+        assert_eq!(engine.answer(ops(false)), Ok(vec![None]), "{name}");
     }
     // A decoder's Pauli correction is a frame update: it samples no noise.
     for (name, mut engine) in gates(1, &noise) {
-        assert_eq!(engine.execute(ops(true)), Ok(vec![Some(true)]), "{name}");
+        assert_eq!(engine.answer(ops(true)), Ok(vec![Some(true)]), "{name}");
     }
 }
 
@@ -443,7 +480,7 @@ fn measurements_sample_the_mresetz_table() {
     flips.mresetz = always_fault("X");
     for (name, mut engine) in gates(1, &flips) {
         assert_eq!(
-            engine.execute(ops.clone()),
+            engine.answer(ops.clone()),
             Ok(vec![Some(false), Some(true)]),
             "{name}"
         );
@@ -452,7 +489,7 @@ fn measurements_sample_the_mresetz_table() {
     ignored.mz = always_fault("X");
     for (name, mut engine) in gates(1, &ignored) {
         assert_eq!(
-            engine.execute(ops.clone()),
+            engine.answer(ops.clone()),
             Ok(vec![Some(false), Some(false)]),
             "{name}"
         );
@@ -498,7 +535,7 @@ fn gates_on_a_lost_qubit_follow_the_loss_policy() {
         }
         for (name, mut engine) in gates(2, &noise) {
             assert_eq!(
-                engine.execute(ops.clone()),
+                engine.answer(ops.clone()),
                 Ok(vec![expected]),
                 "{name}: {gate} under {policy:?}"
             );
@@ -523,7 +560,7 @@ fn gates_on_a_stabilizer_simulator_rotate_by_any_angle() {
         let mut engine =
             GateActionSimulator::<StabilizerSimulator>::new(1, seed, &NoiseConfig::NOISELESS);
         assert_eq!(
-            engine.execute(ops.clone()),
+            engine.answer(ops.clone()),
             Ok(vec![Some(false)]),
             "seed {seed}"
         );

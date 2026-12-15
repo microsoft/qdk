@@ -6,13 +6,13 @@
 
 use qdk_simulators::action_simulators::{FullStateActionSimulator, StabilizerActionSimulator};
 use qodec_runtime::{
-    ActionOp, ActionTranslator, Backend, BasicReadout, Call, FrameDecoding, Isa, OwnedParam,
-    QodecPlan, QodecRuntimeError, Stack, runtime,
+    ActionExecutor, ActionTranslator, BasicReadout, Call, Executor, FrameDecoding, Isa, OwnedParam,
+    QodecPlan, QodecRuntimeError, compose, runtime,
 };
 use smallvec::SmallVec;
 use std::path::PathBuf;
 
-type Engine = Box<dyn Backend<Vec<ActionOp>, Result<Vec<Option<bool>>, String>>>;
+type Engine = Box<dyn ActionExecutor>;
 
 /// Both action simulators, seeded with `seed`, for `qubits` qubits at most.
 fn engines(qubits: usize, seed: u32) -> [(&'static str, Engine); 2] {
@@ -104,8 +104,11 @@ fn run(
         .iter()
         .map(|(m, ops)| call(plan.top(), m, ops))
         .collect();
-    let bottom = Stack::new(ActionTranslator::new(plan.bottom()), engine);
-    runtime(&plan, bottom).execute(calls)
+    let bottom = compose(ActionTranslator::new(plan.bottom()), engine);
+    let mut results = Vec::new();
+    runtime(&plan, bottom)
+        .execute(calls, &mut results)
+        .map(|()| results)
 }
 
 fn outcomes(results: &[BasicReadout]) -> Vec<Option<bool>> {
