@@ -6,10 +6,9 @@
 //! result ([`QirReadout`]).
 //!
 //! The machine runs no quantum call, so it learns each result from them.
-//! They also tell a readout with no value from a loss, which QIR can read.
 
 #[cfg(doc)]
-use super::{QirCall, QirMachine, QirTrap};
+use super::{QirCall, QirMachine};
 
 /// The outcome of a call that writes a result ([`QirCall::result`]): the
 /// value the call gives the result.
@@ -31,9 +30,4 @@ pub enum QirReadout {
     /// A lost qubit's readout: the result holds `Loss`, which QIR reads as
     /// `Zero` and a loss check (`READ_LOSS`) as lost.
     Loss,
-    /// A readout that came back with no value, for a reason other than a
-    /// loss (a device's failed readout): QIR has no value for it, so the
-    /// result holds none, and an instruction that uses it traps
-    /// ([`QirTrap::MissingValue`]).
-    Missing,
 }

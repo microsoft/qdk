@@ -56,7 +56,7 @@ impl QirMachine<'_> {
                     if !context.batch.is_empty() {
                         break Stop::Batch;
                     }
-                    context.finish(self.program.records_output(), pc)?;
+                    context.finish(self.program.records_output());
                     break Stop::Ended;
                 }
                 OP_JUMP => pc = context.enter(bytecode, instruction.dst),
