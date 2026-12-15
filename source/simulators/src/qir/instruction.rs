@@ -28,7 +28,11 @@ use super::{QirCall, QirMachine, QirProgram};
 /// added as an instruction charged with idle noise, as `move` is. Nor are
 /// `ccx`, which the passes decompose first, and `correlated_noise`, which
 /// no resumer runs yet: a program using either is refused too.
+///
+/// Non-exhaustive so that such an instruction can be added without
+/// breaking resumers, alongside its [`QirCall`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum QirInstruction {
     /// A unitary gate.
     Gate(QirGate),
