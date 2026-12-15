@@ -6,20 +6,15 @@
 //! are built then, so that the machine running a context appends them to
 //! its batch instead of building them on every shot.
 //!
-//! Only the quantum calls, those of QIR's quantum instructions
-//! (`__quantum__qis__*`), are prepared here. "Call" below means one of
-//! them. A [`QirProgram`](super::QirProgram) prepares them with the rest
-//! of the program. A [`QirMachine`] reads them as it runs a context.
+//! It exists because building each call from its bytecode instruction, on
+//! every shot, is where a walk spends its time on a program with many
+//! quantum instructions, and most of them have only constant operands. A
+//! [`QirProgram`](super::QirProgram) prepares the calls; a [`QirMachine`]
+//! appends a run of prebuilt ones as one slice.
 //!
-//! Building each call from its bytecode instruction, on every shot, is
-//! where a walk of the bytecode spends its time on a program with many
-//! quantum instructions. Most of them have only constant operands (their
-//! qubits, angles and results), so their calls are the same on every shot:
-//! they are built once, here. And since a block's quantum instructions
-//! often follow one another, the machine appends a run of such calls as
-//! one slice.
-//!
-//! Each quantum instruction has a [`CallSource`], found by its position.
+//! "Call" below means a call of a [`QirInstruction`], `readout_noise`
+//! included. Each quantum instruction has a [`CallSource`], found by its
+//! position.
 
 use super::super::QirCall;
 use super::super::QirInstruction;

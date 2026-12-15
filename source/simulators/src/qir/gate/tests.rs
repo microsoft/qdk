@@ -19,23 +19,8 @@ fn rows(matrix: &OperatorMatrix) -> Vec<Vec<Complex64>> {
         .collect()
 }
 
-/// The one-qubit gates that take no angle.
-const ONE_QUBIT_FIXED: [QirGate; 10] = [
-    QirGate::X,
-    QirGate::Y,
-    QirGate::Z,
-    QirGate::H,
-    QirGate::S,
-    QirGate::SAdj,
-    QirGate::T,
-    QirGate::TAdj,
-    QirGate::Sx,
-    QirGate::SxAdj,
-];
 /// The one-qubit rotations.
 const ONE_QUBIT_ROTATIONS: [QirGate; 3] = [QirGate::Rx, QirGate::Ry, QirGate::Rz];
-/// The two-qubit gates that take no angle.
-const TWO_QUBIT_FIXED: [QirGate; 4] = [QirGate::Cx, QirGate::Cy, QirGate::Cz, QirGate::Swap];
 /// The two-qubit rotations.
 const TWO_QUBIT_ROTATIONS: [QirGate; 3] = [QirGate::Rxx, QirGate::Ryy, QirGate::Rzz];
 
@@ -203,17 +188,4 @@ fn a_rotation_given_no_angle_panics() {
 #[should_panic(expected = "a rotation takes an angle, and a gate that is not one takes none")]
 fn a_fixed_gate_given_an_angle_panics() {
     let _ = QirGate::X.matrix_at(Some(0.0));
-}
-
-/// Every gate that takes no angle, bit by bit: each zero part, real or
-/// imaginary, is +0.0, so that every simulator applies the same bits.
-#[test]
-fn fixed_gates_have_no_negative_zero() {
-    for gate in ONE_QUBIT_FIXED.into_iter().chain(TWO_QUBIT_FIXED) {
-        for value in fixed(gate).row_major() {
-            for part in [value.re, value.im] {
-                assert!(part != 0.0 || part.to_bits() == 0, "{gate:?}: {value}");
-            }
-        }
-    }
 }

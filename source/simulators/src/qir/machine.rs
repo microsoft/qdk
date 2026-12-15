@@ -6,11 +6,9 @@
 //! to its caller at each batch of quantum calls.
 //!
 //! The machine walks the bytecode itself, reading each operand as the
-//! encoding gives it. So the bytecode is the one form of a program to
-//! maintain, with no decoded copy to keep in step with it. Only the
-//! quantum instructions are prepared when the program is built
-//! (`program/prepared_quantum_calls.rs`). Building their calls on every
-//! shot is where a walk would spend its time.
+//! encoding gives it, so the bytecode is the one form of a program to
+//! maintain. Only the quantum calls are prepared when the program is built
+//! (`program/prepared_quantum_calls.rs` says why).
 //!
 //! The walk is in `machine/walk.rs`. The shot's state is in
 //! `machine/shot_context.rs`. What the classical instructions compute is in
@@ -50,7 +48,7 @@ use walk::Stop;
 ///   batch, and ends on the next resume.
 ///
 /// A context traps where it reaches a value that building the program
-/// could not check. [`QirTrap`] lists the cases.
+/// does not check. [`QirTrap`] lists the cases.
 ///
 /// The machine calls nothing: a resumer ([`QirResumer`]) drives each
 /// context. So a resumer may hold many contexts and resume them in any
@@ -63,7 +61,9 @@ use walk::Stop;
 ///
 /// ```
 /// # use qdk_simulators::OutputRecord;
-/// # use qdk_simulators::qir::{QirCall, QirMachine, QirOutcome, QirStop, QirTrap};
+/// # use qdk_simulators::qir::{
+/// #     QirCall, QirMachine, QirOutcome, QirStop, QirTrap,
+/// # };
 /// # fn shot(
 /// #     machine: QirMachine<'_>,
 /// #     mut run: impl FnMut(&[QirCall], &mut Vec<QirOutcome>),
@@ -173,7 +173,7 @@ impl<'p> QirMachine<'p> {
     /// # Errors
     ///
     /// [`QirTrap`] when the outcomes do not answer the last batch, or when the
-    /// context reaches a value that building the program could not check. A
+    /// context reaches a value that building the program does not check. A
     /// trap comes at once, the calls of its batch not yielded, except where
     /// the context stops before the instruction or call that traps: it then
     /// comes on the next resume, after the batch is yielded. A context that

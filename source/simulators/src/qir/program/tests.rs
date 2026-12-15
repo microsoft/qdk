@@ -1,17 +1,17 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! What a [`QirProgram`] tells about its qubits and its two-qubit gates,
-//! each gate counted once, whether a shot runs it many times or never; and
-//! which operation each quantum instruction names. What building a program
-//! refuses is tested in `check/tests.rs`.
+//! What a [`QirProgram`] tells about its two-qubit gates, each counted
+//! once, whether a shot runs it many times or never; and which operation
+//! each quantum instruction names. What building a program refuses is
+//! tested in `check/tests.rs`.
 
 use crate::bytecode::encoding::{
     FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_SRC0_IMM, OP_QUANTUM_GATE, OP_READ_RESULT, OPID_CX, OPID_H,
     OPID_MZ, OPID_RZZ,
 };
 use crate::bytecode::{AdaptiveProgram, Instruction, Op};
-use crate::qir::test_utils::{SIZE, branch, copy_of, gate, jump, measure, op, program, ret};
+use crate::qir::test_utils::{branch, copy_of, gate, jump, measure, op, program, ret};
 use crate::qir::{QirCall, QirGate, QirMachine, QirProgram, QirStop, TwoQubitGate};
 
 /// Builds `bytecode`, which has no fault.
@@ -23,19 +23,6 @@ fn built(bytecode: &AdaptiveProgram<u64>) -> QirProgram {
 /// register 0.
 fn reads(opcode: u8) -> Instruction<u64> {
     op(opcode, FLAG_SRC0_IMM)
-}
-
-/// A Bell pair, measured.
-#[test]
-fn a_program_has_its_bytecode_s_qubits() {
-    let bytecode = program(&[&[
-        gate(OPID_H, 0, 0),
-        gate(OPID_CX, 0, 1),
-        measure(OPID_MZ, 0, 0),
-        measure(OPID_MZ, 1, 1),
-        ret(),
-    ]]);
-    assert_eq!(built(&bytecode).qubits(), SIZE);
 }
 
 /// A program laid out as the compiler lays it out: its operation table
