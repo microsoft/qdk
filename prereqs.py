@@ -18,6 +18,8 @@ rust_ver = (1, 99, 1)  # Ensure Rust version 1.99 or later is installed
 node_ver = (22, 14, 0)
 rust_fmt_ver = (1, 10, 0)  # Current version when Rust 1.99 shipped
 clippy_ver = (0, 1, 99)
+# Release builds install wasm-bindgen and binaryen from Azure Artifacts; when bumping these
+# versions, also publish matching Universal Packages and update .ado/templates/install-wasm-tools.yml.
 wasm_bindgen_ver = (0, 2, 127)
 binaryen_ver = 123
 

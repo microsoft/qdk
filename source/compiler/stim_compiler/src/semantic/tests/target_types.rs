@@ -2519,3 +2519,23 @@ fn pauli_product_rotations_reject_record_target() {
     "#]],
     );
 }
+
+#[test]
+fn cz_between_two_records_rejects_negated_record() {
+    check(
+        indoc! {"
+            M 0 1
+            CZ rec[-1] !rec[-2]
+        "},
+        &expect![[r#"
+            Qdk.Stim.Semantic.NegatedTarget
+
+              x target cannot be negated in instruction: CZ
+               ,-[2:12]
+             1 | M 0 1
+             2 | CZ rec[-1] !rec[-2]
+               :            ^^^^^^^^
+               `----
+        "#]],
+    );
+}
