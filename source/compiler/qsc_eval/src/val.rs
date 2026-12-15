@@ -34,8 +34,8 @@ pub enum Value {
     Range(Box<Range>),
     Result(Result),
     String(Rc<String>),
-    Tuple(Box<Tuple>),
-    Var(Box<Var>),
+    Tuple(Rc<Tuple>),
+    Var(Var),
 }
 
 /// A tuple's shared elements and optional nominal type identity.
@@ -183,7 +183,7 @@ pub struct Qubit(pub usize);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Var {
-    pub id: usize,
+    pub id: u32,
     pub ty: VarTy,
 }
 
@@ -298,7 +298,7 @@ impl Value {
     /// Creates a tuple with shared elements and optional nominal type identity.
     #[must_use]
     pub fn tuple(values: Rc<[Self]>, udt: Option<Rc<StoreItemId>>) -> Self {
-        Self::Tuple(Box::new(Tuple { values, udt }))
+        Self::Tuple(Rc::new(Tuple { values, udt }))
     }
 
     /// Convert the [Value] into an array of [Value]
@@ -312,50 +312,15 @@ impl Value {
         v
     }
 
-    /// Updates a value in an array in-place.
-    /// # Panics
-    /// This will panic if the [Value] is not a [`Value::Array`].
-    pub fn update_array(
-        &mut self,
-        index: i64,
-        value: Self,
-        span: PackageSpan,
-    ) -> core::result::Result<(), Error> {
-        let Value::Array(arr) = self else {
-            panic!("value should be Array, got {}", self.type_name());
-        };
-        let arr = Rc::make_mut(arr);
-        let i = index_allowing_negative(arr.len(), index, span)?;
-        match arr.get_mut(i) {
-            Some(v) => {
-                *v = value;
-                Ok(())
-            }
-            None => Err(Error::IndexOutOfRange(index, span)),
-        }
-    }
-
-    /// Appends a value to an array in-place.
-    /// # Panics
-    /// This will panic if the [Value] is not a [`Value::Array`].
-    pub fn append_array(&mut self, value: Self) {
-        let Value::Array(arr) = self else {
-            panic!("value should be Array, got {}", self.type_name());
-        };
-        let arr = Rc::get_mut(arr).expect("array should be uniquely referenced");
-        let append_arr = value.unwrap_array();
-        arr.extend_from_slice(&append_arr);
-    }
-
-    /// Convert the [Value] into a `BigInt`
+    /// Convert the [Value] into a reference-counted `BigInt`
     /// # Panics
     /// This will panic if the [Value] is not a [`Value::BigInt`].
     #[must_use]
-    pub fn unwrap_big_int(self) -> BigInt {
+    pub fn unwrap_big_int(self) -> Rc<BigInt> {
         let Value::BigInt(v) = self else {
             panic!("value should be BigInt, got {}", self.type_name());
         };
-        Rc::unwrap_or_clone(v)
+        v
     }
 
     /// Convert the [Value] into a bool
@@ -502,7 +467,7 @@ impl Value {
         let Value::Tuple(v) = self else {
             panic!("value should be Tuple, got {}", self.type_name());
         };
-        v.values
+        Rc::unwrap_or_clone(v).values
     }
 
     /// Convert the [Value] into a var
@@ -513,7 +478,7 @@ impl Value {
         let Value::Var(v) = self else {
             panic!("value should be Var, got {}", self.type_name());
         };
-        *v
+        v
     }
 
     #[must_use]

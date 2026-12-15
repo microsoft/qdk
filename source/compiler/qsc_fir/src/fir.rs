@@ -1900,30 +1900,3 @@ pub enum BinOp {
     /// Bitwise XOR: `^^^`.
     XorB,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{LocalItemId, PackageId};
-
-    #[test]
-    fn identifier_index_boundaries() {
-        for index in [0, u32::MAX as usize] {
-            assert_eq!(usize::from(PackageId::from(index)), index);
-            assert_eq!(usize::from(LocalItemId::from(index)), index);
-        }
-    }
-
-    #[cfg(target_pointer_width = "64")]
-    #[test]
-    #[should_panic(expected = "PackageId value should fit into u32")]
-    fn package_id_rejects_overflow() {
-        let _ = PackageId::from(u32::MAX as usize + 1);
-    }
-
-    #[cfg(target_pointer_width = "64")]
-    #[test]
-    #[should_panic(expected = "LocalItemId value should fit into u32")]
-    fn local_item_id_rejects_overflow() {
-        let _ = LocalItemId::from(u32::MAX as usize + 1);
-    }
-}

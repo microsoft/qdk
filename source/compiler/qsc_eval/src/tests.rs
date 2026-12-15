@@ -2148,7 +2148,7 @@ fn bigint_literal_and_value_clones_share_storage() {
         panic!("cloning should preserve the BigInt value");
     };
     assert!(std::rc::Rc::ptr_eq(converted, &cloned));
-    assert_eq!(value.unwrap_big_int(), *bigint);
+    assert_eq!(value.unwrap_big_int().as_ref(), bigint.as_ref());
 }
 
 #[test]

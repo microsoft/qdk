@@ -1370,7 +1370,7 @@ impl State {
             Some(Global::Udt) => {
                 let arg = match arg {
                     Value::Tuple(mut tuple) => {
-                        tuple.udt = Some(callee_id.into());
+                        Rc::make_mut(&mut tuple).udt = Some(callee_id.into());
                         Value::Tuple(tuple)
                     }
                     _ => arg,
@@ -1780,7 +1780,7 @@ impl State {
             },
             UnOp::Unwrap => match val {
                 Value::Tuple(mut tuple) => {
-                    tuple.udt = None;
+                    Rc::make_mut(&mut tuple).udt = None;
                     self.set_val_register(Value::Tuple(tuple));
                 }
                 _ => self.set_val_register(val),
@@ -2297,7 +2297,7 @@ fn eval_binop_add(lhs_val: &mut Value, rhs_val: Value) {
         }
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *Rc::make_mut(val) += rhs;
+            *Rc::make_mut(val) += rhs.as_ref();
         }
         Value::Double(val) => {
             match &rhs_val {
@@ -2321,7 +2321,7 @@ fn eval_binop_add(lhs_val: &mut Value, rhs_val: Value) {
         }
         Value::String(val) => {
             let rhs = rhs_val.unwrap_string();
-            *lhs_val = Value::String((val.to_string() + &rhs).into());
+            Rc::make_mut(val).push_str(&rhs);
         }
         Value::Tuple(v) if v.udt.as_deref() == Some(&StoreItemId::complex()) => {
             let [real, imag] = array::from_fn(|i| v.values[i].clone());
@@ -2359,7 +2359,7 @@ fn eval_binop_andb(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *Rc::make_mut(val) &= rhs;
+            *Rc::make_mut(val) &= rhs.as_ref();
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2378,10 +2378,10 @@ fn eval_binop_div(
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            if rhs == BigInt::from(0) {
+            if rhs.as_ref() == &BigInt::from(0) {
                 return Err(Error::DivZero(rhs_span));
             }
-            *Rc::make_mut(val) /= rhs;
+            *Rc::make_mut(val) /= rhs.as_ref();
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2492,7 +2492,7 @@ fn eval_binop_gt(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *lhs_val = Value::Bool(val.as_ref() > &rhs);
+            *lhs_val = Value::Bool(val.as_ref() > rhs.as_ref());
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2510,7 +2510,7 @@ fn eval_binop_gte(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *lhs_val = Value::Bool(val.as_ref() >= &rhs);
+            *lhs_val = Value::Bool(val.as_ref() >= rhs.as_ref());
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2528,7 +2528,7 @@ fn eval_binop_lt(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *lhs_val = Value::Bool(val.as_ref() < &rhs);
+            *lhs_val = Value::Bool(val.as_ref() < rhs.as_ref());
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2546,7 +2546,7 @@ fn eval_binop_lte(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *lhs_val = Value::Bool(val.as_ref() <= &rhs);
+            *lhs_val = Value::Bool(val.as_ref() <= rhs.as_ref());
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2569,10 +2569,10 @@ fn eval_binop_mod(
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            if rhs == BigInt::from(0) {
+            if rhs.as_ref() == &BigInt::from(0) {
                 return Err(Error::DivZero(rhs_span));
             }
-            *Rc::make_mut(val) %= rhs;
+            *Rc::make_mut(val) %= rhs.as_ref();
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2597,8 +2597,7 @@ fn eval_binop_mul(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            // Value::BigInt(Rc::new(val.as_ref() * rhs))
-            *Rc::make_mut(val) *= rhs;
+            *Rc::make_mut(val) *= rhs.as_ref();
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2638,7 +2637,7 @@ fn eval_binop_orb(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *Rc::make_mut(val) |= rhs;
+            *Rc::make_mut(val) |= rhs.as_ref();
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();
@@ -2730,7 +2729,7 @@ fn eval_binop_sub(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *Rc::make_mut(val) -= rhs;
+            *Rc::make_mut(val) -= rhs.as_ref();
         }
         Value::Double(val) => {
             match &rhs_val {
@@ -2788,7 +2787,7 @@ fn eval_binop_xorb(lhs_val: &mut Value, rhs_val: Value) {
     match lhs_val {
         Value::BigInt(val) => {
             let rhs = rhs_val.unwrap_big_int();
-            *Rc::make_mut(val) ^= rhs;
+            *Rc::make_mut(val) ^= rhs.as_ref();
         }
         Value::Int(val) => {
             let rhs = rhs_val.unwrap_int();

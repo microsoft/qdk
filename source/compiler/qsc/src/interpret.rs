@@ -1523,18 +1523,21 @@ impl Interpreter {
                     global.type_args,
                 )
             }
-            Value::Tuple(tuple) => Value::tuple(
-                tuple
-                    .values
-                    .iter()
-                    .cloned()
-                    .map(Self::remap_value_for_codegen)
-                    .collect::<Vec<_>>()
-                    .into(),
-                tuple
-                    .udt
-                    .map(|id| Rc::new(Self::remap_store_item_id_for_codegen(*id))),
-            ),
+            Value::Tuple(tuple) => {
+                let tuple = Rc::unwrap_or_clone(tuple);
+                Value::tuple(
+                    tuple
+                        .values
+                        .iter()
+                        .cloned()
+                        .map(Self::remap_value_for_codegen)
+                        .collect::<Vec<_>>()
+                        .into(),
+                    tuple
+                        .udt
+                        .map(|id| Rc::new(Self::remap_store_item_id_for_codegen(*id))),
+                )
+            }
             other => other,
         }
     }

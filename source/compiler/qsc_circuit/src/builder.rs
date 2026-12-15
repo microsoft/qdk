@@ -363,7 +363,7 @@ impl CircuitTracer {
     /// The classical arguments get formatted into a comma-separated list.
     fn split_qubit_args(&mut self, arg: Value) -> (Vec<usize>, String) {
         let arg = if let Value::Tuple(tuple) = arg {
-            tuple.values
+            Rc::unwrap_or_clone(tuple).values
         } else {
             // Single arguments are not passed as tuples, wrap in an array
             Rc::new([arg])
