@@ -19,8 +19,8 @@
 //!   buffers, and release them.
 //! - It assumes cuTensorNet 2.13 and the CUDA Runtime 12.9, which discovery
 //!   has checked.
-//! - It runs only on Linux x86-64. Its tests compile it on any Linux with
-//!   glibc too, and call it on stand-in functions (`test_utils::stand_ins`).
+//! - It runs only on Linux x86-64. Its tests call it on stand-in functions
+//!   (`test_utils::stand_ins`).
 //! - A new native call needs its function's row in its library's table
 //!   first (`libraries::cuda_runtime::CudaFunctions`,
 //!   `libraries::cutensornet::CuTensorNetFunctions`).

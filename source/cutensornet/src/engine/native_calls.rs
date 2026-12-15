@@ -32,6 +32,8 @@
 pub(crate) mod complex;
 #[cfg(test)]
 pub(crate) mod fake_libraries;
+// Tests compile it on any Linux with glibc too, so its CPU tests run on any
+// Linux developer machine.
 #[cfg(any(
     all(test, target_os = "linux", target_env = "gnu"),
     all(target_os = "linux", target_arch = "x86_64")
