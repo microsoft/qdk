@@ -95,10 +95,11 @@ Each item is left out until a case needs it; the case named is the one
 that would.
 
 - **Noise and loss on matrix product states:** the calls `MpsResumer`
-  refuses (correlated noise, readout noise and a qubit's loss check), and a
-  noise model given to it, as the other simulators of this crate take one,
-  which may also charge idle noise and loss on `move`. Its case: a logical
-  Bell test on 56 qubits with Pauli noise and loss.
+  refuses (readout noise and a qubit's loss check; a program with
+  correlated noise is refused when built), and a noise model given to it,
+  as the other simulators of this crate take one, which may also charge
+  idle noise and loss on `move`. Its case: a logical Bell test on 56 qubits
+  with Pauli noise and loss.
 - **Queries** of the state: expectations of Pauli sums, and the chain's
   cost. Its case: a chemistry user's energy estimate ⟨H⟩, read without
   shots.

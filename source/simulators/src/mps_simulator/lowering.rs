@@ -88,10 +88,10 @@ impl SiteGate {
 ///
 /// # Errors
 ///
-/// The first call that the MPS simulation method does not run (correlated
-/// noise, readout noise, a qubit's loss check:
-/// [`MpsResumerError::Unsupported`]) or cannot run (a gate on one qubit
-/// twice: [`MpsResumerError::RepeatedQubit`]).
+/// The first call that the MPS simulation method does not run (readout
+/// noise, a qubit's loss check: [`MpsResumerError::Unsupported`]) or
+/// cannot run (a gate on one qubit twice:
+/// [`MpsResumerError::RepeatedQubit`]).
 pub(crate) fn lower<E>(
     calls: &[QirCall],
     qubit_order: &QubitOrder,
@@ -118,9 +118,7 @@ pub(crate) fn lower<E>(
                 site: qubit_order.site(qubit),
             }),
             QirCall::Move { .. } => {}
-            QirCall::CorrelatedNoise { .. }
-            | QirCall::PeekLoss { .. }
-            | QirCall::ReadoutNoise { .. } => {
+            QirCall::PeekLoss { .. } | QirCall::ReadoutNoise { .. } => {
                 return Err(MpsResumerError::Unsupported {
                     instruction: call.instruction(),
                 });
