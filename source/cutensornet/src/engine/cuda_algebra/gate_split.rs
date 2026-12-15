@@ -34,6 +34,7 @@
 
 use super::call_scope::CallScope;
 use super::device_tensor::DeviceTensor;
+use super::extents::check_nonzero;
 use super::modes::{BOND, LEFT, NEW_BOND, P, P_OUT, Q, Q_OUT, RIGHT};
 use super::settings;
 use super::tensor_layout::TensorLayout;
@@ -72,16 +73,18 @@ pub(super) struct SplitFactors {
 ///                                the centre's side
 /// ```
 ///
-/// It describes the five tensors, configures the SVD, uploads the gate,
-/// and sizes and lends the workspace. It then allocates U, V and the
-/// singular values for the largest bond, runs the split and waits for
-/// it. It fails if an input holds fewer values than its extents, if a
-/// native call fails, or if the split's report is out of range
-/// ([`checked_truncation`]).
+/// It checks the call's arguments ([`check_arguments`]), then describes
+/// the five tensors, configures the SVD, uploads the gate, and sizes and
+/// lends the workspace. It then allocates U, V and the singular values for
+/// the largest bond, runs the split and waits for it. It fails if the
+/// arguments fail their checks, if an input holds fewer values than its
+/// extents, if a native call fails, or if the split's report is out of
+/// range ([`checked_truncation`]).
 pub(super) fn gate_split(
     scope: &mut CallScope<'_>,
     split: &GateSplitCall<'_, DeviceTensor>,
 ) -> Result<SplitFactors, CudaAlgebraError> {
+    check_arguments(split)?;
     let layouts = SplitLayouts::of(split);
     let a_data = split.left.buffer_holding(layouts.a.elements()?)?;
     let b_data = split.right.buffer_holding(layouts.b.elements()?)?;
@@ -126,6 +129,30 @@ pub(super) fn gate_split(
         bond,
         retained_fraction: 1.0 - discarded_weight,
     })
+}
+
+/// Accepts `split`'s `cutoff` when it is in `[0, 1)` and its `max_extent`
+/// when it is at least 1, as `GateSplitCall`'s contract asks, and its
+/// extents when each is at least 1; a call that fails a check is
+/// [`CudaAlgebraError::InvalidNativeCall`]. Such a call is its caller's
+/// defect, so it is refused before any native object, not left to
+/// cuTensorNet, whose documentation gives the cutoff no range.
+fn check_arguments(split: &GateSplitCall<'_, DeviceTensor>) -> Result<(), CudaAlgebraError> {
+    let cutoff = split.cutoff;
+    if !(0.0..1.0).contains(&cutoff) {
+        return Err(CudaAlgebraError::InvalidNativeCall {
+            reason: format!("a gate split's `cutoff` is {cutoff}, not in [0, 1)"),
+        });
+    }
+    check_nonzero(
+        "a gate split",
+        &[
+            ("left_extent", split.left_extent),
+            ("bond", split.bond),
+            ("right_extent", split.right_extent),
+            ("max_extent", split.max_extent),
+        ],
+    )
 }
 
 /// The layouts of a split's five tensors, the rows of the module's table,

@@ -319,6 +319,10 @@ impl SiteAlgebra for CudaAlgebra {
     /// report outside the contract's bounds fails the call with
     /// [`CudaAlgebraError::InvalidNativeResult`], so the engine never sees
     /// it.
+    ///
+    /// It checks, before any native object, that the call's `cutoff` is in
+    /// `[0, 1)` and that its extents and `max_extent` are each at least 1.
+    /// A call that fails a check is [`CudaAlgebraError::InvalidNativeCall`].
     fn gate_split(
         &self,
         call: &GateSplitCall<'_, DeviceTensor>,
@@ -353,6 +357,10 @@ impl SiteAlgebra for CudaAlgebra {
     /// keeps the contractions' networks, one per shape (`contraction.rs`):
     /// a network costs a path search and a preparation, and a run's moves
     /// repeat their shapes.
+    ///
+    /// It checks, before any native object, that the call's extents are
+    /// each at least 1. A call that fails the check is
+    /// [`CudaAlgebraError::InvalidNativeCall`].
     fn qr_move(
         &self,
         call: &QrMoveCall<'_, DeviceTensor>,

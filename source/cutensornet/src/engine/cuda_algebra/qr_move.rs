@@ -39,6 +39,7 @@
 use super::call_scope::CallScope;
 use super::contraction::{ContractionInput, contract};
 use super::device_tensor::DeviceTensor;
+use super::extents::check_nonzero;
 use super::modes::{BOND, LEFT, NEW_BOND, P, P_OUT, Q, Q_OUT, RIGHT};
 use super::tensor_layout::TensorLayout;
 use crate::engine::cuda_algebra_error::CudaAlgebraError;
@@ -60,14 +61,24 @@ pub(super) struct MovedSites {
 /// Runs `call` in `scope`, and returns the two new sites once the device
 /// is done.
 ///
-/// It checks that A and B hold their extents' values, then moves the
-/// centre the way `call.centre` names ([`move_right`], [`move_left`]). It
-/// fails if an input holds fewer values than its extents, or if a native
-/// call fails.
+/// It checks that the call's extents are each at least 1 and that A and B
+/// hold their extents' values, then moves the centre the way `call.centre`
+/// names ([`move_right`], [`move_left`]). It fails if an extent is 0
+/// ([`CudaAlgebraError::InvalidNativeCall`], before any native object), if
+/// an input holds fewer values than its extents, or if a native call
+/// fails.
 pub(super) fn qr_move(
     scope: &mut CallScope<'_>,
     call: &QrMoveCall<'_, DeviceTensor>,
 ) -> Result<MovedSites, CudaAlgebraError> {
+    check_nonzero(
+        "a move of the centre",
+        &[
+            ("left_extent", call.left_extent),
+            ("bond", call.bond),
+            ("right_extent", call.right_extent),
+        ],
+    )?;
     let pair = PairLayouts::of(call);
     let a = call.left.buffer_holding(pair.a.elements()?)?;
     let b = call.right.buffer_holding(pair.b.elements()?)?;
