@@ -20,9 +20,13 @@
 //! ```
 //!
 //! [`move_centre`](CanonicalMpsEngine::move_centre) walks the centre one
-//! cut at a time. Each site it leaves becomes an isometry.
+//! cut at a time. Each site it leaves becomes an isometry. A move whose
+//! algebra reports another bond than [`SiteAlgebra::qr_move`]'s contract
+//! fixes fails with [`CanonicalMpsError::BondOutOfRange`], before anything
+//! is stored.
 
-use super::{CanonicalMpsEngine, CanonicalMpsError, chain::Chain};
+use super::chain::{Chain, check_reported_bond};
+use super::{CanonicalMpsEngine, CanonicalMpsError};
 use crate::site_algebra::{CentreSide, QrMoveCall, QrMoveOutcome, SiteAlgebra};
 use num_complex::Complex64;
 
@@ -86,6 +90,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         let gate = chain.pending[chain.centre].take();
         let new_pair = self.pair_with_centre_moved(chain, cut, gate, side)?;
+        let bond = move_bond(chain, cut, side);
+        check_reported_bond(new_pair.bond, bond, bond)?;
         chain.replace_pair(cut, new_pair.bond, new_pair.left, new_pair.right, side);
         chain.statistics.centre_moves += 1;
         Ok(())
@@ -130,6 +136,18 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
                 centre: side,
             })
             .map_err(CanonicalMpsError::Algebra)
+    }
+}
+
+/// The bond a move of the centre across `cut` to `side` keeps, as
+/// [`SiteAlgebra::qr_move`]'s contract fixes it: the smaller of the pair's
+/// bond and the side of the site the centre leaves, `2·left_extent` moving
+/// right, `2·right_extent` moving left.
+fn move_bond<T>(chain: &Chain<T>, cut: usize, side: CentreSide) -> usize {
+    let (left, right) = (&chain.sites[cut], &chain.sites[cut + 1]);
+    match side {
+        CentreSide::Right => left.right.min(2 * left.left),
+        CentreSide::Left => left.right.min(2 * right.right),
     }
 }
 

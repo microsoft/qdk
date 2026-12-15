@@ -2,11 +2,15 @@
 // Licensed under the MIT License.
 
 //! Moves of the orthogonality centre: a move applies the gate pending on
-//! the site it leaves, and shrinks a bond above twice its neighbours.
+//! the site it leaves, shrinks a bond above twice its neighbours, and
+//! fails on a bond other than its contract's.
 
 use crate::engine::conformance::{capacity, cnot, real, ry};
+use crate::engine::tests::misreported_bond_fake_algebra::{
+    MisreportedBond, MisreportedBondFakeAlgebra, MisreportingCall,
+};
 use crate::engine::tests::{State, both_fusions};
-use crate::{CpuMpsEngine as Engine, DEFAULT_CUTOFF};
+use crate::{CanonicalMpsEngine, CanonicalMpsError, CpuMpsEngine as Engine, DEFAULT_CUTOFF};
 use tensornet::MpsEngine;
 
 /// A turn of site 0, the centre, which waits pending on the site; then a
@@ -22,6 +26,44 @@ fn a_move_of_the_centre_applies_the_gate_pending_on_the_site_it_leaves() {
         let p = engine.probability_of_one(&state, 0).expect("P(One)");
         let expected = 0.45f64.sin().powi(2);
         assert!((p - expected).abs() < 1e-12, "{name}: {p} vs {expected}");
+    }
+}
+
+/// A move's bond other than the one [`SiteAlgebra::qr_move`]'s contract
+/// fixes breaks it: the read that moves the centre fails with
+/// `BondOutOfRange`, naming the bond and the one fixed, rather than store a
+/// bond of no index, one past the capacity, or one that later reads would
+/// misread the sites' lengths by. A pair turned by Ry(1) and entangled by a
+/// CNOT, unfused, holds a bond of 2 with the centre on site 0; a read of
+/// site 1 moves it across, keeping 2. The rows cover a bond below the one
+/// fixed (0 and 1) and above it (3).
+///
+/// [`SiteAlgebra::qr_move`]: crate::site_algebra::SiteAlgebra::qr_move
+#[test]
+fn a_move_bond_other_than_the_contracts_fails() {
+    let rows = [
+        (MisreportedBond::Zero, 0),
+        (MisreportedBond::OneShortOfWhatItKept, 1),
+        (MisreportedBond::OnePastWhatItKept, 3),
+    ];
+    for (misreport, bond) in rows {
+        let algebra = MisreportedBondFakeAlgebra(MisreportingCall::QrMove, misreport);
+        let engine = CanonicalMpsEngine::new(algebra)
+            .with_cutoff(0.0)
+            .with_fusion(false);
+        let mut state = engine.prepare(&capacity(2, 2)).expect("prepare");
+        engine.apply(&mut state, &[0], &ry(1.0)).expect("apply");
+        engine.apply(&mut state, &[0, 1], &cnot()).expect("a split");
+        let result = engine.probability_of_one(&state, 1);
+        assert_eq!(
+            result,
+            Err(CanonicalMpsError::BondOutOfRange {
+                bond,
+                smallest: 2,
+                largest: 2
+            }),
+            "{misreport:?}"
+        );
     }
 }
 

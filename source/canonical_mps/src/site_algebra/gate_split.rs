@@ -39,11 +39,13 @@ pub struct GateSplitCall<'t, T> {
     /// no cap.
     pub max_extent: usize,
     /// The largest share of the sum of the squared singular values the
-    /// split may drop, in `[0, 1)`. Beyond it, the split may also drop
-    /// values of rounding's size. An SVD may give such values where the
-    /// exact values are zero, within the rounding the conformance kit
-    /// allows (`conformance/gate_split.rs`). So at 0 a backend may drop the
-    /// zeros and such values.
+    /// split may drop, in `[0, 1)`: a bound, not a target. The split may
+    /// drop less, keeping more values than the cutoff asks
+    /// ([`SiteAlgebra::gate_split`](super::SiteAlgebra::gate_split) says
+    /// why). Beyond it, the split may also drop values of rounding's size.
+    /// An SVD may give such values where the exact values are zero, within
+    /// the rounding the conformance kit allows (`conformance/gate_split.rs`).
+    /// So at 0 a backend may drop the zeros and such values.
     pub cutoff: f64,
     /// The site that absorbs the singular values, and so holds the centre
     /// afterwards.

@@ -9,6 +9,7 @@
 
 mod defective_fake_algebra;
 
+use crate::site_algebra::CentreSide;
 use crate::site_algebra::conformance::{self, Failure};
 use defective_fake_algebra::{Defect, DefectiveFakeAlgebra};
 
@@ -106,22 +107,37 @@ fn each_case_catches_the_defects_that_break_its_rule() {
 const DEFECTS_EACH_CASE_CATCHES: [(&str, &[Defect]); 17] = [
     (
         "a read returns what was uploaded",
-        &[Defect::ShortRead, Defect::AlteredRead],
+        &[
+            Defect::ShortRead,
+            Defect::AlteredRead,
+            Defect::StorageHeldPastItsEnd,
+        ],
     ),
     (
         "a duplicate is a copy in its own storage",
-        &[Defect::ShiftedDuplicate, Defect::AliasedDuplicate],
+        &[
+            Defect::ShiftedDuplicate,
+            Defect::AliasedDuplicate,
+            Defect::StorageHeldPastItsEnd,
+        ],
     ),
     (
         "an untruncated split gives back θ/‖θ‖",
-        &[Defect::TransposedGate],
+        &[Defect::TransposedGate, Defect::BondContractionCutShort],
     ),
+    // A product off by 1e-5 among the kept values moves Eckart–Young's
+    // distance by only about 1e-10, and one 1e-6 off a split that keeps
+    // every value by about 1e-12: only the direct comparisons, with the
+    // truncated SVD and with θ, catch them.
     (
         "a truncated split keeps θ's largest values, normalised",
         &[
             Defect::SmallestValuesKept,
             Defect::UnnormalisedValues,
             Defect::NanSitesAtAPositiveCutoff,
+            Defect::RoughlyConvergedTruncatedSvd,
+            Defect::PhaseOffOnAFullBond,
+            Defect::PhaseOffOnARankDeficientFullSpectrum,
         ],
     ),
     // A bond padded to the pair's bond leaves `θ`'s sides only on pairs
@@ -190,9 +206,33 @@ const DEFECTS_EACH_CASE_CATCHES: [(&str, &[Defect]); 17] = [
         "a move's bond is the smaller of the pair's bond and the side it leaves",
         &[Defect::MoveBondUnchanged],
     ),
+    // A NaN isometry shows only on the projected pairs, whose site the
+    // centre leaves has lower rank than its side, in either direction; a
+    // NaN on a zero bond slice only on the pairs that have one, past the
+    // first index for the later slice's defect, between the first and the
+    // last for the middle one's, two or more for the several slices'; a
+    // NaN on a lower rank without zeros only on the pairs of random factors
+    // of lower rank; a NaN after a projection on
+    // One only on the pairs projected so.
     (
         "a move leaves the site it leaves an isometry",
-        &[Defect::FactorLeftOnTheLeavingSite],
+        &[
+            Defect::FactorLeftOnTheLeavingSite,
+            Defect::NanIsometryBelowFullRank(CentreSide::Right),
+            Defect::NanIsometryBelowFullRank(CentreSide::Left),
+            Defect::NanOnAZeroBondSlice(CentreSide::Right),
+            Defect::NanOnAZeroBondSlice(CentreSide::Left),
+            Defect::NanOnALaterZeroBondSlice(CentreSide::Right),
+            Defect::NanOnALaterZeroBondSlice(CentreSide::Left),
+            Defect::NanOnAMiddleZeroBondSlice(CentreSide::Right),
+            Defect::NanOnAMiddleZeroBondSlice(CentreSide::Left),
+            Defect::NanOnSeveralZeroBondSlices(CentreSide::Right),
+            Defect::NanOnSeveralZeroBondSlices(CentreSide::Left),
+            Defect::NanOnALowerRankWithoutZeros(CentreSide::Right),
+            Defect::NanOnALowerRankWithoutZeros(CentreSide::Left),
+            Defect::NanAfterAProjectionOnOne(CentreSide::Right),
+            Defect::NanAfterAProjectionOnOne(CentreSide::Left),
+        ],
     ),
     (
         "a move leaves its inputs unchanged",

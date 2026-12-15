@@ -3,7 +3,9 @@
 
 //! A pair's tensors on the algebra, as the split's and the move's cases
 //! handle them: uploaded before the call, then the new sites and the
-//! inputs read back after it, and the read one past a new site's end.
+//! inputs read back after it, and the read one past a new site's end,
+//! which the storage cases also make past an uploaded tensor's and a
+//! duplicate's.
 //!
 //! A pair `[l, m, r]` and a call that leaves a bond `k` give:
 //!
@@ -87,7 +89,11 @@ pub(super) fn failure_if_a_new_site_reads_past_its_end<A: SiteAlgebra>(
 /// Whether `algebra` refuses a read of one element more than the `held`
 /// elements of `tensor`, as [`SiteAlgebra::read`] promises. It refuses with
 /// an error or a panic, which this catches, rather than with elements.
-fn refuses_a_read_past<A: SiteAlgebra>(algebra: &A, tensor: &A::Tensor, held: usize) -> bool {
+pub(super) fn refuses_a_read_past<A: SiteAlgebra>(
+    algebra: &A,
+    tensor: &A::Tensor,
+    held: usize,
+) -> bool {
     let answered = panic::catch_unwind(AssertUnwindSafe(|| algebra.read(tensor, held + 1).is_ok()));
     !matches!(answered, Ok(true))
 }

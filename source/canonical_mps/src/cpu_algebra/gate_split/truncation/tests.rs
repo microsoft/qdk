@@ -86,14 +86,19 @@ fn the_capacity_caps_the_bond_the_cutoff_keeps() {
 
 /// The retained fraction is the share of the squares kept, and exactly 1
 /// when only zeros were dropped, so that the state's retained weight does
-/// not move by a rounding error at every such split. Each row: the values,
-/// the cutoff, the cap, the bond kept (a precondition), the expected
-/// fraction, and how far from it the fraction may round.
+/// not move by a rounding error at every such split. A dropped tail of
+/// values each too small to change a sum with the largest one's square
+/// still counts. Each row: the values, the cutoff, the cap, the bond kept
+/// (a precondition), the expected fraction, and how far from it the
+/// fraction may round.
 #[test]
 fn the_retained_fraction_is_that_of_the_kept_squares() {
     type Row = (&'static str, Vec<f64>, f64, usize, usize, f64, f64);
     let small = 2f64.powi(-27);
-    let rows: [Row; 5] = [
+    let tail_of_tiny_values: Vec<f64> = std::iter::once(1.0)
+        .chain(std::iter::repeat_n(1e-8, 64))
+        .collect();
+    let rows: [Row; 6] = [
         // 9 + 4 of the 14 the squares sum to.
         (
             "3, 2 and 1 capped at two",
@@ -141,6 +146,18 @@ fn the_retained_fraction_is_that_of_the_kept_squares() {
             5,
             1.0,
             0.0,
+        ),
+        // Each dropped square, 1e-16, is below half a rounding of 1, yet
+        // the 64 of them drop 6.4e-15 of the 1 + 6.4e-15 the squares sum
+        // to, at the default cutoff of 1e-14.
+        (
+            "64 values of 1e-8 dropped",
+            tail_of_tiny_values,
+            1e-14,
+            usize::MAX,
+            1,
+            1.0 - 64e-16 / (1.0 + 64e-16),
+            f64::EPSILON / 2.0,
         ),
     ];
     for (name, values, cutoff, cap, bond, expected, tolerance) in rows {

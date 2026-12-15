@@ -11,7 +11,8 @@
 //! - Reads keep their value however little weight many truncations kept.
 //! - The retained weight fails below the smallest normal `f64`, and a split
 //!   that would take it there fails the operation that applies it. So
-//!   does a split whose algebra reports a fraction outside (0, 1].
+//!   does a split whose algebra reports a fraction outside (0, 1], or a
+//!   bond outside the contract's bounds.
 //!
 //! The CPU algebra's rule of truncation itself is
 //! `Truncation`'s (`src/cpu_algebra/gate_split/truncation.rs`),
@@ -23,6 +24,9 @@ use super::retained_weight_after;
 use crate::CpuAlgebraError;
 use crate::engine::conformance::{capacity, cnot, entangler, real, ry};
 use crate::engine::tests::both_fusions;
+use crate::engine::tests::misreported_bond_fake_algebra::{
+    MisreportedBond, MisreportedBondFakeAlgebra, MisreportingCall,
+};
 use crate::{
     CanonicalMpsEngine, CanonicalMpsError, CanonicalMpsState, CpuAlgebra, CpuMpsEngine as Engine,
     DEFAULT_CUTOFF,
@@ -311,6 +315,43 @@ fn a_retained_fraction_outside_zero_to_one_fails() {
 
 /// An engine on [`FixedFractionFakeAlgebra`].
 type FixedFractionEngine = CanonicalMpsEngine<FixedFractionFakeAlgebra>;
+
+/// A bond of 0, or above the largest
+/// [`SiteAlgebra::gate_split`](crate::site_algebra::SiteAlgebra::gate_split)'s
+/// contract allows, breaks it: the gate fails with `BondOutOfRange`, naming
+/// the bond and that largest, rather than store a chain past its capacity
+/// or with a bond of no index. A pair turned by Ry(1) and entangled by a
+/// CNOT keeps one value at a capacity of 1, and both at a capacity of 4,
+/// above the gated pair's sides, 2. Each row: the misreport, the capacity's
+/// bond, and the bond and largest the error names. The rows cover a bond of
+/// 0, one past the capacity, and one past the pair's sides.
+#[test]
+fn a_split_bond_outside_one_to_its_largest_fails() {
+    let rows = [
+        (MisreportedBond::Zero, 1, 0, 1),
+        (MisreportedBond::OnePastWhatItKept, 1, 2, 1),
+        (MisreportedBond::OnePastWhatItKept, 4, 3, 2),
+    ];
+    for (misreport, cap, bond, largest) in rows {
+        let algebra = MisreportedBondFakeAlgebra(MisreportingCall::GateSplit, misreport);
+        let engine = CanonicalMpsEngine::new(algebra)
+            .with_cutoff(0.0)
+            .with_fusion(false);
+        let mut state = engine.prepare(&capacity(2, cap)).expect("prepare");
+        engine.apply(&mut state, &[0], &ry(1.0)).expect("apply");
+        let result = engine.apply(&mut state, &[0, 1], &cnot());
+        let smallest = 1;
+        assert_eq!(
+            result,
+            Err(CanonicalMpsError::BondOutOfRange {
+                bond,
+                smallest,
+                largest
+            }),
+            "{misreport:?}, capacity {cap}"
+        );
+    }
+}
 
 /// The engine on a backend whose every split reports keeping `fraction`,
 /// with and without fusion, each with its setting's name.

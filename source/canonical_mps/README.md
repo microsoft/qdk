@@ -356,7 +356,11 @@ each guarantee in full:
   retained weight below the smallest normal `f64` gives
   `CanonicalMpsError::WeightUnderflow` instead. A backend's retained
   fraction outside `(0, 1]` gives
-  `CanonicalMpsError::RetainedFractionOutOfRange`.
+  `CanonicalMpsError::RetainedFractionOutOfRange`, and a bond of 0, or
+  above the capacity's bond or a side of the gated pair,
+  `CanonicalMpsError::BondOutOfRange`.
+- **At each move of the centre:** a backend's bond other than the one the
+  contract fixes gives `CanonicalMpsError::BondOutOfRange`.
 - **At each window applied as an MPO:** the host's factorisation of its
   operator may fail, with `CanonicalMpsError::OperatorDecomposition`.
   Checked gates are not expected to reach it.

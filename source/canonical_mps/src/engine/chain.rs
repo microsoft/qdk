@@ -163,7 +163,8 @@ impl<T> Chain<T> {
     /// Replaces the sites `cut` and `cut + 1` by the two tensors a split or
     /// a move of the centre returned. They share a new `bond`, whose size
     /// may differ from the old one's, and keep their outer bonds. Puts the
-    /// centre on the site `side` names.
+    /// centre on the site `side` names. The caller has checked the bond
+    /// ([`check_reported_bond`]).
     pub(super) fn replace_pair(
         &mut self,
         cut: usize,
@@ -205,6 +206,28 @@ impl<T> Chain<T> {
             })
             .collect();
         MpsShape::new(sites).expect("a chain whose neighbours share each bond")
+    }
+}
+
+/// Fails the `bond` a split or a move of the centre reported outside
+/// `smallest` to `largest`, the bounds of its contract, with
+/// [`CanonicalMpsError::BondOutOfRange`]. It exists so that a backend's
+/// fault fails the call rather than be stored by
+/// [`Chain::replace_pair`]: a bond past the capacity, a bond of no index,
+/// or one that makes later reads misread the sites' lengths.
+pub(super) fn check_reported_bond<E>(
+    bond: usize,
+    smallest: usize,
+    largest: usize,
+) -> Result<(), CanonicalMpsError<E>> {
+    if (smallest..=largest).contains(&bond) {
+        Ok(())
+    } else {
+        Err(CanonicalMpsError::BondOutOfRange {
+            bond,
+            smallest,
+            largest,
+        })
     }
 }
 

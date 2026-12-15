@@ -137,6 +137,19 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     /// tensor. The chain is left as it was, so a failed read or upload
     /// leaves its neighbours sharing each bond (the module's Failures).
     /// [`Chain::commit_span`] stores the span once every upload succeeded.
+    ///
+    /// The current implementation holds the whole span multiplied before
+    /// [`compress_span`](Self::compress_span) shrinks it, beside the chain's
+    /// unmultiplied sites. Each bond of the span grows by the operator bond,
+    /// so a site inside the span grows by up to its square: 16 times for a
+    /// general two-site gate, whose operator bond is at most 4
+    /// ([`OperatorMpo::of`]). On top of that, each site is multiplied on the
+    /// host and then uploaded from a borrowed slice, so a backend copies it
+    /// once more; on a GPU, each site also makes a round trip through the
+    /// host. A site-by-site (zip-up) sweep, compressing each cut as soon as
+    /// its sites are multiplied, or an upload that takes owned values, would
+    /// lower that peak. Neither is done yet: no case needs it before one
+    /// runs at large bonds.
     fn multiplied_span(
         &self,
         chain: &Chain<A::Tensor>,
