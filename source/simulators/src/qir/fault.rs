@@ -222,7 +222,8 @@ impl fmt::Display for QirError {
                 instructions,
             } => write!(
                 f,
-                "its {count} instructions from {offset} reach past the program's {instructions}"
+                "its {count} instructions from {offset} reach past the \
+                 program's {instructions}"
             ),
             QirError::EmptyBlock => f.write_str("it holds no instruction"),
             QirError::BlocksOverlap { earlier } => {
@@ -233,20 +234,24 @@ impl fmt::Display for QirError {
             QirError::TerminatorInsideBlock => {
                 f.write_str("a terminator before the end of its block")
             }
-            QirError::ReturnOutsideFunction => {
-                f.write_str("a return from a function, reached from the entry block with no call")
-            }
+            QirError::ReturnOutsideFunction => f.write_str(
+                "a return from a function, reached from the entry block with \
+                 no call",
+            ),
             QirError::MissingPhiEntry { block, predecessor } => write!(
                 f,
-                "a phi of block {block} with no entry for block {predecessor}, which goes to it"
+                "a phi of block {block} with no entry for block {predecessor}, \
+                 which goes to it"
             ),
             QirError::PhiInEntryBlock { block } => write!(
                 f,
-                "a phi in block {block}, the entry block of the program or of a called function"
+                "a phi in block {block}, the entry block of the program or of \
+                 a called function"
             ),
             QirError::PhiAfterInstruction { instruction } => write!(
                 f,
-                "a phi after instruction {instruction}, neither a phi nor a move of an immediate"
+                "a phi after instruction {instruction}, neither a phi nor a \
+                 move of an immediate"
             ),
             QirError::UnknownOpcode { opcode } => write!(f, "unknown opcode 0x{opcode:02X}"),
             QirError::UnknownPredicate { predicate } => {
@@ -257,21 +262,24 @@ impl fmt::Display for QirError {
                 registers,
             } => write!(
                 f,
-                "register {register} does not exist (the program has {registers})"
+                "register {register} does not exist (the program has \
+                 {registers})"
             ),
             QirError::NoSuchFunction {
                 function,
                 functions,
             } => write!(
                 f,
-                "function {function} does not exist (the program has {functions})"
+                "function {function} does not exist (the program has \
+                 {functions})"
             ),
             QirError::NoSuchOperation {
                 operation,
                 operations,
             } => write!(
                 f,
-                "quantum operation {operation} does not exist (the program has {operations})"
+                "quantum operation {operation} does not exist (the program \
+                 has {operations})"
             ),
             QirError::PastSideTable {
                 table,
@@ -280,7 +288,8 @@ impl fmt::Display for QirError {
                 len,
             } => write!(
                 f,
-                "its {count} {table} from {offset} reach past the program's {len}"
+                "its {count} {table} from {offset} reach past the program's \
+                 {len}"
             ),
             QirError::UnsupportedOperation { op_id } => {
                 write!(f, "operation id {op_id} is not run by this opcode")

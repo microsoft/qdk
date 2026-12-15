@@ -149,7 +149,8 @@ fn a_quantum_call_that_is_no_gate_has_its_instruction_s_operands() {
         batches(&bytecode),
         [
             "move(qubit 2), mresetz(qubit 2, result 1), mx(qubit 2, result 0), \
-             my(qubit 2, result 2), reset(qubit 2), peek_loss(qubit 2, result 3)"
+             my(qubit 2, result 2), reset(qubit 2), \
+             peek_loss(qubit 2, result 3)"
         ]
     );
 }

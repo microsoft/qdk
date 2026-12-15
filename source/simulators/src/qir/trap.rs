@@ -115,7 +115,8 @@ impl fmt::Display for QirTrap {
                 qubits,
             } => write!(
                 f,
-                "instruction {instruction}: qubit {qubit} does not exist (the program has {qubits})"
+                "instruction {instruction}: qubit {qubit} does not exist (the \
+                 program has {qubits})"
             ),
             QirTrap::NoSuchResult {
                 instruction,
@@ -123,18 +124,20 @@ impl fmt::Display for QirTrap {
                 results,
             } => write!(
                 f,
-                "instruction {instruction}: result {result} does not exist (the program has \
-                 {results})"
+                "instruction {instruction}: result {result} does not exist \
+                 (the program has {results})"
             ),
             QirTrap::DivisionByZero { instruction } => {
                 write!(
                     f,
-                    "instruction {instruction}: an integer division or remainder by zero"
+                    "instruction {instruction}: an integer division or \
+                     remainder by zero"
                 )
             }
             QirTrap::NotABit { instruction, value } => write!(
                 f,
-                "instruction {instruction}: {value} where a bit is read, neither 0 nor 1"
+                "instruction {instruction}: {value} where a bit is read, \
+                 neither 0 nor 1"
             ),
             QirTrap::LoadPastMemory {
                 instruction,
@@ -142,8 +145,8 @@ impl fmt::Display for QirTrap {
                 words,
             } => write!(
                 f,
-                "instruction {instruction}: a load from address {address}, past the {words} \
-                 words of memory"
+                "instruction {instruction}: a load from address {address}, \
+                 past the {words} words of memory"
             ),
             QirTrap::StorePastMemory {
                 instruction,
@@ -151,19 +154,20 @@ impl fmt::Display for QirTrap {
                 words,
             } => write!(
                 f,
-                "instruction {instruction}: a store to address {address}, past the {words} \
-                 words of memory"
+                "instruction {instruction}: a store to address {address}, \
+                 past the {words} words of memory"
             ),
             QirTrap::MissingOutcome { result } => {
                 write!(
                     f,
-                    "no outcome was given for result {result}, which the batch writes"
+                    "no outcome was given for result {result}, which the \
+                     batch writes"
                 )
             }
             QirTrap::UnexpectedOutcome { result } => write!(
                 f,
-                "an outcome was given for result {result}, which the batch does not write, or \
-                 twice"
+                "an outcome was given for result {result}, which the batch \
+                 does not write, or twice"
             ),
         }
     }
