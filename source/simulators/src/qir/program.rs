@@ -106,7 +106,9 @@ impl QirProgram {
     /// instruction is checked, the untaken branches' too, and each operand
     /// as a run reads it. A value held in a register is known only during a
     /// run, so the run checks it, and traps on a wrong one
-    /// ([`QirTrap`](super::QirTrap)).
+    /// ([`QirTrap`](super::QirTrap)). The run also checks a divisor and a
+    /// value read as a bit, even a constant one: a shot that divides by
+    /// zero, or reads a bit other than 0 or 1, traps there.
     pub fn new(bytecode: AdaptiveProgram<u64>) -> Result<Self, QirFaults> {
         let calls = check::check(&bytecode)?;
         let summary = InstructionSummary::of(&bytecode, &calls);
