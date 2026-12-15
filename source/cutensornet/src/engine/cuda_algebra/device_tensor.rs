@@ -84,9 +84,7 @@ impl DeviceTensor {
         Ok(self.buffer)
     }
 
-    /// Whether `buffer` is this tensor's. Only the debug builds' alias
-    /// check asks (`call_scope.rs`).
-    #[cfg(debug_assertions)]
+    /// Whether `buffer` is this tensor's.
     pub(super) fn uses_buffer(&self, buffer: DeviceBuffer) -> bool {
         self.buffer == buffer
     }
