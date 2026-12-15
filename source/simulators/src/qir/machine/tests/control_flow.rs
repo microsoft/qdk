@@ -467,24 +467,26 @@ fn a_function_call_passes_each_argument_s_value_at_the_call() {
     assert_eq!(machine, run_shot);
 }
 
-/// A function whose first parameter register is 2^32, past the program's
-/// registers and past `u32` too, called with no arguments: the function
-/// call names
-/// no parameter register, so the program builds and runs as `run_shot`
-/// runs it, which copies nothing.
+/// A function called with no arguments, whose first parameter register is
+/// past the program's registers: the function call names no parameter
+/// register, so the program builds and runs as `run_shot` runs it, which
+/// copies nothing. The rows partition such bases: past `u32` (2^32), and
+/// the largest (`u64::MAX`), after which no register follows.
 #[test]
 fn a_function_call_with_no_arguments_runs_whatever_its_parameter_base() {
-    let mut bytecode = program(&[
-        &[call(0, 0, 0, VOID_RETURN), set(0, 7), record_int(0), ret()],
-        &[call_return(0)],
-    ]);
-    bytecode.function_table = vec![Function::from_tuple((1, 0, 1 << 32))];
-    let (machine, run_shot) = both(&bytecode);
-    // COMPATIBILITY NOTE: this behavior was present in `run_shot`
-    // (bytecode/runtime.rs, `OP_CALL` copies no argument), hence we keep
-    // it so that the machine is a drop-in replacement.
-    assert_eq!(machine, [OutputRecord::Int(7)]);
-    assert_eq!(machine, run_shot);
+    for base in [1 << 32, u64::MAX] {
+        let mut bytecode = program(&[
+            &[call(0, 0, 0, VOID_RETURN), set(0, 7), record_int(0), ret()],
+            &[call_return(0)],
+        ]);
+        bytecode.function_table = vec![Function::from_tuple((1, 0, base))];
+        let (machine, run_shot) = both(&bytecode);
+        // COMPATIBILITY NOTE: this behavior was present in `run_shot`
+        // (bytecode/runtime.rs, `OP_CALL` copies no argument), hence we
+        // keep it so that the machine is a drop-in replacement.
+        assert_eq!(machine, [OutputRecord::Int(7)], "base {base}");
+        assert_eq!(machine, run_shot, "base {base}");
+    }
 }
 
 /// A function call of one argument from offset 1 in the `call_args`

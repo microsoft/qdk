@@ -209,7 +209,9 @@ impl QirShotContext {
         // later one.
         let arguments =
             &bytecode.call_args[instruction.aux2 as usize..][..instruction.aux1 as usize];
-        for (param, argument) in (function.param_base_reg as usize..).zip(arguments) {
+        // The arguments lead the zip, so that a call with none never steps
+        // the parameter range, which could overflow at the largest base.
+        for (argument, param) in arguments.iter().zip(function.param_base_reg as usize..) {
             self.registers[param] = self.saved[saved + *argument as usize];
         }
         self.block = function.entry_block_id;
