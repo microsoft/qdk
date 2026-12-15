@@ -63,18 +63,15 @@ use walk::Stop;
 ///
 /// ```
 /// # use qdk_simulators::OutputRecord;
-/// # use qdk_simulators::qir::{
-/// #     QirCall, QirMachine, QirOutcome, QirShotContext, QirStop, QirTrap,
-/// # };
+/// # use qdk_simulators::qir::{QirCall, QirMachine, QirOutcome, QirStop, QirTrap};
 /// # fn shot(
 /// #     machine: QirMachine<'_>,
-/// #     context: &mut QirShotContext,
 /// #     mut run: impl FnMut(&[QirCall], &mut Vec<QirOutcome>),
 /// # ) -> Result<Vec<OutputRecord>, QirTrap> {
-/// machine.restart_shot(context);
+/// let mut context = machine.start_shot();
 /// let mut outcomes = Vec::new();
 /// loop {
-///     match machine.resume(context, &outcomes)? {
+///     match machine.resume(&mut context, &outcomes)? {
 ///         QirStop::Batch(batch) => {
 ///             outcomes.clear();
 ///             run(batch, &mut outcomes);
@@ -147,46 +144,22 @@ impl<'p> QirMachine<'p> {
     /// constant data, and every result `Zero`.
     #[must_use]
     pub fn start_shot(&self) -> QirShotContext {
-        let mut context = QirShotContext {
-            pc: 0,
-            block: 0,
+        let bytecode = self.bytecode;
+        let results = bytecode.num_results as usize;
+        QirShotContext {
+            pc: block_start(bytecode, bytecode.entry_block),
+            block: bytecode.entry_block,
             previous_block: 0,
-            registers: Vec::new(),
+            registers: vec![0; bytecode.num_registers as usize],
             frames: Vec::new(),
             saved: Vec::new(),
-            memory: Vec::new(),
-            results: Vec::new(),
-            pending: Vec::new(),
+            memory: bytecode.constant_data.clone(),
+            results: vec![QirReadout::Zero; results],
+            pending: vec![false; results],
             batch: Vec::new(),
             batch_results: Vec::new(),
             records: Vec::new(),
-        };
-        self.restart_shot(&mut context);
-        context
-    }
-
-    /// Makes `context`, of any machine and stopped anywhere, a new shot's
-    /// context of this one, as [`start_shot`](Self::start_shot) gives it,
-    /// reusing the memory it holds: for a resumer that runs shots one after
-    /// another.
-    pub fn restart_shot(&self, context: &mut QirShotContext) {
-        let bytecode = self.bytecode;
-        let results = bytecode.num_results as usize;
-        context.pc = block_start(bytecode, bytecode.entry_block);
-        context.block = bytecode.entry_block;
-        context.previous_block = 0;
-        context.registers.clear();
-        context.registers.resize(bytecode.num_registers as usize, 0);
-        context.frames.clear();
-        context.saved.clear();
-        context.memory.clone_from(&bytecode.constant_data);
-        context.results.clear();
-        context.results.resize(results, QirReadout::Zero);
-        context.pending.clear();
-        context.pending.resize(results, false);
-        context.batch.clear();
-        context.batch_results.clear();
-        context.records.clear();
+        }
     }
 
     /// Takes the outcomes of the context's last batch, one per call that
@@ -194,10 +167,8 @@ impl<'p> QirMachine<'p> {
     /// the context to its next stop.
     ///
     /// `context` comes from any machine of this machine's [`QirProgram`]
-    /// ([`start_shot`](Self::start_shot),
-    /// [`restart_shot`](Self::restart_shot)). So a shot may move between
-    /// machines of one program. Resuming another program's context is
-    /// unspecified, and may panic.
+    /// ([`start_shot`](Self::start_shot)). Resuming another program's
+    /// context is unspecified, and may panic.
     ///
     /// # Errors
     ///
@@ -206,8 +177,7 @@ impl<'p> QirMachine<'p> {
     /// trap comes at once, the calls of its batch not yielded, except where
     /// the context stops before the instruction or call that traps: it then
     /// comes on the next resume, after the batch is yielded. A context that
-    /// traps must not be resumed again ([`QirTrap`] says why);
-    /// [`restart_shot`](Self::restart_shot) reuses it.
+    /// traps must not be resumed again ([`QirTrap`] says why).
     pub fn resume<'c>(
         &self,
         context: &'c mut QirShotContext,

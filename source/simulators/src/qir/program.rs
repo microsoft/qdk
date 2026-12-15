@@ -5,10 +5,9 @@
 //! Adaptive Profile, built once and then run for every shot.
 //!
 //! Whoever runs a program's quantum calls must know, before any shot, what
-//! the program needs: its qubits, results and QIR instructions, and its
-//! two-qubit gates and measurements ([`TwoQubitGate`], [`MeasuredQubit`]).
-//! And a fault the bytecode shows is best refused once, when the program
-//! is built, rather than met in a shot.
+//! the program needs: its qubits, and its two-qubit gates
+//! ([`TwoQubitGate`]). And a fault the bytecode shows is best refused once,
+//! when the program is built, rather than met in a shot.
 //!
 //! So building a program checks the bytecode, with every fault
 //! (`program/check.rs`), learns what a shot needs, and prepares its quantum
@@ -26,9 +25,7 @@ use prepared_quantum_calls::PreparedQuantumCalls;
 
 use super::QirInstruction;
 use super::fault::QirFaults;
-use super::quantum_instruction_encoding::{
-    self, CallOperand, CallOperands, QIR_INSTRUCTIONS, Shape,
-};
+use super::quantum_instruction_encoding::{self, CallOperand, CallOperands, Shape};
 use crate::bytecode::encoding::OP_RECORD_OUTPUT;
 use crate::bytecode::{AdaptiveProgram, Block, Instruction};
 
@@ -43,15 +40,9 @@ use crate::bytecode::{AdaptiveProgram, Block, Instruction};
 /// shot takes).
 #[derive(Clone, Debug)]
 pub struct QirProgram {
-    /// The QIR instructions it calls, each once, in the machine's order
-    /// ([`Self::instructions`]).
-    instructions: Vec<QirInstruction>,
     /// Its two-qubit gates, in the order of its blocks and instructions
     /// ([`Self::two_qubit_gates`]).
     two_qubit_gates: Vec<TwoQubitGate>,
-    /// Its measurements, in the order of its blocks and instructions
-    /// ([`Self::measured_qubits`]).
-    measured_qubits: Vec<MeasuredQubit>,
     /// The bytecode, which the machine walks; without the GPU's quantum
     /// op pool, which it does not read.
     bytecode: Arc<AdaptiveProgram<u64>>,
@@ -74,23 +65,6 @@ pub enum TwoQubitGate {
     Known { q1: u32, q2: u32 },
     /// A qubit is held in a register, so it is known only when a shot
     /// reaches the gate.
-    FromRegisters,
-}
-
-/// A measurement of a [`QirProgram`] (`mx`, `my`, `mz` or `mresetz`), as
-/// the program gives its qubit and result before any run
-/// ([`QirProgram::measured_qubits`]). The basis of each is in its call
-/// ([`QirCall::Measure`](super::QirCall::Measure)). For
-/// instance, a simulator that samples the measurements at a program's end
-/// (planned) benefits from them: it draws those qubits only, all at once,
-/// rather than measuring each as the program reaches it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MeasuredQubit {
-    /// Both are constants of the program: the measurement reads `qubit`
-    /// into `result` in every shot that reaches it.
-    Known { qubit: u32, result: u32 },
-    /// The qubit or the result is held in a register, so it is known only
-    /// when a shot reaches the measurement.
     FromRegisters,
 }
 
@@ -123,9 +97,7 @@ impl QirProgram {
             ..bytecode
         };
         Ok(QirProgram {
-            instructions: summary.instructions(),
             two_qubit_gates: summary.two_qubit_gates,
-            measured_qubits: summary.measured_qubits,
             bytecode: Arc::new(bytecode),
             prepared_quantum_calls: Arc::new(prepared_quantum_calls),
             records_output: summary.records_output,
@@ -139,35 +111,11 @@ impl QirProgram {
         self.bytecode.num_qubits
     }
 
-    /// The QIR instructions it calls, each once, in the machine's order
-    /// (that of the bytecode's operation ids): so that two programs
-    /// calling the same instructions list them alike, and whoever runs its
-    /// calls knows, before any shot, which it must run.
-    #[must_use]
-    pub fn instructions(&self) -> &[QirInstruction] {
-        &self.instructions
-    }
-
-    /// Its results: the readouts a shot may write, each named by its
-    /// index, as the calls that write it name it
-    /// ([`QirCall::result`](super::QirCall::result)).
-    #[must_use]
-    pub fn results(&self) -> u32 {
-        self.bytecode.num_results
-    }
-
     /// Its two-qubit gates, in the order of its blocks and then of their
     /// instructions ([`TwoQubitGate`] says who benefits).
     #[must_use]
     pub fn two_qubit_gates(&self) -> &[TwoQubitGate] {
         &self.two_qubit_gates
-    }
-
-    /// Its measurements, in the order of its blocks and then of their
-    /// instructions.
-    #[must_use]
-    pub fn measured_qubits(&self) -> &[MeasuredQubit] {
-        &self.measured_qubits
     }
 
     pub(super) fn bytecode(&self) -> &AdaptiveProgram<u64> {
@@ -187,11 +135,8 @@ impl QirProgram {
 /// over its blocks: each instruction is noted once, whether a shot runs it
 /// many times (in a loop) or never (on a branch no shot takes).
 struct InstructionSummary {
-    /// Whether it calls each QIR instruction, in the machine's order.
-    used: [bool; QIR_INSTRUCTIONS.len()],
     records_output: bool,
     two_qubit_gates: Vec<TwoQubitGate>,
-    measured_qubits: Vec<MeasuredQubit>,
 }
 
 impl InstructionSummary {
@@ -199,10 +144,8 @@ impl InstructionSummary {
     /// check gave in `calls` (`None` for an instruction that is no call).
     fn of(bytecode: &AdaptiveProgram<u64>, calls: &[Option<CheckedCall>]) -> Self {
         let mut summary = InstructionSummary {
-            used: [false; QIR_INSTRUCTIONS.len()],
             records_output: false,
             two_qubit_gates: Vec::new(),
-            measured_qubits: Vec::new(),
         };
         // The check refused overlapping blocks, and instructions outside
         // every block: each instruction is noted once.
@@ -220,30 +163,13 @@ impl InstructionSummary {
     }
 
     fn note_call(&mut self, call: &CheckedCall) {
-        let CheckedCall {
-            instruction,
-            operands,
-        } = call;
-        self.used[quantum_instruction_encoding::index(*instruction)] = true;
-        if is_two_qubit_gate(*instruction) {
-            self.two_qubit_gates.push(TwoQubitGate::of(operands));
-        }
-        if is_measurement(*instruction) {
-            self.measured_qubits.push(MeasuredQubit::of(operands));
+        if is_two_qubit_gate(call.instruction) {
+            self.two_qubit_gates.push(TwoQubitGate::of(&call.operands));
         }
     }
 
     fn note_classical(&mut self, instruction: &Instruction<u64>) {
         self.records_output |= instruction.primary_opcode() == OP_RECORD_OUTPUT;
-    }
-
-    /// The QIR instructions it calls, each once, in the machine's order.
-    fn instructions(&self) -> Vec<QirInstruction> {
-        QIR_INSTRUCTIONS
-            .iter()
-            .zip(self.used)
-            .filter_map(|((_, instruction), used)| used.then_some(*instruction))
-            .collect()
     }
 }
 
@@ -263,29 +189,11 @@ fn is_two_qubit_gate(instruction: QirInstruction) -> bool {
     )
 }
 
-fn is_measurement(instruction: QirInstruction) -> bool {
-    matches!(
-        instruction,
-        QirInstruction::Measure(_) | QirInstruction::MeasureReset
-    )
-}
-
 impl TwoQubitGate {
     fn of(operands: &CallOperands) -> Self {
         match operands.qubits {
             [CallOperand::Known(q1), CallOperand::Known(q2)] => TwoQubitGate::Known { q1, q2 },
             _ => TwoQubitGate::FromRegisters,
-        }
-    }
-}
-
-impl MeasuredQubit {
-    fn of(operands: &CallOperands) -> Self {
-        match (operands.qubits[0], operands.result) {
-            (CallOperand::Known(qubit), Some(CallOperand::Known(result))) => {
-                MeasuredQubit::Known { qubit, result }
-            }
-            _ => MeasuredQubit::FromRegisters,
         }
     }
 }

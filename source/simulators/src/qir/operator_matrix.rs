@@ -45,12 +45,6 @@ impl OperatorMatrix {
         }
     }
 
-    /// The matrix dimension: 2 for one qubit, 4 for two.
-    #[must_use]
-    pub fn dimension(&self) -> usize {
-        1 << self.qubit_count()
-    }
-
     /// All entries, row-major `M[out][in]`.
     #[must_use]
     pub fn row_major(&self) -> &[Complex64] {
@@ -59,33 +53,4 @@ impl OperatorMatrix {
             Self::Two(values) => values,
         }
     }
-
-    /// The entry `M[output][input]`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if either index is not below [`Self::dimension`].
-    #[must_use]
-    pub fn entry(&self, output: usize, input: usize) -> Complex64 {
-        let dimension = self.dimension();
-        assert!(
-            output < dimension && input < dimension,
-            "operator index out of range"
-        );
-        self.row_major()[output * dimension + input]
-    }
-
-    /// Whether every off-diagonal entry is exactly zero, so a simulator may
-    /// store the diagonal alone.
-    #[must_use]
-    pub fn is_diagonal(&self) -> bool {
-        let dimension = self.dimension();
-        self.row_major()
-            .iter()
-            .enumerate()
-            .all(|(index, value)| index / dimension == index % dimension || *value == ZERO)
-    }
 }
-
-#[cfg(test)]
-mod tests;

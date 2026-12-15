@@ -93,14 +93,6 @@ pub(super) fn position(encoding: Encoding) -> Option<usize> {
         .position(|(held, _)| *held == encoding)
 }
 
-/// The position of `instruction` in [`QIR_INSTRUCTIONS`].
-pub(super) fn index(instruction: QirInstruction) -> usize {
-    QIR_INSTRUCTIONS
-        .iter()
-        .position(|(_, held)| *held == instruction)
-        .expect("the table holds every QirInstruction")
-}
-
 /// The operands an instruction takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Shape {

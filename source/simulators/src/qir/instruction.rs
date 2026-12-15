@@ -4,10 +4,9 @@
 //! The quantum instructions of QIR that a [`QirMachine`] runs
 //! ([`QirInstruction`]).
 //!
-//! They exist so that a resumer can learn what a program needs before it
-//! runs it ([`QirProgram::instructions`]), and tell the calls of a batch
-//! apart ([`QirCall::instruction`]), by QIR's own names, without the
-//! bytecode's opcodes and operation ids.
+//! They exist so that a resumer can tell the calls of a batch apart
+//! ([`QirCall::instruction`]) by QIR's own names, without the bytecode's
+//! opcodes and operation ids.
 
 use std::fmt;
 
@@ -20,8 +19,7 @@ use super::{QirCall, QirMachine, QirProgram};
 /// A QIR instruction of the machine: what a [`QirCall`] does, apart from
 /// its qubits, results and parameters. These are the quantum instructions
 /// of QIR's Adaptive Profile that a [`QirProgram`] runs, each named by its
-/// QIR mnemonic ([`mnemonic`](Self::mnemonic)); a program lists those it
-/// uses ([`QirProgram::instructions`]).
+/// QIR mnemonic ([`mnemonic`](Self::mnemonic)).
 ///
 /// The identity (`i`, operation 0) is not one. A program using it is
 /// refused when built. No producer emits it: Q#'s `I` compiles to

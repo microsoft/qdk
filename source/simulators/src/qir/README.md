@@ -39,7 +39,7 @@ Three parts, which meet at a batch of quantum calls and its outcomes:
 
 - A [`QirProgram`](program.rs) is built once from the bytecode, which it
   checks, refusing every fault it shows at once. It says before any shot
-  what a shot needs: qubits, results, instructions.
+  what a shot needs: its qubits and its two-qubit gates.
 - A [`QirMachine`](machine.rs) runs the program's classical part. Rather
   than call a simulator, it returns to its caller at each batch of quantum
   calls. A shot's state lives in its own
@@ -67,7 +67,7 @@ sequenceDiagram
     participant M as QirMachine
     U->>R: run(machine, shots)
     loop each shot, in any order, or many at once
-        R->>M: start_shot(), or restart_shot(context)
+        R->>M: start_shot()
         M-->>R: a QirShotContext, the shot's state between stops
         loop until the shot ends
             R->>M: resume(context, outcomes), empty the first time
@@ -91,10 +91,10 @@ on the shot's quantum state (a simulator, a device) and gives the
 batch's outcomes, one per call that writes a result:
 
 ```rust
-machine.restart_shot(context);
+let mut context = machine.start_shot();
 let mut outcomes = Vec::new();
 loop {
-    match machine.resume(context, &outcomes)? {
+    match machine.resume(&mut context, &outcomes)? {
         QirStop::Batch(batch) => {
             outcomes.clear();
             run(batch, &mut outcomes);
@@ -126,7 +126,7 @@ encoding.
 
 | Type                                                                                               | A caller uses it to                                                                |
 | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [`QirProgram`, `TwoQubitGate`, `MeasuredQubit`](program.rs)                                        | build a program once, and learn what its shots need                                |
+| [`QirProgram`, `TwoQubitGate`](program.rs)                                                         | build a program once, and learn what its shots need                                |
 | [`QirMachine`, `QirStop`](machine.rs), [`QirShotContext`](machine/shot_context.rs)                 | run the classical part: start a context, then resume it with outcomes at each stop |
 | [`QirResumer`, `QirShotId`, `QirResumeError`](resumer.rs)                                          | run shots on a quantum state of one's own, and learn which shot failed first       |
 | [`QirCall`](call.rs), [`QirInstruction`](instruction.rs), [`QirOutcome`, `QirReadout`](outcome.rs) | read a batch's calls, and answer each call that writes a result                    |
