@@ -46,8 +46,8 @@ use qdk_simulators::{
     stabilizer_simulator::StabilizerSimulator,
 };
 use qodec_runtime::{
-    ActionBackend, ActionTranslator, Design, Isa, Operand, QodecModel, QodecPlan, Resources, Stack,
-    action::action_extent, runtime,
+    ActionExecutor, ActionTranslator, Design, Isa, Operand, QodecModel, QodecPlan, Resources,
+    action::action_extent, compose, runtime,
 };
 use rand::{RngExt as _, SeedableRng as _, rngs::StdRng};
 use rayon::prelude::*;
@@ -309,7 +309,7 @@ impl<'p> Runner<'p> {
     fn run_shot(&self, seed: u64) -> Result<Vec<OutputRecord>, Failure> {
         let prepared = &self.prepared;
         let (capacity, noise) = (prepared.capacity, &prepared.noise);
-        let engine: Box<dyn ActionBackend> = match prepared.simulator {
+        let engine: Box<dyn ActionExecutor> = match prepared.simulator {
             SimulatorKind::Stabilizer => Box::new(GateActionSimulator::<StabilizerSimulator>::new(
                 capacity, seed, noise,
             )),
@@ -317,7 +317,7 @@ impl<'p> Runner<'p> {
                 capacity, seed, noise,
             )),
         };
-        let bottom = Stack::new(
+        let bottom = compose(
             ActionTranslator::new(prepared.plan.bottom()).allocating_on_use(),
             engine,
         );

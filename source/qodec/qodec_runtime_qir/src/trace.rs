@@ -18,9 +18,10 @@ use qdk_simulators::{
     noise_config::NoiseConfig,
 };
 use qodec_runtime::{
-    ActionTranslator, Backend, BasicReadout, BlockRef, Blueprint, Call, Correction, Design, Fault,
-    GadgetEncoderPlan, Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam, PlanError,
-    QodecModel, Record, Reply, Stack, action::action_extent, layer_model::Arg, runtime,
+    ActionTranslator, Adapter, BasicReadout, BlockRef, Blueprint, Call, Correction, Design,
+    Executor, Fault, GadgetEncoderPlan, Invocation, LayerBlueprint, LayerModel, Lower, OwnedParam,
+    PlanError, QodecModel, Record, Reply, action::action_extent, compose, layer_model::Arg,
+    runtime,
 };
 use smallvec::SmallVec;
 use std::{
@@ -140,7 +141,7 @@ pub fn trace(
     let noisy_reset = noise.mresetz.probabilities.iter().any(|&p| p > 0.0);
     let mut recorder = CircuitRecorder::new(prepared.capacity, noisy_reset);
     let (records, sink_trace) = {
-        let bottom = Stack::new(
+        let bottom = compose(
             ActionTranslator::new(prepared.plan.bottom()).allocating_on_use(),
             &mut recorder,
         );
@@ -251,6 +252,8 @@ pub fn trace_gadget(
     let mut recorder = CircuitRecorder::new(capacity, noisy_reset);
     let mut translator = ActionTranslator::new(lower).allocating_on_use();
     let failed = |e: String| unrecordable(format!("`{}`: {e}", gadget.name));
+    // A recorded measurement is `false`, and nothing reads it.
+    let (mut outcomes, mut readouts) = (Vec::new(), Vec::new());
 
     let mut inputs = Vec::with_capacity(gadget.inputs.len());
     for encoding in &gadget.inputs {
@@ -259,7 +262,7 @@ pub fn trace_gadget(
             let (placed, ops) = translator
                 .place(label as u64, gadget.label_types[label])
                 .map_err(failed)?;
-            recorder.execute(ops).map_err(failed)?;
+            recorder.execute(ops, &mut outcomes).map_err(failed)?;
             qubits.extend(placed);
         }
         inputs.push(qubits);
@@ -289,7 +292,7 @@ pub fn trace_gadget(
             parameters,
         };
         translator
-            .execute(vec![call], &mut recorder)
+            .adapt(vec![call], &mut readouts, &mut recorder)
             .map_err(failed)?;
     }
     let mut outputs = Vec::with_capacity(gadget.outputs.len());
@@ -324,7 +327,7 @@ impl Design for RecordingDesign {
         _index: usize,
         layer: &Arc<LayerModel>,
     ) -> Result<Box<dyn LayerBlueprint>, PlanError> {
-        Ok(Box::new(Stack::new(
+        Ok(Box::new(compose(
             RecordingPlan {
                 model: Arc::clone(layer),
                 log: Arc::clone(&self.log),
@@ -346,6 +349,7 @@ impl Blueprint for RecordingPlan {
         RecordingDecoder {
             model: Arc::clone(&self.model),
             log: Arc::clone(&self.log),
+            records: Vec::new(),
         }
     }
 }
@@ -355,18 +359,28 @@ impl Blueprint for RecordingPlan {
 struct RecordingDecoder {
     model: Arc<LayerModel>,
     log: SharedLog,
+    /// The record of the call being run, reused across calls.
+    records: Vec<Record>,
 }
 
-type Below<'a> = dyn Backend<Vec<Lower<Correction>>, Result<Vec<Record>, Fault>> + 'a;
-
-impl Layer for RecordingDecoder {
+impl Adapter for RecordingDecoder {
     type Input = Vec<Call>;
-    type Output = Result<Vec<Reply>, Fault>;
-    type LowerInput = Vec<Lower<Correction>>;
-    type LowerOutput = Result<Vec<Record>, Fault>;
+    type Output = Vec<Reply>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Lower<Correction>>;
+    type BelowOutput = Vec<Record>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(&mut self, calls: Vec<Call>, below: &mut Below<'_>) -> Result<Vec<Reply>, Fault> {
-        let mut replies = Vec::new();
+    fn adapt(
+        &mut self,
+        calls: Vec<Call>,
+        replies: &mut Vec<Reply>,
+        below: &mut dyn Executor<
+            Input = Vec<Lower<Correction>>,
+            Output = Vec<Record>,
+            ReturnTy = Result<(), Fault>,
+        >,
+    ) -> Result<(), Fault> {
         for call in calls {
             let instruction = self
                 .model
@@ -374,13 +388,14 @@ impl Layer for RecordingDecoder {
                 .instructions
                 .get(call.instruction_id)
                 .ok_or_else(|| Fault::protocol("a call of an unknown instruction"))?;
-            let mut records = below.execute(vec![Lower::Call(call)])?;
-            let record = match records.pop() {
-                Some(record) if records.is_empty() => record,
+            self.records.clear();
+            below.execute(vec![Lower::Call(call)], &mut self.records)?;
+            let record = match self.records.pop() {
+                Some(record) if self.records.is_empty() => record,
                 _ => {
                     return Err(Fault::protocol(format!(
                         "{} records for one call",
-                        records.len() + 1
+                        self.records.len() + 1
                     )));
                 }
             };
@@ -424,6 +439,6 @@ impl Layer for RecordingDecoder {
                 }));
             }
         }
-        Ok(replies)
+        Ok(())
     }
 }

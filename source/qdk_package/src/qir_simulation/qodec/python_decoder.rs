@@ -33,9 +33,9 @@ use pyo3::{
     types::{PyDict, PyList, PyTuple},
 };
 use qodec_runtime::{
-    Backend, BasicReadout, BlockRef, Blueprint, Call, Correction, Design, Fault, FaultKind,
-    GadgetEncoderPlan, GadgetId, Invocation, Layer, LayerBlueprint, LayerModel, Lower, OwnedParam,
-    PlanError, Record, RecordLayout, Reply, Stack, Status, Step,
+    Adapter, BasicReadout, BlockRef, Blueprint, Call, Correction, Design, Executor, Fault,
+    FaultKind, GadgetEncoderPlan, GadgetId, Invocation, LayerBlueprint, LayerModel, Lower,
+    OwnedParam, PlanError, Record, RecordLayout, Reply, Status, Step, compose,
     pauli::{Pauli, PauliOp},
     select::{accepts, recoverable},
 };
@@ -272,7 +272,7 @@ impl Design for PythonDesign {
             classes: Arc::clone(&self.classes),
             batch,
         };
-        Ok(Box::new(Stack::new(
+        Ok(Box::new(compose(
             decoder,
             GadgetEncoderPlan::<Correction>::plan(layer)?,
         )))
@@ -310,6 +310,7 @@ impl Blueprint for PythonDecoderPlan {
             generations: FxHashMap::default(),
             invocations: 0,
             status: Status::default(),
+            records: Vec::new(),
         }
     }
 }
@@ -353,6 +354,8 @@ pub struct PythonDecoder {
     /// Recoverable conditions raised so far: they stick for the rest of the
     /// shot, as for any passive decoder.
     status: Status,
+    /// The record of the call being run, reused across calls.
+    records: Vec<Record>,
 }
 
 impl Drop for PythonDecoder {
@@ -365,29 +368,36 @@ impl Drop for PythonDecoder {
     }
 }
 
-type Below<'a> = dyn Backend<Vec<Lower<Correction>>, Result<Vec<Record>, Fault>> + 'a;
+type Below<'a> = dyn Executor<Input = Vec<Lower<Correction>>, Output = Vec<Record>, ReturnTy = Result<(), Fault>>
+    + 'a;
 
-/// Applies a correction below.
+/// Applies a correction below. Corrections have no records.
 fn apply(below: &mut Below<'_>, fix: Correction) -> Result<(), Fault> {
-    below.execute(vec![Lower::Fix(fix)]).map(drop)
+    below.execute(vec![Lower::Fix(fix)], &mut Vec::new())
 }
 
 /// A call's decoded outcomes and flags.
 type Decoded = (Vec<Option<bool>>, Vec<Option<bool>>);
 
-impl Layer for PythonDecoder {
+impl Adapter for PythonDecoder {
     type Input = Vec<Call>;
-    type Output = Result<Vec<Reply>, Fault>;
-    type LowerInput = Vec<Lower<Correction>>;
-    type LowerOutput = Result<Vec<Record>, Fault>;
+    type Output = Vec<Reply>;
+    type ReturnTy = Result<(), Fault>;
+    type BelowInput = Vec<Lower<Correction>>;
+    type BelowOutput = Vec<Record>;
+    type BelowReturnTy = Result<(), Fault>;
 
-    fn execute(&mut self, calls: Vec<Call>, below: &mut Below<'_>) -> Result<Vec<Reply>, Fault> {
+    fn adapt(
+        &mut self,
+        calls: Vec<Call>,
+        replies: &mut Vec<Reply>,
+        below: &mut Below<'_>,
+    ) -> Result<(), Fault> {
         Python::attach(|py| {
-            let mut replies = Vec::new();
             for call in calls {
                 replies.extend(self.run(py, call, below)?);
             }
-            Ok(replies)
+            Ok(())
         })
     }
 }
@@ -444,7 +454,9 @@ impl PythonDecoder {
                 self.drive(py, &corrections, &mut |fix| apply(below, fix))?;
             }
         }
-        let record = match below.execute(vec![Lower::Call(call)])?.as_slice() {
+        self.records.clear();
+        below.execute(vec![Lower::Call(call)], &mut self.records)?;
+        let record = match self.records.as_slice() {
             [record] => record.clone(),
             records => {
                 return Err(Fault::protocol(format!(

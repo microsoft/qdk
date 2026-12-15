@@ -11,7 +11,7 @@ use crate::{
 };
 use qdk_simulators::{MeasurementResult, QubitID, ResultID, bytecode::runtime::QuantumSink};
 use qodec_runtime::{
-    Backend, BasicReadout, Bit, Call, Fault, FaultKind, OwnedParam, QodecRuntime,
+    BasicReadout, Bit, Call, Executor, Fault, FaultKind, OwnedParam, QodecRuntime,
     QodecRuntimeError, Status,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -27,6 +27,8 @@ use smallvec::{SmallVec, smallvec};
 pub(crate) struct QodecSink<'s, 'r> {
     prepared: &'s Prepared,
     runtime: QodecRuntime<'r, String>,
+    /// The runtime's results for the call being run, reused across calls.
+    readouts: Vec<BasicReadout>,
     results: Vec<MeasurementResult>,
     /// Program qubits whose preparation waits for their first use.
     unprepared: FxHashSet<u64>,
@@ -59,6 +61,7 @@ impl<'s, 'r> QodecSink<'s, 'r> {
         Self {
             prepared,
             runtime,
+            readouts: Vec::new(),
             results: vec![MeasurementResult::Zero; results],
             unprepared: (0..qubits as u64).collect(),
             measured: FxHashMap::default(),
@@ -231,23 +234,23 @@ impl<'s, 'r> QodecSink<'s, 'r> {
             parameters,
         };
         let traced = self.trace.as_ref().map(|t| lock(&t.log).events.len());
-        let executed = self.runtime.execute(vec![call]);
-        let readout = executed
-            .map_err(|e| match e {
-                QodecRuntimeError::Fault(Fault {
-                    kind: FaultKind::Recoverable(status),
-                    detail,
-                    ..
-                }) => match check_status(status) {
-                    Err(Failure::Shot(kind, _)) => Failure::Shot(kind, detail),
-                    _ => Failure::Execution(detail),
-                },
-                QodecRuntimeError::Bottom(detail) if self.trace.is_some() => {
-                    Failure::Unrecordable(detail)
-                }
-                e => Failure::Execution(e.to_string()),
-            })?
-            .pop();
+        self.readouts.clear();
+        let executed = self.runtime.execute(vec![call], &mut self.readouts);
+        executed.map_err(|e| match e {
+            QodecRuntimeError::Fault(Fault {
+                kind: FaultKind::Recoverable(status),
+                detail,
+                ..
+            }) => match check_status(status) {
+                Err(Failure::Shot(kind, _)) => Failure::Shot(kind, detail),
+                _ => Failure::Execution(detail),
+            },
+            QodecRuntimeError::Bottom(detail) if self.trace.is_some() => {
+                Failure::Unrecordable(detail)
+            }
+            e => Failure::Execution(e.to_string()),
+        })?;
+        let readout = self.readouts.pop();
         if let (Some(trace), Some(before)) = (&self.trace, traced) {
             let mut log = lock(&trace.log);
             for event in &mut log.events[before..] {
