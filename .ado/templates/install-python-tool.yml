@@ -15,19 +15,16 @@ steps:
     inputs:
       command: download
       feed: "AzureQuantum/azure-quantum"
+      packageVersion: "3.11.*"
       directory: "$(Agent.TempDirectory)/python-tool-pkg"
       ${{ if and(eq(parameters.os, 'linux'), eq(parameters.arch, 'x86_64')) }}:
         packageName: "python-tool-linux-2204-x64"
-        packageVersion: "3.11.18"
       ${{ if and(eq(parameters.os, 'macOS'), eq(parameters.arch, 'aarch64')) }}:
         packageName: "python-tool-darwin-arm64"
-        packageVersion: "3.11.9"
       ${{ if and(eq(parameters.os, 'windows'), eq(parameters.arch, 'x86_64')) }}:
         packageName: "python-tool-win32-x64"
-        packageVersion: "3.11.9"
       ${{ if and(eq(parameters.os, 'windows'), eq(parameters.arch, 'aarch64')) }}:
         packageName: "python-tool-win32-arm64"
-        packageVersion: "3.11.9"
 
   - ${{ if ne(parameters.os, 'windows') }}:
       - bash: |
