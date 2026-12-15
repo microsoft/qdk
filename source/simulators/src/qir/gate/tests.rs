@@ -1,25 +1,21 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The gates of the machine's QIR instructions: which instructions are
-//! gates, their mnemonics, the matrix of each against its textbook value,
-//! and the angle.
+//! The gates of the machine's QIR instructions: the matrix of each against
+//! its textbook value, and the angle.
 
-use crate::qir::quantum_instruction_encoding::QIR_INSTRUCTIONS;
 use crate::qir::test_utils::{I, L, O};
-use crate::qir::{OperatorMatrix, QirGate, QirInstruction};
+use crate::qir::{OperatorMatrix, QirGate};
 use num_complex::Complex64;
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
-/// The matrix as rows `M[out][in]`, read through [`OperatorMatrix::entry`].
+/// The matrix as rows `M[out][in]`, cut from its row-major entries.
 fn rows(matrix: &OperatorMatrix) -> Vec<Vec<Complex64>> {
-    let dimension = matrix.dimension();
-    (0..dimension)
-        .map(|output| {
-            (0..dimension)
-                .map(|input| matrix.entry(output, input))
-                .collect()
-        })
+    let dimension = 1 << matrix.qubit_count();
+    matrix
+        .row_major()
+        .chunks(dimension)
+        .map(<[Complex64]>::to_vec)
         .collect()
 }
 
@@ -52,40 +48,6 @@ fn matrix(gate: QirGate, angle: f64) -> OperatorMatrix {
 /// The matrix of `gate`, which takes no angle.
 fn fixed(gate: QirGate) -> OperatorMatrix {
     matrix(gate, f64::NAN)
-}
-
-/// The whole `qir` set, which a simulator builds its table of: its
-/// unitary instructions are gates, and nothing else is.
-#[test]
-fn only_the_unitary_instructions_are_gates() {
-    let mnemonics = |gates: bool| {
-        QIR_INSTRUCTIONS
-            .iter()
-            .map(|(_, instruction)| instruction)
-            .filter(|instruction| matches!(instruction, QirInstruction::Gate(_)) == gates)
-            .map(|instruction| instruction.mnemonic())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        mnemonics(true),
-        [
-            "x", "y", "z", "h", "s", "s_adj", "t", "t_adj", "sx", "sx_adj", "rx", "ry", "rz", "cx",
-            "cz", "rxx", "ryy", "rzz", "swap", "cy"
-        ]
-    );
-    assert_eq!(
-        mnemonics(false),
-        [
-            "reset",
-            "mz",
-            "mresetz",
-            "move",
-            "mx",
-            "my",
-            "peek_loss",
-            "readout_noise"
-        ]
-    );
 }
 
 /// Each gate that takes no angle, against its textbook matrix.

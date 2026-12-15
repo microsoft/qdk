@@ -21,7 +21,7 @@ use super::{QirMachine, QirOutcome, QirProgram};
 
 /// A call of a [`QirInstruction`], as a [`QirMachine`] yields it in a
 /// batch. Its qubits and result are indices below the program's
-/// [`qubits`](QirProgram::qubits) and [`results`](QirProgram::results).
+/// [`qubits`](QirProgram::qubits) and results.
 /// A call that writes a result ([`result`](Self::result)) is answered by
 /// one [`QirOutcome`].
 ///

@@ -33,7 +33,6 @@ use super::{QirFaults, QirMachine, QirProgram, QirResumeError};
 /// is kept. After any other, the context's position is where it last
 /// stopped, but its registers, memory, batch and records hold what ran
 /// since. A resume would not go on with the shot as it was.
-/// [`QirMachine::restart_shot`] reuses the context for a new shot.
 ///
 /// Variants are added as checks are, hence `#[non_exhaustive]`.
 #[derive(Clone, Debug, PartialEq, Eq)]

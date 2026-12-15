@@ -27,8 +27,7 @@ use crate::bytecode::{AdaptiveProgram, Instruction};
 use crate::cpu_full_state_simulator::FullStateSimulator;
 use crate::qir::test_utils::{SIZE, copy_of, op, program, record_int, ret, set};
 use crate::qir::{
-    QirCall, QirGate, QirMachine, QirOutcome, QirProgram, QirReadout, QirShotContext, QirStop,
-    QirTrap,
+    QirCall, QirGate, QirMachine, QirOutcome, QirProgram, QirReadout, QirStop, QirTrap,
 };
 use crate::{OutputRecord, Simulator};
 
@@ -49,20 +48,21 @@ fn answers(batch: &[QirCall], answer: impl Fn(u32) -> QirReadout) -> Vec<QirOutc
         .collect()
 }
 
-/// What the rest of `context`, of `program`, gives, each result as `answer`
-/// gives it: the batches it yields, each written as its quantum calls, then
-/// its records or the trap it reaches. No test program yields 1,000
-/// batches: a context that does fails rather than runs on without end.
-fn run_on(
-    program: &QirProgram,
-    context: &mut QirShotContext,
+/// What a new context of `bytecode` gives, each result as `answer` gives
+/// it: the batches it yields, each written as its quantum calls, then its
+/// records or the trap it reaches. No test program yields 1,000 batches: a
+/// context that does fails rather than runs on without end.
+fn run(
+    bytecode: &AdaptiveProgram<u64>,
     answer: impl Fn(u32) -> QirReadout,
 ) -> (Vec<String>, Result<Vec<OutputRecord>, QirTrap>) {
-    let machine = QirMachine::new(program);
+    let program = built(bytecode);
+    let machine = QirMachine::new(&program);
+    let mut context = machine.start_shot();
     let mut outcomes = Vec::new();
     let mut batches = Vec::new();
     loop {
-        match machine.resume(context, &outcomes) {
+        match machine.resume(&mut context, &outcomes) {
             Ok(QirStop::Batch(batch)) => {
                 assert!(batches.len() < 1_000, "the context yields without end");
                 let calls: Vec<String> = batch.iter().map(QirCall::to_string).collect();
@@ -73,19 +73,6 @@ fn run_on(
             Err(trap) => return (batches, Err(trap)),
         }
     }
-}
-
-/// What a new context of `bytecode` gives, as [`run_on`] gives it.
-fn run(
-    bytecode: &AdaptiveProgram<u64>,
-    answer: impl Fn(u32) -> QirReadout,
-) -> (Vec<String>, Result<Vec<OutputRecord>, QirTrap>) {
-    let program = built(bytecode);
-    run_on(
-        &program,
-        &mut QirMachine::new(&program).start_shot(),
-        answer,
-    )
 }
 
 /// The batches a context of `bytecode` yields, each result `One`, when it
@@ -116,17 +103,16 @@ fn batches_then_trap(bytecode: &AdaptiveProgram<u64>) -> (Vec<String>, QirTrap) 
     (batches, end.expect_err("the context traps"))
 }
 
-/// A shot of `machine`, from `context` restarted, each batch run by `run`,
-/// which gives the batch's outcomes: the loop of [`QirMachine`]'s doc.
+/// A shot of `machine` from a new context, each batch run by `run`, which
+/// gives the batch's outcomes: the loop of [`QirMachine`]'s doc.
 fn shot(
     machine: QirMachine<'_>,
-    context: &mut QirShotContext,
     mut run: impl FnMut(&[QirCall], &mut Vec<QirOutcome>),
 ) -> Result<Vec<OutputRecord>, QirTrap> {
-    machine.restart_shot(context);
+    let mut context = machine.start_shot();
     let mut outcomes = Vec::new();
     loop {
-        match machine.resume(context, &outcomes)? {
+        match machine.resume(&mut context, &outcomes)? {
             QirStop::Batch(batch) => {
                 outcomes.clear();
                 run(batch, &mut outcomes);
@@ -178,9 +164,8 @@ fn run_on_bits(bits: &mut [bool], batch: &[QirCall], outcomes: &mut Vec<QirOutco
 fn both(bytecode: &AdaptiveProgram<u64>) -> (Vec<OutputRecord>, Vec<OutputRecord>) {
     let program = built(bytecode);
     let machine = QirMachine::new(&program);
-    let mut context = machine.start_shot();
     let mut bits = [false; SIZE as usize];
-    let records = shot(machine, &mut context, |batch, outcomes| {
+    let records = shot(machine, |batch, outcomes| {
         run_on_bits(&mut bits, batch, outcomes);
     })
     .expect("the shot does not trap");
@@ -196,16 +181,6 @@ fn measure_into_register(qubit: u64, result: u64) -> Instruction<u64> {
         aux2: result,
         ..op(OP_MEASURE, FLAG_AUX1_IMM)
     }
-}
-
-/// The records of the rest of `context`, of `program`, or the trap it
-/// reaches, as [`run_on`] gives them.
-fn records_or_trap(
-    program: &QirProgram,
-    context: &mut QirShotContext,
-    answer: impl Fn(u32) -> QirReadout,
-) -> Result<Vec<OutputRecord>, QirTrap> {
-    run_on(program, context, answer).1
 }
 
 /// The value of register 1, set to 3, after `instruction` runs.
