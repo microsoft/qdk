@@ -7,9 +7,7 @@ import {
   Uri,
   ViewColumn,
   Webview,
-  WebviewOptions,
   WebviewPanel,
-  WebviewPanelOptions,
   WebviewPanelSerializer,
   commands,
   window,
@@ -24,14 +22,10 @@ import { qsharpExtensionId } from "./common";
 const BlochWebViewType = "qsharp-webview.bloch";
 const BlochTitle = "Bloch Sphere";
 
-let extensionUri: Uri;
-
 // Only a single Bloch sphere panel can be open at a time.
 let blochPanel: WebviewPanel | undefined;
 
 export function registerBlochCommand(context: ExtensionContext) {
-  extensionUri = context.extensionUri;
-
   context.subscriptions.push(
     window.registerWebviewPanelSerializer(
       BlochWebViewType,
@@ -41,27 +35,12 @@ export function registerBlochCommand(context: ExtensionContext) {
 
   context.subscriptions.push(
     commands.registerCommand(`${qsharpExtensionId}.showBloch`, async () => {
-      showBlochPanel();
+      showBlochPanel(context.extensionUri);
     }),
   );
 }
 
-export function blochPanelOptions(
-  uri: Uri,
-): WebviewPanelOptions & WebviewOptions {
-  return {
-    enableScripts: true,
-    enableFindWidget: true,
-    retainContextWhenHidden: true,
-    localResourceRoots: [Uri.joinPath(uri, "out")],
-    // Note: If retainContextWhenHidden is false, the webview gets reloaded
-    // every time you hide it by switching to another tab and then switch
-    // back. While we've done the work to persist the underlying state, the
-    // dynamic state of the DOM on the page is lost if this occurs.
-  };
-}
-
-function showBlochPanel() {
+function showBlochPanel(extensionUri: Uri) {
   if (blochPanel) {
     // If it's already visible, don't do anything, else it messes up the
     // existing layout.
@@ -80,29 +59,36 @@ function showBlochPanel() {
       viewColumn: ViewColumn.Active,
       preserveFocus: true,
     },
-    blochPanelOptions(extensionUri),
+    {
+      enableFindWidget: true,
+      retainContextWhenHidden: true,
+      // Note: If retainContextWhenHidden is false, the webview gets reloaded
+      // every time you hide it by switching to another tab and then switch
+      // back. While we've done the work to persist the underlying state, the
+      // dynamic state of the DOM on the page is lost if this occurs.
+    },
   );
 
   initBlochPanel(panel, extensionUri);
 }
 
-function initBlochPanel(panel: WebviewPanel, uri: Uri = extensionUri) {
+function initBlochPanel(panel: WebviewPanel, extensionUri: Uri) {
   log.info("Creating Bloch sphere webview panel");
   blochPanel = panel;
   panel.webview.options = {
     enableScripts: true,
-    localResourceRoots: [Uri.joinPath(uri, "out")],
+    localResourceRoots: [Uri.joinPath(extensionUri, "out")],
   };
-  panel.webview.html = getWebviewContent(panel.webview, uri);
+  panel.webview.html = getWebviewContent(panel.webview, extensionUri);
   panel.onDidDispose(() => {
     log.info("Disposing Bloch sphere webview panel");
     blochPanel = undefined;
   });
 }
 
-function getWebviewContent(webview: Webview, uri: Uri) {
+function getWebviewContent(webview: Webview, extensionUri: Uri) {
   function getUri(pathList: string[]) {
-    return webview.asWebviewUri(Uri.joinPath(uri, ...pathList));
+    return webview.asWebviewUri(Uri.joinPath(extensionUri, ...pathList));
   }
 
   const katexCss = getUri(["out", "katex", "katex.min.css"]);
@@ -132,7 +118,7 @@ function getWebviewContent(webview: Webview, uri: Uri) {
 }
 
 export class BlochViewPanelSerializer implements WebviewPanelSerializer {
-  constructor(private readonly serializerExtensionUri: Uri = extensionUri) {}
+  constructor(private readonly extensionUri: Uri) {}
 
   async deserializeWebviewPanel(panel: WebviewPanel) {
     log.info("Deserializing Bloch sphere webview panel");
@@ -143,6 +129,6 @@ export class BlochViewPanelSerializer implements WebviewPanelSerializer {
       return;
     }
 
-    initBlochPanel(panel, this.serializerExtensionUri);
+    initBlochPanel(panel, this.extensionUri);
   }
 }
