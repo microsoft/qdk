@@ -4,11 +4,11 @@
 //! Tests of the CUDA algebra on the fake libraries
 //! (`src/engine/native_calls/fake_libraries.rs`): that it meets
 //! `SiteAlgebra`'s contract (`canonical_mps`'s conformance kit), what it
-//! opens and releases, the tensors it refuses, and what it does when a
-//! call fails.
+//! opens and releases, the tensors and extents it refuses, and what it does
+//! when a call fails.
 //!
-//! - The scope of one call, its gate splits' reports, its contraction
-//!   networks and its scratch are tested beside their modules
+//! - The scope of one call, its gate splits' reports and cutoffs, its
+//!   contraction networks and its scratch are tested beside their modules
 //!   (`call_scope/tests.rs`, `gate_split/tests.rs`, `contraction/tests.rs`,
 //!   `scratch/tests.rs`), which test the scratch, the scope's steps and the
 //!   reports' check directly. Its cleanups are in `tests/cleanups.rs`.
@@ -338,13 +338,10 @@ fn a_call_reading_past_a_tensors_elements_is_refused() {
     );
 }
 
-/// A call whose extents multiply past `usize`, or pass the `i64` the
-/// library takes, names a tensor no buffer could hold: a defect of its
-/// caller, refused with an error, not a panic, before the call makes any
-/// native object, whichever method makes it and whichever of a pair's
-/// extents is at fault. A right extent past `i64::MAX` beside a bond of 0
-/// gives tensors of no element, so only the library's extent type refuses
-/// it: a move of the centre to the left describes that site first.
+/// A call whose extents multiply past `usize` names a tensor no buffer
+/// could hold: a defect of its caller, refused with an error, not a panic,
+/// before the call makes any native object, whichever method makes it and
+/// whichever of a pair's extents is at fault.
 #[test]
 fn a_call_whose_extents_overflow_is_refused() {
     let (algebra, libraries) = algebra();
@@ -357,18 +354,46 @@ fn a_call_whose_extents_overflow_is_refused() {
             refusal.assert_refuses(&format!("{method}, {side} extent"), call);
         }
     }
-    let no_element = Move {
-        a: &a,
-        b: &b,
-        l: 1,
-        m: 0,
-        r: huge,
-        gate: None,
-        centre: CentreSide::Left,
+}
+
+/// A call with an extent of 0 names a tensor of no element, which a tensor
+/// descriptor does not take: a defect of its caller, refused before the
+/// call makes any native object, whichever method makes it and whichever
+/// of its extents is 0, a gate split's `max_extent` included (it would
+/// leave the split no bond to keep). The refusal names the extent at fault
+/// by the call's field, so that its reader finds the argument.
+#[test]
+fn a_call_with_an_extent_of_0_is_refused() {
+    let (algebra, libraries) = algebra();
+    let (a, b) = random_pair(1, 1, 1, 3);
+    let (left, right) = (upload(&algebra, &a), upload(&algebra, &b));
+    let refusal = ExpectedRefusal::before_any_native_object(&libraries, is_an_invalid_call);
+    for (field, extents) in [
+        ("left_extent", [0, 1, 1]),
+        ("bond", [1, 0, 1]),
+        ("right_extent", [1, 1, 0]),
+    ] {
+        for (method, call) in each_tensor_call(&algebra, extents, &left, &right) {
+            let refused = refusal.assert_refuses(&format!("{method}, {extents:?}"), call);
+            assert!(
+                refused.to_string().contains(field),
+                "{method}, {extents:?}: the refusal names `{field}`: {refused}"
+            );
+        }
+    }
+    let no_bond_to_keep = Split {
+        max_extent: 0,
+        ..one_qubit_split(&a, &b)
     };
-    refusal.assert_refuses("move beside a bond of 0", || {
-        algebra.qr_move(&no_element.call(&left, &right)).map(drop)
+    let refused = refusal.assert_refuses("gate split, max_extent 0", || {
+        algebra
+            .gate_split(&no_bond_to_keep.call(&left, &right))
+            .map(drop)
     });
+    assert!(
+        refused.to_string().contains("max_extent"),
+        "the refusal names `max_extent`: {refused}"
+    );
 }
 
 /// `SiteAlgebra`'s contract never asks for an empty tensor (an upload holds
@@ -417,7 +442,7 @@ fn a_tensor_of_another_algebra_is_refused() {
 
 /// The refusal a test expects of each call it runs: an error `is_expected`
 /// accepts, returned before the call makes what `before` names.
-struct ExpectedRefusal<'l> {
+pub(super) struct ExpectedRefusal<'l> {
     libraries: &'l FakeLibraries,
     is_expected: fn(&CudaAlgebraError) -> bool,
     before: RefusedBefore,
@@ -433,7 +458,7 @@ enum RefusedBefore {
 
 impl<'l> ExpectedRefusal<'l> {
     /// A refusal returned before the call makes any native object.
-    fn before_any_native_object(
+    pub(super) fn before_any_native_object(
         libraries: &'l FakeLibraries,
         is_expected: fn(&CudaAlgebraError) -> bool,
     ) -> Self {
@@ -456,9 +481,13 @@ impl<'l> ExpectedRefusal<'l> {
         }
     }
 
-    /// Runs `call` and asserts that it is refused so, naming `method` if
-    /// not.
-    fn assert_refuses(&self, method: &str, call: impl FnOnce() -> Result<(), CudaAlgebraError>) {
+    /// Runs `call`, asserts that it is refused so, naming `method` if not,
+    /// and returns the refusal, for a test to read its message.
+    pub(super) fn assert_refuses(
+        &self,
+        method: &str,
+        call: impl FnOnce() -> Result<(), CudaAlgebraError>,
+    ) -> CudaAlgebraError {
         let before = self.libraries.events().len();
         let refused = call();
         let events = &self.libraries.events()[before..];
@@ -477,14 +506,14 @@ impl<'l> ExpectedRefusal<'l> {
                 );
             }
         }
-        assert!(
-            refused.as_ref().err().is_some_and(self.is_expected),
-            "{method}: {refused:?}"
-        );
+        match refused {
+            Err(error) if (self.is_expected)(&error) => error,
+            other => panic!("{method}: {other:?}"),
+        }
     }
 }
 
-fn is_an_invalid_call(error: &CudaAlgebraError) -> bool {
+pub(super) fn is_an_invalid_call(error: &CudaAlgebraError) -> bool {
     matches!(error, CudaAlgebraError::InvalidNativeCall { .. })
 }
 

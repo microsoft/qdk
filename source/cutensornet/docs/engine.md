@@ -83,8 +83,10 @@ bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
 ## How each `SiteAlgebra` method is implemented
 
 The algebra's implementation of each `SiteAlgebra` method runs the phases
-its row names. Of its arguments, it checks only the tensors it reads
-([`device_tensor.rs`](../src/engine/cuda_algebra/device_tensor.rs)).
+its row names. Of its arguments, it checks the tensors it reads
+([`device_tensor.rs`](../src/engine/cuda_algebra/device_tensor.rs)), the
+extents of a gate split or a move of the centre, and a gate split's
+cutoff.
 
 | `SiteAlgebra` method | Phases                                                                                                 | How                                                                                                                                                                                                | Why                                                                                                                                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -120,8 +122,9 @@ A caller can rely on each from the step named, whatever the method.
     other check;
   - another engine's tensor is refused before the device is selected;
   - a tensor shorter than the call reads, an upload or a duplicate of no
-    element, and extents whose product overflows are refused before any
-    native object is made;
+    element, an extent of 0, extents whose product overflows, and a gate
+    split's cutoff not in $[0, 1)$ are refused before any native object
+    is made;
   - the inputs are left unchanged, as
     [the contract](../../canonical_mps/README.md#the-operations) asks
     ([`call_scope.rs`](../src/engine/cuda_algebra/call_scope.rs)), and the

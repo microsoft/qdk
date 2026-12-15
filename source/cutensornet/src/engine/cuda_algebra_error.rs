@@ -9,9 +9,10 @@
 //! caller's: no device, an error status, a size or a result that does not
 //! fit, host memory the allocator refuses, a workspace larger than the
 //! device's free memory, or an algebra an earlier failure left unusable.
-//! The rest are the algebra's two refusals of its caller's tensors: one
-//! another algebra made (`ForeignTensor`), and one shorter than the call
-//! reads (`InvalidNativeCall`).
+//! The rest are the algebra's refusals of its caller's arguments: a tensor
+//! another algebra made (`ForeignTensor`); and a tensor shorter than the
+//! call reads, an extent of 0 or a gate split's cutoff not in `[0, 1)`
+//! (`InvalidNativeCall`).
 //!
 //! The CUDA algebra (`cuda_algebra/`) and its native calls
 //! (`native_calls/`) both make it. Each case's doc names the parts that
@@ -45,8 +46,9 @@ pub enum CudaAlgebraError {
     /// A native call was about to be made with arguments that do not fit
     /// it: a defect of the code making it, or of a caller that broke a
     /// documented precondition. Made by the CUDA algebra, for a tensor
-    /// shorter than its call reads, and by the native calls, for an empty
-    /// buffer or a tensor whose extents and mode labels differ in number.
+    /// shorter than its call reads, an extent of 0, or a gate split's
+    /// cutoff not in `[0, 1)`; and by the native calls, for an empty buffer
+    /// or a tensor whose extents and mode labels differ in number.
     #[error("a call was refused before reaching the CUDA device: {reason}")]
     InvalidNativeCall { reason: String },
 

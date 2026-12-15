@@ -1,21 +1,24 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The CUDA algebra's gate split: a report its library could not have made.
-//! The report's check is tested directly, at each of its edges; a split
-//! is tested once, for reading its report through it. The split's maths,
-//! and its factors' lengths at the bond kept, are the contract's, checked
-//! by the conformance kit (`the_cuda_algebra_conforms`). The release of
+//! The CUDA algebra's gate split: a report its library could not have made,
+//! and a cutoff its caller may not ask for. The report's check is tested
+//! directly, at each of its edges; a split is tested once, for reading its
+//! report through it. The split's maths, and its factors' lengths at the
+//! bond kept, are the contract's, checked by the conformance kit
+//! (`the_cuda_algebra_conforms`). The split's zero extents are refused as
+//! a move's are, tested with them (`cuda_algebra/tests.rs`). The release of
 //! what a failed split made is `call_scope/tests.rs`'s.
 
 use super::*;
 use crate::engine::{
     cuda_algebra::{
         settings::DISCARDED_WEIGHT_TOLERANCE,
-        tests::{Split, random_pair},
+        tests::{ExpectedRefusal, Split, is_an_invalid_call, one_qubit_split, random_pair, upload},
     },
     tests::algebra_on_the_fake as algebra,
 };
+use canonical_mps::site_algebra::SiteAlgebra;
 
 /// A split's report: the bond kept, the values its SVD had, the weight it
 /// discarded.
@@ -120,4 +123,43 @@ fn split_reported_as(truncation: SvdTruncation) -> Result<(usize, f64), CudaAlge
     split
         .on(&algebra)
         .map(|kept| (kept.bond, kept.retained_fraction))
+}
+
+/// A cutoff is the largest share of the squared singular values a split
+/// may drop, which `GateSplitCall`'s contract asks in `[0, 1)`. A split
+/// asked for another is a defect of its caller, refused before it makes
+/// any native object, the refusal naming the cutoff. The refused rows
+/// partition the cutoffs outside the range: below 0 (the largest such), 1,
+/// above 1, and NaN. A split at either edge of the range, 0 and the
+/// largest cutoff below 1, runs.
+#[test]
+fn a_cutoff_not_in_0_to_1_is_refused() {
+    let (algebra, libraries) = algebra();
+    let (a, b) = random_pair(1, 1, 1, 5);
+    let (left, right) = (upload(&algebra, &a), upload(&algebra, &b));
+    let split_at = |cutoff| Split {
+        cutoff,
+        ..one_qubit_split(&a, &b)
+    };
+    let refusal = ExpectedRefusal::before_any_native_object(&libraries, is_an_invalid_call);
+    for (case, cutoff) in [
+        ("below 0", 0.0_f64.next_down()),
+        ("1", 1.0),
+        ("above 1", 1.5),
+        ("NaN", f64::NAN),
+    ] {
+        let refused = refusal.assert_refuses(case, || {
+            algebra
+                .gate_split(&split_at(cutoff).call(&left, &right))
+                .map(drop)
+        });
+        assert!(
+            refused.to_string().contains("cutoff"),
+            "{case}: the refusal names the cutoff: {refused}"
+        );
+    }
+    for cutoff in [0.0, 1.0_f64.next_down()] {
+        let split = algebra.gate_split(&split_at(cutoff).call(&left, &right));
+        assert!(split.is_ok(), "{cutoff:e}: {split:?}");
+    }
 }
