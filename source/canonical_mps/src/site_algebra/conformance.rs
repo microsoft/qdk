@@ -23,7 +23,9 @@
 //! algebra:
 //!
 //! - the gated pair `θ`, computed by the formula's own loops;
-//! - `θ`'s singular values, which are unique where its factors are not.
+//! - `θ`'s singular values, which are unique where its factors are not;
+//! - `θ`'s SVD truncated, where a gap after the last kept value makes it
+//!   unique.
 //!
 //! [`check`] draws the inputs from [`DEFAULT_SEED`]. [`check_with_seed`]
 //! draws them from another seed, so that a backend is not fitted to one
@@ -32,7 +34,9 @@
 //! A truncated split is checked by the Eckart–Young theorem. No matrix of
 //! rank `k` is nearer `θ` than its SVD truncated to `k` values. So a split
 //! whose product is as near as the dropped values allow is that
-//! truncation.
+//! truncation. Where a clear gap follows the `k`-th value, that truncation
+//! is unique, and the product is compared with it directly too; where `k`
+//! holds every value, with `θ/‖θ‖` itself.
 //!
 //! The cases, by the method they check:
 //!
@@ -43,19 +47,33 @@
 //!   run from one whose extents are all one (`θ` of 2 × 2) to a gated
 //!   pair of 32 × 16. They run at caps of 1, 2, 3 and none, at cutoffs of
 //!   0, 0.05 and just below 1, on either side. One more case is a gated
-//!   pair of 64 × 64 without truncation. The bond's case also runs on
-//!   pairs whose bond exceeds a side of `θ`.
+//!   pair of 64 × 64 without truncation. The pairs include two whose bond
+//!   exceeds a side of `θ`.
 //! - `qr_move.rs`: [`qr_move`](SiteAlgebra::qr_move). It runs on the same
 //!   pairs, and on bonds larger than the side of the site the centre
-//!   leaves, with and without a gate, either way.
+//!   leaves, with and without a gate, either way. Each pair runs again
+//!   with its qubits projected on Zero, again on One, with subsets of its
+//!   bond indices zeroed (their sizes and members drawn from the seed), and
+//!   as a product of random factors of lower rank, so that the site the
+//!   centre leaves is of lower rank than its side.
+//!
+//! These rank-deficient moves are sampled, not enumerated. A site can lose
+//! rank in as many ways as its bond has subsets of indices, and more
+//! without any zero slice; trying each is exponential in the bond. So each
+//! pair runs a few subsets of zeroed bond indices and, where its shape
+//! allows, one pair of lower rank, all drawn from the seed. A backend that
+//! fails only on some other pattern may pass at one seed. For more
+//! coverage, run [`check_with_seed`] at several seeds: each draws other
+//! subsets and other factors.
 //!
 //! Each split and each move reads its input tensors back too. A case of
 //! each method checks they are unchanged. Another reads its new sites one
 //! element past the end its bond gives them, and checks the read is
-//! refused.
+//! refused. The storage cases check the same of an uploaded tensor and of
+//! a duplicate.
 //!
-//! The kit makes only the calls the contract allows, and that read, which
-//! the contract says is refused. So an error on any other call is a
+//! The kit makes only the calls the contract allows, and those reads,
+//! which the contract says are refused. So an error on any other call is a
 //! failure of its case. The latitude the contract leaves is not checked: a
 //! bond larger than the cutoff needs, and the side of a tie a split takes.
 //!
@@ -63,9 +81,9 @@
 //! failing algebra reports every case it fails. A panic inside the
 //! algebra's own call is the algebra's failure, for instance a read of a
 //! tensor shorter than the bond the algebra reported. The test harness
-//! reports it, and it stops the kit. The exception is the read past a new
-//! site's end: there a panic is the refusal the case expects, and the kit
-//! catches it.
+//! reports it, and it stops the kit. The exception is a read past a
+//! tensor's end: there a panic is the refusal the case expects, and the
+//! kit catches it.
 //!
 //! The kit needs the `conformance` feature, so it costs nothing in a build
 //! that does not test a backend.

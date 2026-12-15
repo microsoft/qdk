@@ -9,9 +9,11 @@ use super::TOLERANCE;
 use super::formulas::{
     columns_isometry_error, distance, dropped_fraction_of, gated_pair, normalised,
     relative_distance, retained_fraction_of, rows_isometry_error, singular_values,
+    truncated_svd_product,
 };
 use super::inputs::{
-    CAPS, CUTOFFS, LARGE_SHAPE, Pair, SHAPES, derived, identity_gate, two_site_gate,
+    CAPS, CUTOFFS, LARGE_SHAPE, Pair, SHAPES, WIDE_BOND_SHAPES, derived, identity_gate,
+    two_site_gate,
 };
 use super::pair_tensors::{
     failure_if_a_new_site_reads_past_its_end, read_inputs, read_new_sites, upload_pair,
@@ -27,6 +29,16 @@ use std::fmt;
 /// where `θ`'s are zero. A split at a cutoff of zero that drops a value of
 /// 1e-8 of the norm, a share of 1e-16, fails.
 const ROUNDING_SHARE: f64 = 1e-20;
+
+/// The gap between the last value a split keeps and the next, as a share
+/// of the largest, above which the kit compares the split's product with
+/// `θ`'s truncated SVD directly. Rounding moves that truncation by about
+/// the rounding of `θ` over the gap (Wedin's theorem): a backward error of
+/// up to about 1e-14 of `θ`'s norm, a double-precision SVD's at the kit's
+/// sizes, moves it by up to about 1e-10 at this gap, [`TOLERANCE`]. So a
+/// correct backend passes, the GPU's included. Below it, a backend's
+/// product may differ by more and still be a nearest one.
+const CLEAR_GAP: f64 = 1e-4;
 
 /// Without truncation (a cutoff of zero, no cap), the product of the new sites
 /// is `θ` divided by its norm. That holds on either side, on pairs up to
@@ -62,16 +74,25 @@ pub(super) fn untruncated_split_gives_back_theta<A: SiteAlgebra>(
 /// squared Frobenius norm (Eckart–Young). Where the `k`-th value exceeds the
 /// next, as the graded pairs' do, only that truncation is that near. So the
 /// case checks that `√W` times the product is that near, and that the product
-/// has norm 1. Catches the smallest values kept, or other values than the
-/// largest, and values not normalised. For instance, a split that keeps the
-/// smallest values fails it with: `the pair [1, 1, 1] of seed 300, cap 1,
-/// cutoff 0, centre Left: bond 1: the product is 1.601e0 (squared) from θ/‖θ‖,
-/// where θ's truncated SVD is 3.444e-2`.
+/// has norm 1. That distance grows only with the square of the product's own
+/// error, so a product off by 1e-5 would pass. So where the gap between the
+/// `k`-th value and the next is clear ([`CLEAR_GAP`]), the case also compares
+/// the product with that truncation directly, and where the bond holds every
+/// value, at a cap or a cutoff that drops none, with `θ/‖θ‖` itself. It runs
+/// on graded pairs, of lower rank than their sides too
+/// ([`rank_deficient_scenarios`]), whose splits keep every value below `θ`'s
+/// sides. Catches
+/// the smallest values kept, or other values than the largest, values not
+/// normalised, and an SVD that converged only roughly, truncating or not. For
+/// instance, a split that keeps the smallest values fails it with: `the pair
+/// [1, 1, 1] of seed 300, cap 1, cutoff 0, centre Left: bond 1: the product
+/// is 1.601e0 (squared) from θ/‖θ‖, where θ's truncated SVD is 3.444e-2`.
 pub(super) fn truncated_split_keeps_the_largest_values<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
     let mut scenarios = graded_scenarios(seed)?;
+    scenarios.extend(rank_deficient_scenarios(seed)?);
     scenarios.push(Scenario::with_values(
         &[0.8, 0.5, 0.3, 0.1],
         2,
@@ -98,30 +119,31 @@ pub(super) fn truncated_split_keeps_the_largest_values<A: SiteAlgebra>(
                 split.bond
             ));
         }
+        if let Some(error) = scenario.distance_from_truncated_svd(&split)?
+            && error > TOLERANCE
+        {
+            return Err(format!(
+                "{scenario}, {setting}: bond {}: the product is {error:.1e} \
+                 from θ's SVD truncated to that bond",
+                split.bond
+            ));
+        }
     }
     Ok(())
 }
 
 /// At every setting, the bond lies between 1 and the smallest of the cap and
 /// the two sides of `θ`, `2·left_extent` and `2·right_extent`. The case runs
-/// on graded pairs, and on pairs whose bond exceeds a side of `θ`. Catches a
-/// cap ignored, a bond of zero, and a bond that counts the pair's bond instead
-/// of `θ`'s sides. For instance, a cap ignored fails it with:
+/// on graded pairs, those whose bond exceeds a side of `θ` included. Catches
+/// a cap ignored, a bond of zero, and a bond that counts the pair's bond
+/// instead of `θ`'s sides. For instance, a cap ignored fails it with:
 /// `the pair [1, 1, 1] of seed 300, cap 1, cutoff 0, centre Left: bond 2 is
 /// not in 1..=1`.
 pub(super) fn bond_lies_within_the_cap_and_theta_sides<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
-    let mut scenarios = graded_scenarios(seed)?;
-    for (index, shape) in [(1, 4, 2), (2, 5, 1)].into_iter().enumerate() {
-        let pair_seed = derived(seed, 470 + 10 * index as u64);
-        scenarios.push(Scenario::new(
-            Pair::graded(shape, pair_seed),
-            two_site_gate(pair_seed.wrapping_add(5)),
-        )?);
-    }
-    for scenario in &scenarios {
+    for scenario in &graded_scenarios(seed)? {
         for setting in Setting::all() {
             // `split` checks the bond's bounds before it reads.
             scenario.split(algebra, setting)?;
@@ -167,6 +189,11 @@ pub(super) fn site_away_from_the_centre_is_an_isometry<A: SiteAlgebra>(
 /// split that drops up to twice its cutoff's share fails it with: `the pair [4,
 /// 3, 2] of seed 320, cap 3, cutoff 0.05, centre Left: bond 2 drops 7.466e-2 of
 /// the squares`.
+///
+/// It checks only an upper bound: the contract lets a split keep more
+/// values than the cutoff asks ([`SiteAlgebra::gate_split`]). So a backend
+/// that ignores the cutoff altogether, bounded by the cap alone, passes it,
+/// correct but less compressed.
 pub(super) fn drops_at_most_the_cutoffs_share<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
@@ -227,8 +254,8 @@ pub(super) fn retains_the_fraction_of_its_kept_squares<A: SiteAlgebra>(
 /// (only values of rounding's size, where `θ`'s are zero). It reports a
 /// retained fraction of exactly 1. So the engine's retained weight stays
 /// exactly 1 while nothing is truncated. The case runs on graded pairs, and on
-/// pairs of rank 1, 3 and 12 whose `θ`, under the identity gate, has 4, 16 or
-/// 32 rows. Catches a fraction computed as one minus a rounded sum. For
+/// pairs of lower rank than their sides ([`rank_deficient_scenarios`]).
+/// Catches a fraction computed as one minus a rounded sum. For
 /// instance, a fraction one rounding below 1 fails it with: `the pair [1, 1, 1]
 /// of seed 300, no cap, cutoff 0, centre Left: bond 2 of 2 values retains
 /// 2.220446049250313e-16 short of 1`.
@@ -238,16 +265,7 @@ pub(super) fn dropping_nothing_retains_exactly_one<A: SiteAlgebra>(
     seed: u64,
 ) -> Result<(), String> {
     let mut scenarios = graded_scenarios(seed)?;
-    for (index, shape) in [(2, 1, 2), (2, 3, 2), (8, 3, 16), (16, 12, 8)]
-        .into_iter()
-        .enumerate()
-    {
-        let pair_seed = derived(seed, 430 + 10 * index as u64);
-        scenarios.push(Scenario::new(
-            Pair::graded(shape, pair_seed),
-            identity_gate(),
-        )?);
-    }
+    scenarios.extend(rank_deficient_scenarios(seed)?);
     for scenario in &scenarios {
         for centre in [CentreSide::Left, CentreSide::Right] {
             let setting = Setting::new(usize::MAX, 0.0, centre);
@@ -520,6 +538,26 @@ impl Scenario {
             .map(|(t, x)| (t - scale * x).norm_sqr())
             .sum()
     }
+
+    /// How far `split`'s product is from `θ`'s SVD truncated to its bond
+    /// `k`, normalised ([`truncated_svd_product`]), relative to it. Where
+    /// `k` holds every value, that is `θ/‖θ‖` itself, unique with no gap
+    /// needed. `None` where a truncation is not clearly unique: when the
+    /// `k`-th value is within [`CLEAR_GAP`] of the next.
+    fn distance_from_truncated_svd(&self, split: &Split) -> Result<Option<f64>, String> {
+        let (k, values) = (split.bond, &self.values);
+        let product = split.product();
+        if k >= values.len() {
+            let error = relative_distance(product.elements(), self.theta.elements());
+            return Ok(Some(error));
+        }
+        if values[k - 1] - values[k] <= CLEAR_GAP * values[0] {
+            return Ok(None);
+        }
+        let expected = truncated_svd_product(&self.theta, k)?;
+        let error = relative_distance(product.elements(), expected.elements());
+        Ok(Some(error))
+    }
 }
 
 impl fmt::Display for Scenario {
@@ -528,10 +566,10 @@ impl fmt::Display for Scenario {
     }
 }
 
-/// The graded pairs of every shape of [`SHAPES`], each under its own
-/// random gate, drawn from the kit's `seed`.
+/// The graded pairs of every shape of [`SHAPES`] and [`WIDE_BOND_SHAPES`],
+/// each under its own random gate, drawn from the kit's `seed`.
 fn graded_scenarios(seed: u64) -> Result<Vec<Scenario>, String> {
-    (SHAPES.iter().zip(0_u64..))
+    (SHAPES.iter().chain(&WIDE_BOND_SHAPES).zip(0_u64..))
         .map(|(&shape, index)| {
             let pair_seed = derived(seed, 300 + 10 * index);
             Scenario::new(
@@ -550,6 +588,21 @@ fn large_scenario(seed: u64) -> Result<Scenario, String> {
         Pair::graded(LARGE_SHAPE, pair_seed),
         two_site_gate(pair_seed.wrapping_add(5)),
     )
+}
+
+/// Graded pairs under the identity gate whose `θ` has lower rank than its
+/// sides, drawn from the kit's `seed`: of rank 1, 3, 3 and 12, with 4, 4, 16
+/// and 32 rows. A split that keeps every value `θ` has keeps a bond below
+/// `θ`'s smaller side, as the engine's do on product states and after
+/// projections.
+fn rank_deficient_scenarios(seed: u64) -> Result<Vec<Scenario>, String> {
+    let shapes = [(2, 1, 2), (2, 3, 2), (8, 3, 16), (16, 12, 8)];
+    (shapes.into_iter().zip(0_u64..))
+        .map(|(shape, index)| {
+            let pair_seed = derived(seed, 430 + 10 * index);
+            Scenario::new(Pair::graded(shape, pair_seed), identity_gate())
+        })
+        .collect()
 }
 
 /// A split's outcome, read back.

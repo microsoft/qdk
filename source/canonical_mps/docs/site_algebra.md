@@ -130,7 +130,11 @@ Up to rounding, the outcome meets these rules
 The contract leaves a backend some latitude, so that a backend whose
 library decides these keeps its own rule:
 
-- the bond need not be the smallest that meets the cutoff;
+- the bond need not be the smallest that meets the cutoff: a split may
+  keep more values than $\delta$ asks. The state is as correct, only less
+  compressed, and $f$ still counts what was dropped. So a backend that
+  ignores the cutoff altogether, bounded by the cap alone, meets the
+  contract, with larger bonds;
 - a tail whose squares sum to exactly $\delta$'s share may be kept or
   dropped;
 - beyond $\delta$, values of rounding's size may be dropped too. An SVD
@@ -156,7 +160,9 @@ applies to the site the centre leaves, $\hat A$ or $\hat B$:
 
 Nothing is truncated: up to rounding, $A' B' = \hat A B$ when the centre
 moves right, and $A \hat B$ when it moves left. The site the centre leaves
-is an isometry, as after a split. The centre moved right, with no gate:
+is an isometry, as after a split, whatever its rank: after a projection
+the factored matrix may have rank below $k$, and $Q$ still has $k$
+orthonormal columns (rows). The centre moved right, with no gate:
 
 ```text
   a ── A ─ χ ── B ── b      →      a ── Q ─ k ── R·B ── b
@@ -182,9 +188,24 @@ truncated to $k$ values, and that distance is set by the dropped values:
 Where $\sigma_k > \sigma_{k+1}$, only the truncated SVD reaches that
 bound. So the kit checks that $A' B'$ has norm 1, and that $\sqrt f\, A' B'$
 is at a squared distance of $1 - f$ from
-$\theta / \lVert \theta \rVert_F$. Each other rule of the tables is
-checked as written, and so are the storage calls and a read past a new
-site's end, which must be refused. The latitude above is
+$\theta / \lVert \theta \rVert_F$. That distance moves only with the
+square of the product's own error, so where $\sigma_k$ exceeds
+$\sigma_{k+1}$ by a clear gap, which makes the truncation unique, the kit
+also compares $A' B'$ with $U_k \tilde\Sigma_k V_k^\dagger$ directly, and
+with $\theta / \lVert \theta \rVert_F$ where $k$ keeps every value. Each
+other rule of the tables is
+checked as written, and so are the storage calls and a read past a
+stored tensor's end, which must be refused. The latitude above is
 not checked. [`conformance.rs`](../src/site_algebra/conformance.rs)'s
 header lists the pairs, caps and cutoffs the cases run on, and each case
 gives an example of the failure it reports.
+
+A move's rule must hold whatever the rank of the site the centre leaves,
+and a site can lose rank in more ways than can be tried: each subset of
+its bond indices may be zero, and a rank-deficient site may have no zero
+slice at all. Trying every subset is exponential in the bond. So the kit
+samples these cases: each pair runs again with a few subsets of its bond
+indices zeroed, and, where its shape allows, as one pair of lower rank,
+all drawn from the seed. A backend that fails only on some other pattern
+may pass at one seed. For more coverage, run the kit at several seeds
+(`check_with_seed`): each draws other subsets and other factors.

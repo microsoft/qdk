@@ -15,6 +15,7 @@ use crate::CpuAlgebraError;
 use crate::site_algebra::{
     CentreSide, GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
+use dense_linalg::{Lq, Matrix, Qr};
 use num_complex::Complex64;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -31,13 +32,36 @@ pub(super) enum Defect {
     ShiftedDuplicate,
     /// A duplicate shares its source's storage.
     AliasedDuplicate,
+    /// An upload and a duplicate each hold one zero more than their
+    /// elements, so that a read of one more answers it.
+    StorageHeldPastItsEnd,
     /// A split reads the two-site gate transposed.
     TransposedGate,
+    /// A split sums the pair over only the bond indices below the smaller
+    /// of `θ`'s sides, as a backend that takes the pair's bond to be at
+    /// most those sides would.
+    BondContractionCutShort,
     /// A split keeps the smallest values within its bond, not the largest.
     SmallestValuesKept,
     /// A split absorbs the kept values without dividing them by their
     /// norm.
     UnnormalisedValues,
+    /// A split that truncates gives a product about 1e-5 off its truncated
+    /// SVD, as an SVD converged only that far would: the first kept
+    /// value's index on the centre's site scaled by 1 + 1e-5, the site then
+    /// renormalised. Its norm, isometry, bond and retained fraction stay
+    /// right.
+    RoughlyConvergedTruncatedSvd,
+    /// A capped split, or one at a cutoff above zero, that keeps the whole
+    /// smaller side of `θ` turns the phase of its centre's qubit One by
+    /// 1e-6: a product about 1e-6 off `θ/‖θ‖`, its norm, isometry, bond and
+    /// retained fraction right. A split without cap or cutoff is right.
+    PhaseOffOnAFullBond,
+    /// As [`Defect::PhaseOffOnAFullBond`], but on a split that keeps every
+    /// value (a retained fraction of exactly 1) with a bond below `θ`'s
+    /// smaller side, as a backend's path for a `θ` of lower rank might, cap
+    /// or none.
+    PhaseOffOnARankDeficientFullSpectrum,
     /// A split ignores its cap.
     CapIgnored,
     /// A split reports a bond of zero.
@@ -82,6 +106,37 @@ pub(super) enum Defect {
     MoveBondUnchanged,
     /// A move doubles the site the centre leaves and halves the other.
     FactorLeftOnTheLeavingSite,
+    /// A move toward the side it holds inverts the remaining factor to get
+    /// the isometry, as a QR (or LQ) by Cholesky does: where the site it
+    /// leaves has lower rank than its side, the isometry's columns (rows,
+    /// moving left) past the rank are NaN.
+    NanIsometryBelowFullRank(CentreSide),
+    /// A move toward the side it holds returns sites of NaN when the site
+    /// it leaves has an exactly zero bond slice (a zero column moving
+    /// right, a zero row moving left), as a QR that divides each column by
+    /// its norm would.
+    NanOnAZeroBondSlice(CentreSide),
+    /// As [`Defect::NanOnAZeroBondSlice`], but only for a zero slice past
+    /// the first bond index, as a QR whose first step alone handles a zero
+    /// column would: the slice a projection on One leaves on a Bell pair.
+    NanOnALaterZeroBondSlice(CentreSide),
+    /// As [`Defect::NanOnAZeroBondSlice`], but only for a zero slice neither
+    /// first nor last, as a QR whose first and last steps alone handle a
+    /// zero column would.
+    NanOnAMiddleZeroBondSlice(CentreSide),
+    /// A move toward the side it holds returns sites of NaN when the site it
+    /// leaves has two zero bond slices or more, while one is handled, as a
+    /// QR that completes a single missing column would.
+    NanOnSeveralZeroBondSlices(CentreSide),
+    /// A move toward the side it holds returns sites of NaN when the site it
+    /// leaves, gated, is of lower rank than its side yet has no exactly zero
+    /// row or column, as a QR that detects rank deficiency only by zeros
+    /// would.
+    NanOnALowerRankWithoutZeros(CentreSide),
+    /// A move toward the side it holds returns sites of NaN when every
+    /// element of the leaving site's qubit Zero is zero, as after a
+    /// projection on One, while a projection on Zero takes the CPU move.
+    NanAfterAProjectionOnOne(CentreSide),
     /// A move fails.
     MoveFails,
     /// A split or a move zeroes its left input.
@@ -122,17 +177,22 @@ impl DefectiveFakeAlgebra {
     }
 
     /// The CPU algebra's split of `call` at `settings`, which may differ
-    /// from the call's own.
+    /// from the call's own: the pair summed over the first
+    /// `settings.bond_summed` bond indices.
     fn split_at(
         call: &GateSplitCall<'_, DefectiveTensor>,
         settings: &SplitSettings,
     ) -> Result<GateSplitOutcome<Vec<Complex64>>, DefectiveError> {
-        let (left, right) = (call.left.values(), call.right.values());
+        let (bond, summed) = (call.bond, settings.bond_summed);
+        let left = call.left.values()[..2 * call.left_extent * summed].to_vec();
+        let right: Vec<Complex64> = (call.right.values().chunks_exact(bond))
+            .flat_map(|column| column[..summed].to_vec())
+            .collect();
         let inner = GateSplitCall {
             left: &left,
             right: &right,
             left_extent: call.left_extent,
-            bond: call.bond,
+            bond: summed,
             right_extent: call.right_extent,
             gate: settings.gate,
             max_extent: settings.max_extent,
@@ -150,10 +210,15 @@ impl DefectiveFakeAlgebra {
             max_extent: call.max_extent,
             cutoff: call.cutoff,
             centre: call.centre,
+            bond_summed: call.bond,
         };
         match self.defect {
             Some(Defect::TransposedGate) => {
                 settings.gate = std::array::from_fn(|i| call.gate[(i % 4) * 4 + i / 4]);
+            }
+            Some(Defect::BondContractionCutShort) => {
+                let sides = (2 * call.left_extent).min(2 * call.right_extent);
+                settings.bond_summed = call.bond.min(sides);
             }
             Some(Defect::CapIgnored) => settings.max_extent = usize::MAX,
             Some(Defect::CentreOnTheWrongSide) => settings.centre = other_side(call.centre),
@@ -198,6 +263,22 @@ impl DefectiveFakeAlgebra {
                 for x in centre_site(outcome, settings.centre) {
                     *x *= scale;
                 }
+            }
+            Some(Defect::RoughlyConvergedTruncatedSvd)
+                if call.max_extent != usize::MAX || call.cutoff > 0.0 =>
+            {
+                move_the_first_kept_value(outcome, rows, settings.centre);
+            }
+            Some(Defect::PhaseOffOnAFullBond)
+                if outcome.bond == rows.min(cols)
+                    && (call.max_extent != usize::MAX || call.cutoff > 0.0) =>
+            {
+                turn_the_centres_one(outcome, call.left_extent, settings.centre);
+            }
+            Some(Defect::PhaseOffOnARankDeficientFullSpectrum)
+                if outcome.bond < rows.min(cols) && outcome.retained_fraction == 1.0 =>
+            {
+                turn_the_centres_one(outcome, call.left_extent, settings.centre);
             }
             Some(Defect::RootOfTheRetainedFraction) => {
                 outcome.retained_fraction = outcome.retained_fraction.sqrt();
@@ -274,19 +355,66 @@ impl DefectiveFakeAlgebra {
                 outcome.left.push(Complex64::ZERO);
                 outcome.right.push(Complex64::ZERO);
             }
+            Some(Defect::NanIsometryBelowFullRank(side)) if side == call.centre => {
+                nan_isometry_past_the_rank(call, outcome);
+            }
+            Some(Defect::NanOnAZeroBondSlice(side))
+                if side == call.centre && !zero_bond_slices(call).is_empty() =>
+            {
+                let nan = Complex64::new(f64::NAN, f64::NAN);
+                outcome.left.fill(nan);
+                outcome.right.fill(nan);
+            }
+            Some(Defect::NanOnALaterZeroBondSlice(side))
+                if side == call.centre && zero_bond_slices(call).iter().any(|&j| j > 0) =>
+            {
+                let nan = Complex64::new(f64::NAN, f64::NAN);
+                outcome.left.fill(nan);
+                outcome.right.fill(nan);
+            }
+            Some(Defect::NanOnAMiddleZeroBondSlice(side))
+                if side == call.centre
+                    && (zero_bond_slices(call).iter()).any(|&j| j > 0 && j + 1 < call.bond) =>
+            {
+                let nan = Complex64::new(f64::NAN, f64::NAN);
+                outcome.left.fill(nan);
+                outcome.right.fill(nan);
+            }
+            Some(Defect::NanOnSeveralZeroBondSlices(side))
+                if side == call.centre && zero_bond_slices(call).len() >= 2 =>
+            {
+                let nan = Complex64::new(f64::NAN, f64::NAN);
+                outcome.left.fill(nan);
+                outcome.right.fill(nan);
+            }
+            Some(Defect::NanOnALowerRankWithoutZeros(side))
+                if side == call.centre && of_lower_rank_without_zeros(call) =>
+            {
+                let nan = Complex64::new(f64::NAN, f64::NAN);
+                outcome.left.fill(nan);
+                outcome.right.fill(nan);
+            }
+            Some(Defect::NanAfterAProjectionOnOne(side))
+                if side == call.centre && leaves_no_zero_value(call) =>
+            {
+                let nan = Complex64::new(f64::NAN, f64::NAN);
+                outcome.left.fill(nan);
+                outcome.right.fill(nan);
+            }
             _ => {}
         }
     }
 }
 
 /// A split's gate, cap, cutoff and centre, as a [`DefectiveFakeAlgebra`]
-/// reads them.
+/// reads them, and the number of the pair's bond indices it sums over.
 #[derive(Clone, Copy)]
 struct SplitSettings {
     gate: [Complex64; 16],
     max_extent: usize,
     cutoff: f64,
     centre: CentreSide,
+    bond_summed: usize,
 }
 
 /// A [`DefectiveFakeAlgebra`]'s tensor: a buffer the tensor's duplicates may
@@ -325,7 +453,11 @@ impl SiteAlgebra for DefectiveFakeAlgebra {
     type Error = DefectiveError;
 
     fn upload(&self, values: &[Complex64]) -> Result<Self::Tensor, Self::Error> {
-        Ok(DefectiveTensor::new(values.to_vec()))
+        let mut stored = values.to_vec();
+        if self.has(Defect::StorageHeldPastItsEnd) {
+            stored.push(Complex64::ZERO);
+        }
+        Ok(DefectiveTensor::new(stored))
     }
 
     fn read<'t>(
@@ -361,6 +493,9 @@ impl SiteAlgebra for DefectiveFakeAlgebra {
         let mut copy = tensor.0.borrow()[..len].to_vec();
         if self.has(Defect::ShiftedDuplicate) {
             copy.rotate_left(1);
+        }
+        if self.has(Defect::StorageHeldPastItsEnd) {
+            copy.push(Complex64::ZERO);
         }
         Ok(DefectiveTensor::new(copy))
     }
@@ -462,6 +597,53 @@ fn keep_the_smallest_values(
     }
 }
 
+/// Multiplies the elements of `outcome`'s centre site whose qubit is One by
+/// the phase `exp(i·1e-6)`: a change of the state, not a global phase. The
+/// centre on the left is `[left_extent, 2, bond]`, on the right
+/// `[bond, 2, right_extent]`.
+fn turn_the_centres_one(
+    outcome: &mut GateSplitOutcome<Vec<Complex64>>,
+    left_extent: usize,
+    centre: CentreSide,
+) {
+    let run = match centre {
+        CentreSide::Left => left_extent,
+        CentreSide::Right => outcome.bond,
+    };
+    let phase = Complex64::from_polar(1.0, 1e-6);
+    for (at, x) in centre_site(outcome, centre).iter_mut().enumerate() {
+        if (at / run) % 2 == 1 {
+            *x *= phase;
+        }
+    }
+}
+
+/// Scales the first bond index of `outcome`'s centre site by 1 + 1e-5,
+/// then divides that site by the norm it gained, so that the product moves
+/// by about 1e-5 among the kept values while its norm and the other site
+/// stay as they were. The left site's columns have `rows` elements.
+fn move_the_first_kept_value(
+    outcome: &mut GateSplitOutcome<Vec<Complex64>>,
+    rows: usize,
+    centre: CentreSide,
+) {
+    let bond = outcome.bond;
+    let site = centre_site(outcome, centre);
+    let norm_of = |site: &[Complex64]| site.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt();
+    let before = norm_of(site);
+    let first_index: Vec<usize> = match centre {
+        CentreSide::Left => (0..rows).collect(),
+        CentreSide::Right => (0..site.len()).step_by(bond).collect(),
+    };
+    for at in first_index {
+        site[at] *= 1.0 + 1e-5;
+    }
+    let after = norm_of(site);
+    for x in site.iter_mut() {
+        *x *= before / after;
+    }
+}
+
 /// Scales the first bond index of `outcome`'s sites, `L·D` and `D⁻¹·R`,
 /// with `D = diag(2, 1, …)` when the centre is on the right and its
 /// inverse when on the left: the product is unchanged, the isometry lost.
@@ -498,6 +680,115 @@ fn pad_bond(outcome: &mut GateSplitOutcome<Vec<Complex64>>, rows: usize, padded:
             .collect();
         outcome.bond = padded;
     }
+}
+
+/// Whether every element of the qubit's value Zero is zero in the site
+/// `call` leaves, as after a projection on One: in the layout, the first
+/// run of each `2·left_extent` (moving right) or `2·bond` (moving left).
+fn leaves_no_zero_value(call: &QrMoveCall<'_, DefectiveTensor>) -> bool {
+    let (site, run) = match call.centre {
+        CentreSide::Right => (call.left.values(), call.left_extent),
+        CentreSide::Left => (call.right.values(), call.bond),
+    };
+    (site.chunks_exact(2 * run)).all(|block| block[..run].iter().all(|x| *x == Complex64::ZERO))
+}
+
+/// The bond indices at which the site `call` leaves has an exactly zero
+/// slice: zero columns of the left site's `(2·l) × m` matrix moving right,
+/// zero rows of the right site's `m × (2·r)` one moving left.
+fn zero_bond_slices(call: &QrMoveCall<'_, DefectiveTensor>) -> Vec<usize> {
+    let (l, m, r) = (call.left_extent, call.bond, call.right_extent);
+    let zero = |x: &Complex64| *x == Complex64::ZERO;
+    match call.centre {
+        CentreSide::Right => {
+            let left = call.left.values();
+            (0..m)
+                .filter(|&j| left[2 * l * j..2 * l * (j + 1)].iter().all(zero))
+                .collect()
+        }
+        CentreSide::Left => {
+            let right = call.right.values();
+            (0..m)
+                .filter(|&row| (0..2 * r).all(|column| zero(&right[row + m * column])))
+                .collect()
+        }
+    }
+}
+
+/// Sets to NaN each column (row, moving left) `j` of the isometry in
+/// `outcome`, the move of `call`, whose remaining factor's diagonal entry
+/// `j` is zero to rounding: the columns a QR by Cholesky, which divides by
+/// that entry, cannot give.
+fn nan_isometry_past_the_rank(
+    call: &QrMoveCall<'_, DefectiveTensor>,
+    outcome: &mut QrMoveOutcome<Vec<Complex64>>,
+) {
+    let (l, m, r) = (call.left_extent, call.bond, call.right_extent);
+    let k = outcome.bond;
+    let nan = Complex64::new(f64::NAN, f64::NAN);
+    let (mut left, mut right) = (call.left.values(), call.right.values());
+    match call.centre {
+        CentreSide::Right => {
+            if let Some(gate) = &call.gate {
+                apply_one(&mut left, l, m, gate);
+            }
+            let remainder = Qr::of(Matrix::new(2 * l, m, left).view()).r;
+            for j in short_of_full_rank(&remainder, k) {
+                outcome.left[2 * l * j..2 * l * (j + 1)].fill(nan);
+            }
+        }
+        CentreSide::Left => {
+            if let Some(gate) = &call.gate {
+                apply_one(&mut right, m, r, gate);
+            }
+            let remainder = Lq::of(Matrix::new(m, 2 * r, right).view()).l;
+            for j in short_of_full_rank(&remainder, k) {
+                for column in 0..2 * r {
+                    outcome.right[j + k * column] = nan;
+                }
+            }
+        }
+    }
+}
+
+/// Whether the site `call` leaves, gated, is of lower rank than its side
+/// while the site as given has no exactly zero row or column: the rank
+/// deficiency a QR cannot see by looking for zeros.
+fn of_lower_rank_without_zeros(call: &QrMoveCall<'_, DefectiveTensor>) -> bool {
+    let (l, m, r) = (call.left_extent, call.bond, call.right_extent);
+    let (mut site, rows, cols) = match call.centre {
+        CentreSide::Right => (call.left.values(), 2 * l, m),
+        CentreSide::Left => (call.right.values(), m, 2 * r),
+    };
+    let zero = |x: &Complex64| *x == Complex64::ZERO;
+    let zero_column = (site.chunks_exact(rows)).any(|column| column.iter().all(zero));
+    let zero_row = (0..rows).any(|row| (0..cols).all(|column| zero(&site[row + rows * column])));
+    if zero_column || zero_row {
+        return false;
+    }
+    if let Some(gate) = &call.gate {
+        match call.centre {
+            CentreSide::Right => apply_one(&mut site, l, m, gate),
+            CentreSide::Left => apply_one(&mut site, m, r, gate),
+        }
+    }
+    let k = rows.min(cols);
+    let remainder = match call.centre {
+        CentreSide::Right => Qr::of(Matrix::new(rows, cols, site).view()).r,
+        CentreSide::Left => Lq::of(Matrix::new(rows, cols, site).view()).l,
+    };
+    !short_of_full_rank(&remainder, k).is_empty()
+}
+
+/// The indices `j < k` whose diagonal entry of `remainder` is at most
+/// 1e-12 of the largest: zero to rounding.
+fn short_of_full_rank(remainder: &Matrix, k: usize) -> Vec<usize> {
+    let rows = remainder.rows();
+    let diagonal: Vec<f64> = (0..k)
+        .map(|j| remainder.elements()[j + rows * j].norm())
+        .collect();
+    let largest = diagonal.iter().copied().fold(0.0, f64::max);
+    (0..k).filter(|&j| diagonal[j] <= 1e-12 * largest).collect()
 }
 
 /// Applies the one-site `gate` (`G[s, p]` at `2s + p`) to the site of

@@ -40,13 +40,16 @@
 //! normal `f64`, floats lose digits. So the split fails with
 //! [`CanonicalMpsError::WeightUnderflow`] instead of storing a weight below
 //! it. A fraction outside (0, 1], against [`GateSplitOutcome`]'s contract,
-//! fails with [`CanonicalMpsError::RetainedFractionOutOfRange`].
+//! fails with [`CanonicalMpsError::RetainedFractionOutOfRange`]. A bond of
+//! 0, or one above the capacity's bond or a side of the gated pair, fails
+//! with [`CanonicalMpsError::BondOutOfRange`].
 //!
 //! The windows' operators are unitary and the chain's norm about 1. So the
 //! gated pair is never zero, as [`GateSplitCall`] requires. A planned
 //! non-unitary operator, `apply_kraus`, would have to keep it so.
 
-use super::{CanonicalMpsEngine, CanonicalMpsError, CanonicalMpsStatistics, chain::Chain};
+use super::chain::{Chain, check_reported_bond};
+use super::{CanonicalMpsEngine, CanonicalMpsError, CanonicalMpsStatistics};
 use crate::site_algebra::{CentreSide, GateSplitCall, GateSplitOutcome, SiteAlgebra};
 use num_complex::Complex64;
 
@@ -66,6 +69,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
             "a split with the centre outside its pair"
         );
         let new_pair = self.pair_gated_and_split(chain, cut, gate, side)?;
+        check_reported_bond(new_pair.bond, 1, largest_split_bond(chain, cut))?;
         chain.retained_weight =
             retained_weight_after(chain.retained_weight, new_pair.retained_fraction)?;
         let bond = new_pair.bond;
@@ -100,6 +104,17 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
             })
             .map_err(CanonicalMpsError::Algebra)
     }
+}
+
+/// The largest bond a split at `cut` may keep, as
+/// [`SiteAlgebra::gate_split`]'s contract bounds it: the capacity's bond
+/// there, and the two sides of the gated pair, `2·left_extent` and
+/// `2·right_extent`.
+fn largest_split_bond<T>(chain: &Chain<T>, cut: usize) -> usize {
+    let (left, right) = (&chain.sites[cut], &chain.sites[cut + 1]);
+    chain.capacity_bonds[cut]
+        .min(2 * left.left)
+        .min(2 * right.right)
 }
 
 /// `weight` times `fraction`: the retained weight after a split that kept

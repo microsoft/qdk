@@ -13,6 +13,7 @@
 
 mod circuits_of_known_outcome;
 mod exact_gates_and_projections;
+pub(super) mod misreported_bond_fake_algebra;
 pub(super) mod spy_algebra;
 
 use crate::engine::conformance::{capacity, cnot, entangler, full_capacity, real, ry};

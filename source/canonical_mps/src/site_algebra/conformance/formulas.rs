@@ -5,14 +5,14 @@
 //!
 //! - the gated pair `θ` and a gated site, each by the formula's own loops;
 //! - `θ`'s singular values, and the fractions of their squares kept and
-//!   dropped;
+//!   dropped, and its SVD truncated, normalised;
 //! - the distances from a product and from an isometry, and the
 //!   normalisation they are measured after.
 //!
-//! The singular values come from the crate's own SVD, the one the CPU
-//! algebra splits with. So on the CPU algebra, a fault in that SVD would be
-//! shared by the algebra and the kit. The SVD's own tests check it against
-//! values known in closed form.
+//! The singular values and the truncated SVD come from the crate's own
+//! SVD, the one the CPU algebra splits with. So on the CPU algebra, a
+//! fault in that SVD would be shared by the algebra and the kit. The SVD's
+//! own tests check it against values known in closed form.
 
 use super::inputs::Pair;
 use dense_linalg::{Matrix, Svd, norm};
@@ -80,6 +80,29 @@ pub(super) fn singular_values(theta: &Matrix) -> Result<Vec<f64>, String> {
     Svd::of(theta.view())
         .map(|svd| svd.singular_values)
         .map_err(|error| format!("the kit's SVD of θ failed: {error}"))
+}
+
+/// `θ`'s SVD truncated to its `k` largest values, those values divided by
+/// their norm: `U_k·Σ̃_k·V_k†`, the product a split of bond `k` must give.
+/// It is unique where the `k`-th value exceeds the next, though the
+/// singular vectors are not. Or why the kit's own SVD failed.
+pub(super) fn truncated_svd_product(theta: &Matrix, k: usize) -> Result<Matrix, String> {
+    let Svd {
+        mut u,
+        singular_values,
+        v_adjoint,
+    } = Svd::of(theta.view())
+        .map_err(|error| format!("the kit's SVD of θ failed: {error}"))?
+        .truncated(k);
+    let kept_norm = norm_of_values(&singular_values);
+    let normalised: Vec<f64> = singular_values.iter().map(|s| s / kept_norm).collect();
+    u.multiply_columns_by(&normalised);
+    Ok(Matrix::product(u.view(), v_adjoint.view()))
+}
+
+/// The L2 norm of `values`.
+fn norm_of_values(values: &[f64]) -> f64 {
+    values.iter().map(|s| s * s).sum::<f64>().sqrt()
 }
 
 /// The fraction of the squares of `values` in their first `k`. It is 1

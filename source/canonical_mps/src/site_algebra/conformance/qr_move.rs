@@ -2,8 +2,10 @@
 // Licensed under the MIT License.
 
 //! The cases of [`SiteAlgebra::qr_move`]. Each moves the centre across
-//! seeded pairs, with and without a gate, either way. It compares the
-//! outcome with the gated product `A·B`.
+//! seeded pairs, with and without a gate, either way, and the same pairs
+//! projected on Zero, on One, with subsets of its bond indices zeroed, or
+//! of lower rank, as the engine moves the centre after a projection. It
+//! compares the outcome with the gated product `A·B`.
 
 use super::TOLERANCE;
 use super::formulas::{columns_isometry_error, gated_site, relative_distance, rows_isometry_error};
@@ -15,6 +17,7 @@ use crate::site_algebra::{CentreSide, QrMoveCall, QrMoveOutcome, SiteAlgebra};
 use dense_linalg::Matrix;
 use num_complex::Complex64;
 use std::fmt;
+use tensornet::sampling::SplitMix64;
 
 /// The product of the new sites is the product of the pair, the gate applied to
 /// the site the centre leaves. Nothing is truncated. Catches a truncating move,
@@ -60,10 +63,15 @@ pub(super) fn bond_is_the_smaller_of_the_bond_and_the_side_it_leaves<A: SiteAlge
 
 /// The site the centre leaves is an isometry. The left site's columns are
 /// orthonormal after a move to the right. The right site's rows are after a
-/// move to the left. Catches a move that leaves the factor on the site it
-/// leaves. For instance, a move that doubles the site it leaves and halves the
-/// other fails it with: `the pair [1, 1, 1] of seed 600, no gate, centre to the
-/// Right: the left site is 3.0e0 from an isometry`.
+/// move to the left. It holds on the projected pairs and those with a zero
+/// bond slice too, whose site may be of lower rank than its side: the
+/// isometry is still a full one. Catches a move that leaves the factor on
+/// the site it leaves, and one that inverts the remaining factor (as a QR by
+/// Cholesky does) or divides by a zero column's norm, whose isometry is not
+/// finite where the site's rank falls short. For instance, a move that
+/// doubles the site it leaves and halves the other fails it with: `the pair
+/// [1, 1, 1] of seed 600, no gate, centre to the Right: the left site is
+/// 3.0e0 from an isometry`.
 pub(super) fn site_it_leaves_is_an_isometry<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
@@ -134,6 +142,111 @@ struct Scenario {
     pair: Pair,
     gate: Option<[Complex64; 4]>,
     centre: CentreSide,
+    /// How the pair was changed after it was drawn.
+    preparation: Preparation,
+}
+
+/// How a move's pair is changed after it is drawn, so that the site the
+/// centre leaves may be of lower rank than its side.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Preparation {
+    /// The pair as drawn, of full rank.
+    AsDrawn,
+    /// Both qubits projected on Zero ([`Pair::projected_on`]), as after
+    /// the engine's `project` on Zero: half the leaving site's rows (or
+    /// columns) are zero.
+    ProjectedOnZero,
+    /// Both qubits projected on One, as after `project` on One: the other
+    /// half of the rows (or columns) are zero.
+    ProjectedOnOne,
+    /// The bond indices whose bits the mask sets, zeroed in both sites
+    /// ([`Pair::with_zero_bond_slices`]): the leaving site has exactly zero
+    /// columns (or rows) there, as the sites the engine leaves after its
+    /// projections do (index 0 or 1 on a Bell pair, indices 1 and 3 on a
+    /// bond of 4 after two). The indices are a subset drawn from the
+    /// pair's seed ([`zero_slice_subsets`]).
+    ZeroBondSlices(u64),
+    /// Each site replaced by a product of random factors of rank one below
+    /// the side the move factors ([`Pair::of_lower_rank`]): rank-deficient
+    /// with no zero row or column, as after gates that follow projections.
+    OfLowerRank,
+}
+
+impl Preparation {
+    /// Every preparation of the pair of `shape`, drawn from the pair's
+    /// `seed`, in the order the cases run them: [`ZERO_SLICE_SUBSETS`]
+    /// subsets of zero bond indices, for a bond of 2 or more (on a bond of
+    /// 1 a slice would zero the whole pair), and the pair of lower rank,
+    /// where each side has room for it.
+    fn all(shape: (usize, usize, usize), seed: u64) -> impl Iterator<Item = Self> {
+        let (_, m, _) = shape;
+        let subsets = zero_slice_subsets(m, seed).map(Self::ZeroBondSlices);
+        let lower_rank = Pair::of_lower_rank(shape, 0).map(|_| Self::OfLowerRank);
+        [Self::AsDrawn, Self::ProjectedOnZero, Self::ProjectedOnOne]
+            .into_iter()
+            .chain(subsets)
+            .chain(lower_rank)
+    }
+
+    /// The pair drawn of `shape` from `seed`, prepared. [`Preparation::all`]
+    /// gives only the preparations the shape allows.
+    fn pair(self, shape: (usize, usize, usize), seed: u64) -> Pair {
+        let pair = Pair::graded(shape, seed);
+        match self {
+            Self::AsDrawn => pair,
+            Self::ProjectedOnZero => pair.projected_on(0),
+            Self::ProjectedOnOne => pair.projected_on(1),
+            Self::ZeroBondSlices(mask) => pair.with_zero_bond_slices(mask),
+            Self::OfLowerRank => Pair::of_lower_rank(shape, seed).expect("a shape that allows it"),
+        }
+    }
+}
+
+impl fmt::Display for Preparation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AsDrawn => Ok(()),
+            Self::ProjectedOnZero => write!(f, ", projected on Zero"),
+            Self::ProjectedOnOne => write!(f, ", projected on One"),
+            Self::ZeroBondSlices(mask) => {
+                let indices: Vec<u32> = (0..u64::BITS).filter(|j| mask >> j & 1 == 1).collect();
+                write!(f, ", bond indices {indices:?} zeroed")
+            }
+            Self::OfLowerRank => write!(f, ", each site of rank one below its side"),
+        }
+    }
+}
+
+/// How many subsets of zero bond indices each pair of bond 2 or more runs.
+const ZERO_SLICE_SUBSETS: usize = 3;
+
+/// [`ZERO_SLICE_SUBSETS`] subsets of the bond indices `0..m`, as masks,
+/// drawn from `seed`: each of a size from 1 to `m − 1`, its members drawn
+/// too. None for a bond of 1. The subsets change with the kit's seed, so
+/// that a backend is not fitted to fixed patterns: one zero slice or
+/// several, first, last or in between.
+fn zero_slice_subsets(m: usize, seed: u64) -> impl Iterator<Item = u64> {
+    assert!(m <= 64, "a bond of at most 64 indices fits a mask");
+    let mut stream = SplitMix64::new(seed);
+    let mut below = move |bound: usize| {
+        let bound = u64::try_from(bound).expect("a bond fits a u64");
+        usize::try_from(stream.next_u64() % bound).expect("below the bond")
+    };
+    let subsets: Vec<u64> = (0..ZERO_SLICE_SUBSETS)
+        .filter(|_| m > 1)
+        .map(|_| {
+            let size = 1 + below(m - 1);
+            let mut indices: Vec<usize> = (0..m).collect();
+            for at in 0..size {
+                let other = at + below(m - at);
+                indices.swap(at, other);
+            }
+            indices[..size]
+                .iter()
+                .fold(0_u64, |mask, &j| mask | 1_u64 << j)
+        })
+        .collect();
+    subsets.into_iter()
 }
 
 impl Scenario {
@@ -215,27 +328,41 @@ impl fmt::Display for Scenario {
         } else {
             "no gate"
         };
-        write!(f, "{}, {gate}, centre to the {:?}", self.pair, self.centre)
+        write!(
+            f,
+            "{}{}, {gate}, centre to the {:?}",
+            self.pair, self.preparation, self.centre
+        )
     }
 }
 
 /// Every shape of [`SHAPES`], [`LARGE_SHAPE`] and [`MOVE_SHAPES`], with a
-/// random gate and without, either way, drawn from the kit's `seed`.
+/// random gate and without, either way, drawn from the kit's `seed`. Each
+/// pair also runs with its qubits projected on Zero and on One, as after
+/// the engine's `project`, with subsets of its bond indices zeroed, drawn
+/// from the pair's seed, and as a product of random factors of lower rank
+/// ([`Preparation`]): the site the centre leaves is then of lower rank than
+/// its side, and its isometry must still be a full one.
 fn scenarios(seed: u64) -> impl Iterator<Item = Scenario> {
     let shapes = SHAPES.into_iter().chain([LARGE_SHAPE]).chain(MOVE_SHAPES);
     (shapes.zip(0_u64..)).flat_map(move |(shape, index)| {
         let pair_seed = derived(seed, 600 + 10 * index);
-        [None, Some(one_site_gate(pair_seed.wrapping_add(5)))]
-            .into_iter()
-            .flat_map(move |gate| {
-                [CentreSide::Right, CentreSide::Left]
-                    .into_iter()
-                    .map(move |centre| Scenario {
-                        pair: Pair::graded(shape, pair_seed),
-                        gate,
-                        centre,
-                    })
-            })
+        let preparations = Preparation::all(shape, pair_seed.wrapping_add(7));
+        let settings = preparations.flat_map(move |preparation| {
+            [None, Some(one_site_gate(pair_seed.wrapping_add(5)))]
+                .into_iter()
+                .map(move |gate| (preparation, gate))
+        });
+        settings.flat_map(move |(preparation, gate)| {
+            [CentreSide::Right, CentreSide::Left]
+                .into_iter()
+                .map(move |centre| Scenario {
+                    pair: preparation.pair(shape, pair_seed),
+                    gate,
+                    centre,
+                    preparation,
+                })
+        })
     })
 }
 

@@ -75,6 +75,29 @@ pub enum CanonicalMpsError<E> {
         fraction: f64,
     },
 
+    /// A split or a move of the centre whose algebra reported a bond
+    /// outside the bounds of its contract, a fault of the algebra:
+    ///
+    /// - a split ([`SiteAlgebra::gate_split`]): 1 to the smallest of the
+    ///   capacity's bond at the cut and the sides of the gated pair;
+    /// - a move ([`SiteAlgebra::qr_move`]): exactly the smaller of the
+    ///   pair's bond and the side of the site the centre leaves.
+    ///
+    /// Stored, it would take the chain past its capacity, leave a bond of
+    /// no index, or make later reads misread the sites' lengths.
+    #[error(
+        "the site algebra reported a bond of {bond}, \
+         outside {smallest} to {largest}"
+    )]
+    BondOutOfRange {
+        /// The bond the algebra reported.
+        bond: usize,
+        /// The smallest bond the call could keep.
+        smallest: usize,
+        /// The largest bond the call could keep.
+        largest: usize,
+    },
+
     /// The factorisation of a pending window's operator into a matrix
     /// product operator failed. The host's SVD of the operator
     /// ([`SvdError`](crate::SvdError), its source) did not converge or
@@ -99,6 +122,7 @@ impl<E: std::error::Error + 'static> MpsEngineError for CanonicalMpsError<E> {
             | Self::OutOfMemory { .. }
             | Self::WeightUnderflow
             | Self::RetainedFractionOutOfRange { .. }
+            | Self::BondOutOfRange { .. }
             | Self::OperatorDecomposition(_) => None,
         }
     }

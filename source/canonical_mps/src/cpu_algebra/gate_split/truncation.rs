@@ -77,7 +77,13 @@ impl Truncation {
             .map(|&value| scaled_square(value, largest))
             .sum();
         let kept_count = count_kept_by_cutoff(values, largest, cutoff * total).min(max_extent);
-        Self::of_kept(&values[..kept_count], largest, total)
+        let (kept, dropped) = values.split_at(kept_count);
+        Self::of_kept(
+            kept,
+            largest,
+            total,
+            sum_from_the_smallest(dropped, largest),
+        )
     }
 
     /// The number of values kept, the split's bond.
@@ -97,10 +103,16 @@ impl Truncation {
 
     /// The `kept` values divided by their L2 norm, and the share of the
     /// `total` of the squares (each [`scaled_square`] against `largest`)
-    /// they keep.
-    fn of_kept(kept: &[f64], largest: f64, total: f64) -> Self {
-        // A prefix of the same sum in the same order: exactly `total` when
-        // every dropped value is zero.
+    /// they keep, given the sum of the `dropped_squares`.
+    ///
+    /// The share is one minus the dropped share, not the kept squares over
+    /// the total. Both sums hold the largest value's square, 1, so a
+    /// dropped square below half a rounding of 1 (a value below about 1e-8
+    /// of the largest) would vanish from them, however many were dropped.
+    /// The dropped squares, summed from the smallest, keep them, so the
+    /// state's retained weight counts them at each split. The share is
+    /// exactly 1 when every dropped value is zero.
+    fn of_kept(kept: &[f64], largest: f64, total: f64, dropped_squares: f64) -> Self {
         let kept_squares: f64 = kept
             .iter()
             .map(|&value| scaled_square(value, largest))
@@ -108,9 +120,20 @@ impl Truncation {
         let norm = kept_squares.sqrt();
         Self {
             normalised_values: kept.iter().map(|&value| value / largest / norm).collect(),
-            retained_fraction: kept_squares / total,
+            retained_fraction: 1.0 - dropped_squares / total,
         }
     }
+}
+
+/// The sum of the squares of the nonincreasing `values`, each
+/// [`scaled_square`] against `largest`, added from the smallest, so that
+/// each small square adds to a sum of its own size.
+fn sum_from_the_smallest(values: &[f64], largest: f64) -> f64 {
+    values
+        .iter()
+        .rev()
+        .map(|&value| scaled_square(value, largest))
+        .sum()
 }
 
 /// How many of the nonincreasing `values` the cutoff keeps: all but the

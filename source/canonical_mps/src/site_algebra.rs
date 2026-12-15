@@ -176,9 +176,14 @@ pub trait SiteAlgebra {
     /// - `retained_fraction` is the share of the squared values kept. It
     ///   is exactly 1 when every dropped value is zero.
     ///
-    /// The bond need not be the smallest that meets the cutoff. A tail
-    /// whose squares sum to exactly the cutoff's share may be kept or
-    /// dropped. A backend whose library decides these keeps its own rule.
+    /// The bond need not be the smallest that meets the cutoff: a split may
+    /// keep more values than the cutoff asks. The state is then as correct,
+    /// only less compressed, and the retained fraction still counts what was
+    /// dropped. This freedom lets a backend whose library decides the bond
+    /// keep its own rule. So a backend that ignores the cutoff altogether,
+    /// bounded by `max_extent` alone, meets the contract, at the cost of
+    /// larger bonds. A tail whose squares sum to exactly the cutoff's share
+    /// may be kept or dropped.
     fn gate_split(
         &self,
         call: &GateSplitCall<'_, Self::Tensor>,
@@ -201,7 +206,11 @@ pub trait SiteAlgebra {
     ///   centre moves right, and `min(call.bond, 2·right_extent)` when it
     ///   moves left.
     /// - The site the centre leaves is an isometry, as for
-    ///   [`gate_split`](SiteAlgebra::gate_split).
+    ///   [`gate_split`](SiteAlgebra::gate_split), whatever its rank. After
+    ///   the engine projects a site, half its rows are zero, and the first
+    ///   move from it factors a site of lower rank than its side: the
+    ///   isometry still has `bond` orthonormal columns (or rows), or the
+    ///   sites beyond it would no longer contract to the identity.
     fn qr_move(
         &self,
         call: &QrMoveCall<'_, Self::Tensor>,

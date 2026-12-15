@@ -42,6 +42,12 @@ pub(super) const LARGE_SHAPE: (usize, usize, usize) = (32, 32, 32);
 /// - a bond smaller than both.
 pub(super) const MOVE_SHAPES: [(usize, usize, usize); 3] = [(1, 4, 2), (2, 5, 1), (8, 3, 16)];
 
+/// More shapes for the splits: bonds larger than a side of `θ`
+/// (`2·left_extent` or `2·right_extent`), as the engine's splits meet
+/// after an MPO's multiply. A split's bond is bounded by `θ`'s sides, not
+/// by the pair's bond, and its product still sums over every bond index.
+pub(super) const WIDE_BOND_SHAPES: [(usize, usize, usize); 2] = [(1, 4, 2), (2, 5, 1)];
+
 /// The splits' caps: from one value to none.
 pub(super) const CAPS: [usize; 4] = [1, 2, 3, usize::MAX];
 
@@ -104,6 +110,70 @@ impl Pair {
             r,
             seed,
         }
+    }
+
+    /// The pair with both sites' qubit projected on `value` (0 for Zero, 1
+    /// for One): every element of the other value set to zero, as `project`
+    /// leaves the centre. A site's matrix that the centre leaves then holds
+    /// only one value's rows (or columns), so its rank may fall below its
+    /// side: the engine's first move of the centre after a projection
+    /// factors such a site. Each value zeroes the other half of the rows,
+    /// and a backend may fail on one half only.
+    pub(super) fn projected_on(mut self, value: usize) -> Self {
+        let (l, m) = (self.l, self.m);
+        for (at, x) in self.left.iter_mut().enumerate() {
+            if (at / l) % 2 != value {
+                *x = Complex64::ZERO;
+            }
+        }
+        for (at, x) in self.right.iter_mut().enumerate() {
+            if (at / m) % 2 != value {
+                *x = Complex64::ZERO;
+            }
+        }
+        self
+    }
+
+    /// The pair with the bond indices whose bits `mask` sets zeroed in both
+    /// sites: those columns of `A`, as the `(2·l) × m` matrix, and those
+    /// rows of `B`, as the `m × (2·r)` one. After the engine projects, the
+    /// site the centre leaves has such exactly zero columns (or rows): index
+    /// 0 or 1 on a Bell pair, by the value projected on, and several on
+    /// larger bonds. A QR that divides by a column's norm fails there, where
+    /// the projected pairs' dependent but nonzero columns would not show it.
+    pub(super) fn with_zero_bond_slices(mut self, mask: u64) -> Self {
+        let (l, m) = (self.l, self.m);
+        for index in (0..m).filter(|&j| mask >> j & 1 == 1) {
+            self.left[2 * l * index..2 * l * (index + 1)].fill(Complex64::ZERO);
+            for column in self.right.chunks_exact_mut(m) {
+                column[index] = Complex64::ZERO;
+            }
+        }
+        self
+    }
+
+    /// A pair of the shape `(l, m, r)` whose sites are each a product of
+    /// two random factors, of rank one below the side a move factors: `A`,
+    /// as the `(2·l) × m` matrix, of rank `min(2·l, m) − 1`, and `B`, as the
+    /// `m × (2·r)` one, of rank `min(m, 2·r) − 1`. So the site either move
+    /// leaves is rank-deficient, with no zero row or column. `None` where a
+    /// side leaves no room for it, a rank of 0.
+    pub(super) fn of_lower_rank((l, m, r): (usize, usize, usize), seed: u64) -> Option<Self> {
+        let left_rank = (2 * l).min(m).checked_sub(1).filter(|&k| k > 0)?;
+        let right_rank = m.min(2 * r).checked_sub(1).filter(|&k| k > 0)?;
+        let product = |rows, rank, cols, seed: u64| {
+            let first = random(rows, rank, seed);
+            let second = random(rank, cols, seed.wrapping_add(1));
+            Matrix::product(first.view(), second.view()).into_elements()
+        };
+        Some(Self {
+            left: product(2 * l, left_rank, m, seed),
+            right: product(m, right_rank, 2 * r, seed.wrapping_add(2)),
+            l,
+            m,
+            r,
+            seed,
+        })
     }
 
     /// A pair of the outer extents `l` and `r` whose product `A·B`, read

@@ -5,15 +5,19 @@
 //! [`SiteAlgebra::read`] and [`SiteAlgebra::duplicate`].
 
 use super::inputs::{Pair, derived, values};
+use super::pair_tensors::refuses_a_read_past;
 use super::{read, upload};
 use crate::site_algebra::{CentreSide, QrMoveCall, SiteAlgebra};
 use num_complex::Complex64;
 
 /// A read of the first `len` elements of an uploaded tensor returns exactly
-/// those elements, for `len` from none to all. Catches a read that returns
-/// other elements or another number of them, and an upload that changes them.
-/// For instance, a read that negates its first element fails it with: `12
-/// values of seed 700: a read of 1 of 12 uploaded elements returned others`.
+/// those elements, for `len` from none to all, and a read of one more is
+/// refused, with an error or a panic, as [`SiteAlgebra::read`] promises.
+/// Catches a read that returns other elements or another number of them, an
+/// upload that changes them, and an upload held past its end, whose reads
+/// past it answer elements that are not the tensor's. For instance, a read
+/// that negates its first element fails it with: `12 values of seed 700: a
+/// read of 1 of 12 uploaded elements returned others`.
 pub(super) fn read_returns_what_was_uploaded<A: SiteAlgebra>(
     algebra: &A,
     kit_seed: u64,
@@ -30,16 +34,21 @@ pub(super) fn read_returns_what_was_uploaded<A: SiteAlgebra>(
             )));
         }
     }
+    if !refuses_a_read_past(algebra, &tensor, 12) {
+        return Err(failed(
+            "an upload of 12 elements answered a read of 13".to_owned(),
+        ));
+    }
     Ok(())
 }
 
-/// A duplicate holds the first `len` elements of its source. Either outlives
-/// the other unchanged. Dropping the source leaves the copy. Dropping the
-/// copy, or passing it to a move of the centre, leaves the source.
-/// Catches a duplicate that copies other elements, and one that shares the
-/// source's storage. For instance, a duplicate that shares its source's storage
-/// fails it with: `12 values of seed 710: a duplicate changed when its source
-/// was dropped`.
+/// A duplicate holds the first `len` elements of its source, and refuses a
+/// read of one more. Either outlives the other unchanged. Dropping the source
+/// leaves the copy. Dropping the copy, or passing it to a move of the centre,
+/// leaves the source. Catches a duplicate that copies other elements, one held
+/// past its end, and one that shares the source's storage. For instance, a
+/// duplicate that shares its source's storage fails it with: `12 values of
+/// seed 710: a duplicate changed when its source was dropped`.
 pub(super) fn duplicate_is_a_copy_in_its_own_storage<A: SiteAlgebra>(
     algebra: &A,
     kit_seed: u64,
@@ -53,8 +62,8 @@ pub(super) fn duplicate_is_a_copy_in_its_own_storage<A: SiteAlgebra>(
 }
 
 /// The first step of [`duplicate_is_a_copy_in_its_own_storage`]: a
-/// duplicate of 7 of the 12 `values` holds them, and still does once its
-/// source is dropped.
+/// duplicate of 7 of the 12 `values` holds them, refuses a read of 8, and
+/// still holds them once its source is dropped.
 fn copy_outlives_its_source<A: SiteAlgebra>(
     algebra: &A,
     values: &[Complex64],
@@ -66,6 +75,11 @@ fn copy_outlives_its_source<A: SiteAlgebra>(
     if read(algebra, &copy, 7).map_err(&failed)? != values[..7] {
         return Err(failed(
             "a duplicate of 7 of 12 elements holds others".to_owned(),
+        ));
+    }
+    if !refuses_a_read_past(algebra, &copy, 7) {
+        return Err(failed(
+            "a duplicate of 7 elements answered a read of 8".to_owned(),
         ));
     }
     drop(source);
