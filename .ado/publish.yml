@@ -475,6 +475,9 @@ extends:
                           objcopy --only-keep-debug "$so_path" "$debug_file"
                           objcopy --strip-unneeded "$so_path"
                           objcopy --add-gnu-debuglink="$debug_file" "$so_path"
+                          # Keep target/release/libqdk.so identical to the stripped shipped wheel binary
+                          # so BinSkim scans what we ship rather than prebuilt sysroot DWARF CUs.
+                          cp "$so_path" target/release/libqdk.so
                           rm -f "$wheel_path"
                           python -m wheel pack "$unpacked_dir" -d target/wheels
                           rm -rf target/wheel-symbols
