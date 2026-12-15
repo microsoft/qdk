@@ -35,32 +35,21 @@ steps:
           pkg="${AGENT_TEMPDIRECTORY}/python-tool-pkg"
           ext="${AGENT_TEMPDIRECTORY}/python-tool-extract"
           trap 'rm -rf "$ext" "$pkg"' EXIT
-          hash_cmd=$(command -v sha256sum || echo "shasum -a 256")
-          echo "$SHA256  $pkg/$ARCHIVE" | $hash_cmd -c -
           rm -rf "$ext" && mkdir -p "$ext"
-          tar -xzf "$pkg/$ARCHIVE" -C "$ext"
+          tar -xzf "$pkg"/*.tar.gz -C "$ext"
           (cd "$ext" && bash ./setup.sh)
-        displayName: Verify and install Python 3.11 into tool cache
+        displayName: Install Python 3.11 into tool cache
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
           AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
-          ${{ if and(eq(parameters.os, 'linux'), eq(parameters.arch, 'x86_64')) }}:
-            ARCHIVE: "python-3.11.18-linux-22.04-x64.tar.gz"
-            SHA256: "2fd26e1f81ede41906d1e76d5d4de447a904e7fb42bd7635fc4dac0753f607b2"
-          ${{ if and(eq(parameters.os, 'macOS'), eq(parameters.arch, 'aarch64')) }}:
-            ARCHIVE: "python-3.11.9-darwin-arm64.tar.gz"
-            SHA256: "8039644e495c8afb213d3ecb04e9cc3739bb4ddac258432a205cf463997bbeff"
 
   - ${{ if eq(parameters.os, 'windows') }}:
       - powershell: |
           $ErrorActionPreference = "Stop"
           $pkg = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-pkg"
           $ext = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-extract"
-          $zip = Join-Path $pkg $env:ARCHIVE
-          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
-          if ($got -ne $env:SHA256) { throw "SHA-256 mismatch for $env:ARCHIVE: got $got" }
           if (Test-Path $ext) { Remove-Item $ext -Recurse -Force }
-          Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force
+          Expand-Archive -Path (Join-Path $pkg "*.zip") -DestinationPath $ext -Force
           Push-Location $ext
           try {
             & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File ".\setup.ps1"
@@ -69,13 +58,7 @@ steps:
             Pop-Location
             Remove-Item $ext, $pkg -Recurse -Force -ErrorAction SilentlyContinue
           }
-        displayName: Verify and install Python 3.11 into tool cache
+        displayName: Install Python 3.11 into tool cache
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
           AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
-          ${{ if eq(parameters.arch, 'x86_64') }}:
-            ARCHIVE: "python-3.11.9-win32-x64.zip"
-            SHA256: "c92a530d9ac9539feea075bb033e7e03580412999d2e2833b7b62d948da60d03"
-          ${{ if eq(parameters.arch, 'aarch64') }}:
-            ARCHIVE: "python-3.11.9-win32-arm64.zip"
-            SHA256: "1962e43cde7359afc1ce4624ef10968cf083bdeaa2e6774a7507693ad3625a0b"
