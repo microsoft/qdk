@@ -21,7 +21,12 @@ pub struct QirOutcome {
 }
 
 /// The value a call gives the result it writes.
+///
+/// Non-exhaustive so that a new kind of readout can be added without
+/// breaking resumers: for instance a device's failed readout that is not a
+/// loss, which no target reports today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum QirReadout {
     /// The readout `Zero`; for a loss check, the qubit is not lost.
     Zero,
