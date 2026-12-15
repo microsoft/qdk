@@ -118,7 +118,8 @@ impl fmt::Display for QirCall {
                 result,
             } => write!(
                 f,
-                "zero_as_one {zero_as_one}, one_as_zero {one_as_zero}, result {result}"
+                "zero_as_one {zero_as_one}, one_as_zero {one_as_zero}, \
+                 result {result}"
             )?,
         }
         f.write_str(")")

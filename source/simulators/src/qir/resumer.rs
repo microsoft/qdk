@@ -111,7 +111,8 @@ pub fn expect_ready<F: Future>(future: F) -> F::Output {
         Poll::Ready(output) => output,
         Poll::Pending => {
             panic!(
-                "the future is pending, so it waits on something: run it on an async executor instead"
+                "the future is pending, so it waits on something: run it on \
+                 an async executor instead"
             )
         }
     }

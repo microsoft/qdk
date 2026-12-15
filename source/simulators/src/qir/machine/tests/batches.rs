@@ -335,7 +335,8 @@ fn a_measurement_does_not_stop_a_context() {
         (
             "three measurements",
             three_measurements,
-            "mz(qubit 0, result 0), mz(qubit 2, result 2), mresetz(qubit 1, result 1)",
+            "mz(qubit 0, result 0), mz(qubit 2, result 2), \
+             mresetz(qubit 1, result 1)",
         ),
         (
             "`MeasurementComparison`",

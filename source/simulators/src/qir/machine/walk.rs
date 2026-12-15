@@ -186,7 +186,10 @@ impl QirMachine<'_> {
                         [..instruction.aux1 as usize]
                         .iter()
                         .find(|entry| entry.block_id == context.previous_block)
-                        .expect("the check refused a `PHI` with no entry for a predecessor");
+                        .expect(
+                            "the check refused a `PHI` with no entry for a \
+                             predecessor",
+                        );
                     context.set(dst, context.registers[entry.val_reg as usize]);
                     pc += 1;
                 }
