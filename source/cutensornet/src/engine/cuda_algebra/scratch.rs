@@ -81,9 +81,7 @@ impl Scratch {
         Ok(())
     }
 
-    /// The device buffers the scratch holds, lent or detached. Only the
-    /// debug builds' alias check reads them (`call_scope.rs`).
-    #[cfg(debug_assertions)]
+    /// The device buffers the scratch holds, lent or detached.
     pub(super) fn device_buffers(&self) -> impl Iterator<Item = DeviceBuffer> + '_ {
         let held = self.device.iter().flatten().map(|&(buffer, _)| buffer);
         held.chain(self.detached.iter().copied())
