@@ -217,100 +217,6 @@ fn a_return_from_a_function_must_be_reached_through_a_function_call() {
     }
 }
 
-/// Ends of the program where a shot can be inside a function call, so
-/// refused, each but the entry block's: an entry block calling two
-/// functions and ending the program, with ends in blocks reached from the
-/// first function's entry block through a branch, a switch's default and
-/// case, and a jump, and in the second function's entry block; an end in
-/// the entry block of a function called only by a function, two function
-/// calls deep; an end in the entry block, which a function call names as a
-/// function's; and an end in a block the entry block jumps to after a
-/// function call, which the called function jumps to as well. And ends in
-/// functions no `CALL` names, which never run, so they build: the default
-/// entry the Python bindings fill an empty function table with (a function
-/// at block 0, the entry block), and a function at block 1.
-#[test]
-fn the_program_must_not_end_inside_a_function() {
-    // Not `run_shot`'s behaviour: it (bytecode/runtime.rs, `OP_RET`)
-    // ended the program at any depth of function calls, dropping the rest
-    // of every caller. Building refuses it instead, because the adaptive pass
-    // (`_adaptive_pass.py`, `_emit_ret`) emits `RET` only in the entry
-    // point, and a function's return as `CALL_RETURN`; building refuses
-    // the converse too (`ReturnOutsideFunction`).
-    let mut through_each_edge = program(&[
-        &[
-            call(0, 0, 0, VOID_RETURN),
-            call(1, 0, 0, VOID_RETURN),
-            ret(),
-        ],
-        &[branch(0, 2, 3)],
-        &[ret()],
-        &[switch(0, 4, 0, 1)],
-        &[ret()],
-        &[jump(6)],
-        &[ret()],
-        &[ret()],
-    ]);
-    through_each_edge.function_table = vec![
-        Function::from_tuple((1, 0, 0)),
-        Function::from_tuple((7, 0, 0)),
-    ];
-    through_each_edge.switch_cases = vec![SwitchCase::from_tuple((0, 5))];
-    let mut two_calls_deep = program(&[
-        &[call(0, 0, 0, VOID_RETURN), ret()],
-        &[call(1, 0, 0, VOID_RETURN), call_return(0)],
-        &[ret()],
-    ]);
-    two_calls_deep.function_table = vec![
-        Function::from_tuple((1, 0, 0)),
-        Function::from_tuple((2, 0, 0)),
-    ];
-    let mut entry_block_called = program(&[&[call(0, 0, 0, VOID_RETURN), ret()]]);
-    entry_block_called.function_table = vec![Function::from_tuple((0, 0, 0))];
-    let mut from_the_entry_and_a_function =
-        program(&[&[call(0, 0, 0, VOID_RETURN), jump(2)], &[jump(2)], &[ret()]]);
-    from_the_entry_and_a_function.function_table = vec![Function::from_tuple((1, 0, 0))];
-    let mut padded = program(&[&[ret()]]);
-    padded.function_table = vec![Function::default()];
-    let mut uncalled = program(&[&[ret()], &[ret()]]);
-    uncalled.function_table = vec![Function::from_tuple((1, 0, 0))];
-    let end_inside = |index| at_instruction(index, QirError::ProgramEndInsideFunction);
-    for (scene, bytecode, expected) in [
-        (
-            "through each edge from a function's entry block",
-            through_each_edge,
-            vec![end_inside(4), end_inside(6), end_inside(8), end_inside(9)],
-        ),
-        (
-            "in a function called only by a function",
-            two_calls_deep,
-            vec![end_inside(4)],
-        ),
-        (
-            "in the entry block, called as a function",
-            entry_block_called,
-            vec![end_inside(1)],
-        ),
-        (
-            "in a block reached from the entry block and from a function",
-            from_the_entry_and_a_function,
-            vec![end_inside(3)],
-        ),
-        (
-            "in the bindings' default function, which no call names",
-            padded,
-            vec![],
-        ),
-        ("in a function no function call names", uncalled, vec![]),
-    ] {
-        if expected.is_empty() {
-            builds(&bytecode);
-        } else {
-            assert_eq!(faults(&bytecode), expected, "{scene}");
-        }
-    }
-}
-
 /// A branch, a jump and a switch (its default and a case) to blocks that
 /// do not exist.
 #[test]
@@ -326,42 +232,6 @@ fn a_target_block_must_exist() {
             at_instruction(1, no_such_block(7)),
             at_instruction(2, no_such_block(6)),
             at_instruction(2, no_such_block(5)),
-        ]
-    );
-}
-
-/// A switch on register 0 with cases for 5, 7 and 9, two of them to the
-/// same block, builds; with 5 and 7 each listed again, it is refused once
-/// for each, though they go where their first cases go.
-#[test]
-fn a_switch_must_not_repeat_a_case_value() {
-    let with_cases = |cases: &[(u64, u64)]| {
-        let mut bytecode = program(&[
-            &[switch(0, 3, 0, cases.len() as u64)],
-            &[ret()],
-            &[ret()],
-            &[ret()],
-        ]);
-        bytecode.switch_cases = cases.iter().copied().map(SwitchCase::from_tuple).collect();
-        bytecode
-    };
-    builds(&with_cases(&[(5, 1), (7, 2), (9, 1)]));
-    // COMPATIBILITY NOTE: `run_shot` (bytecode/runtime.rs, `OP_SWITCH`),
-    // as the GPU shader and `_qodec` do, takes the first case for a
-    // value; building refuses, since no valid QIR gives two (see
-    // `QirError::DuplicateSwitchCase`).
-    assert_eq!(
-        faults(&with_cases(&[
-            (5, 1),
-            (7, 2),
-            (7, 2),
-            (9, 1),
-            (5, 1),
-            (5, 2)
-        ])),
-        [
-            at_instruction(0, QirError::DuplicateSwitchCase { value: 7 }),
-            at_instruction(0, QirError::DuplicateSwitchCase { value: 5 }),
         ]
     );
 }
@@ -864,7 +734,7 @@ fn a_phi_must_have_an_entry_for_each_predecessor() {
 /// entries lie past their table, with a function at that block, as the
 /// loader gives a program with no function. And an entry block starting
 /// with a `PHI` of no entry for the block that jumps back to it: refused
-/// for each, and for the jump.
+/// for each.
 #[test]
 fn a_phi_must_not_be_in_an_entry_block() {
     let program_with = |phi_in_main: Option<usize>, phi_in_function: bool| {
@@ -938,7 +808,6 @@ fn a_phi_must_not_be_in_an_entry_block() {
                     predecessor: 1
                 }
             ),
-            at_instruction(2, QirError::EdgeToEntryBlock { block: 0 }),
         ]
     );
 }
@@ -1017,73 +886,6 @@ fn a_phi_must_follow_only_phis_and_moves_of_immediates() {
     assert_eq!(
         faults(&program_with(&[a_call, other_phi, constant_move])),
         [after(3, 2), after(5, 2)]
-    );
-}
-
-/// A program whose entry block calls a function at block 1, which jumps to
-/// block 2, which goes on to block 3, which returns; block 4 is the entry
-/// block of a function no `CALL` names, which goes to block 3. Then block
-/// 2 ends with a jump, a branch, or a switch's default or case to block 3
-/// or 4, or back to block 1, the called function's entry block, or a
-/// branch to block 1 and then to block 0, the program's (one fault for
-/// each, in the branch's order; the `RET` of block 0 is then reached
-/// inside the function). And a program whose block 1 branches back to its
-/// entry block.
-#[test]
-fn an_edge_must_not_go_to_an_entry_block() {
-    let program_with = |terminator| {
-        let mut bytecode = program(&[
-            &[call(0, 0, 0, VOID_RETURN), ret()],
-            &[jump(2)],
-            &[terminator],
-            &[call_return(0)],
-            &[jump(3)],
-        ]);
-        bytecode.function_table = vec![
-            Function::from_tuple((1, 0, 0)),
-            Function::from_tuple((4, 0, 0)),
-        ];
-        bytecode.switch_cases = vec![
-            SwitchCase::from_tuple((1, 1)),
-            SwitchCase::from_tuple((2, 3)),
-        ];
-        bytecode
-    };
-    for terminator in [jump(3), jump(4), branch(0, 3, 4), switch(0, 4, 1, 1)] {
-        builds(&program_with(terminator));
-    }
-    // COMPATIBILITY NOTE: `run_shot` (bytecode/runtime.rs, `OP_JUMP`,
-    // `OP_BRANCH`, `OP_SWITCH`), as the GPU shader and `_qodec` do, takes
-    // an edge into an entry block as any other; building refuses, since
-    // no valid QIR gives one: LLVM forbids any edge into a function's
-    // entry block (see `QirError::EdgeToEntryBlock`).
-    let into_function = [at_instruction(3, QirError::EdgeToEntryBlock { block: 1 })];
-    for terminator in [
-        jump(1),
-        branch(0, 1, 3),
-        branch(0, 3, 1),
-        branch(0, 1, 1),
-        switch(0, 1, 0, 0),
-        switch(0, 3, 0, 1),
-    ] {
-        assert_eq!(
-            faults(&program_with(terminator)),
-            into_function,
-            "{terminator:?}"
-        );
-    }
-    let back_to_main = program(&[&[jump(1)], &[branch(0, 2, 0)], &[ret()]]);
-    assert_eq!(
-        faults(&program_with(branch(0, 1, 0))),
-        [
-            at_instruction(1, QirError::ProgramEndInsideFunction),
-            at_instruction(3, QirError::EdgeToEntryBlock { block: 1 }),
-            at_instruction(3, QirError::EdgeToEntryBlock { block: 0 }),
-        ]
-    );
-    assert_eq!(
-        faults(&back_to_main),
-        [at_instruction(1, QirError::EdgeToEntryBlock { block: 0 })]
     );
 }
 

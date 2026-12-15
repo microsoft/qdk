@@ -38,12 +38,9 @@ use crate::bytecode::{AdaptiveProgram, Block, Instruction};
 ///
 /// Building it refuses what the bytecode shows would stop a run, reporting
 /// every fault ([`QirFaults`]); [`new`](Self::new) says what is checked.
-/// It also refuses a `RET` that would end the program inside a function
-/// ([`ProgramEndInsideFunction`]). What it tells about its instructions
-/// counts each instruction once, whether a shot runs it many times (in a
-/// loop) or never (on a branch no shot takes).
-///
-/// [`ProgramEndInsideFunction`]: super::QirError::ProgramEndInsideFunction
+/// What it tells about its instructions counts each instruction once,
+/// whether a shot runs it many times (in a loop) or never (on a branch no
+/// shot takes).
 #[derive(Clone, Debug)]
 pub struct QirProgram {
     /// The QIR instructions it calls, each once, in the machine's order

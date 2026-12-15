@@ -113,21 +113,17 @@ struct Check<'a> {
     /// The blocks a run reaches from the entry block through jumps,
     /// branches and switches alone, so with no call to return from.
     outside_functions: Vec<bool>,
-    /// The blocks a run reaches from the entry block of a function that a
-    /// `CALL` names, through jumps, branches and switches alone, so inside
-    /// a call (some may be outside functions too). A function no `CALL`
-    /// names never runs: the Python bindings give a program with no
-    /// function a function at block 0, as they fill each empty table with
-    /// a default entry.
-    inside_functions: Vec<bool>,
     /// The predecessors of each block: the blocks whose terminator (a
     /// jump, a branch, or a switch's default or case) goes to it, each
     /// once, in ascending order; every such edge counts, also from a block
     /// no run reaches.
     predecessors: Vec<Vec<usize>>,
-    /// The blocks a run enters by no edge: the program's entry block, and
-    /// the entry blocks of the functions a `CALL` names (an edge into one
-    /// is refused).
+    /// The blocks a run enters when the program starts or a call does,
+    /// with no edge for a `PHI` to read: the program's entry block, and the
+    /// entry blocks of the functions a `CALL` names. A function no `CALL`
+    /// names never runs: the Python bindings give a program with no
+    /// function a function at block 0, as they fill each empty table with
+    /// a default entry.
     entry_blocks: Vec<bool>,
     /// Whether a call keeps its function's value, so that a run reads
     /// the value a `CALL_RETURN` names.
@@ -207,7 +203,6 @@ impl<'a> Check<'a> {
             blocks: Vec::new(),
             owners: vec![None; bytecode.instructions.len()],
             outside_functions: Vec::new(),
-            inside_functions: Vec::new(),
             predecessors: Vec::new(),
             entry_blocks: Vec::new(),
             keeps_return: keeps_return(bytecode),
@@ -230,7 +225,6 @@ impl<'a> Check<'a> {
                 Some(bytecode.function_table.get(function)?.entry_block_id)
             })
             .collect();
-        check.inside_functions = check.reached(called.iter().copied());
         check.entry_blocks = check.marked([bytecode.entry_block].into_iter().chain(called));
         check.predecessors = vec![Vec::new(); check.blocks.len()];
         for block in 0..check.blocks.len() {
@@ -517,7 +511,7 @@ impl<'a> Check<'a> {
 
     /// Checks where the instruction at `index`, with `opcode`, lies: in a
     /// block; a terminator at its block's end; a return from a function
-    /// inside one, and the program's end outside them.
+    /// inside one.
     fn placement(&mut self, at: QirFaultSite, index: usize, opcode: u8) {
         let Some(block) = self.owners[index] else {
             self.fault(at, QirError::OutsideBlocks);
@@ -529,9 +523,6 @@ impl<'a> Check<'a> {
         }
         if opcode == OP_CALL_RETURN && self.outside_functions[block] {
             self.fault(at, QirError::ReturnOutsideFunction);
-        }
-        if opcode == OP_RET && self.inside_functions[block] {
-            self.fault(at, QirError::ProgramEndInsideFunction);
         }
     }
 
@@ -733,49 +724,16 @@ impl<'a> Check<'a> {
         ) {
             let cases = &self.bytecode.switch_cases[cases];
             targets.extend(cases.iter().map(|case| case.target_block));
-            // The other QDK runtimes take a switch's first case for its
-            // value. No valid QIR gives two (`QirError::DuplicateSwitchCase`
-            // quotes LLVM's rule), so building refuses them, one fault per
-            // value, in the order of its second case.
-            let mut duplicates: Vec<u64> = Vec::new();
-            for (index, case) in cases.iter().enumerate() {
-                if cases[..index]
-                    .iter()
-                    .any(|earlier| earlier.case_val == case.case_val)
-                    && !duplicates.contains(&case.case_val)
-                {
-                    duplicates.push(case.case_val);
-                }
-            }
-            for value in duplicates {
-                self.fault(at, QirError::DuplicateSwitchCase { value });
-            }
         }
         self.edges(at, &targets);
     }
 
     /// Checks the edges with which a jump, a branch or a switch ends its
     /// block: each of `targets`, the blocks it goes to, is in the block
-    /// table, and none is an entry block (one fault per entry block, in the
-    /// order of `targets`).
+    /// table.
     fn edges(&mut self, at: QirFaultSite, targets: &[u64]) {
         for target in targets {
             self.block(at, *target);
-        }
-        // The other QDK runtimes take an edge into an entry block as any
-        // other. No valid QIR gives one (`QirError::EdgeToEntryBlock`
-        // quotes LLVM's rule), so a run enters an entry block by no edge.
-        let mut entered: Vec<usize> = Vec::new();
-        for target in targets {
-            if let Some(block) = self.index(*target)
-                && self.entry_blocks[block]
-                && !entered.contains(&block)
-            {
-                entered.push(block);
-            }
-        }
-        for block in entered {
-            self.fault(at, QirError::EdgeToEntryBlock { block });
         }
     }
 

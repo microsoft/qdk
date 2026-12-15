@@ -52,8 +52,8 @@ impl QirMachine<'_> {
             let opcode = instruction.primary_opcode();
             match opcode {
                 OP_RET => {
-                    // No frame is left: the check refused a `RET` inside a
-                    // function.
+                    // It ends the program, also inside a function, as in
+                    // `run_shot`: the calls under way never return.
                     if !context.batch.is_empty() {
                         break Stop::Batch;
                     }

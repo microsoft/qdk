@@ -110,11 +110,11 @@ impl fmt::Display for SideTable {
 /// it holds. A value known only during a run is not checked. A shot that
 /// meets a wrong one traps ([`QirTrap`](super::QirTrap)).
 ///
-/// The rules on entry blocks, `PHI`s and switches come from the QIR, not
-/// from the bytecode. The adaptive pass keeps the QIR's control flow, one
-/// to one: blocks, edges, switch cases and `phi` entries. So a bytecode the
-/// pass makes from valid QIR follows LLVM's rules. One that breaks them
-/// comes from a bug in its producer, or was written by hand.
+/// The rules on `PHI`s come from the QIR, not from the bytecode. The
+/// adaptive pass keeps the QIR's control flow, one to one: blocks, edges,
+/// switch cases and `phi` entries. So a bytecode the pass makes from valid
+/// QIR follows LLVM's rules. One that breaks them comes from a bug in its
+/// producer, or was written by hand.
 ///
 /// Variants are added as checks are, hence `#[non_exhaustive]`.
 #[derive(Clone, Debug, PartialEq)]
@@ -149,13 +149,6 @@ pub enum QirError {
     /// jumps, branches and switches alone, so with no call to return from;
     /// a block that a function reaches too counts as outside.
     ReturnOutsideFunction,
-    /// A `RET`, which ends the program, inside a function a `CALL` names. A
-    /// block is inside when the function's entry block reaches it by jumps,
-    /// branches and switches alone, even if the program's entry block does
-    /// too. This is stricter than a run needs, which could end the program
-    /// there. A function returns with `CALL_RETURN`. The adaptive pass emits
-    /// `RET` only in the entry point.
-    ProgramEndInsideFunction,
     /// A `PHI` of `block` with no entry for `predecessor`, a block whose
     /// terminator (a jump, a branch, or a switch's default or case) goes to
     /// `block`, whether or not a run takes that edge. No valid QIR gives
@@ -170,14 +163,6 @@ pub enum QirError {
     /// predecessors, it also cannot have any PHI nodes"
     /// ([LangRef](https://llvm.org/docs/LangRef.html#functions)).
     PhiInEntryBlock { block: usize },
-    /// A jump, a branch, or a switch's default or case, that goes to
-    /// `block`, the program's entry block or the entry block of a function
-    /// a `CALL` names. No valid QIR gives one: LLVM's entry block "is not
-    /// allowed to have predecessor basic blocks (i.e., there can not be any
-    /// branches to the entry block of a function)"
-    /// ([LangRef](https://llvm.org/docs/LangRef.html#functions)), so a run
-    /// enters it only when the program starts or a call does.
-    EdgeToEntryBlock { block: usize },
     /// A `PHI` that follows, in its block, the instruction at index
     /// `instruction`, which is neither a `PHI` nor a `MOV` of an immediate.
     /// No valid QIR gives one, as LLVM puts `phi`s first: "There must be no
@@ -188,11 +173,6 @@ pub enum QirError {
     /// bytecode's `PHI` entries hold registers. So the adaptive pass loads
     /// each constant value of a `phi` into a register, with such a `MOV`.
     PhiAfterInstruction { instruction: usize },
-    /// A switch with two cases for `value`. No valid QIR gives one: in
-    /// LLVM's `switch`, "the table is not allowed to contain duplicate
-    /// constant entries"
-    /// ([LangRef](https://llvm.org/docs/LangRef.html#switch-instruction)).
-    DuplicateSwitchCase { value: u64 },
     /// An opcode the bytecode does not define.
     UnknownOpcode { opcode: u8 },
     /// A comparison predicate the bytecode does not define for this
@@ -261,9 +241,6 @@ impl fmt::Display for QirError {
             QirError::ReturnOutsideFunction => {
                 f.write_str("a return from a function, reached from the entry block with no call")
             }
-            QirError::ProgramEndInsideFunction => {
-                f.write_str("an end of the program, reached from a called function's entry block")
-            }
             QirError::MissingPhiEntry { block, predecessor } => write!(
                 f,
                 "a phi of block {block} with no entry for block {predecessor}, which goes to it"
@@ -272,17 +249,10 @@ impl fmt::Display for QirError {
                 f,
                 "a phi in block {block}, the entry block of the program or of a called function"
             ),
-            QirError::EdgeToEntryBlock { block } => write!(
-                f,
-                "it goes to block {block}, the entry block of the program or of a called function"
-            ),
             QirError::PhiAfterInstruction { instruction } => write!(
                 f,
                 "a phi after instruction {instruction}, neither a phi nor a move of an immediate"
             ),
-            QirError::DuplicateSwitchCase { value } => {
-                write!(f, "a switch with two cases for value {value}")
-            }
             QirError::UnknownOpcode { opcode } => write!(f, "unknown opcode 0x{opcode:02X}"),
             QirError::UnknownPredicate { predicate } => {
                 write!(f, "unknown comparison predicate {predicate}")
