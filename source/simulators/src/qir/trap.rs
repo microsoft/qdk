@@ -56,22 +56,6 @@ pub enum QirTrap {
         result: u64,
         results: u32,
     },
-    /// Correlated noise whose call arguments reach past the program's. Its
-    /// count or offset is held in a register. An empty range that starts
-    /// past them traps too.
-    PastCallArgs {
-        instruction: usize,
-        offset: u64,
-        count: u64,
-        len: usize,
-    },
-    /// Correlated noise, its count or offset held in a register, whose
-    /// call argument names a register past the program's registers.
-    NoSuchRegister {
-        instruction: usize,
-        register: u64,
-        registers: u32,
-    },
     /// An integer division or remainder by zero. A floating-point one gives
     /// what IEEE 754 defines (an infinity, or NaN), as `run_shot` does.
     DivisionByZero { instruction: usize },
@@ -115,39 +99,6 @@ impl QirTrap {
         }
     }
 
-    /// The trap of correlated noise at the instruction `pc` whose `count`
-    /// entries of the `call_args` table from `offset` reach past the table.
-    #[cold]
-    pub(super) fn past_call_args(
-        bytecode: &AdaptiveProgram<u64>,
-        pc: usize,
-        offset: u64,
-        count: u64,
-    ) -> QirTrap {
-        QirTrap::PastCallArgs {
-            instruction: pc,
-            offset,
-            count,
-            len: bytecode.call_args.len(),
-        }
-    }
-
-    /// The trap of correlated noise at the instruction `pc` whose entry of
-    /// the `call_args` table names the register `register`, past
-    /// `bytecode`'s registers.
-    #[cold]
-    pub(super) fn no_such_register(
-        bytecode: &AdaptiveProgram<u64>,
-        pc: usize,
-        register: u64,
-    ) -> QirTrap {
-        QirTrap::NoSuchRegister {
-            instruction: pc,
-            register,
-            registers: bytecode.num_registers,
-        }
-    }
-
     /// The trap of an instruction or a quantum call on the result `value`,
     /// past `bytecode`'s results, at the instruction `pc`.
     #[cold]
@@ -183,25 +134,6 @@ impl fmt::Display for QirTrap {
                 f,
                 "instruction {instruction}: result {result} does not exist (the program has \
                  {results})"
-            ),
-            QirTrap::PastCallArgs {
-                instruction,
-                offset,
-                count,
-                len,
-            } => write!(
-                f,
-                "instruction {instruction}: its {count} call arguments from {offset} reach past \
-                 the program's {len}"
-            ),
-            QirTrap::NoSuchRegister {
-                instruction,
-                register,
-                registers,
-            } => write!(
-                f,
-                "instruction {instruction}: register {register} does not exist (the program has \
-                 {registers})"
             ),
             QirTrap::DivisionByZero { instruction } => {
                 write!(

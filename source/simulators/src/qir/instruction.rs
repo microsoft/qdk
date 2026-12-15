@@ -27,8 +27,9 @@ use super::{QirCall, QirMachine, QirProgram};
 /// refused when built. No producer emits it: Q#'s `I` compiles to
 /// nothing, and an explicit wait is `move`. Run as nothing, it would skip
 /// the GPU simulator's idle noise. If a producer emits it, it is to be
-/// added as an instruction charged with idle noise, as `move` is. Nor is
-/// `ccx` one, since the passes decompose it first.
+/// added as an instruction charged with idle noise, as `move` is. Nor are
+/// `ccx`, which the passes decompose first, and `correlated_noise`, which
+/// no resumer runs yet: a program using either is refused too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QirInstruction {
     /// A unitary gate.
@@ -45,9 +46,6 @@ pub enum QirInstruction {
     /// `move`: moves a qubit, which a noisy simulator may charge with idle
     /// noise or loss; it changes no state otherwise.
     Move,
-    /// `correlated_noise`: draws a fault from a noise table and applies it
-    /// to its qubits.
-    CorrelatedNoise,
     /// `peek_loss`: writes into a result whether a qubit is lost.
     PeekLoss,
     /// `readout_noise`: flips the readout a result holds, with a
@@ -58,7 +56,7 @@ pub enum QirInstruction {
 impl QirInstruction {
     /// Its QIR mnemonic: the name of its QIR function less the prefix
     /// (`__quantum__qis__`, or `__quantum__rt__` for `readout_noise`) and
-    /// any `__body`, as `mz`, `cx` or `correlated_noise`.
+    /// any `__body`, as `mz`, `cx` or `peek_loss`.
     #[must_use]
     pub fn mnemonic(self) -> &'static str {
         match self {
@@ -69,7 +67,6 @@ impl QirInstruction {
             Self::MeasureReset => "mresetz",
             Self::Reset => "reset",
             Self::Move => "move",
-            Self::CorrelatedNoise => "correlated_noise",
             Self::PeekLoss => "peek_loss",
             Self::ReadoutNoise => "readout_noise",
         }

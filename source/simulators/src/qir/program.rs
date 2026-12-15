@@ -157,9 +157,7 @@ impl QirProgram {
     }
 
     /// Its two-qubit gates, in the order of its blocks and then of their
-    /// instructions ([`TwoQubitGate`] says who benefits). Correlated noise
-    /// is not one, on any number of qubits: the faults it draws act on
-    /// each qubit alone (a Pauli, or a loss), so they entangle none.
+    /// instructions ([`TwoQubitGate`] says who benefits).
     #[must_use]
     pub fn two_qubit_gates(&self) -> &[TwoQubitGate] {
         &self.two_qubit_gates
@@ -222,16 +220,15 @@ impl InstructionSummary {
     }
 
     fn note_call(&mut self, call: &CheckedCall) {
-        let instruction = call.instruction();
-        self.used[quantum_instruction_encoding::index(instruction)] = true;
-        // Correlated noise is neither a gate nor a measurement.
-        let CheckedCall::Call { operands, .. } = call else {
-            return;
-        };
-        if is_two_qubit_gate(instruction) {
+        let CheckedCall {
+            instruction,
+            operands,
+        } = call;
+        self.used[quantum_instruction_encoding::index(*instruction)] = true;
+        if is_two_qubit_gate(*instruction) {
             self.two_qubit_gates.push(TwoQubitGate::of(operands));
         }
-        if is_measurement(instruction) {
+        if is_measurement(*instruction) {
             self.measured_qubits.push(MeasuredQubit::of(operands));
         }
     }

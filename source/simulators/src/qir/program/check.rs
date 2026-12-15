@@ -28,8 +28,8 @@ use crate::bytecode::encoding::{
     OP_MEASURE, OP_MOV, OP_MUL, OP_NOP, OP_OR, OP_PEEK_LOSS, OP_PHI, OP_QUANTUM_GATE, OP_READ_LOSS,
     OP_READ_RESULT, OP_READOUT_NOISE, OP_RECORD_OUTPUT, OP_RESET, OP_RET, OP_SDIV, OP_SELECT,
     OP_SEXT, OP_SHL, OP_SITOFP, OP_SREM, OP_STORE, OP_SUB, OP_SWITCH, OP_TRUNC, OP_UDIV, OP_UITOFP,
-    OP_UREM, OP_WRITE_RESULT, OP_XOR, OP_ZEXT, OPID_CORRELATED_NOISE, RECORD_ARRAY, RECORD_BOOL,
-    RECORD_DOUBLE, RECORD_INT, RECORD_RESULT, RECORD_TUPLE, VOID_RETURN,
+    OP_UREM, OP_WRITE_RESULT, OP_XOR, OP_ZEXT, RECORD_ARRAY, RECORD_BOOL, RECORD_DOUBLE,
+    RECORD_INT, RECORD_RESULT, RECORD_TUPLE, VOID_RETURN,
 };
 use crate::bytecode::{AdaptiveProgram, Function, Instruction};
 use std::ops::Range;
@@ -37,31 +37,9 @@ use std::ops::Range;
 /// A quantum instruction of the bytecode, as a call of a [`QirInstruction`],
 /// with its operands as building the program gives them.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum CheckedCall {
-    /// A call of `instruction`, any but correlated noise.
-    Call {
-        instruction: QirInstruction,
-        operands: CallOperands,
-    },
-    /// Correlated noise, drawn from the noise table `table`, on the
-    /// qubits held in the registers that the `count` call arguments from
-    /// `offset` name. When both are constants, the call arguments are
-    /// checked to exist and to name registers; else a run checks them.
-    CorrelatedNoise {
-        table: u32,
-        count: Source,
-        offset: Source,
-    },
-}
-
-impl CheckedCall {
-    /// The instruction it calls.
-    pub(super) fn instruction(&self) -> QirInstruction {
-        match self {
-            Self::Call { instruction, .. } => *instruction,
-            Self::CorrelatedNoise { .. } => QirInstruction::CorrelatedNoise,
-        }
-    }
+pub(super) struct CheckedCall {
+    pub(super) instruction: QirInstruction,
+    pub(super) operands: CallOperands,
 }
 
 /// Checks `bytecode`, and decodes its quantum instructions: one entry per
@@ -752,11 +730,6 @@ impl<'a> Check<'a> {
             opcode => {
                 let op_id = self.operation(at, instruction.aux0)?;
                 let (encoding, fields): (_, &[Field]) = match opcode {
-                    // A run reads the count and offset of its qubits, and
-                    // no angle.
-                    OP_QUANTUM_GATE if op_id == OPID_CORRELATED_NOISE => {
-                        (Encoding::Gate(op_id), &[Aux1, Aux2])
-                    }
                     // A run reads all three fields, whatever the gate.
                     OP_QUANTUM_GATE => (Encoding::Gate(op_id), &[Aux1, Aux2, Src0]),
                     OP_MEASURE => (Encoding::Measure(op_id), &[Aux1, Aux2]),
@@ -798,19 +771,8 @@ impl<'a> Check<'a> {
                 operands.result = self.result(at, sources[2]);
                 operands.result.is_some() && reals
             }
-            Shape::CorrelatedNoise => {
-                let (count, offset) = (sources[0]?, sources[1]?);
-                if let (Source::Constant(count), Source::Constant(offset)) = (count, offset) {
-                    self.call_arguments(at, offset, count);
-                }
-                return Some(CheckedCall::CorrelatedNoise {
-                    table: self.noise_table(instruction),
-                    count,
-                    offset,
-                });
-            }
         };
-        complete.then_some(CheckedCall::Call {
+        complete.then_some(CheckedCall {
             instruction: called,
             operands,
         })
@@ -845,18 +807,6 @@ impl<'a> Check<'a> {
             }
         }
         complete
-    }
-
-    /// The noise table that correlated noise `instruction` draws from: its
-    /// operation's `q1`, cut to 32 bits as `run_shot` cuts it.
-    fn noise_table(&self, instruction: &Instruction<u64>) -> u32 {
-        let operation = usize::try_from(instruction.aux0)
-            .ok()
-            .and_then(|index| self.bytecode.quantum_ops.get(index))
-            .expect("the instruction's operation is in the table, as checked");
-        #[allow(clippy::cast_possible_truncation)]
-        let table = operation.q1 as u32;
-        table
     }
 
     /// Checks that the quantum operation table holds `operation`, and gives

@@ -26,9 +26,9 @@ use super::{QirCall, QirGate, QirInstruction};
 #[cfg(doc)]
 use crate::bytecode::AdaptiveProgram;
 use crate::bytecode::encoding::{
-    OPID_CORRELATED_NOISE, OPID_CX, OPID_CY, OPID_CZ, OPID_H, OPID_MOVE, OPID_MRESETZ, OPID_MX,
-    OPID_MY, OPID_MZ, OPID_RESETZ, OPID_RX, OPID_RXX, OPID_RY, OPID_RYY, OPID_RZ, OPID_RZZ, OPID_S,
-    OPID_S_ADJ, OPID_SWAP, OPID_SX, OPID_SX_ADJ, OPID_T, OPID_T_ADJ, OPID_X, OPID_Y, OPID_Z,
+    OPID_CX, OPID_CY, OPID_CZ, OPID_H, OPID_MOVE, OPID_MRESETZ, OPID_MX, OPID_MY, OPID_MZ,
+    OPID_RESETZ, OPID_RX, OPID_RXX, OPID_RY, OPID_RYY, OPID_RZ, OPID_RZZ, OPID_S, OPID_S_ADJ,
+    OPID_SWAP, OPID_SX, OPID_SX_ADJ, OPID_T, OPID_T_ADJ, OPID_X, OPID_Y, OPID_Z,
 };
 
 /// Where the bytecode holds a [`QirInstruction`]: the opcode that runs
@@ -50,10 +50,11 @@ pub(crate) enum Encoding {
 
 /// The machine's instructions, with where the bytecode holds each. They
 /// come by operation id, then the loss and readout-noise instructions,
-/// which have none. Neither the identity (operation 0) nor `ccx`
-/// (operation 20) is one ([`QirInstruction`] says why).
+/// which have none. Neither the identity (operation 0), `ccx` (operation
+/// 20) nor `correlated_noise` (operation 131) is one ([`QirInstruction`]
+/// says why).
 #[rustfmt::skip]
-pub(super) const QIR_INSTRUCTIONS: [(Encoding, QirInstruction); 29] = [
+pub(super) const QIR_INSTRUCTIONS: [(Encoding, QirInstruction); 28] = [
     (Encoding::Reset(OPID_RESETZ), QirInstruction::Reset),
     (Encoding::Gate(OPID_X), QirInstruction::Gate(QirGate::X)),
     (Encoding::Gate(OPID_Y), QirInstruction::Gate(QirGate::Y)),
@@ -80,7 +81,6 @@ pub(super) const QIR_INSTRUCTIONS: [(Encoding, QirInstruction); 29] = [
     (Encoding::Gate(OPID_CY), QirInstruction::Gate(QirGate::Cy)),
     (Encoding::Measure(OPID_MX), QirInstruction::Measure(MeasurementBasis::X)),
     (Encoding::Measure(OPID_MY), QirInstruction::Measure(MeasurementBasis::Y)),
-    (Encoding::Gate(OPID_CORRELATED_NOISE), QirInstruction::CorrelatedNoise),
     (Encoding::PeekLoss, QirInstruction::PeekLoss),
     (Encoding::ReadoutNoise, QirInstruction::ReadoutNoise),
 ];
@@ -117,8 +117,6 @@ pub(super) enum Shape {
     /// The probabilities of reading 0 as 1 and 1 as 0, and the result
     /// they act on.
     ReadoutNoise,
-    /// Any number of qubits, and the id of the noise table drawn from.
-    CorrelatedNoise,
 }
 
 /// The operands `instruction` takes.
@@ -135,7 +133,6 @@ pub(super) fn shape(instruction: QirInstruction) -> Shape {
             Shape::QubitResult
         }
         QirInstruction::ReadoutNoise => Shape::ReadoutNoise,
-        QirInstruction::CorrelatedNoise => Shape::CorrelatedNoise,
     }
 }
 
@@ -150,9 +147,9 @@ pub(super) enum CallOperand<T> {
     InRegister(Register),
 }
 
-/// The operands of a call of an instruction other than correlated noise,
-/// by kind, each kind in the instruction's order: those its [`Shape`]
-/// takes, any other slot `Known` zero, which [`build`] does not read.
+/// The operands of a call, by kind, each kind in the instruction's order:
+/// those its [`Shape`] takes, any other slot `Known` zero, which [`build`]
+/// does not read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct CallOperands {
     pub(super) qubits: [CallOperand<u32>; 2],
@@ -198,9 +195,9 @@ impl CallOperands {
     }
 }
 
-/// The call of `instruction`, any but correlated noise, on the operands
-/// its [`Shape`] takes from `qubits`, `reals` and `result`, in their
-/// order; the other values are not read.
+/// The call of `instruction` on the operands its [`Shape`] takes from
+/// `qubits`, `reals` and `result`, in their order; the other values are
+/// not read.
 #[inline]
 pub(super) fn build(
     instruction: QirInstruction,
@@ -227,8 +224,5 @@ pub(super) fn build(
             one_as_zero: reals[1],
             result,
         },
-        QirInstruction::CorrelatedNoise => {
-            unreachable!("correlated noise is built from its call arguments")
-        }
     }
 }

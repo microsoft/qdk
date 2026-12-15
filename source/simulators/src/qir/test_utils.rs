@@ -7,8 +7,7 @@
 use crate::bytecode::encoding::{
     FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_DST_IMM, FLAG_SRC0_IMM, FLAG_SRC1_IMM, OP_BRANCH, OP_CALL,
     OP_CALL_RETURN, OP_JUMP, OP_MEASURE, OP_MOV, OP_PHI, OP_QUANTUM_GATE, OP_RECORD_OUTPUT,
-    OP_RESET, OP_RET, OP_SWITCH, OP_WRITE_RESULT, OPID_CORRELATED_NOISE, OPID_RESETZ, RECORD_BOOL,
-    RECORD_INT,
+    OP_RESET, OP_RET, OP_SWITCH, OP_WRITE_RESULT, OPID_RESETZ, RECORD_BOOL, RECORD_INT,
 };
 use crate::bytecode::{AdaptiveProgram, Block, Instruction, Op};
 use crate::qir::{QirError, QirFault, QirFaultSite, QirProgram};
@@ -99,24 +98,6 @@ pub(super) fn gate(operation: u64, q1: u64, q2: u64) -> Instruction<u64> {
             FLAG_SRC0_IMM | FLAG_AUX1_IMM | FLAG_AUX2_IMM,
         )
     }
-}
-
-/// Correlated noise (in [`program`]'s operation table, from noise table 0)
-/// on the qubits held in the registers of the constant `count` call
-/// arguments from the constant `offset`.
-pub(super) fn correlated_noise(count: u64, offset: u64) -> Instruction<u64> {
-    Instruction {
-        aux0: OPID_CORRELATED_NOISE,
-        aux1: count,
-        aux2: offset,
-        ..op(OP_QUANTUM_GATE, FLAG_AUX1_IMM | FLAG_AUX2_IMM)
-    }
-}
-
-/// `bytecode`, a program of [`program`], with its correlated noise drawn
-/// from noise table `table`.
-pub(super) fn with_noise_table(bytecode: &mut AdaptiveProgram<u64>, table: u64) {
-    bytecode.quantum_ops[usize::try_from(OPID_CORRELATED_NOISE).expect("an index")].q1 = table;
 }
 
 /// The measurement of operation id `op_id` (`mz` or `mresetz`) of the

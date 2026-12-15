@@ -13,8 +13,8 @@ use super::classical_ops::{bit, signed};
 #[cfg(doc)]
 use super::{QirMachine, QirStop};
 use crate::bytecode::encoding::{
-    FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_SRC0_IMM, FLAG_SRC1_IMM, RECORD_BOOL,
-    RECORD_DOUBLE, RECORD_INT, RECORD_RESULT, VOID_RETURN,
+    FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_SRC0_IMM, FLAG_SRC1_IMM, RECORD_BOOL, RECORD_DOUBLE,
+    RECORD_INT, RECORD_RESULT, VOID_RETURN,
 };
 use crate::bytecode::{AdaptiveProgram, Instruction};
 use crate::{MeasurementResult, OutputRecord};
@@ -80,10 +80,6 @@ pub(super) struct Frame {
 }
 
 impl QirShotContext {
-    pub(super) fn get(&self, register: Register) -> u64 {
-        self.registers[register as usize]
-    }
-
     /// The value of an operand field: `word` itself when `instruction`'s
     /// `flag` makes it a constant, else the register `word`'s.
     #[inline]
@@ -114,11 +110,6 @@ impl QirShotContext {
     #[inline]
     pub(super) fn aux1(&self, instruction: &Instruction<u64>) -> u64 {
         self.operand(instruction, FLAG_AUX1_IMM, instruction.aux1)
-    }
-
-    #[inline]
-    pub(super) fn aux2(&self, instruction: &Instruction<u64>) -> u64 {
-        self.operand(instruction, FLAG_AUX2_IMM, instruction.aux2)
     }
 
     pub(super) fn set(&mut self, register: Register, value: u64) {
@@ -291,40 +282,6 @@ impl QirShotContext {
             call.instruction,
             (qubits, reals, result),
         ))
-    }
-
-    /// The call of correlated noise from the noise table `table`, at the
-    /// instruction `pc`: on the qubits held in the registers that its
-    /// `count` call arguments from `offset` name.
-    pub(super) fn correlated_noise_call(
-        &self,
-        bytecode: &AdaptiveProgram<u64>,
-        pc: usize,
-        table: u32,
-        count: u64,
-        offset: u64,
-    ) -> Result<QirCall, QirTrap> {
-        let arguments = usize::try_from(offset)
-            .ok()
-            .zip(usize::try_from(count).ok())
-            .and_then(|(start, len)| bytecode.call_args.get(start..start.checked_add(len)?))
-            .ok_or_else(|| QirTrap::past_call_args(bytecode, pc, offset, count))?;
-        for &register in arguments {
-            let register = u32::try_from(register)
-                .ok()
-                .filter(|register| *register < bytecode.num_registers)
-                .ok_or_else(|| QirTrap::no_such_register(bytecode, pc, register))?;
-            program_qubit(bytecode, pc, self.get(register))?;
-        }
-        // Built after the checks, from an infallible iterator, so that its
-        // size hint is exact and a call on more qubits than fit in place
-        // allocates once.
-        #[allow(clippy::cast_possible_truncation)]
-        let qubits = arguments
-            .iter()
-            .map(|&register| self.get(register as u32) as u32)
-            .collect();
-        Ok(QirCall::CorrelatedNoise { qubits, table })
     }
 
     /// Grows the memory to at least `end` words, new ones zero; an `end`

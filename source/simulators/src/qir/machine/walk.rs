@@ -18,7 +18,6 @@ use super::super::quantum_instruction_encoding::Register;
 use super::classical_ops::{binary, bit, float_compare, int_compare, signed, unary, unsigned};
 use super::{QirMachine, QirShotContext};
 use crate::MeasurementResult;
-use crate::bytecode::Instruction;
 use crate::bytecode::encoding::{
     OP_ADD, OP_ALLOCA, OP_AND, OP_ASHR, OP_BRANCH, OP_CALL, OP_CALL_RETURN, OP_CONST, OP_FADD,
     OP_FCMP, OP_FDIV, OP_FMUL, OP_FPEXT, OP_FPTOSI, OP_FPTOUI, OP_FPTRUNC, OP_FREM, OP_FSUB,
@@ -81,7 +80,7 @@ impl QirMachine<'_> {
                 OP_CALL => pc = context.call_function(bytecode, instruction, pc),
                 OP_CALL_RETURN => pc = context.return_from_function(instruction),
                 OP_QUANTUM_GATE | OP_MEASURE | OP_RESET | OP_PEEK_LOSS | OP_READOUT_NOISE => {
-                    match self.append_quantum_calls(context, instruction, pc)? {
+                    match self.append_quantum_calls(context, pc)? {
                         ControlFlow::Continue(next) => pc = next,
                         ControlFlow::Break(resume_at) => {
                             pc = resume_at;
@@ -232,7 +231,6 @@ impl QirMachine<'_> {
     fn append_quantum_calls(
         self,
         context: &mut QirShotContext,
-        instruction: &Instruction<u64>,
         pc: usize,
     ) -> Result<ControlFlow<usize, usize>, QirTrap> {
         let source = self
@@ -245,17 +243,6 @@ impl QirMachine<'_> {
             }
             CallSource::BuiltFromRegisters(operands) => {
                 self.append_call_built_from_registers(context, pc, operands)
-            }
-            CallSource::CorrelatedNoise { table } => {
-                let call = context.correlated_noise_call(
-                    self.bytecode,
-                    pc,
-                    *table,
-                    context.aux1(instruction),
-                    context.aux2(instruction),
-                )?;
-                context.batch.push(call);
-                Ok(ControlFlow::Continue(pc + 1))
             }
         }
     }
