@@ -141,7 +141,7 @@ impl Tracer for CircuitTracer {
     ) {
         let called_at = LogicalStack::from_evaluator_trace(stack);
         let r = match val {
-            val::Result::Id(id) => *id,
+            val::Result::Id(id) => *id as usize,
             val::Result::Loss | val::Result::Val(_) => {
                 let id = self.next_result_id;
                 self.next_result_id += 1;

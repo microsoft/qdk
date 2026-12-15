@@ -2101,8 +2101,8 @@ impl<'a> PartialEvaluator<'a> {
                 //
                 // This check here is required for the Base profile: qubit uniqueness cannot be ensured
                 // after joint measurements are reindexed to parity checks on ancillas.
-                if let Value::Tuple(qubits, _) = &args_value
-                    && let [q0, q1] = &**qubits
+                if let Value::Tuple(qubits) = &args_value
+                    && let [q0, q1] = &*qubits.values
                     && q0 == q1
                 {
                     return Err(EvalError::QubitUniqueness(args_span).into());

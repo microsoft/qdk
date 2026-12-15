@@ -2390,7 +2390,7 @@ fn callable_array_slices_pass_only_selected_members() {
 fn recursion_over_operation_array_slice_applies_member_once() {
     crate::test_utils::check_semantic_equivalence_with_expected(
         test_cases::RECURSIVE_OPERATION_ARRAY_SLICE,
-        Value::Tuple(
+        Value::tuple(
             vec![Value::Int(2), Value::Result(MeasurementResult::Val(true))].into(),
             None,
         ),
