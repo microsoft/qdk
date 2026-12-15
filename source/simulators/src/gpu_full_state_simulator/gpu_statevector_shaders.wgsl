@@ -616,15 +616,6 @@ fn innerProduct(a: array<vec2f, 4>, b: array<vec2f, 4>) -> vec2f {
     return result;
 }
 
-fn getOpRow(op_idx: u32, row: u32) -> array<vec2f, 4> {
-    let op = &ops[op_idx];
-    return array<vec2f, 4>(
-        op.unitary[row * 4 + 0],
-        op.unitary[row * 4 + 1],
-        op.unitary[row * 4 + 2],
-        op.unitary[row * 4 + 3]);
-}
-
 fn getUnitaryRow(shot_idx: i32, row: u32) -> array<vec2f, 4> {
     let shot = &shots[shot_idx];
     return array<vec2f, 4>(
@@ -1245,25 +1236,27 @@ fn handle_lost_operand_policy(shot_idx: u32, op_idx: u32, q1: u32, q2: u32) {
     // op is guaranteed to be one of them when a survivor exists.
     if (policy == LOSS_POLICY_DEGRADE && has_survivor) {
         // Degrade the two-qubit rotation to its single-qubit version on the
-        // survivor. The op's unitary[0] holds cos(θ/2) for Rxx/Ryy; we recover
-        // the angle to build the 1-qubit rotation matrix.
-        let cos_half = op.unitary[0].x;
+        // survivor. `shot.unitary` holds the matrix for the actual angle (the op
+        // pool one is a placeholder for run-time angles). Its unitary[0] holds
+        // cos(θ/2) for Rxx/Ryy; we recover the angle to build the 1-qubit
+        // rotation matrix.
+        let cos_half = shot.unitary[0].x;
         if (op.id == OPID_RXX) {
             // Rx(θ) = [[c, -i s], [-i s, c]], where s = sin(θ/2).
-            let s = op.unitary[3].y * -1.0; // unitary[3] = (0, -sin(θ/2))
+            let s = shot.unitary[3].y * -1.0; // unitary[3] = (0, -sin(θ/2))
             set_1q_on_pair_unitary(shot_idx, survivor_is_q2,
                 vec2f(cos_half, 0.0), vec2f(0.0, -s),
                 vec2f(0.0, -s), vec2f(cos_half, 0.0));
         } else if (op.id == OPID_RYY) {
             // Ry(θ) = [[c, -s], [s, c]], where s = sin(θ/2).
-            let s = op.unitary[3].y; // unitary[3] = (0, sin(θ/2)) for Ryy
+            let s = shot.unitary[3].y; // unitary[3] = (0, sin(θ/2)) for Ryy
             set_1q_on_pair_unitary(shot_idx, survivor_is_q2,
                 vec2f(cos_half, 0.0), vec2f(-s, 0.0),
                 vec2f(s, 0.0), vec2f(cos_half, 0.0));
         } else {
             // Rzz -> Rz(θ). The GPU Rz convention is [[1, 0], [0, e^{iθ}]],
             // and unitary[5] = e^{iθ} holds the full-angle phase.
-            let phase = op.unitary[5];
+            let phase = shot.unitary[5];
             set_1q_on_pair_unitary(shot_idx, survivor_is_q2,
                 vec2f(1.0, 0.0), vec2f(0.0, 0.0),
                 vec2f(0.0, 0.0), phase);
@@ -1323,27 +1316,32 @@ fn apply_1q_pauli_noise(shot_idx: u32, op_idx: u32, noise_idx: u32, q1: u32) {
     let p_y = noise_op.unitary[1].y;
     let p_loss = noise_op.unitary[2].x;
 
+    // Use the matrix in `shot.unitary`, not the op pool one: for a rotation whose
+    // angle is only known at run time (adaptive) the latter is a placeholder.
+    let u0 = shot.unitary[0];
+    let u1 = shot.unitary[1];
+    let u4 = shot.unitary[4];
+    let u5 = shot.unitary[5];
+
     shot.op_type = OPID_SHOT_BUFF_1Q; // Indicate to use the matrix in the shot buffer
 
     let rand = shot.rand_pauli;
     if (rand < p_x) {
         // Apply the X permutation (basically swap the rows)
-        shot.unitary[0] = op.unitary[4];
-        shot.unitary[1] = op.unitary[5];
-        shot.unitary[4] = op.unitary[0];
-        shot.unitary[5] = op.unitary[1];
+        shot.unitary[0] = u4;
+        shot.unitary[1] = u5;
+        shot.unitary[4] = u0;
+        shot.unitary[5] = u1;
     } else if (rand < (p_x + p_y)) {
         // Apply the Y permutation (swap rows with negated |0> state)
-        shot.unitary[0] = cplxNeg(op.unitary[4]);
-        shot.unitary[1] = cplxNeg(op.unitary[5]);
-        shot.unitary[4] = op.unitary[0];
-        shot.unitary[5] = op.unitary[1];
+        shot.unitary[0] = cplxNeg(u4);
+        shot.unitary[1] = cplxNeg(u5);
+        shot.unitary[4] = u0;
+        shot.unitary[5] = u1;
     } else if (rand < (p_x + p_y + p_z)) {
         // Apply Z error (negate |1> state)
-        shot.unitary[0] = op.unitary[0];
-        shot.unitary[1] = op.unitary[1];
-        shot.unitary[4] = cplxNeg(op.unitary[4]);
-        shot.unitary[5] = cplxNeg(op.unitary[5]);
+        shot.unitary[4] = cplxNeg(u4);
+        shot.unitary[5] = cplxNeg(u5);
     } else {
         // Either loss or no noise: the gate executes unmodified. If loss was
         // sampled, schedule a loss commit for this qubit; a following
@@ -1412,11 +1410,11 @@ fn apply_2q_pauli_noise(shot_idx: u32, op_idx: u32, noise_idx: u32, q1: u32, q2:
     let q2_pauli = q2_term >= 1 && q2_term <= 3;
 
     if (q1_pauli || q2_pauli) {
-        // Get the rows of the 2 qubit unitary
-        var op_row_0 = getOpRow(op_idx, 0);
-        var op_row_1 = getOpRow(op_idx, 1);
-        var op_row_2 = getOpRow(op_idx, 2);
-        var op_row_3 = getOpRow(op_idx, 3);
+        // Get the rows of the 2 qubit unitary from the shot buffer (see apply_1q_pauli_noise)
+        var op_row_0 = getUnitaryRow(i32(shot_idx), 0u);
+        var op_row_1 = getUnitaryRow(i32(shot_idx), 1u);
+        var op_row_2 = getUnitaryRow(i32(shot_idx), 2u);
+        var op_row_3 = getUnitaryRow(i32(shot_idx), 3u);
 
         // Apply the Paulis to the matrices. Note this is just permuting the rows, and appliction
         // commutes, so we can apply them in any order. High order bit is q1. Low order bit is q2.
