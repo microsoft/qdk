@@ -23,9 +23,6 @@ variables:
   RUST_TOOLCHAIN_VERSION: "1.99"
   # Windows/macOS provisioning; Linux uses the interpreter already in qdkBuild.
   PYTHON_FREETHREADED_VERSION: "3.15.2"
-  # Expected macOS archive digests; update alongside PYTHON_FREETHREADED_VERSION.
-  PYTHON_MAC_X64_SHA256: 40d77d85d5293256e0fdaafc43faac628ceb1dafaa6ebcd9d2f78232b0ba9c7c
-  PYTHON_MAC_ARM64_SHA256: 0c164aca56952e34683717fe92b534d9cc995340fb89e3decc98c43956d43708
   # CFS requires that we have a .npmrc next to each package.json.  If we set this variable, it will
   # synthesize everything it requires during the pipeline run, leaving our external contributors
   # free to continue using the default npmjs.org registry.
@@ -640,52 +637,17 @@ extends:
                         displayName: Check QDK ABI3 wheel
 
                       - ${{ if eq(target.os, 'macOS') }}:
-                          # UsePythonVersion@0 rejects free-threaded architectures:
-                          # https://github.com/microsoft/azure-pipelines-tasks/pull/22752
-                          - pwsh: |
-                              $ErrorActionPreference = "Stop"
-                              $version = "$(PYTHON_FREETHREADED_VERSION)"
-                              $arch = if ("${{ target.arch }}" -eq "aarch64") { "arm64-freethreaded" } else { "x64-freethreaded" }
-                              $expectedSha256 = $env:PYTHON_FREETHREADED_SHA256
-                              $manifest = Invoke-RestMethod "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
-                              $files = @(
-                                ($manifest | Where-Object version -eq $version).files |
-                                  Where-Object { $_.platform -eq "darwin" -and $_.arch -eq $arch }
-                              )
-                              if ($files.Count -ne 1) {
-                                throw "Expected one Python $version ($arch) macOS package, found $($files.Count)."
-                              }
-
-                              $installer = Join-Path "$(Agent.TempDirectory)" ("python-freethreaded-" + [guid]::NewGuid().ToString("N"))
-                              New-Item -ItemType Directory -Path $installer | Out-Null
-                              $archive = Join-Path $installer "python.tar.gz"
-                              Invoke-WebRequest $files[0].download_url -OutFile $archive
-                              $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-                              if ($actualSha256 -ne $expectedSha256) {
-                                throw "SHA-256 mismatch for $($files[0].filename): expected $expectedSha256, got $actualSha256."
-                              }
-                              Write-Host "Verified SHA-256 for $($files[0].filename): $actualSha256"
-                              tar -xzf $archive -C $installer
-                              if ($LASTEXITCODE -ne 0) { throw "Failed to extract $($files[0].filename)." }
-
-                              Push-Location $installer
-                              try {
-                                bash ./setup.sh
-                                if ($LASTEXITCODE -ne 0) { throw "Python installer failed." }
-                              }
-                              finally {
-                                Pop-Location
-                              }
-
-                              $location = Join-Path "$(Agent.ToolsDirectory)" "Python/$version/$arch"
-                              Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$location"
+                          - task: UsePythonVersion@0
                             name: Python315t
-                            displayName: Install Python 3.15 free-threaded
-                            env:
+                            displayName: Use Python 3.15 free-threaded
+                            inputs:
+                              versionSpec: "$(PYTHON_FREETHREADED_VERSION)"
+                              addToPath: false
+                              githubToken: "$(GH_PACKAGE_READ_TOKEN)"
                               ${{ if eq(target.arch, 'aarch64') }}:
-                                PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_ARM64_SHA256)
+                                architecture: "arm64-freethreaded"
                               ${{ else }}:
-                                PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_X64_SHA256)
+                                architecture: "x64-freethreaded"
 
                           - powershell: |
                               $ErrorActionPreference = "Stop"
@@ -773,10 +735,6 @@ extends:
                       os: ${{ target.os }}
                     variables:
                       arch: ${{ target.arch }}
-                      ${{ if eq(target.arch, 'aarch64') }}:
-                        PYTHON315T_NUGET_PACKAGE: pythonarm64-freethreaded
-                      ${{ else }}:
-                        PYTHON315T_NUGET_PACKAGE: python-freethreaded
                       ${{ if target.envVars }}:
                         ${{ each envVar in target.envVars }}:
                           ${{ envVar.key }}: ${{ envVar.value }}
@@ -821,24 +779,17 @@ extends:
                           python ./version.py
                         displayName: Set version
 
-                      # Use the same CFS-provisioned interpreter as the sequential build.
-                      - task: NuGetCommand@2
-                        displayName: Download Python 3.15 free-threaded
-                        inputs:
-                          command: custom
-                          arguments: >-
-                            install $(PYTHON315T_NUGET_PACKAGE)
-                            -Version $(PYTHON_FREETHREADED_VERSION)
-                            -ExcludeVersion
-                            -OutputDirectory "$(Agent.TempDirectory)\python315t"
-                            -Source "$(toolchainFeed)"
-
-                      - powershell: |
-                          $ErrorActionPreference = "Stop"
-                          $tools = (Resolve-Path (Join-Path "$(Agent.TempDirectory)" "python315t\$(PYTHON315T_NUGET_PACKAGE)\tools")).Path
-                          Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$tools"
+                      - task: UsePythonVersion@0
                         name: Python315t
-                        displayName: Locate Python 3.15 free-threaded
+                        displayName: Use Python 3.15 free-threaded
+                        inputs:
+                          versionSpec: "$(PYTHON_FREETHREADED_VERSION)"
+                          addToPath: false
+                          githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                          ${{ if eq(target.arch, 'aarch64') }}:
+                            architecture: "arm64-freethreaded"
+                          ${{ else }}:
+                            architecture: "x64-freethreaded"
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
