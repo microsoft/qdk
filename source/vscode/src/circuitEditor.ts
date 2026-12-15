@@ -3,6 +3,7 @@
 
 import * as vscode from "vscode";
 import { runProgramInTerminal } from "./run";
+import { handleCircuitSvgSaveMessage } from "./circuitSvgSave.js";
 
 export class CircuitEditorProvider implements vscode.CustomTextEditorProvider {
   private static readonly viewType = "qsharp-webview.circuit";
@@ -27,10 +28,16 @@ export class CircuitEditorProvider implements vscode.CustomTextEditorProvider {
     // Setup initial content for the webview
     webviewPanel.webview.options = {
       enableScripts: true,
+      localResourceRoots: [
+        vscode.Uri.joinPath(this.context.extensionUri, "out"),
+      ],
     };
     webviewPanel.webview.html = this.getHtmlForWebview(webviewPanel.webview);
 
     webviewPanel.webview.onDidReceiveMessage(async (e) => {
+      if (await handleCircuitSvgSaveMessage(e, document.uri)) {
+        return;
+      }
       switch (e.command) {
         case "update":
           this.updateTextDocument(document, e.text);
@@ -115,21 +122,20 @@ export class CircuitEditorProvider implements vscode.CustomTextEditorProvider {
     const githubCss = getUri(["out", "katex", "github-markdown-dark.css"]);
     const webviewCss = getUri(["out", "webview", "webview.css"]);
     const scriptUri = getUri(["out", "webview", "editor.js"]);
-    const resourcesUri = getUri(["resources"]);
+    const cspSource = webview.cspSource;
     return `
       <!DOCTYPE html>
       <html lang="en">
         <head>
           <meta charset="UTF-8">
+          <meta http-equiv="Content-Security-Policy"
+            content="default-src 'none'; img-src ${cspSource}; style-src ${cspSource} 'unsafe-inline'; font-src ${cspSource}; script-src ${cspSource}; worker-src blob:;" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <title>Q#</title>
           <link rel="stylesheet" href="${githubCss}" />
           <link rel="stylesheet" href="${katexCss}" />
           <link rel="stylesheet" href="${webviewCss}" />
           <script src="${scriptUri}"></script>
-          <script>
-            window.resourcesUri = "${resourcesUri.toString()}";
-          </script>
         </head>
         <body>
         </body>

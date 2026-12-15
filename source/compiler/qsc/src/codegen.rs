@@ -477,13 +477,14 @@ pub mod qir {
                         .collect::<Result<Vec<_>, _>>()?
                         .into(),
                 ),
-                Value::Tuple(values, nominal) => Value::Tuple(
-                    values
+                Value::Tuple(tuple) => Value::tuple(
+                    tuple
+                        .values
                         .iter()
                         .map(|value| self.instantiate_value(value))
                         .collect::<Result<Vec<_>, _>>()?
                         .into(),
-                    nominal.clone(),
+                    tuple.udt.clone(),
                 ),
                 other => other.clone(),
             })
@@ -1242,7 +1243,8 @@ pub mod qir {
         pending_stmts: &mut Vec<qsc_fir::fir::StmtId>,
     ) -> qsc_fir::fir::ExprId {
         match (input_ty, args) {
-            (Ty::Tuple(elem_tys), Value::Tuple(arg_elems, _)) => {
+            (Ty::Tuple(elem_tys), Value::Tuple(tuple)) => {
+                let arg_elems = &tuple.values;
                 assert_eq!(
                     elem_tys.len(),
                     arg_elems.len(),
@@ -1397,10 +1399,13 @@ pub mod qir {
                 qsc_fir::ty::Ty::Prim(qsc_fir::ty::Prim::Result),
             ),
             Value::String(s) => (
-                qsc_fir::fir::ExprKind::String(vec![qsc_fir::fir::StringComponent::Lit(s.clone())]),
+                qsc_fir::fir::ExprKind::String(vec![qsc_fir::fir::StringComponent::Lit(
+                    s.as_str().into(),
+                )]),
                 qsc_fir::ty::Ty::Prim(qsc_fir::ty::Prim::String),
             ),
-            Value::Tuple(vs, _) => {
+            Value::Tuple(tuple) => {
+                let vs = &tuple.values;
                 let elem_ty_hints = match expected_ty {
                     Some(qsc_fir::ty::Ty::Tuple(elem_tys)) if elem_tys.len() == vs.len() => {
                         Some(elem_tys)
@@ -1858,7 +1863,8 @@ pub mod qir {
                     callables.insert(global.id);
                 }
             }
-            Value::Tuple(values, _) => values
+            Value::Tuple(tuple) => tuple
+                .values
                 .iter()
                 .for_each(|value| collect_concrete_qsharp_callables(value, callables)),
             Value::BigInt(_)
@@ -2189,7 +2195,8 @@ pub mod qir {
             | Value::Result(qsc_eval::val::Result::Val(_))
             | Value::Global(..)
             | Value::GlobalWithArgs(..) => true,
-            Value::Tuple(vs, _) => vs
+            Value::Tuple(tuple) => tuple
+                .values
                 .iter()
                 .all(|value| value_is_fir_lowerable(value, package)),
             Value::Array(vs) => vs

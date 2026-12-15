@@ -448,7 +448,7 @@ fn measured_nested_tail_return_yields_nine_and_skips_target_gate() {
             }}
             "#
         ),
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(9),
                 Value::Result(qsc_eval::val::Result::Val(false)),
@@ -485,7 +485,7 @@ fn measurement_dependent_return_in_trailing_if_loop_preserves_return_value_and_s
             (value, MResetZ(target))
         }
         "#,
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(9),
                 Value::Result(qsc_eval::val::Result::Val(false)),
@@ -510,7 +510,7 @@ fn measured_nested_tail_fallthrough_yields_five_and_applies_target_gate_once() {
             }}
             "#
         ),
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(5),
                 Value::Result(qsc_eval::val::Result::Val(true)),
@@ -537,7 +537,7 @@ fn measured_guard_before_nested_tail_yields_one_and_skips_target_gate() {
             }}
             "#
         ),
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(1),
                 Value::Result(qsc_eval::val::Result::Val(false)),
@@ -793,7 +793,7 @@ fn measurement_selected_early_return_skips_discarded_if_gate() {
             (value, MResetZ(target))
         }
         "#,
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(1),
                 Value::Result(qsc_eval::val::Result::Val(false)),
@@ -821,7 +821,7 @@ fn measurement_selected_fallthrough_executes_discarded_if_gate_once() {
             (value, MResetZ(target))
         }
         "#,
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(7),
                 Value::Result(qsc_eval::val::Result::Val(true)),
@@ -957,7 +957,7 @@ fn non_defaultable_tails_preserve_returned_payload_and_run_effects_only_on_fallt
             // well as the explicit value, so a skipped Tail must do no work.
             check_value(
                 &source,
-                Value::Tuple(
+                Value::tuple(
                     vec![
                         Value::Result(qsc_eval::val::Result::Val(stop)),
                         Value::Result(qsc_eval::val::Result::Val(!stop)),
@@ -1280,7 +1280,7 @@ fn while_condition_return_skips_division_by_zero_and_loop_body() {
             @EntryPoint()
             operation Main() : (Int, Int) { (Run(true, 0), Run(false, 10)) }
         "#},
-        Value::Tuple(vec![Value::Int(42), Value::Int(7)].into(), None),
+        Value::tuple(vec![Value::Int(42), Value::Int(7)].into(), None),
     );
 }
 
@@ -1320,7 +1320,7 @@ fn while_condition_qubit_operand_return_skips_measurement_and_preserves_release(
             @EntryPoint()
             operation Main() : (Int, Int) { (Run(true), Run(false)) }
         "#},
-        Value::Tuple(vec![Value::Int(42), Value::Int(7)].into(), None),
+        Value::tuple(vec![Value::Int(42), Value::Int(7)].into(), None),
     );
 }
 
@@ -1347,7 +1347,7 @@ fn nested_loop_in_condition_preserves_array_return_and_skips_later_operands() {
             @EntryPoint()
             operation Main() : (Int[], Int[]) { (Run(2), Run(9)) }
         "#},
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Array(vec![Value::Int(2), Value::Int(42)].into()),
                 Value::Array(vec![Value::Int(3), Value::Int(7)].into()),
@@ -1406,7 +1406,7 @@ fn while_operand_return_preserves_repeated_eager_order() {
     "#};
     check_value(
         source,
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(1_231_231),
                 Value::Int(12_312_312_312),
@@ -1440,7 +1440,7 @@ fn while_operand_return_preserves_short_circuit_and_body_suppression() {
     "#};
     check_value(
         source,
-        Value::Tuple(vec![Value::Int(73), Value::Int(91)].into(), None),
+        Value::tuple(vec![Value::Int(73), Value::Int(91)].into(), None),
     );
 }
 
@@ -1902,7 +1902,7 @@ mod nested_operand_order {
                     }
                 }
             "#},
-            Value::Tuple(
+            Value::tuple(
                 vec![Value::Int(1231), Value::Int(12_312_312), Value::Int(0)].into(),
                 None,
             ),
@@ -1970,7 +1970,7 @@ mod nested_operand_order {
                     operation Main() : (Int, Int) { (Run(3), Run(9)) }
                 }
             "#},
-            Value::Tuple(vec![Value::Int(30312), Value::Int(930_312)].into(), None),
+            Value::tuple(vec![Value::Int(30312), Value::Int(930_312)].into(), None),
         );
     }
 }

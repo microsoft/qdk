@@ -334,7 +334,7 @@ pub(super) fn partial_app_tuple(
 /// - `build_closure_call_args` (defunc rewrite) packs against the declared input:
 ///   direct item calls supply the wrapper; closure-value calls leave it to the evaluator
 /// - `map_input_pattern_to_input_expressions` (RCA) uses `skip_ahead` logic assuming the 1-tuple
-/// - `merge_fixed_args` (eval) wraps `Value::Tuple([arg])` for `Some([])`
+/// - `merge_fixed_args` (eval) wraps `Value::tuple([arg])` for `Some([])`
 /// - `resolve_args` (partial eval) has a fallback for post-defunc mismatches
 ///
 /// Changing this to return bare `input` for zero captures requires coordinated updates
