@@ -27,9 +27,8 @@ use tensornet::MpsShapeError;
 #[non_exhaustive]
 pub enum MpsResumerError<E> {
     /// A call of an instruction the MPS simulation method does not run:
-    /// correlated noise, readout noise and a qubit's loss check
-    /// (`peek_loss`). They need noise and
-    /// loss on matrix product states, which are not built
+    /// readout noise and a qubit's loss check (`peek_loss`). They need
+    /// noise and loss on matrix product states, which are not built
     /// (`src/mps_simulator/design.md`, "What is deliberately not here").
     /// The shot fails when it reaches the call, so a program whose noise is
     /// on a path no shot takes runs.

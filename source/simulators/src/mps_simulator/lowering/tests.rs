@@ -132,9 +132,9 @@ fn a_measurement_leaves_the_state_it_read() {
 /// A call the MPS simulation method refuses fails, naming what it
 /// refuses: the instruction, for a call the method does not run, and the
 /// gate and the qubit, for a gate on one qubit twice. Each row is the
-/// calls after an `h`, which the method runs: readout noise, correlated
-/// noise, a loss check, `cx` on qubit 1 twice, and readout noise then a
-/// loss check, which fails on the first.
+/// calls after an `h`, which the method runs: readout noise, a loss
+/// check, `cx` on qubit 1 twice, and readout noise then a loss check,
+/// which fails on the first.
 #[test]
 fn a_refused_call_fails_naming_what_it_refuses() {
     let readout_noise = QirCall::ReadoutNoise {
@@ -155,14 +155,6 @@ fn a_refused_call_fails_naming_what_it_refuses() {
             "readout noise",
             vec![readout_noise.clone()],
             unsupported(QirInstruction::ReadoutNoise),
-        ),
-        (
-            "correlated noise",
-            vec![QirCall::CorrelatedNoise {
-                qubits: [0].into_iter().collect(),
-                table: 0,
-            }],
-            unsupported(QirInstruction::CorrelatedNoise),
         ),
         (
             "a loss check",
