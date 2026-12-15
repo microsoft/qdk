@@ -41,20 +41,17 @@ steps:
           AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
 
   - ${{ if eq(parameters.os, 'windows') }}:
-      - powershell: |
-          $ErrorActionPreference = "Stop"
-          $pkg = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-pkg"
-          $ext = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-extract"
-          if (Test-Path $ext) { Remove-Item $ext -Recurse -Force }
-          Expand-Archive -Path (Join-Path $pkg "*.zip") -DestinationPath $ext -Force
-          Push-Location $ext
-          try {
-            & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File ".\setup.ps1"
-            if ($LASTEXITCODE -ne 0) { throw "setup.ps1 exited with $LASTEXITCODE" }
-          } finally {
-            Pop-Location
-            Remove-Item $ext, $pkg -Recurse -Force -ErrorAction SilentlyContinue
-          }
+      - script: |
+          set "PKG=%AGENT_TEMPDIRECTORY%\python-tool-pkg"
+          set "EXT=%AGENT_TEMPDIRECTORY%\python-tool-extract"
+          if exist "%EXT%" rmdir /s /q "%EXT%"
+          mkdir "%EXT%" || exit /b 1
+          for %%f in ("%PKG%\*.zip") do (tar -xf "%%f" -C "%EXT%" || exit /b 1)
+          pushd "%EXT%" && powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File setup.ps1
+          set "RC=%ERRORLEVEL%"
+          popd
+          rmdir /s /q "%EXT%" "%PKG%" 2>nul
+          exit /b %RC%
         displayName: Install Python 3.11 into tool cache
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
