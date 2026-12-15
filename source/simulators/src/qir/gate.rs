@@ -17,9 +17,7 @@ use std::f64::consts::FRAC_1_SQRT_2;
 ///
 /// The matrix's operands are a call's qubits, in their order
 /// ([`QirCall::Gate`]), the first the most significant: for `cx`, `cy`
-/// and `cz`, the control. The
-/// matrix of a gate that takes no angle has no negative zero, so that every
-/// simulator applies the same bits.
+/// and `cz`, the control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum QirGate {
     /// `x`, the Pauli X.
@@ -130,9 +128,6 @@ impl QirGate {
             // Y = [[0, -i], [i, 0]]. It is not symmetric: its transpose is -Y.
             Self::Y => OperatorMatrix::One([ZERO, MINUS_I, I, ZERO]),
             Self::Z => OperatorMatrix::One([ONE, ZERO, ZERO, MINUS_ONE]),
-            // Negative entries are written, not negated, so the zero parts
-            // of the fixed gates' entries are +0.0 and the values
-            // bit-identical across simulators.
             Self::H => OperatorMatrix::One([
                 c(FRAC_1_SQRT_2, 0.0),
                 c(FRAC_1_SQRT_2, 0.0),

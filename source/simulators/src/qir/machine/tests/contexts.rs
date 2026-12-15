@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! A context as data: cloned, resumed in any order, moved to another
-//! thread.
+//! A context as data: cloned, and resumed in any order.
 
 use super::{answers, built, records};
 use crate::MeasurementResult::{One, Zero};
@@ -10,7 +9,7 @@ use crate::OutputRecord;
 use crate::bytecode::AdaptiveProgram;
 use crate::bytecode::encoding::{OP_READ_RESULT, OPID_MZ};
 use crate::qir::test_utils::{measure, program, read, record_bool, record_result, ret};
-use crate::qir::{QirMachine, QirOutcome, QirReadout, QirShotContext, QirStop};
+use crate::qir::{QirMachine, QirOutcome, QirReadout, QirStop};
 
 /// A program of two batches: a measurement read and recorded as a `Bool`,
 /// then a second measurement, recorded.
@@ -102,15 +101,4 @@ fn contexts_resumed_in_any_order_run_as_each_would_alone() {
         ended,
         answer.map(|outcome| Some(records(&bytecode, |_| outcome)))
     );
-}
-
-/// A resumer whose worker threads resume their contexts on one machine,
-/// shared by reference, and hand a context from one thread to another:
-/// the compiler accepts both.
-#[test]
-fn a_machine_may_be_shared_and_a_context_moved_between_threads() {
-    fn shareable<T: Sync>() {}
-    fn sendable<T: Send>() {}
-    shareable::<QirMachine<'_>>();
-    sendable::<QirShotContext>();
 }

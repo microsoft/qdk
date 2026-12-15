@@ -2,9 +2,8 @@
 
 The [README](README.md) gives the model: a program, a machine that runs
 its classical part, and resumers that run its quantum calls. Each file's
-header gives the rules of its part. This page adds what neither holds:
-one shot traced from QIR to its records, why the machine is pulled, and
-the choices that leave no trace in the code.
+header gives the rules of its part. This page adds one shot traced from
+QIR to its records, and further reading.
 
 ## One shot, from QIR to its records
 
@@ -77,49 +76,10 @@ and every classical instruction ran in the machine. The machine's tests
 run this shot from bytecode written by hand from the `.ll` file
 ([`batches.rs`](machine/tests/batches.rs)).
 
-## Why a pull machine
-
-The machine is pulled: the resumer asks it for the next batch, and the
-machine never calls out. A push machine would own the loop instead,
-`run(context, processor)`, calling the processor at each batch, so each
-shot's run would live inside the machine's call stack. Pull makes each
-need of the [README](README.md#why-this-design) a choice of the resumer,
-and none a change to the machine:
-
-| Need                                     | With pull                                                                                   | With push                                                                             |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A target that answers later (a device)   | the resumer awaits the answer, then resumes the shot; the machine never blocks              | the processor blocks the thread, or the machine is async inside                       |
-| Many shots per call (a GPU, a device)    | the resumer holds a context per shot, and sends one call for the shots whose batch is equal | each shot runs inside its own call: grouping needs a thread per shot and a rendezvous |
-| Threads                                  | a context is data: it moves to another thread                                               | a thread per shot, for its whole run                                                  |
-| Stepping, copying (a debugger, a prefix) | the resumer stops by not resuming, and clones a context                                     | a run inside a call stack cannot be cloned or left                                    |
-| Testing the semantics                    | outcomes written by hand, no quantum side                                                   | a scripted processor                                                                  |
-
-Push is built on pull, not the other way round
-([no push helper](#choices-that-leave-no-trace-in-the-code)).
-
-## Choices that leave no trace in the code
-
-- **No running past a read.** The machine does not run on past a read,
-  out of order or down both branches: in QIR a read almost always feeds
-  the next branch, and speculation needs a quantum rollback, which
-  hardware cannot do. A simulator that can clone its state gets the same
-  effect from its resumer, which clones the context with it.
-- **Records stop a context like a read.** Recording a result its batch
-  writes stops the context; programs record at their end, so this
-  usually costs one stop. Deferring records is possible, but no case
-  has needed it.
-- **A shot's outcomes replay it.** The machine is deterministic: a clone
-  of a context runs on as the original would, and a context resumed with
-  the same outcomes runs the same way. So a shot's outcomes, in order,
-  replay it, whatever produced them (a seeded simulator, or a device
-  whose outcomes were recorded). No API offers replay; no case has
-  needed one yet.
-- **No push helper.** A helper taking a closure,
-  `machine.run(context, |batch| …)`, is a few lines on top of `resume`
-  (each resumer's loop is one); it is not written, since no caller
-  needs it.
-
 ## Further reading
+
+The machine is pulled: a resumer asks it for each batch, and it never
+calls out. Designs of the same kind:
 
 - Sans-I/O protocol implementations, the closest design:
   https://sans-io.readthedocs.io/how-to-sans-io.html

@@ -157,11 +157,11 @@ pub enum QirError {
     /// ([LangRef](https://llvm.org/docs/LangRef.html#phi-instruction)).
     MissingPhiEntry { block: usize, predecessor: usize },
     /// A `PHI` in `block`, the program's entry block or the entry block of
-    /// a function a `CALL` names, which a run enters by no edge. No valid
-    /// QIR gives one: LLVM's entry block "is not allowed to have
-    /// predecessor basic blocks … Because the block can have no
-    /// predecessors, it also cannot have any PHI nodes"
-    /// ([LangRef](https://llvm.org/docs/LangRef.html#functions)).
+    /// a function a `CALL` names, which a run enters with no edge when the
+    /// program or the call starts. No valid QIR gives one: LLVM's entry
+    /// block "is not allowed to have predecessor basic blocks … Because
+    /// the block can have no predecessors, it also cannot have any PHI
+    /// nodes" ([LangRef](https://llvm.org/docs/LangRef.html#functions)).
     PhiInEntryBlock { block: usize },
     /// A `PHI` that follows, in its block, the instruction at index
     /// `instruction`, which is neither a `PHI` nor a `MOV` of an immediate.
@@ -199,8 +199,8 @@ pub enum QirError {
         len: usize,
     },
     /// An operation id that the instruction's opcode does not run, such as
-    /// `mz` in a `QUANTUM_GATE`. The identity (0) and `ccx` are refused too
-    /// ([`QirInstruction`] says why).
+    /// `mz` in a `QUANTUM_GATE`. The identity (0), `ccx` and
+    /// `correlated_noise` are refused too ([`QirInstruction`] says why).
     UnsupportedOperation { op_id: u64 },
     /// A constant qubit past the program's qubits.
     NoSuchQubit { qubit: u64, qubits: u32 },

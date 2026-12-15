@@ -6,8 +6,9 @@
 //!
 //! Whoever runs a program's quantum calls must know, before any shot, what
 //! the program needs: its qubits, and its two-qubit gates
-//! ([`TwoQubitGate`]). And a fault the bytecode shows is best refused once,
-//! when the program is built, rather than met in a shot.
+//! ([`TwoQubitGate`]). And the machine reads the bytecode's indices
+//! unchecked, so they are checked once, when the program is built, rather
+//! than in every shot.
 //!
 //! So building a program checks the bytecode, with every fault
 //! (`program/check.rs`), learns what a shot needs, and prepares its quantum
@@ -33,8 +34,9 @@ use crate::bytecode::{AdaptiveProgram, Block, Instruction};
 /// whose quantum instructions are calls of the machine's QIR
 /// instructions ([`QirCall`](super::QirCall)).
 ///
-/// Building it refuses what the bytecode shows would stop a run, reporting
-/// every fault ([`QirFaults`]); [`new`](Self::new) says what is checked.
+/// Building it refuses its bytecode's faults
+/// ([`QirError`](super::QirError)), reporting them all ([`QirFaults`]);
+/// [`new`](Self::new) says what is checked, and what is left to the run.
 /// What it tells about its instructions counts each instruction once,
 /// whether a shot runs it many times (in a loop) or never (on a branch no
 /// shot takes).

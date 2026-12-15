@@ -38,8 +38,8 @@ as it goes, so:
 Three parts, which meet at a batch of quantum calls and its outcomes:
 
 - A [`QirProgram`](program.rs) is built once from the bytecode, which it
-  checks, refusing every fault it shows at once. It says before any shot
-  what a shot needs: its qubits and its two-qubit gates.
+  checks, refusing its faults all at once. It says before any shot what a
+  shot needs: its qubits and its two-qubit gates.
 - A [`QirMachine`](machine.rs) runs the program's classical part. Rather
   than call a simulator, it returns to its caller at each batch of quantum
   calls. A shot's state lives in its own
@@ -84,28 +84,11 @@ sequenceDiagram
     R-->>U: each shot's records, or the first failing shot
 ```
 
-## A resumer, in a few lines
-
-A resumer drives each shot with the loop below, where `run` runs a batch
-on the shot's quantum state (a simulator, a device) and gives the
-batch's outcomes, one per call that writes a result:
-
-```rust
-let mut context = machine.start_shot();
-let mut outcomes = Vec::new();
-loop {
-    match machine.resume(&mut context, &outcomes)? {
-        QirStop::Batch(batch) => {
-            outcomes.clear();
-            run(batch, &mut outcomes);
-        }
-        QirStop::Ended(records) => return Ok(records.to_vec()),
-    }
-}
-```
+## Writing a resumer
 
 A resumer implements [`QirResumer`](resumer.rs), whose `run` states the
-rules it keeps.
+rules it keeps, and drives each shot with the loop of
+[`QirMachine`](machine.rs)'s doc.
 
 ## Where a program comes from
 
@@ -130,45 +113,11 @@ encoding.
 | [`QirMachine`, `QirStop`](machine.rs), [`QirShotContext`](machine/shot_context.rs)                 | run the classical part: start a context, then resume it with outcomes at each stop |
 | [`QirResumer`, `QirShotId`, `QirResumeError`](resumer.rs)                                          | run shots on a quantum state of one's own, and learn which shot failed first       |
 | [`QirCall`](call.rs), [`QirInstruction`](instruction.rs), [`QirOutcome`, `QirReadout`](outcome.rs) | read a batch's calls, and answer each call that writes a result                    |
-| [`QirGate`](gate.rs)                                                                               | take a gate call's matrix, at its angle                                            |
+| [`QirGate`](gate.rs), [`OperatorMatrix`](operator_matrix.rs)                                       | take a gate call's matrix, at its angle                                            |
 | [`QirFaults`, `QirFault`, `QirFaultSite`, `QirError`, `SideTable`](fault.rs)                       | learn every fault building found in the bytecode, where it is and what it is       |
 | [`QirTrap`](trap.rs)                                                                               | learn why a context stopped on a fault found while it runs                         |
 
 Each file's header gives the rules of its part.
-
-## Why this design
-
-The common pattern of the three interpreters is abstracted once: run
-the classical part and hand batches of quantum calls to the target.
-
-- **Decoupling.** The machine knows nothing of what runs the quantum
-  part, and the target knows nothing of the program: it runs quantum
-  calls only, not branches, registers or records.
-- **One implementation.** One runtime of the bytecode serves every
-  target, instead of an interpreter per target.
-- **Open for extension, closed for modification.** A new target or a new
-  resumer is added without changing the machine.
-- **Single responsibility.** Building checks, the machine runs the
-  classical part, the resumer runs the batches; each is tested on its
-  own.
-- **Pull, not push.** Because the resumer asks the machine for the next
-  batch, one machine serves resumers with opposite needs: synchronous or
-  asynchronous, one shot or many, stepping or not
-  ([why pull](design.md#why-a-pull-machine)).
-
-The parts were found from concrete needs, each a choice of the resumer
-and none a change to the machine:
-
-| Need                | Case                                                   | Status                                               |
-| ------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
-| A new target        | a matrix-product-state simulator, a device             | the resumer contract: built                          |
-| Efficiency          | the CPU simulators, as fast as `run_shot`              | built; its benchmark: planned                        |
-| Many shots per call | a GPU, a device                                        | the machine: built; a grouping resumer: planned      |
-| Concurrency         | a device that answers later                            | the async trait: built; a device: planned            |
-| Threads             | shots run on several threads                           | the machine: built; a resumer on threads: planned    |
-| Composability       | Qodec's and QEP's codes, noise, an observer in between | planned                                              |
-| Stepping, copying   | a debugger; shots that share a prefix                  | a context can be left or cloned; a debugger: planned |
-| One runtime for all | the GPU simulator, with an interpreter in its shader   | planned: a GPU resumer on the shader's kernels       |
 
 ## Tests
 
@@ -182,5 +131,4 @@ asks for a review (`DISCUSS COMPATIBILITY`).
 ## Further reading
 
 [The design notes](design.md): one shot traced from QIR to its records,
-why the machine is pulled, and the choices that leave no trace in the
-code.
+and designs of the same kind.

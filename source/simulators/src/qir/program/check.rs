@@ -6,12 +6,11 @@
 //! [`QirProgram::new`]'s `# Errors`.
 //!
 //! The bytecode comes from a producer the machine does not control. So
-//! the check refuses, before any shot runs, every fault the bytecode
-//! shows. It reports them all ([`QirFaults`]), so that the producer can
+//! the check refuses, before any shot runs, every fault [`QirError`]
+//! names, and reports them all ([`QirFaults`]), so that the producer can
 //! fix them at once. The machine relies on it, and reads the indices it
 //! accepted unchecked. Checking a quantum instruction also decodes it as
 //! a call ([`CheckedCall`]), from which the program prepares its calls.
-//! The rules, one per variant, are [`QirError`]'s.
 
 use super::super::QirInstruction;
 use super::super::fault::{QirError, QirFault, QirFaultSite, QirFaults, SideTable};
@@ -606,17 +605,8 @@ impl<'a> Check<'a> {
     /// only `PHI`s and `MOV`s of an immediate, naming the last instruction
     /// before it that is neither.
     fn phi_placement(&mut self, at: QirFaultSite, block: usize, index: usize) {
-        // Another instruction before a `PHI` (a `CALL`, say) is refused,
-        // though `run_shot` runs it.
-        //
-        // DISCUSS COMPATIBILITY: a `MOV` of an immediate is accepted
-        // before a `PHI`, though the QIR's rule refuses it.
-        // `QirError::PhiAfterInstruction` says why the pass puts one there.
-        // Such a `MOV` leaves the last edge as it is, so the `PHI` still
-        // takes the entry for the edge into its block. We recommend keeping
-        // this until the pass puts these `MOV`s in the predecessor blocks.
-        // Then refuse a `PHI` after any instruction but a `PHI`, as LLVM
-        // does.
+        // DISCUSS COMPATIBILITY: unlike LLVM, the `MOV`s are accepted (the
+        // test says why; `QirError::PhiAfterInstruction` too).
         let start = self.blocks[block]
             .as_ref()
             .map(|range| range.start)
@@ -636,25 +626,13 @@ impl<'a> Check<'a> {
     /// ([`QirError`] says why): `block` is no entry block, and an entry
     /// names each of its predecessors.
     fn phi_edges(&mut self, at: QirFaultSite, block: usize, entries: Option<Range<usize>>) {
-        // The other QDK runtimes (`run_shot`, the GPU shader, `_qodec`)
-        // accept a `PHI` in a function's entry block: a `CALL` keeps the
-        // caller's last edge, so the `PHI` takes the entry for the
-        // caller's last block, or writes nothing with no such entry (at
-        // the program's entry, the previous block starts as 0). The value
-        // then depends on the caller's control flow. No valid QIR gives
-        // it (`QirError::PhiInEntryBlock` quotes LLVM's rule).
         if self.entry_blocks[block] {
             self.fault(at, QirError::PhiInEntryBlock { block });
         }
         let Some(entries) = entries else {
             return;
         };
-        // The other QDK runtimes write nothing on an edge a `PHI` has no
-        // entry for, so its register keeps its earlier value, silently. No
-        // valid QIR gives such a `PHI` (`QirError::MissingPhiEntry` quotes
-        // LLVM's rule), so every edge counts, also one no run takes. A
-        // block with no predecessor needs no entry: a run enters it only
-        // as an entry block, refused above, or never. An entry for a block
+        // Every edge counts, also one no run takes. An entry for a block
         // that is no predecessor is accepted: no run reads it.
         let entries = &self.bytecode.phi_entries[entries];
         let missing: Vec<usize> = self.predecessors[block]
