@@ -1,71 +1,21 @@
 # Release builds fetch Python 3.11 tool archives from Azure Artifacts instead of
 # github.com/actions/python-versions so UsePythonVersion@0 hits the local tool cache
-# without requiring a GitHub PAT under DefaultDeny network isolation.
-# To update a Python archive, download and SHA-256 verify the matching actions/python-versions
-# release asset, publish it as a Universal Package to AzureQuantum/azure-quantum
-# (see .ado/images/README.md#updating-artifacts), and update the package version and digest here.
+# without a GitHub PAT. Update packages per .ado/images/README.md#updating-artifacts.
 parameters:
   - name: os
     type: string
-    values:
-      - linux
-      - macOS
-      - windows
+    values: [linux, macOS, windows]
   - name: arch
     type: string
-    values:
-      - x86_64
-      - aarch64
+    values: [x86_64, aarch64]
 
 steps:
-  - ${{ if ne(parameters.os, 'windows') }}:
-      - bash: |
-          set -euo pipefail
-          shopt -s nullglob
-          matches=("${AGENT_TOOLSDIRECTORY}/Python/3.11."*/"${TOOLCACHE_ARCH}.complete")
-          if [ "${#matches[@]}" -gt 0 ]; then
-            echo "Found cached Python 3.11 (${TOOLCACHE_ARCH}): ${matches[0]}"
-            echo "##vso[task.setvariable variable=cached;isOutput=true]true"
-          else
-            echo "No cached Python 3.11 (${TOOLCACHE_ARCH}) in ${AGENT_TOOLSDIRECTORY}; will install from Azure Artifacts."
-            echo "##vso[task.setvariable variable=cached;isOutput=true]false"
-          fi
-        name: checkPythonCache
-        displayName: Check local tool cache for Python 3.11
-        env:
-          AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
-          ${{ if eq(parameters.arch, 'x86_64') }}:
-            TOOLCACHE_ARCH: x64
-          ${{ if eq(parameters.arch, 'aarch64') }}:
-            TOOLCACHE_ARCH: arm64
-
-  - ${{ if eq(parameters.os, 'windows') }}:
-      - powershell: |
-          $ErrorActionPreference = "Stop"
-          $pattern = Join-Path $env:AGENT_TOOLSDIRECTORY "Python\3.11.*\$($env:TOOLCACHE_ARCH).complete"
-          $matchesFound = @(Get-ChildItem -Path $pattern -ErrorAction SilentlyContinue)
-          if ($matchesFound.Count -gt 0) {
-              Write-Host "Found cached Python 3.11 ($($env:TOOLCACHE_ARCH)): $($matchesFound[0].FullName)"
-              Write-Host "##vso[task.setvariable variable=cached;isOutput=true]true"
-          } else {
-              Write-Host "No cached Python 3.11 ($($env:TOOLCACHE_ARCH)) in $($env:AGENT_TOOLSDIRECTORY); will install from Azure Artifacts."
-              Write-Host "##vso[task.setvariable variable=cached;isOutput=true]false"
-          }
-        name: checkPythonCache
-        displayName: Check local tool cache for Python 3.11
-        env:
-          AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
-          ${{ if eq(parameters.arch, 'x86_64') }}:
-            TOOLCACHE_ARCH: x64
-          ${{ if eq(parameters.arch, 'aarch64') }}:
-            TOOLCACHE_ARCH: arm64
-
   - task: UniversalPackages@1
     displayName: Download Python 3.11 archive from Azure Artifacts
-    condition: and(succeeded(), ne(variables['checkPythonCache.cached'], 'true'))
     inputs:
       command: download
       feed: "AzureQuantum/azure-quantum"
+      directory: "$(Agent.TempDirectory)/python-tool-pkg"
       ${{ if and(eq(parameters.os, 'linux'), eq(parameters.arch, 'x86_64')) }}:
         packageName: "python-tool-linux-2204-x64"
         packageVersion: "3.11.18"
@@ -78,92 +28,54 @@ steps:
       ${{ if and(eq(parameters.os, 'windows'), eq(parameters.arch, 'aarch64')) }}:
         packageName: "python-tool-win32-arm64"
         packageVersion: "3.11.9"
-      ${{ if eq(parameters.os, 'windows') }}:
-        directory: '$(Agent.TempDirectory)\python-tool-pkg'
-      ${{ else }}:
-        directory: "$(Agent.TempDirectory)/python-tool-pkg"
 
   - ${{ if ne(parameters.os, 'windows') }}:
       - bash: |
           set -euo pipefail
-          pkg_dir="${AGENT_TEMPDIRECTORY}/python-tool-pkg"
-          extract_dir="${AGENT_TEMPDIRECTORY}/python-tool-extract"
-          archive_path="${pkg_dir}/${ARCHIVE_NAME}"
-
-          if [ ! -f "${archive_path}" ]; then
-            echo "Expected mirrored Python archive not found at ${archive_path}" >&2
-            exit 1
-          fi
-
-          if command -v sha256sum >/dev/null 2>&1; then
-            echo "${EXPECTED_SHA256}  ${archive_path}" | sha256sum -c -
-          else
-            echo "${EXPECTED_SHA256}  ${archive_path}" | shasum -a 256 -c -
-          fi
-
-          rm -rf "${extract_dir}"
-          mkdir -p "${extract_dir}"
-          trap 'rm -rf "${extract_dir}" "${pkg_dir}"' EXIT
-
-          tar -xzf "${archive_path}" -C "${extract_dir}"
-          (cd "${extract_dir}" && bash ./setup.sh)
+          pkg="${AGENT_TEMPDIRECTORY}/python-tool-pkg"
+          ext="${AGENT_TEMPDIRECTORY}/python-tool-extract"
+          trap 'rm -rf "$ext" "$pkg"' EXIT
+          hash_cmd=$(command -v sha256sum || echo "shasum -a 256")
+          echo "$SHA256  $pkg/$ARCHIVE" | $hash_cmd -c -
+          rm -rf "$ext" && mkdir -p "$ext"
+          tar -xzf "$pkg/$ARCHIVE" -C "$ext"
+          (cd "$ext" && bash ./setup.sh)
         displayName: Verify and install Python 3.11 into tool cache
-        condition: and(succeeded(), ne(variables['checkPythonCache.cached'], 'true'))
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
           AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
           ${{ if and(eq(parameters.os, 'linux'), eq(parameters.arch, 'x86_64')) }}:
-            ARCHIVE_NAME: "python-3.11.18-linux-22.04-x64.tar.gz"
-            EXPECTED_SHA256: "2fd26e1f81ede41906d1e76d5d4de447a904e7fb42bd7635fc4dac0753f607b2"
+            ARCHIVE: "python-3.11.18-linux-22.04-x64.tar.gz"
+            SHA256: "2fd26e1f81ede41906d1e76d5d4de447a904e7fb42bd7635fc4dac0753f607b2"
           ${{ if and(eq(parameters.os, 'macOS'), eq(parameters.arch, 'aarch64')) }}:
-            ARCHIVE_NAME: "python-3.11.9-darwin-arm64.tar.gz"
-            EXPECTED_SHA256: "8039644e495c8afb213d3ecb04e9cc3739bb4ddac258432a205cf463997bbeff"
+            ARCHIVE: "python-3.11.9-darwin-arm64.tar.gz"
+            SHA256: "8039644e495c8afb213d3ecb04e9cc3739bb4ddac258432a205cf463997bbeff"
 
   - ${{ if eq(parameters.os, 'windows') }}:
       - powershell: |
           $ErrorActionPreference = "Stop"
-          $pkgDir = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-pkg"
-          $extractDir = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-extract"
-          $archivePath = Join-Path $pkgDir $env:ARCHIVE_NAME
-
-          if (-not (Test-Path -LiteralPath $archivePath)) {
-              throw "Expected mirrored Python archive not found at $archivePath"
-          }
-
-          $actualSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash.ToLowerInvariant()
-          $expectedSha256 = $env:EXPECTED_SHA256.ToLowerInvariant()
-          if ($actualSha256 -ne $expectedSha256) {
-              throw "SHA-256 mismatch for $($env:ARCHIVE_NAME): expected $expectedSha256, got $actualSha256"
-          }
-          Write-Host "Verified SHA-256 for $($env:ARCHIVE_NAME): $actualSha256"
-
-          if (Test-Path -LiteralPath $extractDir) {
-              Remove-Item -LiteralPath $extractDir -Recurse -Force
-          }
-          New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
-
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractDir)
-
-          Push-Location -LiteralPath $extractDir
+          $pkg = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-pkg"
+          $ext = Join-Path $env:AGENT_TEMPDIRECTORY "python-tool-extract"
+          $zip = Join-Path $pkg $env:ARCHIVE
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          if ($got -ne $env:SHA256) { throw "SHA-256 mismatch for $env:ARCHIVE: got $got" }
+          if (Test-Path $ext) { Remove-Item $ext -Recurse -Force }
+          Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force
+          Push-Location $ext
           try {
-              & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File ".\setup.ps1"
-              if ($LASTEXITCODE -ne 0) {
-                  throw "setup.ps1 failed with exit code $LASTEXITCODE"
-              }
+            & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File ".\setup.ps1"
+            if ($LASTEXITCODE -ne 0) { throw "setup.ps1 exited with $LASTEXITCODE" }
           } finally {
-              Pop-Location
-              Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
-              Remove-Item -LiteralPath $pkgDir -Recurse -Force -ErrorAction SilentlyContinue
+            Pop-Location
+            Remove-Item $ext, $pkg -Recurse -Force -ErrorAction SilentlyContinue
           }
         displayName: Verify and install Python 3.11 into tool cache
-        condition: and(succeeded(), ne(variables['checkPythonCache.cached'], 'true'))
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
           AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
           ${{ if eq(parameters.arch, 'x86_64') }}:
-            ARCHIVE_NAME: "python-3.11.9-win32-x64.zip"
-            EXPECTED_SHA256: "c92a530d9ac9539feea075bb033e7e03580412999d2e2833b7b62d948da60d03"
+            ARCHIVE: "python-3.11.9-win32-x64.zip"
+            SHA256: "c92a530d9ac9539feea075bb033e7e03580412999d2e2833b7b62d948da60d03"
           ${{ if eq(parameters.arch, 'aarch64') }}:
-            ARCHIVE_NAME: "python-3.11.9-win32-arm64.zip"
-            EXPECTED_SHA256: "1962e43cde7359afc1ce4624ef10968cf083bdeaa2e6774a7507693ad3625a0b"
+            ARCHIVE: "python-3.11.9-win32-arm64.zip"
+            SHA256: "1962e43cde7359afc1ce4624ef10968cf083bdeaa2e6774a7507693ad3625a0b"
