@@ -140,7 +140,7 @@ impl QirShotContext {
     }
 
     /// The value of `result`, for the instruction at `pc` that uses it, or
-    /// its trap: past the program's results, or with no value.
+    /// its trap past the program's results.
     pub(super) fn result(
         &self,
         bytecode: &AdaptiveProgram<u64>,
@@ -148,7 +148,7 @@ impl QirShotContext {
         result: u64,
     ) -> Result<MeasurementResult, QirTrap> {
         let index = program_result(bytecode, pc, result)? as usize;
-        held(self.results[index], pc, index)
+        Ok(measurement(self.results[index]))
     }
 
     /// Takes the outcomes of the batch, which then ends.
@@ -382,19 +382,15 @@ impl QirShotContext {
         Ok(ControlFlow::Continue(()))
     }
 
-    /// Ends the context at the `RET` at `pc`: its records are final. A
-    /// program that records nothing (not `records_output`) records every
-    /// result, so a result with no value traps there; a resume after the
-    /// end takes no outcome, so they are the same again.
-    pub(super) fn finish(&mut self, records_output: bool, pc: usize) -> Result<(), QirTrap> {
+    /// Ends the context at a `RET`: its records are final. A program that
+    /// records nothing (not `records_output`) records every result; a
+    /// resume after the end takes no outcome, so they are the same again.
+    pub(super) fn finish(&mut self, records_output: bool) {
         if !records_output {
             self.records.clear();
-            for (index, value) in self.results.iter().enumerate() {
-                let recorded = held(*value, pc, index)?;
-                self.records.push(OutputRecord::Result(recorded));
-            }
+            let recorded = self.results.iter().copied().map(measurement);
+            self.records.extend(recorded.map(OutputRecord::Result));
         }
-        Ok(())
     }
 }
 
@@ -419,22 +415,13 @@ fn program_result(bytecode: &AdaptiveProgram<u64>, pc: usize, value: u64) -> Res
     }
 }
 
-/// What the result at `index`, holding `value`, gives the instruction at
-/// `pc` that uses it; its trap when it holds no value.
+/// What a result holding `value` gives the instruction that uses it.
 #[inline]
-fn held(value: QirReadout, pc: usize, index: usize) -> Result<MeasurementResult, QirTrap> {
+fn measurement(value: QirReadout) -> MeasurementResult {
     match value {
-        QirReadout::Zero => Ok(MeasurementResult::Zero),
-        QirReadout::One => Ok(MeasurementResult::One),
-        QirReadout::Loss => Ok(MeasurementResult::Loss),
-        // A QIR result has no "unknown" value, so the result keeps none
-        // and traps only where the program uses it: a missing value does
-        // not end the run (see `QirReadout::Missing`). `run_shot` has no
-        // such case: its simulators always give a value.
-        QirReadout::Missing => Err(QirTrap::MissingValue {
-            instruction: pc,
-            result: u32::try_from(index).expect("a program has fewer than 2^32 results"),
-        }),
+        QirReadout::Zero => MeasurementResult::Zero,
+        QirReadout::One => MeasurementResult::One,
+        QirReadout::Loss => MeasurementResult::Loss,
     }
 }
 

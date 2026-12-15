@@ -112,15 +112,7 @@ fn trap(bytecode: &AdaptiveProgram<u64>) -> QirTrap {
 /// The batches a context of `bytecode` yields, each result `One`, and the
 /// trap it then reaches.
 fn batches_then_trap(bytecode: &AdaptiveProgram<u64>) -> (Vec<String>, QirTrap) {
-    batches_then_trap_answered(bytecode, |_| QirReadout::One)
-}
-
-/// What [`batches_then_trap`] gives, each result as `answer` gives it.
-fn batches_then_trap_answered(
-    bytecode: &AdaptiveProgram<u64>,
-    answer: impl Fn(u32) -> QirReadout,
-) -> (Vec<String>, QirTrap) {
-    let (batches, end) = run(bytecode, answer);
+    let (batches, end) = run(bytecode, |_| QirReadout::One);
     (batches, end.expect_err("the context traps"))
 }
 

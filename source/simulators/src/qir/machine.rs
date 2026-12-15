@@ -50,9 +50,7 @@ use walk::Stop;
 ///   batch, and ends on the next resume.
 ///
 /// A context traps where it reaches a value that building the program
-/// could not check. [`QirTrap`] lists the cases. On a result with no value
-/// ([`QirReadout::Missing`]), it traps only where the program uses it. A new
-/// measurement or a `WRITE_RESULT` gives the result a value again.
+/// could not check. [`QirTrap`] lists the cases.
 ///
 /// The machine calls nothing: a resumer ([`QirResumer`]) drives each
 /// context. So a resumer may hold many contexts and resume them in any
@@ -120,10 +118,9 @@ pub enum QirStop<'c> {
     Batch(&'c [QirCall]),
     /// The program returned: the context's records. When the program
     /// records nothing (no `RECORD_OUTPUT`), they are every result, in the
-    /// order of their ids, as `Result` records; a result with no value
-    /// then traps at the program's return, as its record would. Resuming
-    /// the context again with no outcomes gives them again; an outcome
-    /// given then is [`QirTrap::UnexpectedOutcome`].
+    /// order of their ids, as `Result` records. Resuming the context again
+    /// with no outcomes gives them again; an outcome given then is
+    /// [`QirTrap::UnexpectedOutcome`].
     Ended(&'c [OutputRecord]),
 }
 

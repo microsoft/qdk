@@ -10,19 +10,16 @@ use std::fmt;
 use crate::bytecode::AdaptiveProgram;
 
 #[cfg(doc)]
-use super::{QirFaults, QirMachine, QirProgram, QirReadout, QirResumeError};
+use super::{QirFaults, QirMachine, QirProgram, QirResumeError};
 
 /// What ends a context before its program returns. Faults found when the
 /// [`QirProgram`] is built are [`QirFaults`].
 ///
-/// A trap has one of three causes:
+/// A trap has one of two causes:
 ///
 /// - The resumer's: outcomes that do not answer the batch
 ///   ([`MissingOutcome`](Self::MissingOutcome),
 ///   [`UnexpectedOutcome`](Self::UnexpectedOutcome)). The resumer has a bug.
-/// - The target's: a readout that came back with no value
-///   ([`QirReadout::Missing`]), which the program then uses
-///   ([`MissingValue`](Self::MissingValue)). QIR has no value for it.
 /// - The program's: every other variant. A value building the program
 ///   leaves to the run is wrong: one held in a register (a qubit past the
 ///   program's), or a divisor or a value read as a bit, even a constant
@@ -62,11 +59,6 @@ pub enum QirTrap {
     /// A value other than 0 and 1 where a bit is read: a branch's or a
     /// select's condition, a bool recorded, or a result written.
     NotABit { instruction: usize, value: u64 },
-    /// An instruction reads, checks for loss or records a result whose
-    /// last readout is [`QirReadout::Missing`]. QIR has no value for it. A
-    /// program that records nothing records every result at the `RET` that
-    /// ends it, so that `RET` traps too.
-    MissingValue { instruction: usize, result: u32 },
     /// A load from an address past the context's memory.
     LoadPastMemory {
         instruction: usize,
@@ -144,14 +136,6 @@ impl fmt::Display for QirTrap {
             QirTrap::NotABit { instruction, value } => write!(
                 f,
                 "instruction {instruction}: {value} where a bit is read, neither 0 nor 1"
-            ),
-            QirTrap::MissingValue {
-                instruction,
-                result,
-            } => write!(
-                f,
-                "instruction {instruction}: result {result} has no value (its readout failed, \
-                 not by a loss)"
             ),
             QirTrap::LoadPastMemory {
                 instruction,
