@@ -1436,8 +1436,8 @@ fn nested_ancestor_assignment_full_pass_preserves_prefix_and_guards_consumer() {
         + qsharp[second_effect..]
             .find("= true;")
             .expect("break should become a flag write");
-    let assignment = qsharp
-        .rfind("target =")
+    let assignop = qsharp
+        .rfind("target +=")
         .expect("assignment continuation should remain");
     let consumer = qsharp
         .find("Consume(target)")
@@ -1447,8 +1447,8 @@ fn nested_ancestor_assignment_full_pass_preserves_prefix_and_guards_consumer() {
         "ancestor effects must remain ordered before the break flag write\n{qsharp}"
     );
     assert!(
-        flag_write < assignment && assignment < consumer,
-        "assignment and suffix consumer must remain after the break flag write\n{qsharp}"
+        flag_write < assignop && assignop < consumer,
+        "assignopand suffix consumer must remain after the break flag write\n{qsharp}"
     );
 
     expect![[r#"
@@ -1461,24 +1461,23 @@ fn nested_ancestor_assignment_full_pass_preserves_prefix_and_guards_consumer() {
             mutable cond = true;
             mutable target = 0;
             {
-                mutable _broke_82 = false;
-                while (not _broke_82) and cond {
-                    let _operand_tmp_77 = target;
+                mutable _broke_76 = false;
+                while (not _broke_76) and cond {
                     let _operand_tmp_68 = {
                         Effect(1);
                         Inner
                     };
                     let _operand_tmp_72 = if cond {
                         Effect(2);
-                        _broke_82 = true;
+                        _broke_76 = true;
                         0
                     } else {
                         3
                     };
-                    if not _broke_82 {
-                        target = _operand_tmp_77 + _operand_tmp_68(_operand_tmp_72);
+                    if not _broke_76 {
+                        target += _operand_tmp_68(_operand_tmp_72);
                     }
-                    if not _broke_82 {
+                    if not _broke_76 {
                         Consume(target);
                     }
                 }

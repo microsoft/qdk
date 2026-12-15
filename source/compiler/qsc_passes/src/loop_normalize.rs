@@ -277,9 +277,6 @@ impl<'a> LoopNormalize<'a> {
         if self.rewrite_short_circuit_rhs_in_place(expr) {
             return self.lift_once(expr);
         }
-        if let Some(prefix) = self.lift_scalar_assign_op(expr) {
-            return Some(prefix);
-        }
         match &mut expr.kind {
             // Short-circuit `and`/`or` and `and=`/`or=`: only the left side
             // evaluates unconditionally, so its buried control flow is lifted
@@ -388,57 +385,6 @@ impl<'a> LoopNormalize<'a> {
 
     fn lift_short_circuit_lhs(&mut self, lhs: &mut Expr) -> Option<Vec<Stmt>> {
         self.lift_operands(vec![lhs])
-    }
-
-    /// Preserves the pre-RHS read required by eager scalar compound assignment.
-    ///
-    /// Before: `x += <control-flow RHS>`.
-    /// After: `let old = x; <lift RHS>; x = old + <rhs>`.
-    /// Array append is excluded because it deliberately reads its target after
-    /// evaluating the RHS.
-    fn lift_scalar_assign_op(&mut self, expr: &mut Expr) -> Option<Vec<Stmt>> {
-        let ExprKind::AssignOp(op, place, rhs) = &expr.kind else {
-            return None;
-        };
-        if matches!(op, BinOp::AndL | BinOp::OrL)
-            || matches!(place.ty, Ty::Array(_))
-            || !matches!(place.kind, ExprKind::Var(_, _))
-            || !contains_control_flow(rhs)
-        {
-            return None;
-        }
-
-        let mut prefix = match &mut expr.kind {
-            ExprKind::AssignOp(_, _, rhs) => self.lift_operands(vec![rhs.as_mut()])?,
-            _ => unreachable!("expr.kind was just matched as an eager scalar AssignOp"),
-        };
-        let ExprKind::AssignOp(op, place, rhs) = std::mem::take(&mut expr.kind) else {
-            unreachable!("expr.kind was just matched as an eager scalar AssignOp");
-        };
-        let old_value = Expr {
-            id: self.assigner.next_node(),
-            span: place.span,
-            ty: place.ty.clone(),
-            kind: place.kind.clone(),
-        };
-        let old_value_ident = gen_ident(
-            self.assigner,
-            "operand_tmp",
-            old_value.ty.clone(),
-            old_value.span,
-        );
-        let old_value_ref = old_value_ident.gen_local_ref(self.assigner);
-        let old_value_binding =
-            old_value_ident.gen_id_init(Mutability::Immutable, old_value, self.assigner);
-        prefix.insert(0, old_value_binding);
-        let value = Expr {
-            id: self.assigner.next_node(),
-            span: expr.span,
-            ty: place.ty.clone(),
-            kind: ExprKind::BinOp(op, Box::new(old_value_ref), rhs),
-        };
-        expr.kind = ExprKind::Assign(place, Box::new(value));
-        Some(prefix)
     }
 
     /// Reshapes a short-circuit `and`/`or` whose conditional right operand

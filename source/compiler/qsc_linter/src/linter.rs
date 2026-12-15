@@ -105,7 +105,7 @@ pub(crate) struct Compilation<'a> {
 
 impl Compilation<'_> {
     /// Resolves an item id to an item.
-    pub fn resolve_item_id(&self, item_id: &ItemId) -> &Item {
+    pub fn resolve_item_id(&self, item_id: ItemId) -> &Item {
         let package = &self
             .package_store
             .get(item_id.package)
