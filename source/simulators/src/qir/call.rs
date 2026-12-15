@@ -27,7 +27,12 @@ use super::{QirMachine, QirOutcome, QirProgram};
 ///
 /// It displays as its mnemonic and operands, as `cx(qubit 0, qubit 1)` or
 /// `mz(qubit 0, result 0)`, so that a batch reads well when debugging.
+///
+/// Non-exhaustive so that a new kind of call can be added without breaking
+/// resumers: for instance correlated noise on any number of qubits, which
+/// the machine does not run today.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum QirCall {
     /// A unitary gate on its qubits, in the order of its matrix's operands
     /// ([`QirGate::matrix_at`]): the second is `None` for a one-qubit gate.
