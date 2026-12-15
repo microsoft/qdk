@@ -32,7 +32,10 @@
 pub(crate) mod complex;
 #[cfg(test)]
 pub(crate) mod fake_libraries;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(test, target_os = "linux", target_env = "gnu"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 mod loaded_libraries;
 pub(crate) mod memory_calls;
 pub(crate) mod session_calls;

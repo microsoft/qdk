@@ -669,3 +669,6 @@ native_pointer! {
     /// created and destroyed inside `optimize_contraction`.
     ContractionOptimizerConfig
 }
+
+#[cfg(test)]
+mod tests;

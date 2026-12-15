@@ -49,7 +49,9 @@ pub(super) struct CallScope<'a> {
     /// buffers, its prepared networks), which the call may grow or add to.
     pub(super) resources: &'a mut AlgebraResources,
     /// The tensors the call reads, which no buffer it allocates aliases
-    /// (`debug_assert_aliases_no_input`).
+    /// (`debug_assert_aliases_no_input`). Debug builds alone keep it, as
+    /// only they check.
+    #[cfg(debug_assertions)]
     inputs: &'a [&'a DeviceTensor],
     /// The call's own objects and intermediate buffers, released in the
     /// reverse order of their creation.
@@ -68,11 +70,16 @@ impl<'a> CallScope<'a> {
     pub(super) fn new(
         session: &'a AlgebraSession,
         resources: &'a mut AlgebraResources,
+        #[cfg_attr(
+            not(debug_assertions),
+            expect(unused_variables, reason = "only debug builds check the inputs")
+        )]
         inputs: &'a [&'a DeviceTensor],
     ) -> Self {
         Self {
             session,
             resources,
+            #[cfg(debug_assertions)]
             inputs,
             owned: Vec::new(),
             outputs: Vec::new(),
@@ -114,13 +121,14 @@ impl<'a> CallScope<'a> {
     pub(super) fn lend_workspace(&mut self) -> Result<(), CudaAlgebraError> {
         let workspace = self.workspace();
         let device_session = self.device_session();
-        self.resources.scratch.lend(device_session, workspace)?;
-        // Checked once the lending succeeded: a lend that fails after
-        // growing a buffer returns before this check.
+        let lent = self.resources.scratch.lend(device_session, workspace);
+        // Checked whether the lending succeeded or not: a lend that fails
+        // may have grown a buffer first.
+        #[cfg(debug_assertions)]
         for buffer in self.resources.scratch.device_buffers() {
             debug_assert_aliases_no_input(self.inputs, buffer);
         }
-        Ok(())
+        lent
     }
 
     /// Waits for the work queued on the algebra's stream.
@@ -250,6 +258,7 @@ impl<'a> CallScope<'a> {
         let grown = self
             .calls()
             .allocate(complex_bytes(elements, "singular values")?)?;
+        #[cfg(debug_assertions)]
         debug_assert_aliases_no_input(self.inputs, grown);
         self.resources.singular_values = Some((grown, elements));
         match previous {
@@ -333,17 +342,23 @@ impl<'a> CallScope<'a> {
         let buffer = self
             .calls()
             .allocate(complex_bytes(elements, "device tensor")?)?;
+        #[cfg(debug_assertions)]
         debug_assert_aliases_no_input(self.inputs, buffer);
         Ok(buffer)
     }
 }
 
-/// Asserts, in debug builds, that `buffer`, a device buffer of the call, is
-/// none of `inputs`' buffers, which the call must leave unchanged.
+/// Asserts that `buffer`, a device buffer of the call, is none of
+/// `inputs`' buffers, which the call must leave unchanged. It states an
+/// assumption: CUDA's allocator never hands out a live allocation.
+///
+/// Debug builds alone compile it, the scope's `inputs` and its calls
+/// (`#[cfg(debug_assertions)]`). A bare `debug_assert!` would skip only
+/// the comparison: release builds would still keep the inputs and walk the
+/// scratch's buffers.
+#[cfg(debug_assertions)]
 fn debug_assert_aliases_no_input(inputs: &[&DeviceTensor], buffer: DeviceBuffer) {
-    // Debug only: it documents that CUDA's allocator never hands out a live
-    // allocation, and costs nothing in release builds.
-    debug_assert!(
+    assert!(
         !inputs.iter().any(|input| input.uses_buffer(buffer)),
         "a new device buffer is an input tensor's: the allocator is assumed \
          never to hand out a live allocation"
