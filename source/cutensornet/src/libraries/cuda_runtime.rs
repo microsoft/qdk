@@ -128,7 +128,10 @@ impl NativeLibrary for CudaRuntime {
 /// `cudaStreamLegacy`, `((cudaStream_t)0x1)`: the legacy default stream,
 /// which `cudaMemcpy` runs on. `cudart_12` lacks it, as bindgen does not
 /// translate a macro that casts.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(test, target_os = "linux", target_env = "gnu"),
+    all(target_os = "linux", target_arch = "x86_64")
+))]
 pub(crate) const STREAM_LEGACY: usize = 1;
 
 super::function_table::function_table! {
