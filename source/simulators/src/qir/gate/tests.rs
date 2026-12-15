@@ -82,7 +82,6 @@ fn only_the_unitary_instructions_are_gates() {
             "move",
             "mx",
             "my",
-            "correlated_noise",
             "peek_loss",
             "readout_noise"
         ]

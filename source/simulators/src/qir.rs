@@ -51,7 +51,7 @@ mod quantum_instruction_encoding;
 mod resumer;
 mod trap;
 
-pub use call::{QirCall, QirQubits};
+pub use call::QirCall;
 pub use fault::{QirError, QirFault, QirFaultSite, QirFaults, SideTable};
 pub use gate::QirGate;
 pub use instruction::QirInstruction;

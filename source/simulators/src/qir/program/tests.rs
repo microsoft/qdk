@@ -11,9 +11,7 @@ use crate::bytecode::encoding::{
     OPID_RZZ,
 };
 use crate::bytecode::{AdaptiveProgram, Instruction, Op};
-use crate::qir::test_utils::{
-    SIZE, branch, copy_of, correlated_noise, gate, jump, measure, op, program, ret,
-};
+use crate::qir::test_utils::{SIZE, branch, copy_of, gate, jump, measure, op, program, ret};
 use crate::qir::{MeasuredQubit, QirProgram, TwoQubitGate};
 
 /// Builds `bytecode`, which has no fault.
@@ -55,16 +53,15 @@ fn a_program_has_its_bytecode_s_qubits() {
     assert_eq!(built(&bytecode).qubits(), SIZE);
 }
 
-/// A program measuring, then running a two-qubit gate, correlated noise
-/// and a Hadamard, the Hadamard in a block no shot reaches, beside a loss
-/// check, and a read result that is no QIR instruction.
+/// A program measuring, then running a two-qubit gate and a Hadamard, the
+/// Hadamard in a block no shot reaches, beside a loss check, and a read
+/// result that is no QIR instruction.
 #[test]
 fn a_program_lists_the_instructions_it_uses_in_the_machine_s_order() {
     let bytecode = program(&[
         &[
             measure(OPID_MZ, 0, 0),
             gate(OPID_CX, 0, 1),
-            correlated_noise(0, 0),
             peek_loss(),
             reads(OP_READ_RESULT),
             branch(0, 2, 2),
@@ -72,10 +69,7 @@ fn a_program_lists_the_instructions_it_uses_in_the_machine_s_order() {
         &[gate(OPID_H, 0, 0), ret()],
         &[ret()],
     ]);
-    assert_eq!(
-        mnemonics(&bytecode),
-        ["h", "cx", "mz", "correlated_noise", "peek_loss"]
-    );
+    assert_eq!(mnemonics(&bytecode), ["h", "cx", "mz", "peek_loss"]);
 }
 
 /// A program laid out as the compiler lays it out: its operation table
@@ -133,13 +127,12 @@ fn two_qubit_gates_are_listed_in_the_order_of_the_blocks() {
 }
 
 /// A program running a `cx` in a loop and an `rzz` in a block no shot
-/// reaches, beside one-qubit gates, measurements and correlated noise on
-/// two qubits: each two-qubit gate is listed once, with its qubits in its
-/// operand order.
+/// reaches, beside one-qubit gates and measurements: each two-qubit gate
+/// is listed once, with its qubits in its operand order.
 #[test]
 fn two_qubit_gates_are_listed_once_each_in_operand_order() {
-    let mut bytecode = program(&[
-        &[gate(OPID_H, 0, 0), correlated_noise(2, 0), jump(1)],
+    let bytecode = program(&[
+        &[gate(OPID_H, 0, 0), jump(1)],
         &[
             gate(OPID_CX, 2, 1),
             measure(OPID_MZ, 1, 0),
@@ -149,7 +142,6 @@ fn two_qubit_gates_are_listed_once_each_in_operand_order() {
         &[gate(OPID_RZZ, 3, 0), ret()],
         &[ret()],
     ]);
-    bytecode.call_args = vec![0, 1];
     assert_eq!(
         built(&bytecode).two_qubit_gates(),
         [

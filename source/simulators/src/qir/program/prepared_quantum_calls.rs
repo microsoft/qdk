@@ -65,15 +65,10 @@ pub(in crate::qir) enum CallSource {
     /// when a context reaches it, from the registers' values
     /// ([`quantum_instruction_encoding::build`]): one call.
     BuiltFromRegisters(RegisterOperands),
-    /// Correlated noise from the noise table `table`, built when a context
-    /// reaches it, on the qubits held in the registers that its call
-    /// arguments name, their count and offset read from `aux1` and `aux2`:
-    /// one call.
-    CorrelatedNoise { table: u32 },
 }
 
-/// A quantum instruction, any but correlated noise, and its operands,
-/// some held in registers: what a context builds its call from.
+/// A quantum instruction and its operands, some held in registers: what a
+/// context builds its call from.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::qir) struct RegisterOperands {
     pub(in crate::qir) instruction: QirInstruction,
@@ -104,27 +99,25 @@ impl PreparedQuantumCalls {
     /// The source of the quantum instruction at `pc`, `call` as the check
     /// decoded it, building its call when its operands are all constants.
     fn source_of(&mut self, pc: usize, call: &CheckedCall) -> CallSource {
-        match *call {
-            CheckedCall::CorrelatedNoise { table, .. } => CallSource::CorrelatedNoise { table },
-            CheckedCall::Call {
+        let CheckedCall {
+            instruction,
+            operands,
+        } = *call;
+        match operands.known() {
+            Some(known) => {
+                let first = as_u32(self.prebuilt.len());
+                self.prebuilt
+                    .push(quantum_instruction_encoding::build(instruction, known));
+                CallSource::Prebuilt {
+                    first,
+                    end: as_u32(pc + 1),
+                    result: operands.result.map(|_| known.2),
+                }
+            }
+            None => CallSource::BuiltFromRegisters(RegisterOperands {
                 instruction,
                 operands,
-            } => match operands.known() {
-                Some(known) => {
-                    let first = as_u32(self.prebuilt.len());
-                    self.prebuilt
-                        .push(quantum_instruction_encoding::build(instruction, known));
-                    CallSource::Prebuilt {
-                        first,
-                        end: as_u32(pc + 1),
-                        result: operands.result.map(|_| known.2),
-                    }
-                }
-                None => CallSource::BuiltFromRegisters(RegisterOperands {
-                    instruction,
-                    operands,
-                }),
-            },
+            }),
         }
     }
 

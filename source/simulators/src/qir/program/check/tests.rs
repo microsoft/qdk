@@ -14,12 +14,10 @@ use crate::bytecode::encoding::{
     OPID_CORRELATED_NOISE, OPID_CX, OPID_MX, OPID_MY, OPID_MZ, OPID_X, RECORD_ARRAY, RECORD_BOOL,
     RECORD_DOUBLE, RECORD_INT, RECORD_RESULT, RECORD_TUPLE, VOID_RETURN,
 };
-use crate::bytecode::{
-    AdaptiveProgram, Block, Function, Instruction, Op, PhiNodeEntry, SwitchCase,
-};
+use crate::bytecode::{AdaptiveProgram, Block, Function, Instruction, PhiNodeEntry, SwitchCase};
 use crate::qir::test_utils::{
-    SIZE, at_instruction, binary, branch, call, call_return, compare, copy_of, correlated_noise,
-    faults, gate, jump, measure, op, phi, program, reset, ret, switch,
+    SIZE, at_instruction, binary, branch, call, call_return, compare, copy_of, faults, gate, jump,
+    measure, op, phi, program, reset, ret, switch,
 };
 use crate::qir::{QirError, QirFault, QirFaultSite, QirFaults, QirProgram, SideTable};
 
@@ -460,9 +458,8 @@ fn a_gate_reads_its_angle_and_both_qubit_fields() {
     );
 }
 
-/// Side-table ranges past the end of their tables, among them correlated
-/// noise's qubits on one qubit and on none, ranges ending at their table's
-/// end, and an empty switch range starting past its table's end.
+/// Side-table ranges past the end of their tables, ranges ending at their
+/// table's end, and an empty switch range starting past its table's end.
 #[test]
 fn a_side_table_range_must_lie_within_it() {
     let mut bytecode = program(&[
@@ -471,10 +468,6 @@ fn a_side_table_range_must_lie_within_it() {
             phi(0, 0, 1),
             phi(0, 1, 1),
             call(0, 1, 1, VOID_RETURN),
-            correlated_noise(1, 0),
-            correlated_noise(0, 1),
-            correlated_noise(1, 1),
-            correlated_noise(0, 2),
             switch(0, 3, 0, 1),
         ],
         &[call_return(0)],
@@ -506,25 +499,7 @@ fn a_side_table_range_must_lie_within_it() {
                 }
             ),
             at_instruction(
-                6,
-                QirError::PastSideTable {
-                    table: SideTable::CallArgs,
-                    offset: 1,
-                    count: 1,
-                    len: 1
-                }
-            ),
-            at_instruction(
-                7,
-                QirError::PastSideTable {
-                    table: SideTable::CallArgs,
-                    offset: 2,
-                    count: 0,
-                    len: 1
-                }
-            ),
-            at_instruction(
-                8,
+                4,
                 QirError::PastSideTable {
                     table: SideTable::SwitchCases,
                     offset: 0,
@@ -543,7 +518,7 @@ fn a_side_table_range_must_lie_within_it() {
             // no program a producer emits, so we recommend keeping the
             // refusal.
             at_instruction(
-                11,
+                7,
                 QirError::PastSideTable {
                     table: SideTable::SwitchCases,
                     offset: 5,
@@ -556,17 +531,12 @@ fn a_side_table_range_must_lie_within_it() {
 }
 
 /// A phi whose value comes from a register past the last, and a function
-/// call and correlated noise whose entry in the `call_args` table does.
+/// call whose entry in the `call_args` table does.
 #[test]
 fn phi_values_and_call_args_entries_must_be_registers() {
     let mut bytecode = program(&[
         &[jump(1)],
-        &[
-            phi(0, 0, 1),
-            call(0, 1, 0, VOID_RETURN),
-            correlated_noise(1, 0),
-            ret(),
-        ],
+        &[phi(0, 0, 1), call(0, 1, 0, VOID_RETURN), ret()],
         &[call_return(0)],
     ]);
     bytecode.phi_entries = vec![PhiNodeEntry::from_tuple((0, 4))];
@@ -580,72 +550,9 @@ fn phi_values_and_call_args_entries_must_be_registers() {
         faults(&bytecode),
         [
             at_instruction(1, no_such_register.clone()),
-            at_instruction(2, no_such_register.clone()),
-            at_instruction(3, no_such_register),
+            at_instruction(2, no_such_register),
         ]
     );
-}
-
-/// Correlated noise whose count, and whose offset, is held in a register
-/// past the last, the other a constant within the `call_args` table: each
-/// register is a fault; and two with an angle field naming no register,
-/// which the machine does not read for it: one naming its operation by the
-/// operation's id (131), one by another place in the table (0), as the
-/// compiler does.
-#[test]
-fn correlated_noise_reads_its_count_and_offset_but_no_angle() {
-    let mut count = correlated_noise(4, 0);
-    count.opcode &= !FLAG_AUX1_IMM;
-    let mut offset = correlated_noise(1, 4);
-    offset.opcode &= !FLAG_AUX2_IMM;
-    let mut angle = correlated_noise(0, 0);
-    angle.src0 = 4;
-    let angle_elsewhere = Instruction { aux0: 0, ..angle };
-    let mut bytecode = program(&[&[count, offset, angle, angle_elsewhere, ret()]]);
-    bytecode.call_args = vec![0];
-    bytecode.quantum_ops[0] = Op::from_tuple((OPID_CORRELATED_NOISE, 0, 0, 0, 0));
-    let no_such_register = QirError::NoSuchRegister {
-        register: 4,
-        registers: 4,
-    };
-    // COMPATIBILITY NOTE: `run_shot` (bytecode/runtime.rs) reads only the
-    // count and offset fields of correlated noise, not the angle field the
-    // other gates read; we keep that encoding, so the angle field is no
-    // register to check.
-    assert_eq!(
-        faults(&bytecode),
-        [
-            at_instruction(0, no_such_register.clone()),
-            at_instruction(1, no_such_register),
-        ]
-    );
-}
-
-/// Correlated noise whose count and offset registers could name qubits
-/// past the `call_args` table, which is empty, and correlated noise whose
-/// count only, or offset only, comes from a register, the other a
-/// constant 1 past it: the range is checked when the machine reads it.
-#[test]
-fn correlated_noise_s_qubits_from_registers_are_not_checked() {
-    let mut from_registers = correlated_noise(0, 1);
-    from_registers.opcode &= !(FLAG_AUX1_IMM | FLAG_AUX2_IMM);
-    let mut count_from_a_register = correlated_noise(0, 1);
-    count_from_a_register.opcode &= !FLAG_AUX1_IMM;
-    let mut offset_from_a_register = correlated_noise(1, 0);
-    offset_from_a_register.opcode &= !FLAG_AUX2_IMM;
-    for (name, noise) in [
-        ("both", from_registers),
-        ("the count", count_from_a_register),
-        ("the offset", offset_from_a_register),
-    ] {
-        let bytecode = program(&[&[noise, ret()]]);
-        let built = QirProgram::new(bytecode).map(|_| ());
-        assert_eq!(
-            built.map_err(|faults| faults.to_string()),
-            Ok(()),
-            "{name} from a register"
-        );
-    }
 }
 
 /// Phis of a value held in register 0, written into the last register and
@@ -1053,14 +960,16 @@ fn a_quantum_operation_must_exist() {
     );
 }
 
-/// Operations their opcode does not run: `ccx` (20), which the Python
-/// passes decompose first, `mz` and `mx` as gates; `x` as a measurement;
-/// `x` and `my` as resets. The `ccx` names qubits past the last,
-/// unchecked, as what an operand means depends on the operation.
+/// Operations their opcode does not run: as gates, `ccx` (20), which the
+/// Python passes decompose first, correlated noise (131), which no resumer
+/// runs yet, `mz` and `mx`; `x` as a measurement; `x` and `my` as resets.
+/// The `ccx` names qubits past the last, unchecked, as what an operand
+/// means depends on the operation.
 #[test]
 fn an_operation_must_be_one_its_opcode_runs() {
     let bytecode = program(&[&[
         gate(20, 9, 9),
+        gate(OPID_CORRELATED_NOISE, 0, 0),
         gate(OPID_MZ, 0, 0),
         gate(OPID_MX, 0, 0),
         measure(OPID_X, 0, 0),
@@ -1074,15 +983,18 @@ fn an_operation_must_be_one_its_opcode_runs() {
         },
         ret(),
     ]]);
+    let unsupported =
+        |index, op_id| at_instruction(index, QirError::UnsupportedOperation { op_id });
     assert_eq!(
         faults(&bytecode),
         [
-            at_instruction(0, QirError::UnsupportedOperation { op_id: 20 }),
-            at_instruction(1, QirError::UnsupportedOperation { op_id: OPID_MZ }),
-            at_instruction(2, QirError::UnsupportedOperation { op_id: OPID_MX }),
-            at_instruction(3, QirError::UnsupportedOperation { op_id: OPID_X }),
-            at_instruction(4, QirError::UnsupportedOperation { op_id: OPID_X }),
-            at_instruction(5, QirError::UnsupportedOperation { op_id: OPID_MY }),
+            unsupported(0, 20),
+            unsupported(1, OPID_CORRELATED_NOISE),
+            unsupported(2, OPID_MZ),
+            unsupported(3, OPID_MX),
+            unsupported(4, OPID_X),
+            unsupported(5, OPID_X),
+            unsupported(6, OPID_MY),
         ]
     );
 }

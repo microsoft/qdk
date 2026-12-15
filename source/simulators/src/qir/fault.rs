@@ -90,8 +90,7 @@ pub enum SideTable {
     /// instructions.
     SwitchCases,
     /// [`AdaptiveProgram::call_args`]: the argument registers of the
-    /// `CALL` instructions, and the registers holding the qubits of
-    /// correlated noise.
+    /// `CALL` instructions.
     CallArgs,
 }
 

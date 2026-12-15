@@ -124,15 +124,15 @@ encoding.
 
 ## Which type for what
 
-| Type                                                                                                            | A caller uses it to                                                                |
-| --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [`QirProgram`, `TwoQubitGate`, `MeasuredQubit`](program.rs)                                                     | build a program once, and learn what its shots need                                |
-| [`QirMachine`, `QirStop`](machine.rs), [`QirShotContext`](machine/shot_context.rs)                              | run the classical part: start a context, then resume it with outcomes at each stop |
-| [`QirResumer`, `QirShotId`, `QirResumeError`](resumer.rs)                                                       | run shots on a quantum state of one's own, and learn which shot failed first       |
-| [`QirCall`, `QirQubits`](call.rs), [`QirInstruction`](instruction.rs), [`QirOutcome`, `QirReadout`](outcome.rs) | read a batch's calls, and answer each call that writes a result                    |
-| [`QirGate`](gate.rs)                                                                                            | take a gate call's matrix, at its angle                                            |
-| [`QirFaults`, `QirFault`, `QirFaultSite`, `QirError`, `SideTable`](fault.rs)                                    | learn every fault building found in the bytecode, where it is and what it is       |
-| [`QirTrap`](trap.rs)                                                                                            | learn why a context stopped on a fault found while it runs                         |
+| Type                                                                                               | A caller uses it to                                                                |
+| -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [`QirProgram`, `TwoQubitGate`, `MeasuredQubit`](program.rs)                                        | build a program once, and learn what its shots need                                |
+| [`QirMachine`, `QirStop`](machine.rs), [`QirShotContext`](machine/shot_context.rs)                 | run the classical part: start a context, then resume it with outcomes at each stop |
+| [`QirResumer`, `QirShotId`, `QirResumeError`](resumer.rs)                                          | run shots on a quantum state of one's own, and learn which shot failed first       |
+| [`QirCall`](call.rs), [`QirInstruction`](instruction.rs), [`QirOutcome`, `QirReadout`](outcome.rs) | read a batch's calls, and answer each call that writes a result                    |
+| [`QirGate`](gate.rs)                                                                               | take a gate call's matrix, at its angle                                            |
+| [`QirFaults`, `QirFault`, `QirFaultSite`, `QirError`, `SideTable`](fault.rs)                       | learn every fault building found in the bytecode, where it is and what it is       |
+| [`QirTrap`](trap.rs)                                                                               | learn why a context stopped on a fault found while it runs                         |
 
 Each file's header gives the rules of its part.
 

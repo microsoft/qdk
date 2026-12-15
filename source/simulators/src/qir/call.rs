@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The quantum calls a [`QirMachine`] yields in its batches ([`QirCall`]),
-//! with the qubits of a call on any number of them ([`QirQubits`]).
+//! The quantum calls a [`QirMachine`] yields in its batches ([`QirCall`]).
 //!
 //! They are where the machine and a resumer meet: a resumer reads a
 //! batch's calls, runs them on its quantum state, and answers each call
@@ -13,7 +12,6 @@
 //! indices, as its bytecode does.
 
 use std::fmt;
-use std::ops::Deref;
 
 use qsc_data_structures::measurement::MeasurementBasis;
 
@@ -53,9 +51,6 @@ pub enum QirCall {
     Reset { qubit: u32 },
     /// `move` of `qubit`.
     Move { qubit: u32 },
-    /// `correlated_noise` on `qubits`, in the program's order, drawn from
-    /// the noise table `table`. It writes no result.
-    CorrelatedNoise { qubits: QirQubits, table: u32 },
     /// `peek_loss` of `qubit` into `result`: `One` when it is lost.
     PeekLoss { qubit: u32, result: u32 },
     /// `readout_noise` on `result`: reads `Zero` as `One` with probability
@@ -77,7 +72,6 @@ impl QirCall {
             Self::MeasureReset { .. } => QirInstruction::MeasureReset,
             Self::Reset { .. } => QirInstruction::Reset,
             Self::Move { .. } => QirInstruction::Move,
-            Self::CorrelatedNoise { .. } => QirInstruction::CorrelatedNoise,
             Self::PeekLoss { .. } => QirInstruction::PeekLoss,
             Self::ReadoutNoise { .. } => QirInstruction::ReadoutNoise,
         }
@@ -92,10 +86,7 @@ impl QirCall {
             | Self::MeasureReset { result, .. }
             | Self::PeekLoss { result, .. }
             | Self::ReadoutNoise { result, .. } => Some(*result),
-            Self::Gate { .. }
-            | Self::Reset { .. }
-            | Self::Move { .. }
-            | Self::CorrelatedNoise { .. } => None,
+            Self::Gate { .. } | Self::Reset { .. } | Self::Move { .. } => None,
         }
     }
 }
@@ -121,9 +112,6 @@ impl fmt::Display for QirCall {
             | Self::MeasureReset { qubit, result }
             | Self::PeekLoss { qubit, result } => write!(f, "qubit {qubit}, result {result}")?,
             Self::Reset { qubit } | Self::Move { qubit } => write!(f, "qubit {qubit}")?,
-            Self::CorrelatedNoise { qubits, table } => {
-                write!(f, "qubits {:?}, table {table}", &**qubits)?;
-            }
             Self::ReadoutNoise {
                 zero_as_one,
                 one_as_zero,
@@ -134,67 +122,5 @@ impl fmt::Display for QirCall {
             )?,
         }
         f.write_str(")")
-    }
-}
-
-/// The qubits of a call on any number of them
-/// ([`QirCall::CorrelatedNoise`]), in order. Up to four are held in place,
-/// so that a call on few qubits allocates nothing.
-#[derive(Clone)]
-pub struct QirQubits(Qubits);
-
-/// The qubits that fit in place, at most: four keep a [`QirCall`] at 32
-/// bytes, a gate's size.
-const IN_PLACE: usize = 4;
-
-#[derive(Clone)]
-enum Qubits {
-    InPlace { len: u8, qubits: [u32; IN_PLACE] },
-    Allocated(Box<[u32]>),
-}
-
-impl Deref for QirQubits {
-    type Target = [u32];
-
-    fn deref(&self) -> &[u32] {
-        match &self.0 {
-            Qubits::InPlace { len, qubits } => &qubits[..usize::from(*len)],
-            Qubits::Allocated(qubits) => qubits,
-        }
-    }
-}
-
-impl FromIterator<u32> for QirQubits {
-    fn from_iter<I: IntoIterator<Item = u32>>(iter: I) -> Self {
-        let mut iter = iter.into_iter();
-        let mut qubits = [0; IN_PLACE];
-        let mut len = 0;
-        while let Some(qubit) = iter.next() {
-            if len == IN_PLACE {
-                let all = qubits.into_iter().chain([qubit]).chain(iter).collect();
-                return Self(Qubits::Allocated(all));
-            }
-            qubits[len] = qubit;
-            len += 1;
-        }
-        #[allow(clippy::cast_possible_truncation)] // At most `IN_PLACE`.
-        Self(Qubits::InPlace {
-            len: len as u8,
-            qubits,
-        })
-    }
-}
-
-impl PartialEq for QirQubits {
-    fn eq(&self, other: &Self) -> bool {
-        **self == **other
-    }
-}
-
-impl Eq for QirQubits {}
-
-impl fmt::Debug for QirQubits {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_list().entries(self.iter()).finish()
     }
 }
