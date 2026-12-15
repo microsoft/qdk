@@ -234,3 +234,98 @@ fn pow_can_be_applied_on_a_simple_gate() -> miette::Result<(), Vec<Report>> {
     .assert_eq(&qsharp);
     Ok(())
 }
+
+#[test]
+fn ctrl_can_be_applied_on_a_pow_modifier() -> miette::Result<(), Vec<Report>> {
+    let source = r#"
+        include "stdgates.inc";
+        qubit[2] q;
+        ctrl @ pow(2) @ x q[0], q[1];
+    "#;
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        borrow q = Qubit[2];
+        Controlled ApplyOperationPowerCA([q[0]], (2, x, q[1]));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn neg_ctrl_can_be_applied_on_a_pow_modifier() -> miette::Result<(), Vec<Report>> {
+    let source = r#"
+        include "stdgates.inc";
+        qubit[2] q;
+        negctrl @ pow(2) @ x q[0], q[1];
+    "#;
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        borrow q = Qubit[2];
+        ApplyControlledOnInt(0, ApplyOperationPowerCA, [q[0]], (2, x, q[1]));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn ctrl_can_be_applied_on_repeated_pow_modifiers() -> miette::Result<(), Vec<Report>> {
+    let source = r#"
+        include "stdgates.inc";
+        qubit[2] q;
+        ctrl @ pow(2) @ inv @ pow(3) @ x q[0], q[1];
+    "#;
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        borrow q = Qubit[2];
+        Controlled ApplyOperationPowerCA([q[0]], (2, Adjoint ApplyOperationPowerCA, (3, x, q[1])));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn pow_can_be_applied_on_a_ctrl_modifier() -> miette::Result<(), Vec<Report>> {
+    let source = r#"
+        include "stdgates.inc";
+        qubit[2] q;
+        pow(2) @ ctrl @ x q[0], q[1];
+    "#;
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        borrow q = Qubit[2];
+        ApplyOperationPowerA(2, Controlled x, ([q[0]], q[1]));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn ctrl_can_be_applied_on_a_pow_modifier_of_a_user_gate() -> miette::Result<(), Vec<Report>> {
+    let source = r#"
+        include "stdgates.inc";
+        gate my_gate a { h a; t a; }
+        qubit[2] q;
+        ctrl @ pow(2) @ my_gate q[0], q[1];
+    "#;
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        operation my_gate(a : Qubit) : Unit is Adj + Ctl {
+            h(a);
+            t(a);
+        }
+        borrow q = Qubit[2];
+        Controlled ApplyOperationPowerCA([q[0]], (2, my_gate, q[1]));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
