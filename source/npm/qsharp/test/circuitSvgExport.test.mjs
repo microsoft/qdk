@@ -646,6 +646,44 @@ test("renderer export preserves the current expansion state", async () => {
   });
 });
 
+test("notebook snapshots keep glyphs and colors without a stylesheet", async () => {
+  await withDom(async (document) => {
+    const { renderer } = drawCircuit(document, representativeCircuit());
+    const svg = parseSvg(renderer.exportSvg({ inlineStyles: true }));
+    assert.equal(svg.querySelector("style, text"), null);
+    assert.ok(svg.querySelector(".qs-qubit-label use"));
+    assert.equal(svg.style.backgroundColor, "rgb(255, 255, 255)");
+    assert.equal(svg.querySelector(".qubit-wire").style.stroke, "currentcolor");
+    assert.equal(
+      svg.querySelector(".gate-measure").style.fill,
+      "rgb(0, 95, 184)",
+    );
+    assert.equal(svg.querySelector(".oplus circle").style.strokeWidth, "2");
+  });
+});
+
+test("Circuit can capture the initial view and a newly expanded group without a download", async () => {
+  await withDom(async (document) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const snapshots = [];
+    render(
+      h(Circuit, {
+        circuit: groupedCircuit(),
+        onRender: (renderer) => snapshots.push(renderer.exportSvg().svg),
+      }),
+      host,
+    );
+    await waitFor(() => snapshots.length === 1);
+    assert.doesNotMatch(snapshots[0], /ChildH/);
+    host
+      .querySelector(".gate-expand")
+      .dispatchEvent(new document.defaultView.Event("click"));
+    assert.match(snapshots[1], /ChildH/);
+    render(null, host);
+  });
+});
+
 test("Circuit exports through its host callback", async () => {
   await withDom(async (document) => {
     const host = document.createElement("div");

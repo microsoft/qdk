@@ -27,6 +27,7 @@ export type CircuitExportHandler = (
 export type CircuitViewProps = {
   circuit?: qviz.CircuitGroup | qviz.Circuit;
   renderLocations?: (s: SourceLocation[]) => { title: string; href: string };
+  onRender?: qviz.DrawOptions["onRender"];
   editor?: qviz.EditorHandlers;
   /** Title used for the exported SVG's accessible name and suggested file. */
   title?: string;
@@ -120,6 +121,7 @@ function ZoomableCircuit(
       // Draw the circuits - may take a while for large circuits
       qvizObj.current = qviz.draw(props.circuitGroup, container, {
         renderLocations: props.renderLocations,
+        onRender: props.onRender,
         editor: props.editor && clearMessagesOnEdit(props.editor),
         onZoomChange: isEditable
           ? undefined

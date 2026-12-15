@@ -24,6 +24,8 @@ import type { RenderTarget } from "./renderTarget.js";
 export interface CircuitRendererSvgOptions {
   title?: string;
   description?: string;
+  /** Preserve colors and strokes in notebook previews that strip style elements. */
+  inlineStyles?: boolean;
 }
 
 /** A circuit drawn as a standalone SVG file. */
@@ -170,6 +172,13 @@ export class CircuitSvgExport implements RenderTarget {
       svg.appendChild(defs);
     }
     svg.append(...elements);
+    if (options.inlineStyles) {
+      svg.style.backgroundColor = BACKGROUND;
+      inlineStyles(svg, style.textContent);
+      if (!keepsText) {
+        style.remove();
+      }
+    }
 
     const invalidCharacter = svg.textContent?.match(
       /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u,
@@ -186,6 +195,22 @@ export class CircuitSvgExport implements RenderTarget {
         (a, b) => (a.codePointAt(0) ?? 0) - (b.codePointAt(0) ?? 0),
       ),
     };
+  }
+}
+
+function inlineStyles(svg: SVGElement, css: string) {
+  const sheet = new window.CSSStyleSheet();
+  sheet.replaceSync(css);
+  // Apply the export rules in reverse so existing inline styles and later rules win.
+  for (const rule of Array.from(sheet.cssRules).reverse()) {
+    if (!(rule instanceof window.CSSStyleRule)) continue;
+    const matches = Array.from(
+      svg.querySelectorAll<SVGElement>(rule.selectorText),
+    );
+    if (svg.matches(rule.selectorText)) matches.push(svg);
+    for (const element of matches) {
+      element.style.cssText = rule.style.cssText + element.style.cssText;
+    }
   }
 }
 

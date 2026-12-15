@@ -272,6 +272,14 @@ function renderCircuit({ model, el }: RenderArgs) {
     prender(
       <Circuit
         circuit={JSON.parse(circuitJson)}
+        onRender={(renderer) => {
+          if (!model.get("capture_svg")) return;
+          const { svg } = renderer.exportSvg({ inlineStyles: true });
+          if (model.get("_svg") !== svg) {
+            model.set("_svg", svg);
+            model.save_changes();
+          }
+        }}
         renderLocations={(locations) => {
           return {
             title: locations

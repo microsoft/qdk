@@ -4,10 +4,13 @@
 import importlib.metadata
 import pathlib
 import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import anywidget
 import traitlets
+
+if TYPE_CHECKING:
+    from IPython.display import SVG
 
 try:
     __version__ = importlib.metadata.version("qsharp_widgets")
@@ -206,10 +209,25 @@ class Circuit(anywidget.AnyWidget):
 
     comp = traitlets.Unicode("Circuit").tag(sync=True)
     circuit_json = traitlets.Unicode().tag(sync=True)
+    capture_svg = traitlets.Bool(False).tag(sync=True)
+    _svg = traitlets.Unicode().tag(sync=True)
 
-    def __init__(self, circuit):
-        super().__init__(circuit_json=circuit.json())
+    def __init__(self, circuit, *, capture_svg: bool = False):
+        """Set capture_svg=True to enable display_svg() after the widget renders."""
+        super().__init__(circuit_json=circuit.json(), capture_svg=capture_svg)
         self.layout.overflow = "visible scroll"
+
+    def display_svg(self) -> "SVG":
+        """Return a static snapshot of the rendered circuit for a separate notebook cell."""
+        from IPython.display import SVG
+
+        if not self.capture_svg:
+            raise RuntimeError("Create the Circuit with capture_svg=True first.")
+        if not self._svg:
+            raise RuntimeError(
+                "Display the Circuit widget and wait for it to render before calling display_svg()."
+            )
+        return SVG(data=self._svg)
 
 
 class BlochSphere(anywidget.AnyWidget):

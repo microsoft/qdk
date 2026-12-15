@@ -76,6 +76,8 @@ export type EditorHandlers = {
 export type DrawOptions = {
   renderDepth?: number;
   renderLocations?: (l: SourceLocation[]) => { title: string; href: string };
+  /** Called after the initial draw and redraws such as expanding a group. */
+  onRender?: (renderer: Pick<Sqore, "exportSvg">) => void;
   /**
    * When provided, enables editing behaviors (dropzones, run button, etc.) and requires the
    * callbacks necessary to support those behaviors.
@@ -346,6 +348,7 @@ export class Sqore {
     this.lastLocationMap = this.buildLiveLocationMap(
       this.circuit.componentGrid,
     );
+    this.options.onRender?.(this);
   }
 
   /**
