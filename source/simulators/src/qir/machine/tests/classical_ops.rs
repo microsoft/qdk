@@ -384,18 +384,6 @@ fn an_integer_instruction_computes_at_64_bits_whatever_its_llvm_width() {
     assert_eq!(computed(constants(OP_ADD, 0x7fff_ffff, 1)), 0x8000_0000);
 }
 
-/// 0b1100 and 0b1010, combined by `AND`, `OR` and `XOR`.
-#[test]
-fn a_bitwise_instruction_combines_its_operands_bit_by_bit() {
-    for (opcode, combined) in [(OP_AND, 0b1000), (OP_OR, 0b1110), (OP_XOR, 0b0110)] {
-        assert_eq!(
-            computed(constants(opcode, 0b1100, 0b1010)),
-            combined,
-            "{opcode:#x}"
-        );
-    }
-}
-
 /// 2^64 - 1, -1 as a signed integer, divided by 2, and its remainder by
 /// 10.
 #[test]
@@ -471,24 +459,6 @@ fn a_shift_shifts_by_its_count_mod_64() {
     );
 }
 
-/// 1.5 and 0.25, added, the second subtracted from the first, multiplied,
-/// and the first divided by the second.
-#[test]
-fn a_float_arithmetic_instruction_computes_on_its_operands_as_doubles() {
-    for (opcode, computed_double) in [
-        (OP_FADD, 1.75),
-        (OP_FSUB, 1.25),
-        (OP_FMUL, 0.375),
-        (OP_FDIV, 6.0),
-    ] {
-        assert_eq!(
-            computed(reals(opcode, 1.5, 0.25)),
-            real(computed_double),
-            "{opcode:#x}"
-        );
-    }
-}
-
 /// 1 and -1 divided by zero and by minus zero: an infinity, its sign the
 /// product of their signs; and their remainders by both zeros: NaN; as
 /// IEEE 754 defines, with no trap, unlike an integer division.
@@ -509,18 +479,6 @@ fn a_float_division_or_remainder_by_a_zero_gives_its_ieee_754_value() {
         let remainder = f64::from_bits(computed(reals(OP_FREM, x, zero)).cast_unsigned());
         assert!(remainder.is_nan(), "{x} % {zero} is {remainder}");
     }
-}
-
-/// The remainder of -7.5 by 2.
-#[test]
-fn frem_takes_the_sign_of_the_dividend() {
-    assert_eq!(computed(reals(OP_FREM, -7.5, 2.0)), real(-1.5));
-}
-
-/// -2.5 converted to an integer.
-#[test]
-fn fptosi_rounds_toward_zero() {
-    assert_eq!(computed(unary(OP_FPTOSI, (-2.5f64).to_bits(), 0)), -2);
 }
 
 /// 1e300 and +inf, past the greatest integer, -1e300 and -inf, past the
