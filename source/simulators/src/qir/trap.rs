@@ -23,9 +23,10 @@ use super::{QirFaults, QirMachine, QirProgram, QirReadout, QirResumeError};
 /// - The target's: a readout that came back with no value
 ///   ([`QirReadout::Missing`]), which the program then uses
 ///   ([`MissingValue`](Self::MissingValue)). QIR has no value for it.
-/// - The program's: every other variant. A value held in a register is
-///   wrong (a qubit past the program's, a zero divisor). Building the
-///   program could not check it.
+/// - The program's: every other variant. A value building the program
+///   leaves to the run is wrong: one held in a register (a qubit past the
+///   program's), or a divisor or a value read as a bit, even a constant
+///   one (a zero divisor).
 ///
 /// When an instruction has several faults, which one is reported is
 /// unspecified.
@@ -71,13 +72,11 @@ pub enum QirTrap {
         register: u64,
         registers: u32,
     },
-    /// An integer division or remainder by zero, held in a register. A
-    /// floating-point one gives what IEEE 754 defines (an infinity, or
-    /// NaN), as `run_shot` does.
+    /// An integer division or remainder by zero. A floating-point one gives
+    /// what IEEE 754 defines (an infinity, or NaN), as `run_shot` does.
     DivisionByZero { instruction: usize },
-    /// A value other than 0 and 1, held in a register, where a bit is
-    /// read: a branch's or a select's condition, a bool recorded, or a
-    /// result written.
+    /// A value other than 0 and 1 where a bit is read: a branch's or a
+    /// select's condition, a bool recorded, or a result written.
     NotABit { instruction: usize, value: u64 },
     /// An instruction reads, checks for loss or records a result whose
     /// last readout is [`QirReadout::Missing`]. QIR has no value for it. A

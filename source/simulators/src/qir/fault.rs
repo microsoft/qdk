@@ -107,8 +107,9 @@ impl fmt::Display for SideTable {
 
 /// What is wrong at a [`QirFaultSite`], found when the program is built,
 /// before any shot runs. Each variant states one rule of building, and why
-/// it holds. A value known only during a run is not checked. A shot that
-/// meets a wrong one traps ([`QirTrap`](super::QirTrap)).
+/// it holds. A value known only during a run is not checked, nor is a
+/// divisor or a value read as a bit, even a constant one. A shot that meets
+/// a wrong one traps ([`QirTrap`](super::QirTrap)).
 ///
 /// The rules on `PHI`s come from the QIR, not from the bytecode. The
 /// adaptive pass keeps the QIR's control flow, one to one: blocks, edges,
@@ -208,11 +209,6 @@ pub enum QirError {
     /// uses. For a read, a loss check or a record, this is stricter than
     /// `run_shot`, which reads `Zero`.
     NoSuchResult { result: u64, results: u32 },
-    /// An integer division or remainder by the constant zero.
-    DivisionByZero,
-    /// A constant other than 0 and 1 where a run reads a bit: a branch's
-    /// or a select's condition, a bool recorded, or a result written.
-    NotABit { value: u64 },
 }
 
 impl fmt::Display for QirError {
@@ -296,13 +292,6 @@ impl fmt::Display for QirError {
             QirError::NoSuchResult { result, results } => write!(
                 f,
                 "result {result} does not exist (the program has {results})"
-            ),
-            QirError::DivisionByZero => {
-                f.write_str("an integer division or remainder by the constant zero")
-            }
-            QirError::NotABit { value } => write!(
-                f,
-                "the constant {value} where a bit is read, neither 0 nor 1"
             ),
         }
     }

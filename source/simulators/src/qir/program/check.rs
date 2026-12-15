@@ -457,17 +457,6 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// Checks the bit that `field` of `instruction` gives a run (a
-    /// condition, a bool recorded or a result written): a constant other
-    /// than 0 and 1 is refused, as a run would trap on it.
-    fn bit(&mut self, at: QirFaultSite, instruction: &Instruction<u64>, field: Field) {
-        if let Some(Source::Constant(value)) = self.source(at, instruction, field)
-            && value > 1
-        {
-            self.fault(at, QirError::NotABit { value });
-        }
-    }
-
     /// The qubit a call acts on, from `source`.
     fn qubit(&mut self, at: QirFaultSite, source: Option<Source>) -> Option<CallOperand<u32>> {
         match source? {
@@ -539,7 +528,7 @@ impl<'a> Check<'a> {
             OP_RET => self.reads(at, &instruction, &[Dst]),
             OP_JUMP => self.edges(at, &[instruction.dst]),
             OP_BRANCH => {
-                self.bit(at, &instruction, Src0);
+                self.reads(at, &instruction, &[Src0]);
                 self.edges(at, &[instruction.aux0, instruction.aux1]);
             }
             OP_SWITCH => self.switch(at, &instruction),
@@ -560,7 +549,7 @@ impl<'a> Check<'a> {
                 self.register(at, instruction.dst);
             }
             OP_WRITE_RESULT => {
-                self.bit(at, &instruction, Src0);
+                self.reads(at, &instruction, &[Src0]);
                 let result = self.source(at, &instruction, Src1);
                 self.result(at, result);
             }
@@ -570,8 +559,7 @@ impl<'a> Check<'a> {
                     let result = self.source(at, &instruction, Src0);
                     self.result(at, result);
                 }
-                RECORD_BOOL => self.bit(at, &instruction, Src0),
-                RECORD_INT | RECORD_DOUBLE => self.reads(at, &instruction, &[Src0]),
+                RECORD_BOOL | RECORD_INT | RECORD_DOUBLE => self.reads(at, &instruction, &[Src0]),
                 // They only mark the output's shape, and read nothing.
                 // Apart from the wildcard, which is the same, to name them.
                 #[allow(clippy::match_same_arms)]
@@ -580,15 +568,10 @@ impl<'a> Check<'a> {
                 // nothing for it.
                 _ => {}
             },
-            OP_ADD | OP_SUB | OP_MUL | OP_AND | OP_OR | OP_XOR | OP_SHL | OP_LSHR | OP_ASHR
-            | OP_FADD | OP_FSUB | OP_FMUL | OP_FDIV | OP_FREM => {
+            OP_ADD | OP_SUB | OP_MUL | OP_UDIV | OP_SDIV | OP_UREM | OP_SREM | OP_AND | OP_OR
+            | OP_XOR | OP_SHL | OP_LSHR | OP_ASHR | OP_FADD | OP_FSUB | OP_FMUL | OP_FDIV
+            | OP_FREM => {
                 self.computes(at, &instruction, &[Src0, Src1]);
-            }
-            OP_UDIV | OP_SDIV | OP_UREM | OP_SREM => {
-                self.computes(at, &instruction, &[Src0, Src1]);
-                if instruction.has_flag(FLAG_SRC1_IMM) && instruction.src1 == 0 {
-                    self.fault(at, QirError::DivisionByZero);
-                }
             }
             OP_ICMP | OP_FCMP => {
                 let predicate = instruction.sub_opcode();
@@ -609,10 +592,7 @@ impl<'a> Check<'a> {
                 self.computes(at, &instruction, &[Src0]);
             }
             OP_CONST => self.computes(at, &instruction, &[]),
-            OP_SELECT => {
-                self.bit(at, &instruction, Src0);
-                self.computes(at, &instruction, &[Aux0, Aux1]);
-            }
+            OP_SELECT => self.computes(at, &instruction, &[Src0, Aux0, Aux1]),
             OP_STORE => self.reads(at, &instruction, &[Src0, Src1]),
             OP_GEP => self.computes(at, &instruction, &[Src0, Src1, Aux0]),
             OP_PHI => {

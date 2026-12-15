@@ -1199,73 +1199,6 @@ fn a_constant_result_must_exist() {
     );
 }
 
-/// Each division and remainder by the constant zero; by one, by 2^32
-/// (whose low 32 bits are 0) and by a register, which build.
-#[test]
-fn a_division_by_the_constant_zero_is_refused() {
-    let by = |opcode, divisor| binary(opcode, FLAG_SRC1_IMM, 0, 0, divisor);
-    let bytecode = program(&[&[
-        by(OP_UDIV, 0),
-        by(OP_SDIV, 0),
-        by(OP_UREM, 0),
-        by(OP_SREM, 0),
-        by(OP_UDIV, 1),
-        by(OP_SDIV, 1 << 32),
-        binary(OP_UDIV, 0, 0, 0, 0),
-        ret(),
-    ]]);
-    assert_eq!(
-        faults(&bytecode),
-        (0..4)
-            .map(|index| at_instruction(index, QirError::DivisionByZero))
-            .collect::<Vec<_>>()
-    );
-}
-
-/// The constants 0, 1, 2 and 2^32 (whose low 32 bits are 0) each read as
-/// a bit, in a block of their own: written to a result, recorded as a
-/// bool, and as a select's condition and a branch's.
-#[test]
-fn a_constant_read_as_a_bit_must_be_0_or_1() {
-    let values = [0, 1, 2, 1 << 32];
-    let blocks: Vec<Vec<_>> = (0..)
-        .zip(values)
-        .map(|(block, value)| {
-            let mut on_value = branch(value, block + 1, block + 1);
-            on_value.opcode |= FLAG_SRC0_IMM;
-            vec![
-                binary(OP_WRITE_RESULT, FLAG_SRC0_IMM | FLAG_SRC1_IMM, 0, value, 0),
-                Instruction {
-                    src0: value,
-                    aux1: RECORD_BOOL,
-                    ..op(OP_RECORD_OUTPUT, FLAG_SRC0_IMM)
-                },
-                Instruction {
-                    src0: value,
-                    ..op(OP_SELECT, FLAG_SRC0_IMM)
-                },
-                on_value,
-            ]
-        })
-        .chain([vec![ret()]])
-        .collect();
-    let blocks: Vec<&[Instruction<u64>]> = blocks.iter().map(Vec::as_slice).collect();
-    // COMPATIBILITY NOTE: `run_shot` (bytecode/runtime.rs) reads such a
-    // constant as true, but panics on it in a `WRITE_RESULT`; the machine
-    // traps on a register holding one, and building refuses the constant,
-    // which the bytecode shows, as it refuses the other content on which a
-    // shot would stop.
-    assert_eq!(
-        faults(&program(&blocks)),
-        (8..16)
-            .map(|index| {
-                let value = values[index / 4];
-                at_instruction(index, QirError::NotABit { value })
-            })
-            .collect::<Vec<_>>()
-    );
-}
-
 /// Outputs of each kind recorded from a register past the last: a result,
 /// an array, a tuple, a bool, an integer and a double. The array and the
 /// tuple only mark the output's shape, and read nothing.
@@ -1340,7 +1273,7 @@ fn every_fault_is_reported_in_the_order_of_the_sites() {
 fn faults_read_as_one_message_of_their_sites_and_errors() {
     let faults = QirFaults(vec![
         at(QirFaultSite::Block(1), QirError::EmptyBlock),
-        at_instruction(2, QirError::DivisionByZero),
+        at_instruction(2, QirError::UnknownOpcode { opcode: 0x01 }),
     ]);
     let message = faults.to_string();
     let positions: Vec<_> = faults
