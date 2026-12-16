@@ -1,24 +1,15 @@
 /* Copyright (c) Microsoft Corporation.
    Licensed under the MIT License. */
 
+/* All colors come from the --qdk-majorana-* tokens in ../qdk-theme.css. */
 .qs-majorana {
-  --qs-majorana-inactive: var(--qdk-shape-stroke, #4a3a69);
-  /* Keep diagram colors vivid and consistent across host editor themes. */
-  --qs-majorana-tetron: #59a4f9;
-  --qs-majorana-bridge: #8dc9e8;
-  --qs-majorana-mzm: #ea5c00;
-  --qs-majorana-active: var(--qs-majorana-mzm);
-  --qs-majorana-active-fill: var(--vscode-button-background, #0f6cbd);
-  --qs-majorana-active-text: var(--vscode-button-foreground, #ffffff);
-  --qs-majorana-routing: #b180d7;
-  --qs-majorana-routing-block: var(--qs-majorana-routing);
-  --qs-majorana-pulse: var(--qs-majorana-mzm);
-  background-color: var(--qdk-host-background, #ffffff);
-  border: 1px solid var(--qdk-mid-gray, #888888);
+  background-color: var(--qdk-majorana-surface);
+  border: 1px solid var(--qdk-majorana-border);
   border-radius: 8px;
   box-sizing: border-box;
-  color: var(--qdk-host-foreground, #202020);
+  color: var(--qdk-majorana-text);
   container-type: inline-size;
+  font-family: var(--qdk-font-family);
   margin: 24px auto 0;
   max-width: 100%;
   padding: clamp(8px, 1.6cqi, 16px);
@@ -50,17 +41,27 @@
   gap: clamp(2px, 0.8cqi, 8px);
   justify-content: flex-start;
   overflow-x: auto;
+  padding: 2px;
   width: 100%;
+}
+
+.qs-majorana-toolstrip > :not(.qs-majorana-scrubber-label) {
+  flex-shrink: 0;
 }
 
 .qs-majorana-controls button,
 .qs-majorana-controls select {
-  background: var(--vscode-button-secondaryBackground, #e5e5e5);
-  border: 1px solid var(--vscode-button-border, transparent);
+  background: transparent;
+  border: 1px solid var(--qdk-majorana-control-border);
   border-radius: 2px;
-  color: var(--vscode-button-secondaryForeground, #202020);
+  color: var(--qdk-majorana-control-text);
   font: inherit;
   padding: 4px 8px;
+}
+
+.qs-majorana-controls
+  button:hover:not(:disabled, .qs-majorana-view-button-selected) {
+  background: var(--qdk-majorana-control-hover);
 }
 
 .qs-majorana-controls button:not(:disabled),
@@ -71,13 +72,13 @@
 
 .qs-majorana-controls button:disabled {
   cursor: default;
-  opacity: 0.5;
+  opacity: 0.4;
 }
 
 .qs-majorana-controls button:focus-visible,
 .qs-majorana-controls select:focus-visible,
 .qs-majorana-controls input:focus-visible {
-  outline: 2px solid var(--vscode-focusBorder, #0078d4);
+  outline: 2px solid var(--qdk-majorana-focus);
   outline-offset: 2px;
 }
 
@@ -86,10 +87,7 @@
 }
 
 .qs-majorana-view-control .qs-majorana-view-button {
-  background: transparent;
-  border-color: var(--qdk-host-foreground, #202020);
   border-radius: 0;
-  color: var(--qdk-host-foreground, #202020);
   height: 28px;
   padding-block: 0;
   padding-inline: clamp(4px, 0.8cqi, 8px);
@@ -108,8 +106,11 @@
 }
 
 .qs-majorana-view-control .qs-majorana-view-button-selected {
-  background: var(--qdk-host-foreground, #202020);
-  color: var(--qdk-host-background, #ffffff);
+  background: var(--qdk-majorana-control-selected-background);
+  border-color: var(--qdk-majorana-control-selected-background);
+  color: var(--qdk-majorana-control-selected-text);
+  font-weight: 600;
+  position: relative;
 }
 
 .qs-majorana-view-label-compact {
@@ -118,8 +119,6 @@
 
 .qs-majorana-controls .qs-majorana-icon-button {
   align-items: center;
-  background: transparent;
-  border: 1px solid var(--qdk-host-foreground, #202020);
   border-radius: 50%;
   box-sizing: border-box;
   display: inline-flex;
@@ -131,12 +130,12 @@
   width: 28px;
 }
 
-.qs-majorana-controls .qs-majorana-icon-button:hover:not(:disabled) {
-  border-width: 2px;
+.qs-majorana-controls .qs-majorana-icon-button[aria-pressed="true"] {
+  border-color: var(--qdk-majorana-control-selected-background);
 }
 
 .qs-majorana-icon-button svg {
-  fill: var(--qdk-host-foreground, #202020);
+  fill: var(--qdk-majorana-control-text);
   height: 18px;
   width: 18px;
 }
@@ -150,11 +149,11 @@
 }
 
 .qs-majorana-keyboard-help .qs-majorana-info-dot {
-  fill: var(--qdk-host-foreground, #202020);
+  fill: var(--qdk-majorana-control-text);
 }
 
 .qs-majorana-keyboard-help .qs-majorana-info-line {
-  stroke: var(--qdk-host-foreground, #202020);
+  stroke: var(--qdk-majorana-control-text);
   stroke-linecap: round;
   stroke-width: 1.5;
 }
@@ -164,10 +163,11 @@
 }
 
 .qs-majorana-keyboard-help-panel {
-  background-color: var(--qdk-host-background, #ffffff);
-  border: 1px solid var(--qdk-mid-gray, #888888);
+  background-color: var(--qdk-majorana-popover-background);
+  border: 1px solid var(--qdk-majorana-control-border);
   border-radius: 8px;
-  color: var(--qdk-host-foreground, #202020);
+  box-shadow: 0 4px 16px var(--qdk-majorana-popover-shadow);
+  color: var(--qdk-majorana-text);
   display: none;
   left: 0;
   padding: 16px;
@@ -191,12 +191,17 @@
   padding-top: 8px;
 }
 
+.qs-majorana-keyboard-help-grid > :nth-child(odd) {
+  font-family: var(--qdk-font-family-monospace);
+  font-weight: 600;
+}
+
 .qs-majorana-zoom-controls .qs-majorana-icon-button svg {
   fill: none;
 }
 
 .qs-majorana-zoom-controls .qs-majorana-icon-button svg path {
-  stroke: var(--qdk-host-foreground, #202020);
+  stroke: var(--qdk-majorana-control-text);
   stroke-linecap: round;
   stroke-width: 2;
 }
@@ -211,12 +216,14 @@
 }
 
 .qs-majorana-scrubber {
+  accent-color: var(--qdk-majorana-control-accent);
   flex: 1 1 160px;
   min-width: 40px;
   width: auto;
 }
 
 .qs-majorana-step {
+  font-variant-numeric: tabular-nums;
   min-width: 3em;
   text-align: end;
   user-select: none;
@@ -225,7 +232,7 @@
 .qs-majorana-label-controls label {
   align-items: center;
   background: transparent;
-  border: 1px solid var(--qdk-host-foreground, #202020);
+  border: 1px solid var(--qdk-majorana-control-border);
   border-radius: 14px;
   box-sizing: border-box;
   display: inline-flex;
@@ -234,8 +241,13 @@
   padding: 0 clamp(3px, 0.8cqi, 8px);
 }
 
+.qs-majorana-label-controls label:hover {
+  background: var(--qdk-majorana-control-hover);
+}
+
 .qs-majorana-label-controls input {
-  accent-color: var(--qdk-host-foreground, #202020);
+  accent-color: var(--qdk-majorana-control-accent);
+  margin: 0;
 }
 
 @container (max-width: 850px) {
@@ -276,42 +288,53 @@
 }
 
 .qs-majorana-qubit-box {
-  fill: var(--qdk-shape-fill, #d9eef8);
-  stroke: var(--qs-majorana-inactive);
+  fill: var(--qdk-majorana-qubit-fill);
+  stroke: var(--qdk-majorana-qubit-stroke);
   stroke-width: 3;
 }
 
 .qs-majorana-routing-obstacle {
-  fill: var(--qs-majorana-routing);
+  fill: var(--qdk-majorana-routing);
+  stroke: var(--qdk-majorana-routing-stroke);
+  stroke-width: 1;
 }
 
 .qs-majorana-routing-obstacle-block {
-  fill: var(--qs-majorana-routing-block);
+  fill: var(--qdk-majorana-routing-block);
 }
 
 .qs-majorana-tetron-rail,
 .qs-majorana-island {
-  stroke: var(--qs-majorana-tetron);
+  stroke: var(--qdk-majorana-tetron);
   stroke-linecap: round;
   stroke-width: 12;
 }
 
 .qs-majorana-tetron-bridge {
-  stroke: var(--qs-majorana-bridge);
+  stroke: var(--qdk-majorana-bridge);
   stroke-width: 12;
 }
 
 .qs-majorana-mzm,
 .qs-majorana-island-terminal {
-  fill: var(--qs-majorana-mzm);
+  fill: var(--qdk-majorana-mzm);
 }
 
 .qs-majorana-qubit-label,
 .qs-majorana-mzm-label,
 .qs-majorana-qubit-box-label {
-  fill: var(--qdk-host-foreground, #202020);
-  font-family: var(--qdk-font-family, sans-serif);
+  fill: var(--qdk-majorana-label);
+  font-family: var(--qdk-font-family);
   pointer-events: none;
+}
+
+/* A background-colored halo keeps labels legible where they cross wires. */
+.qs-majorana-qubit-label,
+.qs-majorana-mzm-label {
+  paint-order: stroke;
+  stroke: var(--qdk-majorana-label-halo);
+  stroke-linejoin: round;
+  stroke-width: 4px;
 }
 
 .qs-majorana-qubit-label {
@@ -321,18 +344,20 @@
 }
 
 .qs-majorana-mzm-label {
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
   text-anchor: middle;
 }
 
 .qs-majorana-qubit-box-label {
+  fill: var(--qdk-majorana-qubit-label);
   font-size: 16px;
   font-weight: 600;
 }
 
 .qs-majorana-loop {
   fill: none;
-  stroke: var(--qs-majorana-active);
+  stroke: var(--qdk-majorana-measurement);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 6;
@@ -340,50 +365,50 @@
 
 .qs-majorana-loop-dotted {
   fill: none;
-  stroke: var(--qs-majorana-pulse);
+  stroke: var(--qdk-majorana-pulse);
   stroke-dasharray: 3 12;
 }
 
 .qs-majorana-adjacency {
-  stroke: var(--qs-majorana-inactive);
+  stroke: var(--qdk-majorana-adjacency);
   stroke-width: 8;
 }
 
 .qs-majorana-adjacency-active {
-  stroke: var(--qs-majorana-active);
+  stroke: var(--qdk-majorana-adjacency-active);
   stroke-width: 12;
 }
 
 .qs-majorana-joint-measurement-background {
-  fill: var(--qdk-host-background, #ffffff);
+  fill: var(--qdk-majorana-surface);
 }
 
 .qs-majorana-joint-measurement-label {
   dominant-baseline: central;
-  fill: var(--qs-majorana-active);
-  font-family: var(--qdk-font-family, sans-serif);
+  fill: var(--qdk-majorana-adjacency-active);
+  font-family: var(--qdk-font-family);
   font-size: 66px;
   font-weight: 700;
   text-anchor: middle;
 }
 
 .qs-majorana-qubit-box-active {
-  fill: var(--qs-majorana-active-fill);
-  stroke: var(--qs-majorana-active);
+  fill: var(--qdk-majorana-qubit-active-fill);
+  stroke: var(--qdk-majorana-qubit-active-stroke);
   stroke-width: 5;
 }
 
 .qs-majorana-active-qubit-label {
-  fill: var(--qs-majorana-active-text);
-  font-family: var(--qdk-font-family, sans-serif);
+  fill: var(--qdk-majorana-qubit-active-text);
+  font-family: var(--qdk-font-family);
   font-size: 16px;
   font-weight: 600;
 }
 
 .qs-majorana-operation-overlay {
   dominant-baseline: central;
-  fill: var(--qs-majorana-active-text);
-  font-family: var(--qdk-font-family, sans-serif);
+  fill: var(--qdk-majorana-qubit-active-text);
+  font-family: var(--qdk-font-family);
   font-size: 58px;
   font-weight: 600;
   text-anchor: middle;
@@ -394,10 +419,8 @@
 }
 
 .qs-majorana-operation-overlay-pulse {
-  fill: var(--qs-majorana-pulse);
-  paint-order: stroke;
-  stroke: var(--qdk-host-background, #ffffff);
-  stroke-width: 4px;
+  fill: var(--qdk-majorana-pulse-overlay);
+  font-weight: 700;
 }
 
 .qs-majorana-operation-layer {
@@ -418,12 +441,15 @@
 
 .qs-majorana-error {
   align-items: flex-start;
-  background: var(--vscode-inputValidation-errorBackground, #5a1d1d);
-  border: 1px solid var(--vscode-inputValidation-errorBorder, #be1100);
-  color: var(--vscode-inputValidation-errorForeground, #ffffff);
+  background: var(--qdk-majorana-error-background);
+  border: 1px solid var(--qdk-majorana-error-border);
+  border-inline-start-width: 4px;
+  border-radius: 4px;
+  color: var(--qdk-majorana-error-text);
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin-top: 8px;
+  overflow-wrap: anywhere;
   padding: 8px 12px;
 }
