@@ -277,3 +277,23 @@ test("loadQSharpProject throws QdkDiagnostics", async () => {
   );
   loader.dispose();
 });
+
+test("loadQSharpProject reports a directory that can't be listed", async () => {
+  const loader = await getProjectLoader({
+    ...dummyHost,
+    readFile: async (uri) => (uri.endsWith("qsharp.json") ? "{}" : null),
+    // e.g. the project folder was deleted while it was being loaded
+    listDirectory: async (uri) => {
+      throw new Error(`ENOENT: no such file or directory, scandir '${uri}'`);
+    },
+  });
+  await assert.rejects(
+    () => loader.loadQSharpProject("/deleted"),
+    (err) => {
+      assert(err instanceof QdkDiagnostics, "Error should be QdkDiagnostics");
+      assert.match(err.message, /ENOENT: no such file or directory/);
+      return true;
+    },
+  );
+  loader.dispose();
+});

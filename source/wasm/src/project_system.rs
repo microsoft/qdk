@@ -43,8 +43,8 @@ extern "C" {
     #[wasm_bindgen(method, structural, catch)]
     async fn readFile(this: &ProjectHost, uri: &str) -> Result<JsValue, JsValue>;
 
-    #[wasm_bindgen(method, structural)]
-    async fn listDirectory(this: &ProjectHost, uri: &str) -> JsValue;
+    #[wasm_bindgen(method, structural, catch)]
+    async fn listDirectory(this: &ProjectHost, uri: &str) -> Result<JsValue, JsValue>;
 
     #[wasm_bindgen(method, structural, catch)]
     async fn resolvePath(this: &ProjectHost, base: &str, path: &str) -> Result<JsValue, JsValue>;
@@ -107,10 +107,20 @@ impl JSProjectHost for ProjectHost {
         }
     }
 
-    async fn list_directory(&self, uri: &str) -> Vec<JSFileEntry> {
-        let js_val = self.listDirectory(uri).await;
+    async fn list_directory(&self, uri: &str) -> miette::Result<Vec<JSFileEntry>> {
+        // A directory can disappear while a project is loading, e.g. when the user deletes it.
+        let js_val = self.listDirectory(uri).await.map_err(|js_val| {
+            let err: js_sys::Error = js_val
+                .dyn_into()
+                .expect("exception should be an error type");
+            let message = err
+                .message()
+                .as_string()
+                .expect("error message should be a string");
+            Report::msg(message)
+        })?;
         match js_val.dyn_into::<js_sys::Array>() {
-            Ok(arr) => arr
+            Ok(arr) => Ok(arr
                 .into_iter()
                 .map(|x| {
                     x.dyn_into::<js_sys::Array>()
@@ -137,7 +147,7 @@ impl JSProjectHost for ProjectHost {
                         _ => unreachable!("expected one of vscode.FileType. Received {ty:?}"),
                     },
                 })
-                .collect::<Vec<_>>(),
+                .collect::<Vec<_>>()),
             Err(e) => unreachable!(
                 "controlled callback should have returned an array -- our typescript bindings should guarantee this. {e:?}"
             ),

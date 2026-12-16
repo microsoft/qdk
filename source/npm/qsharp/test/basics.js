@@ -813,43 +813,68 @@ test("language service configuration update", async () => {
 
 test("language service in notebook", async () => {
   const languageService = getLanguageServiceWorker(languageServiceWorkerPath);
+  /** @type {{ messages: string[] }[]} */
   let actualMessages = [];
+  /** @type {() => void} */
+  let onFirstDiagnostics = () => {};
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let diagnosticsTimeout;
+  const firstDiagnostics = new Promise((resolve, reject) => {
+    diagnosticsTimeout = setTimeout(
+      () =>
+        reject(
+          new Error(
+            "Timed out waiting for notebook diagnostics after 30 seconds",
+          ),
+        ),
+      30_000,
+    );
+    onFirstDiagnostics = () => {
+      clearTimeout(diagnosticsTimeout);
+      resolve(undefined);
+    };
+  });
   languageService.addEventListener("diagnostics", (event) => {
     actualMessages.push({
       messages: event.detail.diagnostics.map((d) => d.message),
     });
+    onFirstDiagnostics();
   });
 
-  await languageService.updateNotebookDocument("notebook.ipynb", 1, {}, [
-    { uri: "cell1", version: 1, code: "operation Main() : Unit {}" },
-    { uri: "cell2", version: 1, code: "Foo()" },
-  ]);
+  try {
+    await languageService.updateNotebookDocument("notebook.ipynb", 1, {}, [
+      { uri: "cell1", version: 1, code: "operation Main() : Unit {}" },
+      { uri: "cell2", version: 1, code: "Foo()" },
+    ]);
 
-  // Above document should have generated a resolve error.
+    // Above document should have generated a resolve error. Wait for it before sending
+    // the next update: the language service merges consecutive updates to the same
+    // notebook, so a second update that arrives early replaces this one unseen.
+    await firstDiagnostics;
 
-  await languageService.updateNotebookDocument("notebook.ipynb", 2, {}, [
-    { uri: "cell1", version: 2, code: "operation Main() : Unit {}" },
-    { uri: "cell2", version: 2, code: "Main()" },
-  ]);
+    await languageService.updateNotebookDocument("notebook.ipynb", 2, {}, [
+      { uri: "cell1", version: 2, code: "operation Main() : Unit {}" },
+      { uri: "cell2", version: 2, code: "Main()" },
+    ]);
 
-  // dispose() will complete when the language service has processed all the updates.
-  await languageService.dispose();
-  languageService.terminate();
+    // dispose() will complete when the language service has processed all the updates.
+    await languageService.dispose();
 
-  // Updating the notebook should cause another diagnostics event clearing the errors.
+    // Updating the notebook should cause another diagnostics event clearing the errors.
 
-  // All together, two events received: one with the error, one to clear it.
-  assert.deepStrictEqual(
-    [
+    // All together, two events received: one with the error, one to clear it.
+    assert.deepStrictEqual(actualMessages, [
       {
         messages: ["name error: `Foo` not found"],
       },
       {
         messages: [],
       },
-    ],
-    actualMessages,
-  );
+    ]);
+  } finally {
+    clearTimeout(diagnosticsTimeout);
+    languageService.terminate();
+  }
 });
 
 async function testCompilerError(useWorker) {
