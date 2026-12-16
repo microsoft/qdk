@@ -1,8 +1,6 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-from ..._native import GlobalCallable, Closure
-from ...qsharp import run
 from ..._types import QirInputData
 from typing import (
     Dict,
@@ -112,11 +110,14 @@ def schedule_tetrons(
                 and len(other_event[1]) == 1
                 and (other_event[0].split("-")[0], other_event[1][0])
                 == (event[0].split("-")[0], event[1][0])
+                # Repeated measurements are idempotent, but repeated T gates are not.
+                and not event[0].startswith("T")
             ):
                 # The same qubit already has the same operation scheduled, so don't schedule it twice in a row.
                 continue
 
             step_idx += 1
+            first_step = step_idx
             if event[0].endswith("-lw"):
                 # If the event is a lower wire operation, ensure it's bottom neighbor
                 # doesn't have an upper wire operation scheduled in the same step.
@@ -131,7 +132,7 @@ def schedule_tetrons(
                         # to see if there is a better spot for an upper wire operation on the same qubit.
                         if event[1][0] not in tetron_top_row_ids(layout):
                             neighbor = event[1][0] - num_cols
-                            upper_step = step_idx
+                            upper_step = first_step
                             while any(
                                 neighbor in step_qubits and op.endswith("-lw")
                                 for op, step_qubits in scheduled_trace[upper_step]
@@ -182,6 +183,8 @@ def schedule_tetrons(
                 and len(other_event[1]) == 1
                 and (other_event[0].split("-")[0], other_event[1][0])
                 == (event[0].split("-")[0], event[1][0])
+                # Repeated measurements are idempotent, but repeated T gates are not.
+                and not event[0].startswith("T")
             ):
                 # Skip scheduling this event if the same qubit already has the same operation scheduled.
                 continue
@@ -293,7 +296,7 @@ class DomBuilder(QirModuleVisitor):
                 "Majorana tracing of programs that may contain loops is not supported (try using a simpler QIR Profile)"
             )
         calls_flag = module.get_flag("ir_functions")
-        if calls_flag and str(calls_flag) != "i1 true":
+        if calls_flag and str(calls_flag) != "i1 false":
             # We can't construct the tree from calls, so bail out here.
             raise RuntimeError(
                 "Majorana tracing of programs that may contain IR emitted functions is not supported (try using a simpler QIR Profile)"
