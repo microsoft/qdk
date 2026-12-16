@@ -47,6 +47,7 @@ export function MajoranaScene({
 
   const { view, step: selectedStep, presentation } = controls;
   const DeviceView = view === "Tetrons" ? Tetrons : Qubits;
+  const viewBox = view === "Tetrons" ? layout.viewBox : layout.qubitsViewBox;
   const viewProps: MajoranaViewProps = {
     layout,
     operations,
@@ -84,7 +85,7 @@ export function MajoranaScene({
         <svg
           class="qs-majorana-scene"
           style={{ width: `${sceneWidth}px` }}
-          viewBox={`${layout.viewBox.x} ${layout.viewBox.y} ${layout.viewBox.width} ${layout.viewBox.height}`}
+          viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
           aria-label={`${view} view at visualization step ${step} with ${layout.device.qubitCount} qubits`}
           data-step={step}
           data-selected-step={selectedStep}

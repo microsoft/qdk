@@ -53,7 +53,10 @@ export type RoutingObstacleGeometry = {
 
 export type MajoranaLayout = {
   device: ValidatedMajoranaDevice;
+  /** Bounds of the Tetrons view, including any islands below a single row. */
   viewBox: Rectangle;
+  /** Bounds of the Qubits view, which has no islands. */
+  qubitsViewBox: Rectangle;
   tetrons: readonly TetronGeometry[];
   linearIslands: ReadonlyMap<string, LinearIsland>;
   adjacencyEdges: ReadonlyMap<string, AdjacencyEdge>;
@@ -111,11 +114,34 @@ export function createMajoranaLayout(
       end: { x: center.x + MAJORANA_GEOMETRY.islandWidth / 2, y: center.y },
     };
     linearIslands.set(islandId, island);
+    // A single-row device has no tetrons below its islands to connect to.
+    const stackPositions =
+      island.lowerQubitId === undefined
+        ? (["upper"] as const)
+        : (["upper", "lower"] as const);
     routingObstacles.push(
-      ...createEndpointRoutingObstacles(islandId, island.start, "left"),
-      ...createEndpointRoutingObstacles(islandId, island.end, "right"),
-      ...createIslandStackConnectors(islandId, island.start, "left"),
-      ...createIslandStackConnectors(islandId, island.end, "right"),
+      ...createEndpointRoutingObstacles(
+        `${islandId}-left`,
+        island.start,
+        "left",
+      ),
+      ...createEndpointRoutingObstacles(
+        `${islandId}-right`,
+        island.end,
+        "right",
+      ),
+      ...createIslandStackConnectors(
+        islandId,
+        island.start,
+        "left",
+        stackPositions,
+      ),
+      ...createIslandStackConnectors(
+        islandId,
+        island.end,
+        "right",
+        stackPositions,
+      ),
     );
   }
 
@@ -159,15 +185,23 @@ export function createMajoranaLayout(
     routingObstacleExtent() * 2 +
     MAJORANA_GEOMETRY.tetronWidth +
     (device.tetronColumns - 1) * MAJORANA_GEOMETRY.tetronColumnPitch;
-  const height =
+  const qubitsHeight =
     MAJORANA_GEOMETRY.outerMargin * 2 +
     MAJORANA_GEOMETRY.tetronHeight +
-    (device.tetronRows === 1 ? 0.5 : device.tetronRows - 1) *
-      MAJORANA_GEOMETRY.tetronRowPitch;
+    (device.tetronRows - 1) * MAJORANA_GEOMETRY.tetronRowPitch;
+  // A single row ends with its islands, leaving the same margin below them
+  // as above the tetrons.
+  const tetronsHeight =
+    device.tetronRows === 1
+      ? MAJORANA_GEOMETRY.outerMargin * 2 +
+        MAJORANA_GEOMETRY.tetronHeight / 2 +
+        MAJORANA_GEOMETRY.tetronRowPitch / 2
+      : qubitsHeight;
 
   return {
     device,
-    viewBox: { x: 0, y: 0, width, height },
+    viewBox: { x: 0, y: 0, width, height: tetronsHeight },
+    qubitsViewBox: { x: 0, y: 0, width, height: qubitsHeight },
     tetrons,
     linearIslands,
     adjacencyEdges,
@@ -320,6 +354,7 @@ function createIslandStackConnectors(
   islandId: string,
   anchor: Point,
   side: "left" | "right",
+  positions: readonly ("upper" | "lower")[],
 ): RoutingObstacleGeometry[] {
   const direction = side === "left" ? -1 : 1;
   const centerX =
@@ -327,7 +362,7 @@ function createIslandStackConnectors(
     direction *
       (MAJORANA_GEOMETRY.routingBlockGap +
         MAJORANA_GEOMETRY.routingBlockSize / 2);
-  return (["upper", "lower"] as const).map((position) => ({
+  return positions.map((position) => ({
     id: `${islandId}-${side}-${position}-vertical-connector`,
     kind: "vertical-connector",
     bounds: centeredRectangle(
