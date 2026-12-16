@@ -19,7 +19,7 @@ fn post_select_loss_reports_error() {
         let q = crate::Rc::new(val::Qubit(
             sim.qubit_allocate().expect("allocation succeeds"),
         ));
-        let arg = val::Value::Tuple(
+        let arg = val::Value::tuple(
             vec![
                 val::Value::Result(val::Result::Loss),
                 val::Value::Qubit((&q).into()),
@@ -52,7 +52,7 @@ fn post_select_z_after_relabel_in_clifford_sim() {
     sim.qubit_swap_id(q0.0, q1).expect("relabel succeeds");
 
     // Only the relabeled q0 can be projected onto One.
-    let arg = val::Value::Tuple(
+    let arg = val::Value::tuple(
         vec![
             val::Value::Result(val::Result::Val(true)),
             val::Value::Qubit((&q0).into()),

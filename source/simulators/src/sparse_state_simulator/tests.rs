@@ -890,3 +890,42 @@ fn test_apply_arithmetic_gate_on_unordered_subset() {
     sim.release(q1);
     sim.release(q0);
 }
+
+#[test]
+fn test_apply_arithmetic_gate_after_swap() {
+    let mut sim = SparseStateSim::default();
+    let q0 = sim.allocate();
+    let q1 = sim.allocate();
+    sim.x(q0);
+    sim.swap_qubit_ids(q0, q1);
+
+    sim.apply_arithmetic_gate(|x| Ok(x ^ BigUint::one()), &[q0])
+        .expect("arithmetic gate should succeed");
+
+    assert!(sim.measure(q0));
+    assert!(sim.measure(q1));
+}
+
+#[test]
+fn test_apply_arithmetic_gate_on_relabelled_subset() {
+    let mut sim = SparseStateSim::default();
+    let q0 = sim.allocate();
+    let q1 = sim.allocate();
+    let q2 = sim.allocate();
+    sim.x(q0);
+    sim.swap_qubit_ids(q0, q1);
+    sim.h(q2);
+    sim.z(q2);
+
+    // Increment [q2, q0] with q2 as the low bit. Leave q1 set.
+    // (|010> - |110>) / sqrt(2) becomes (|110> - |011>) / sqrt(2).
+    sim.apply_arithmetic_gate(|x| Ok((x + 1u64) % 4u64), &[q2, q0])
+        .expect("arithmetic gate should succeed");
+
+    let (state, _) = sim.get_state();
+    assert_eq!(state.len(), 2);
+    assert_eq!(state[0].0, BigUint::from(3u64));
+    assert_eq!(state[1].0, BigUint::from(6u64));
+    assert!(almost_equal(state[0].1.re, -FRAC_1_SQRT_2));
+    assert!(almost_equal(state[1].1.re, FRAC_1_SQRT_2));
+}

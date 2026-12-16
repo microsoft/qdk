@@ -105,7 +105,7 @@ pub(super) fn find_values(package: &Package) -> FxHashSet<ExprId> {
 /// // Before: a compound assignment produces Unit.
 /// target *= rhs
 /// // After:
-/// { let left = target; let right = rhs;
+/// { let right = rhs; let left = target;
 ///   target = (left.0 * right.0 - left.1 * right.1,
 ///             left.0 * right.1 + left.1 * right.0) }
 ///
@@ -130,6 +130,7 @@ pub(super) fn find_values(package: &Package) -> FxHashSet<ExprId> {
 /// Allocates immutable operand bindings, scalar operations, component reads and
 /// a result block. Replaces `id`'s kind/type in place while retaining its ID
 /// and span. Arithmetic results have [`complex_ty`]; assignments remain Unit.
+#[allow(clippy::too_many_lines)]
 pub(super) fn lower(
     package: &mut Package,
     assigner: &mut Assigner,
@@ -137,9 +138,9 @@ pub(super) fn lower(
     complex_values: &FxHashSet<ExprId>,
 ) {
     let expr = package.get_expr(id);
-    let value_id = match &expr.kind {
-        ExprKind::AssignOp(_, lhs, _) => *lhs,
-        _ => id,
+    let (value_id, is_assignop) = match &expr.kind {
+        ExprKind::AssignOp(_, lhs, _) => (*lhs, true),
+        _ => (id, false),
     };
     if !complex_values.contains(&value_id) {
         return;
@@ -157,23 +158,47 @@ pub(super) fn lower(
         _ => return,
     };
     let mut statements = Vec::new();
-    // Capture the complete left value before an effectful RHS can overwrite it.
-    let left = bind_operand(
-        package,
-        assigner,
-        lhs,
-        complex_values.contains(&lhs),
-        &mut statements,
-    );
-    let right = rhs.map(|rhs| {
-        bind_operand(
+
+    let (left, right) = if is_assignop {
+        // For assignop, the right-hand side is evaluated first, with side effects possibly affecting the left-hand side.
+        // Capture the right-hand side first to preserve its evaluation order and side effects.
+        let right = rhs.map(|rhs| {
+            bind_operand(
+                package,
+                assigner,
+                rhs,
+                complex_values.contains(&rhs),
+                &mut statements,
+            )
+        });
+        let left = bind_operand(
             package,
             assigner,
-            rhs,
-            complex_values.contains(&rhs),
+            lhs,
+            complex_values.contains(&lhs),
             &mut statements,
-        )
-    });
+        );
+        (left, right)
+    } else {
+        // Capture the complete left value before an effectful RHS can overwrite it.
+        let left = bind_operand(
+            package,
+            assigner,
+            lhs,
+            complex_values.contains(&lhs),
+            &mut statements,
+        );
+        let right = rhs.map(|rhs| {
+            bind_operand(
+                package,
+                assigner,
+                rhs,
+                complex_values.contains(&rhs),
+                &mut statements,
+            )
+        });
+        (left, right)
+    };
     let mut builder = Components {
         package,
         assigner,

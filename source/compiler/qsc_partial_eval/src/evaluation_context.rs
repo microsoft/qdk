@@ -440,8 +440,8 @@ fn map_eval_value_to_value_kind(value: &Value) -> ValueKind {
 
             ValueKind::Constant
         }
-        Value::Tuple(elements, _) => {
-            for element in elements.iter() {
+        Value::Tuple(tuple) => {
+            for element in tuple.values.iter() {
                 let element_runtime_kind = map_eval_value_to_value_kind(element);
                 if element_runtime_kind == ValueKind::Variable {
                     return ValueKind::Variable;

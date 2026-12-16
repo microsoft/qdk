@@ -118,18 +118,17 @@ fn helper_local_qubit_array_loop_emits_initialized_index_to_gate_qir() {
           %var_4 = icmp slt i64 %var_3, 1
           br i1 %var_4, label %block_3, label %block_4
         block_3:
-          %var_13 = load ptr, ptr %var_1
+          %var_12 = load ptr, ptr %var_1
           %var_5_0 = getelementptr [1 x ptr], ptr %var_5, i64 0, i64 0
-          store ptr %var_13, ptr %var_5_0
-          %var_15 = load i64, ptr %var_2
-          %var_16_offset_chk = icmp slt i64 %var_15, 0
-          %var_16_offset = select i1 %var_16_offset_chk, i64 1, i64 0
-          %var_16 = getelementptr [1 x ptr], ptr %var_5, i64 %var_16_offset, i64 %var_15
-          %var_6 = load ptr, ptr %var_16
+          store ptr %var_12, ptr %var_5_0
+          %var_14 = load i64, ptr %var_2
+          %var_15_offset_chk = icmp slt i64 %var_14, 0
+          %var_15_offset = select i1 %var_15_offset_chk, i64 1, i64 0
+          %var_15 = getelementptr [1 x ptr], ptr %var_5, i64 %var_15_offset, i64 %var_14
+          %var_6 = load ptr, ptr %var_15
           call void @X(ptr %var_6)
-          %var_9 = load i64, ptr %var_2
-          %var_10 = add i64 %var_9, 1
-          store i64 %var_10, ptr %var_2
+          %var_9 = add i64 %var_14, 1
+          store i64 %var_9, ptr %var_2
           br label %block_2
         block_4:
           ret void"#]]
@@ -155,7 +154,7 @@ fn local_array_access_after_skipped_branch_initializes_its_index_storage() {
     eval_fragments(&mut interpreter, source);
     assert_eq!(
         eval_fragments(&mut interpreter, "Main()"),
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Result(qsc_eval::val::Result::Val(false)),
                 Value::Result(qsc_eval::val::Result::Val(true)),
@@ -345,7 +344,7 @@ fn effectful_call_preserves_constant_allocation_size_and_runs_once() {
         eval_fragments(&mut interpreter, source);
         assert_eq!(
             eval_fragments(&mut interpreter, "Main()"),
-            Value::Tuple(
+            Value::tuple(
                 vec![
                     Value::Int(13),
                     Value::Array(vec![Value::Result(qsc_eval::val::Result::Val(true)); 3].into()),
@@ -604,7 +603,7 @@ fn loop_carried_result_selection_requires_dynamic_result_support() {
     eval_fragments(&mut interpreter, source);
     assert_eq!(
         eval_fragments(&mut interpreter, "Test.Main()"),
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Result(qsc_eval::val::Result::Val(true)),
                 Value::Int(5)
@@ -906,7 +905,7 @@ fn recursive_projected_factory_preserves_closure_input() {
             .expect("source QIR");
         let target = eval_fragments(&mut interpreter, "Run");
         let runtime_qir = interpreter
-            .qirgen_from_callable(&target, Value::Tuple(Vec::new().into(), None))
+            .qirgen_from_callable(&target, Value::tuple(Vec::new().into(), None))
             .map(|result| result.qir)
             .expect("runtime entry QIR");
         assert_eq!(source_qir, expected, "{profile:?}: source closure input");

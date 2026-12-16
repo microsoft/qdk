@@ -53,9 +53,12 @@ fn folds_configured_string_get_config_call() {
             Std.Core.ConfigValue("key", "default")
         }
         "#},
-        &[(Rc::from("key"), Value::String(Rc::from("configured")))]
-            .into_iter()
-            .collect(),
+        &[(
+            Rc::from("key"),
+            Value::String(Rc::new("configured".to_string())),
+        )]
+        .into_iter()
+        .collect(),
         &expect![[r#"
             Package:
                 Item 0 [0-72] (Public):
