@@ -16,7 +16,9 @@
 operation Main() : Result {
     use q = Qubit();
     H(q);
-    __quantum__qis__mflipz__body(q)
+    let result = __quantum__qis__mflipz__body(q);
+    Reset(q);
+    result
 }
 
 @Measurement()
