@@ -234,6 +234,21 @@ fn test_force_collapse() {
 }
 
 #[test]
+fn repeated_post_selection_preserves_normalization() {
+    let mut sim = SparseStateSim::default();
+    let q = sim.allocate();
+    for _ in 0..64 {
+        sim.h(q);
+        let probability = sim.force_collapse(false, q);
+        assert!((probability - 0.5).abs() < 1e-10);
+    }
+
+    sim.h(q);
+    assert!((sim.joint_probability(&[q]) - 0.5).abs() < 1e-10);
+    sim.release(q);
+}
+
+#[test]
 fn test_force_collapse_to_non_existent_state() {
     let mut sim = SparseStateSim::default();
     let q0 = sim.allocate();
