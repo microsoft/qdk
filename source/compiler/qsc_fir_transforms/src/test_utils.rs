@@ -1147,6 +1147,12 @@ pub(crate) enum TraceOp {
         qubit: usize,
         result: qsc_eval::val::Result,
     },
+    MeasureJoint {
+        name: String,
+        qubit1: usize,
+        qubit2: usize,
+        result: qsc_eval::val::Result,
+    },
     Reset(usize),
     CustomIntrinsic(String),
 }
@@ -1203,6 +1209,22 @@ impl qsc_eval::backend::Tracer for OpTracer {
         self.ops.push(TraceOp::Measure {
             name: name.to_string(),
             qubit: q,
+            result: *r,
+        });
+    }
+
+    fn measure_joint(
+        &mut self,
+        _stack: &[qsc_eval::debug::Frame],
+        name: &str,
+        q0: usize,
+        q1: usize,
+        r: &qsc_eval::val::Result,
+    ) {
+        self.ops.push(TraceOp::MeasureJoint {
+            name: name.to_string(),
+            qubit1: q0,
+            qubit2: q1,
             result: *r,
         });
     }

@@ -1000,6 +1000,8 @@ fn prep_measure_reset(shot_idx: u32, op_idx: u32, qubit: u32, result_id: u32, is
             if shot.qubit_state[qubit].heat == -1.0 {
                 shot.op_type = OPID_ID;
                 shot.op_idx = op_idx;
+                // Like a Measurement, a Reset reloads the qubit, so set the heat back to 0.0
+                shot.qubit_state[qubit].heat = 0.0;
                 return;
             }
         }

@@ -1,0 +1,25 @@
+# Release builds fetch wasm-bindgen and binaryen from Azure Artifacts instead of GitHub releases.
+# When bumping versions in prereqs.py, publish the matching Linux x64 Universal Packages to
+# AzureQuantum/azure-quantum (see .ado/images/README.md#updating-artifacts) and update versions here.
+steps:
+  - task: UniversalPackages@1
+    displayName: Download wasm-bindgen 0.2.127 from Azure Artifacts
+    inputs:
+      command: download
+      feed: "AzureQuantum/azure-quantum"
+      packageName: "wasm-bindgen-linux-x64"
+      packageVersion: "0.2.127"
+      directory: "$(HOME)/wasm-bindgen"
+
+  - task: UniversalPackages@1
+    displayName: Download binaryen 123 from Azure Artifacts
+    inputs:
+      command: download
+      feed: "AzureQuantum/azure-quantum"
+      packageName: "binaryen-linux-x64"
+      packageVersion: "123.0.0"
+      directory: "$(HOME)/binaryen"
+
+  - bash: |
+      chmod +x "$(HOME)/wasm-bindgen/wasm-bindgen" "$(HOME)/binaryen/bin/wasm-opt"
+    displayName: Ensure wasm tool binaries are executable

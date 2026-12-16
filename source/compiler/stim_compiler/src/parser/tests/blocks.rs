@@ -199,3 +199,108 @@ fn non_repeat_instruction_with_block() {
                         items: <empty>"#]],
     );
 }
+
+#[test]
+fn comment_only_line_before_closing_brace() {
+    check(
+        indoc! {"
+            REPEAT 2 {
+              H 0
+              # comment
+            }
+        "},
+        &expect![[r#"
+            Circuit [0-31]:
+                items:
+                    Block [0-30]:
+                        block_instruction: Instruction [0-8]:
+                            name: REPEAT
+                            tag: <none>
+                            args: <empty>
+                            targets:
+                                Target [7-8]:
+                                    kind: Qubit(2)
+                        items:
+                            Instruction [13-16]:
+                                name: H
+                                tag: <none>
+                                args: <empty>
+                                targets:
+                                    Target [15-16]:
+                                        kind: Qubit(0)"#]],
+    );
+}
+
+#[test]
+fn blank_line_before_closing_brace() {
+    check(
+        indoc! {"
+            REPEAT 2 {
+              H 0
+
+            }
+        "},
+        &expect![[r#"
+            Circuit [0-20]:
+                items:
+                    Block [0-19]:
+                        block_instruction: Instruction [0-8]:
+                            name: REPEAT
+                            tag: <none>
+                            args: <empty>
+                            targets:
+                                Target [7-8]:
+                                    kind: Qubit(2)
+                        items:
+                            Instruction [13-16]:
+                                name: H
+                                tag: <none>
+                                args: <empty>
+                                targets:
+                                    Target [15-16]:
+                                        kind: Qubit(0)"#]],
+    );
+}
+
+#[test]
+fn comment_only_line_before_nested_closing_braces() {
+    check(
+        indoc! {"
+            REPEAT 2 {
+              REPEAT 3 {
+                H 0
+                # inner
+              }
+              # outer
+            }
+        "},
+        &expect![[r#"
+            Circuit [0-60]:
+                items:
+                    Block [0-59]:
+                        block_instruction: Instruction [0-8]:
+                            name: REPEAT
+                            tag: <none>
+                            args: <empty>
+                            targets:
+                                Target [7-8]:
+                                    kind: Qubit(2)
+                        items:
+                            Block [13-47]:
+                                block_instruction: Instruction [13-21]:
+                                    name: REPEAT
+                                    tag: <none>
+                                    args: <empty>
+                                    targets:
+                                        Target [20-21]:
+                                            kind: Qubit(3)
+                                items:
+                                    Instruction [28-31]:
+                                        name: H
+                                        tag: <none>
+                                        args: <empty>
+                                        targets:
+                                            Target [30-31]:
+                                                kind: Qubit(0)"#]],
+    );
+}

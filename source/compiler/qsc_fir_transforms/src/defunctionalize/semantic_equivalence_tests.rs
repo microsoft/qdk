@@ -2379,6 +2379,24 @@ fn closure_retained_in_returned_callable_array_remains_executable() {
     check_callable_result(test_cases::RETURNED_CALLABLE_ARRAY, 407);
 }
 
+#[test]
+fn callable_array_slices_pass_only_selected_members() {
+    for (source, expected) in test_cases::callable_array_slice_cases() {
+        check_callable_result(&source, expected);
+    }
+}
+
+#[test]
+fn recursion_over_operation_array_slice_applies_member_once() {
+    crate::test_utils::check_semantic_equivalence_with_expected(
+        test_cases::RECURSIVE_OPERATION_ARRAY_SLICE,
+        Value::tuple(
+            vec![Value::Int(2), Value::Result(MeasurementResult::Val(true))].into(),
+            None,
+        ),
+    );
+}
+
 fn check_callable_result(source: &str, expected: i64) {
     crate::test_utils::check_semantic_equivalence_with_expected(
         source,
@@ -5150,7 +5168,7 @@ fn distinct_nested_closures_preserve_direct_and_forwarded_results() {
             }
         }
     "#},
-        Value::Tuple(
+        Value::tuple(
             vec![
                 Value::Int(8),
                 Value::Int(95),
@@ -5167,7 +5185,7 @@ fn distinct_nested_closures_preserve_direct_and_forwarded_results() {
 fn nested_closure_preserves_mixed_direct_and_forwarded_results() {
     crate::test_utils::check_semantic_equivalence_with_expected(
         &nested_closure_source("let first = Wrap(Make(3), 2); (first(1), Invoke(first, 3))"),
-        Value::Tuple(vec![Value::Int(8), Value::Int(12)].into(), None),
+        Value::tuple(vec![Value::Int(8), Value::Int(12)].into(), None),
     );
 }
 
@@ -5187,7 +5205,7 @@ fn nested_closure_source(body: &str) -> String {
 fn nested_closure_preserves_direct_call_results() {
     crate::test_utils::check_semantic_equivalence_with_expected(
         &nested_closure_source("let first = Wrap(Make(3), 2); (first(1), first(3))"),
-        Value::Tuple(vec![Value::Int(8), Value::Int(12)].into(), None),
+        Value::tuple(vec![Value::Int(8), Value::Int(12)].into(), None),
     );
 }
 
@@ -5197,7 +5215,7 @@ fn nested_closure_preserves_higher_order_call_results() {
         &nested_closure_source(
             "let first = Wrap(Make(3), 2); (Invoke(first, 1), Invoke(first, 3))",
         ),
-        Value::Tuple(vec![Value::Int(8), Value::Int(12)].into(), None),
+        Value::tuple(vec![Value::Int(8), Value::Int(12)].into(), None),
     );
 }
 
@@ -5226,7 +5244,7 @@ fn unresolved_indexed_dispatch_preserves_live_closure_effects() {
             }
         }
     "#},
-        Value::Tuple(
+        Value::tuple(
             vec![Value::Result(MeasurementResult::Val(false)); 2].into(),
             None,
         ),

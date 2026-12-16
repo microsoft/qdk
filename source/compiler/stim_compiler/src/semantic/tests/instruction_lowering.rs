@@ -2770,3 +2770,64 @@ fn r_pauli_with_negated_target_lowers() {
                     }"#]],
     );
 }
+
+#[test]
+fn cz_between_two_records_lowers_to_nothing() {
+    let source = indoc! {"
+        M 0 1
+        CZ rec[-1] rec[-2]
+        ZCZ rec[-2] rec[-1]
+    "};
+    check(
+        source,
+        &expect![[r#"
+        Circuit [0-45]:
+            items:
+                [0-5] SingleQubitMeasurement {
+                    reset: false,
+                    observable: Z,
+                    readout_noise: 0.0,
+                    negated: false,
+                    q: 0,
+                }
+                [0-5] SingleQubitMeasurement {
+                    reset: false,
+                    observable: Z,
+                    readout_noise: 0.0,
+                    negated: false,
+                    q: 1,
+                }"#]],
+    );
+}
+
+#[test]
+fn cz_between_two_records_does_not_drop_other_pairs_in_broadcast() {
+    let source = indoc! {"
+        M 0
+        CZ rec[-1] rec[-1] rec[-1] 1
+    "};
+    check(
+        source,
+        &expect![[r#"
+        Circuit [0-33]:
+            items:
+                [0-3] SingleQubitMeasurement {
+                    reset: false,
+                    observable: Z,
+                    readout_noise: 0.0,
+                    negated: false,
+                    q: 0,
+                }
+                [4-32] ClassicallyControlledPauli {
+                    control: MeasurementRecord {
+                        offset: 1,
+                        span: Span {
+                            lo: 23,
+                            hi: 30,
+                        },
+                    },
+                    target: 1,
+                    pauli: Z,
+                }"#]],
+    );
+}

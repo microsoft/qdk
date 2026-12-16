@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use std::rc::Rc;
+
 use super::{test_expression, test_expression_fails};
 use qsc::interpret::Value;
 
@@ -14,7 +16,7 @@ fn check_classical_function_incrementer() {
             Std.ArithmeticTestUtils.ApplyClassicalFunction((x) -> x + 11L, q1);
             Std.Measurement.MeasureBigInt(q1)
         }"},
-        &Value::BigInt(111i64.into()),
+        &Value::BigInt(Rc::new(111i64.into())),
     );
 }
 
@@ -28,7 +30,7 @@ fn check_classical_function_double() {
             Std.ArithmeticTestUtils.ApplyClassicalFunction((x) -> x * 2L, q1);
             Std.Measurement.MeasureBigInt(q1)
         }"},
-        &Value::BigInt(200i64.into()),
+        &Value::BigInt(Rc::new(200i64.into())),
     );
 }
 
@@ -43,7 +45,7 @@ fn check_classical_function_adder() {
             ResetAll(q1);
             Std.Measurement.MeasureBigInt(q2)
         }"},
-        &Value::BigInt(155i64.into()),
+        &Value::BigInt(Rc::new(155i64.into())),
     );
 }
 

@@ -1636,7 +1636,7 @@ def test_forward_global_ref_constant_data():
 
 
 # ---------------------------------------------------------------------------
-# Test: MX/MY are native ops; DecomposeMxMyPass lowers them to basis change + M
+# Test: MX/MY are native ops; DecomposeMeasurementsPass lowers them to basis change + M
 # ---------------------------------------------------------------------------
 
 MX_MY_QIR = """\
@@ -1681,3 +1681,66 @@ def test_decompose_mx_my_keeps_result_ids_and_valid_ir():
     program = AdaptiveProfilePass(Bytecode.Bit32).run(mod)
     measures = [i for i in program.instructions if _primary(i.opcode) == OP_MEASURE]
     assert [m.aux2 for m in measures] == [0, 1]
+
+
+# ---------------------------------------------------------------------------
+# Test: DecomposeMeasurementsPass lowers joint measurements to Clifford gates + M
+# on the second qubit, with no ancilla
+# ---------------------------------------------------------------------------
+
+JOINT_QIR = """\
+%Result = type opaque
+%Qubit = type opaque
+
+define void @ENTRYPOINT__main() #0 {
+entry:
+  call void @__quantum__qis__mxx__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__myy__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+  call void @__quantum__qis__mzz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 2 to %Result*))
+  call void @__quantum__qis__mzy__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 3 to %Result*))
+  ret void
+}
+
+declare void @__quantum__qis__mxx__body(%Qubit*, %Qubit*, %Result*)
+declare void @__quantum__qis__myy__body(%Qubit*, %Qubit*, %Result*)
+declare void @__quantum__qis__mzz__body(%Qubit*, %Qubit*, %Result*)
+declare void @__quantum__qis__mzy__body(%Qubit*, %Qubit*, %Result*)
+
+attributes #0 = { "entry_point" "qir_profiles"="adaptive_profile" "required_num_qubits"="2" "required_num_results"="4" }
+"""
+
+
+def _decomposed_joint_program(decompose: bool = True):
+    mod = pyqir.Module.from_ir(pyqir.Context(), JOINT_QIR, "test.ll")
+    if decompose:
+        DecomposeMeasurementsPass().run(mod)
+        assert mod.verify() is None
+    return AdaptiveProfilePass(Bytecode.Bit32).run(mod)
+
+
+def test_joint_measurements_are_native_by_default():
+    program = _decomposed_joint_program(decompose=False)
+    assert [op.op_id for op in program.quantum_ops] == [
+        GATE_MAP[g] for g in ["mxx", "myy", "mzz", "mzy"]
+    ]
+
+
+def test_decompose_joint_measurements_to_clifford_gates_and_m():
+    expected = [
+        # mxx
+        *["cx", "h", "m", "h", "cx"],
+        # myy
+        *["cy", "s__adj", "h", "m", "h", "s", "cy"],
+        # mzz
+        *["cx", "m", "cx"],
+        # mzy
+        *["s__adj", "h", "cx", "m", "cx", "h", "s"],
+    ]
+    program = _decomposed_joint_program(decompose=True)
+    assert [op.op_id for op in program.quantum_ops] == [GATE_MAP[g] for g in expected]
+
+
+def test_decompose_joint_measurements_keeps_result_ids():
+    program = _decomposed_joint_program(decompose=True)
+    measures = [i for i in program.instructions if _primary(i.opcode) == OP_MEASURE]
+    assert [(m.aux1, m.aux2) for m in measures] == [(1, 0), (1, 1), (1, 2), (1, 3)]

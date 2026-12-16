@@ -361,7 +361,7 @@ fn static_circuit_from_callable_with_callable_arg_matches_classical_eval() {
         .expect("AllH should be a source global")
         .value
         .clone();
-    let args = Value::Tuple(vec![Value::Int(3), all_h].into(), None);
+    let args = Value::tuple(vec![Value::Int(3), all_h].into(), None);
 
     let cfg = TracerConfig {
         group_by_scope: false,
@@ -1006,6 +1006,38 @@ fn m_default_profile() {
     expect![[r#"
         q_0@test.qs:5:20 ─ H@test.qs:6:20 ─── M@test.qs:7:21 ──
                                                      ╘═════════
+    "#]]
+    .assert_eq(&circ);
+}
+
+#[test]
+fn joint_measurements() {
+    // Classical eval and static generation must agree; `circuit_without_groups` checks both.
+    let circ = circuit_without_groups(
+        r"
+            namespace Test {
+                import Std.Measurement.*;
+                @EntryPoint()
+                operation Main() : Result[] {
+                    use qs = Qubit[3];
+                    let xx = MXX(qs[0], qs[1]);
+                    let zy = MZY(qs[2], qs[0]);
+                    let z = M(qs[1]);
+                    [xx, zy, z]
+                }
+            }
+        ",
+        CircuitEntryPoint::EntryPoint,
+    );
+
+    expect![[r#"
+        q_0@test.qs:5:20 ─ MXX@test.qs:6:29 ─── MZY@test.qs:7:29 ─────────────────────
+                                   │                    │
+        q_1@test.qs:5:20 ─ MXX@test.qs:6:29 ────────────┼─────────── MZ@test.qs:8:28 ─
+                                   ╘════════════════════╪═══════════════════╪═════════
+                                                        │                   ╘═════════
+        q_2@test.qs:5:20 ────────────────────── MZY@test.qs:7:29 ─────────────────────
+                                                        ╘═════════════════════════════
     "#]]
     .assert_eq(&circ);
 }

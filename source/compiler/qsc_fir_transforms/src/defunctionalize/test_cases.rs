@@ -1225,6 +1225,54 @@ pub(super) fn callable_array_identity_cases() -> impl Iterator<Item = (String, i
     })
 }
 
+/// A slice of a callable array is the sub-array selected by its range, which
+/// may be empty. The members contribute distinct digits to the sum, exposing a
+/// consumer that receives any other member set, such as the whole array.
+pub(super) fn callable_array_slice_cases() -> impl Iterator<Item = (String, i64)> {
+    [
+        ("let fs = [Inc]; Sum(fs[1...]) + 100 * Sum(fs)", 300),
+        ("SumF([Inc])", 3),
+        ("let fs = [Inc, Tens]; Sum(fs[1...])", 20),
+        ("let fs = [Inc, Tens, Hundreds]; Sum(fs[1...])", 220),
+        ("let fs = [Inc, Tens, Hundreds]; Sum(fs[...0])", 3),
+        ("let fs = [Inc, Tens, Hundreds]; Sum(fs[0..2..2])", 203),
+        ("SumF([Inc, Tens, Hundreds])", 223),
+        ("Sum([])", 0),
+    ]
+    .into_iter()
+    .map(|(body, expected)| {
+        let source = formatdoc! {r#"
+            function Inc(n : Int) : Int {{ n + 1 }}
+            function Tens(n : Int) : Int {{ 10 * n }}
+            function Hundreds(n : Int) : Int {{ 100 * n }}
+            function Sum(fs : (Int -> Int)[]) : Int {{
+                mutable t = 0;
+                for f in fs {{ set t += f(2); }}
+                t
+            }}
+            function SumF(fs : (Int -> Int)[]) : Int {{
+                if Length(fs) == 0 {{ 0 }} else {{ fs[0](2) + SumF(fs[1...]) }}
+            }}
+            @EntryPoint() operation Main() : Int {{ {body} }}
+        "#};
+        (source, expected)
+    })
+}
+
+/// Recursion over the tail slice of a one-element operation array reaches the
+/// empty array after one step, so the operation is applied exactly once.
+pub(super) const RECURSIVE_OPERATION_ARRAY_SLICE: &str = r#"
+    operation Echo(n : Int, q : Qubit) : Int { X(q); n }
+    operation RunRec(ops : ((Int, Qubit) => Int)[], q : Qubit) : Int {
+        if Length(ops) == 0 { 0 } else { ops[0](2, q) + RunRec(ops[1...], q) }
+    }
+    @EntryPoint() operation Main() : (Int, Result) {
+        use q = Qubit();
+        let total = RunRec([Echo], q);
+        (total, MResetZ(q))
+    }
+"#;
+
 pub(super) const RECORD_COPY_UPDATE: &str = r#"
     struct Pair { First : Int, Second : Int }
     function Make(offset : Int) : Int -> Int {

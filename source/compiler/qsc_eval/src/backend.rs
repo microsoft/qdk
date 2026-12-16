@@ -167,6 +167,7 @@ pub trait Tracer {
         theta: Option<f64>,
     );
     fn measure(&mut self, stack: &[Frame], name: &str, q: usize, r: &val::Result);
+    fn measure_joint(&mut self, stack: &[Frame], name: &str, q0: usize, q1: usize, r: &val::Result);
     fn reset(&mut self, stack: &[Frame], q: usize);
     fn custom_intrinsic(&mut self, stack: &[Frame], name: &str, arg: Value);
     fn is_stack_tracing_enabled(&self) -> bool;
@@ -318,8 +319,7 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
             OptionalBackend::None(fallback) => fallback.result_allocate(),
         };
         if let Some(tracer) = &mut self.tracer {
-            tracer.measure(stack, "MXX", q0, &r);
-            tracer.measure(stack, "MXX", q1, &r);
+            tracer.measure_joint(stack, "MXX", q0, q1, &r);
         }
         Ok(r)
     }
@@ -330,8 +330,7 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
             OptionalBackend::None(fallback) => fallback.result_allocate(),
         };
         if let Some(tracer) = &mut self.tracer {
-            tracer.measure(stack, "MYY", q0, &r);
-            tracer.measure(stack, "MYY", q1, &r);
+            tracer.measure_joint(stack, "MYY", q0, q1, &r);
         }
         Ok(r)
     }
@@ -342,8 +341,7 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
             OptionalBackend::None(fallback) => fallback.result_allocate(),
         };
         if let Some(tracer) = &mut self.tracer {
-            tracer.measure(stack, "MZZ", q0, &r);
-            tracer.measure(stack, "MZZ", q1, &r);
+            tracer.measure_joint(stack, "MZZ", q0, q1, &r);
         }
         Ok(r)
     }
@@ -354,8 +352,7 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
             OptionalBackend::None(fallback) => fallback.result_allocate(),
         };
         if let Some(tracer) = &mut self.tracer {
-            tracer.measure(stack, "MZY", q0, &r);
-            tracer.measure(stack, "MZY", q1, &r);
+            tracer.measure_joint(stack, "MZY", q0, q1, &r);
         }
         Ok(r)
     }
@@ -822,7 +819,8 @@ impl SparseSim {
             .collect::<Vec<_>>();
 
         let func = |x| {
-            let result = function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x)))?;
+            let result =
+                function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x).into()))?;
             let Value::BigInt(output) = result else {
                 return Err("classical arithmetic function must return a BigInt".to_string());
             };
@@ -1693,7 +1691,8 @@ impl Backend for CliffordSim {
                 let Value::Result(val::Result::Val(val)) = result else {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
-                Some(self.sim.post_select_z(val, id).map(|()| Value::unit()))
+                let q_id = self.qubit_id_map[id];
+                Some(self.sim.post_select_z(val, q_id).map(|()| Value::unit()))
             }
             _ => None,
         }

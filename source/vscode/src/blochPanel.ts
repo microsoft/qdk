@@ -22,29 +22,25 @@ import { qsharpExtensionId } from "./common";
 const BlochWebViewType = "qsharp-webview.bloch";
 const BlochTitle = "Bloch Sphere";
 
-let extensionUri: Uri;
-
 // Only a single Bloch sphere panel can be open at a time.
 let blochPanel: WebviewPanel | undefined;
 
 export function registerBlochCommand(context: ExtensionContext) {
-  extensionUri = context.extensionUri;
-
   context.subscriptions.push(
     window.registerWebviewPanelSerializer(
       BlochWebViewType,
-      new BlochViewPanelSerializer(),
+      new BlochViewPanelSerializer(context.extensionUri),
     ),
   );
 
   context.subscriptions.push(
     commands.registerCommand(`${qsharpExtensionId}.showBloch`, async () => {
-      showBlochPanel();
+      showBlochPanel(context.extensionUri);
     }),
   );
 }
 
-function showBlochPanel() {
+function showBlochPanel(extensionUri: Uri) {
   if (blochPanel) {
     // If it's already visible, don't do anything, else it messes up the
     // existing layout.
@@ -64,8 +60,6 @@ function showBlochPanel() {
       preserveFocus: true,
     },
     {
-      enableCommandUris: true,
-      enableScripts: true,
       enableFindWidget: true,
       retainContextWhenHidden: true,
       // Note: If retainContextWhenHidden is false, the webview gets reloaded
@@ -75,20 +69,24 @@ function showBlochPanel() {
     },
   );
 
-  initBlochPanel(panel);
+  initBlochPanel(panel, extensionUri);
 }
 
-function initBlochPanel(panel: WebviewPanel) {
+function initBlochPanel(panel: WebviewPanel, extensionUri: Uri) {
   log.info("Creating Bloch sphere webview panel");
   blochPanel = panel;
-  panel.webview.html = getWebviewContent(panel.webview);
+  panel.webview.options = {
+    enableScripts: true,
+    localResourceRoots: [Uri.joinPath(extensionUri, "out")],
+  };
+  panel.webview.html = getWebviewContent(panel.webview, extensionUri);
   panel.onDidDispose(() => {
     log.info("Disposing Bloch sphere webview panel");
     blochPanel = undefined;
   });
 }
 
-function getWebviewContent(webview: Webview) {
+function getWebviewContent(webview: Webview, extensionUri: Uri) {
   function getUri(pathList: string[]) {
     return webview.asWebviewUri(Uri.joinPath(extensionUri, ...pathList));
   }
@@ -97,22 +95,21 @@ function getWebviewContent(webview: Webview) {
   const githubCss = getUri(["out", "katex", "github-markdown-dark.css"]);
   const blochCss = getUri(["out", "webview", "bloch.css"]);
   const blochJs = getUri(["out", "webview", "bloch.js"]);
-  const resourcesUri = getUri(["resources"]);
+  const cspSource = webview.cspSource;
 
   return /*html*/ `
   <!DOCTYPE html>
   <html lang="en">
     <head>
       <meta charset="UTF-8">
+      <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src ${cspSource}; style-src ${cspSource} 'unsafe-inline'; font-src ${cspSource}; script-src ${cspSource};" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <title>Bloch Sphere</title>
       <link rel="stylesheet" href="${githubCss}" />
       <link rel="stylesheet" href="${katexCss}" />
       <link rel="stylesheet" href="${blochCss}" />
       <script src="${blochJs}"></script>
-      <script>
-        window.resourcesUri = "${resourcesUri.toString()}";
-      </script>
     </head>
     <body>
     </body>
@@ -121,6 +118,8 @@ function getWebviewContent(webview: Webview) {
 }
 
 export class BlochViewPanelSerializer implements WebviewPanelSerializer {
+  constructor(private readonly extensionUri: Uri) {}
+
   async deserializeWebviewPanel(panel: WebviewPanel) {
     log.info("Deserializing Bloch sphere webview panel");
 
@@ -130,6 +129,6 @@ export class BlochViewPanelSerializer implements WebviewPanelSerializer {
       return;
     }
 
-    initBlochPanel(panel);
+    initBlochPanel(panel, this.extensionUri);
   }
 }

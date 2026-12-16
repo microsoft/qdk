@@ -670,6 +670,86 @@ fn single_arg_for_tuple() {
 }
 
 #[test]
+fn integer_index_into_qubit_register_slice() {
+    check(
+        "",
+        "{ use qs = Qubit[3]; qs[1...][0] }",
+        &expect![[r##"
+            #1 0-34 "{ use qs = Qubit[3]; qs[1...][0] }" : Qubit
+            #2 0-34 "{ use qs = Qubit[3]; qs[1...][0] }" : Qubit
+            #4 6-8 "qs" : Qubit[]
+            #6 11-19 "Qubit[3]" : Qubit[]
+            #7 17-18 "3" : Int
+            #9 21-32 "qs[1...][0]" : Qubit
+            #10 21-29 "qs[1...]" : Qubit[]
+            #11 21-23 "qs" : Qubit[]
+            #14 24-28 "1..." : RangeFrom
+            #15 24-25 "1" : Int
+            #16 30-31 "0" : Int
+        "##]],
+    );
+}
+
+#[test]
+fn indexed_qubit_register_element_type_mismatch() {
+    check(
+        "",
+        "{ use qs = Qubit[2]; let x : Int = qs[0]; }",
+        &expect![[r##"
+            #1 0-43 "{ use qs = Qubit[2]; let x : Int = qs[0]; }" : Unit
+            #2 0-43 "{ use qs = Qubit[2]; let x : Int = qs[0]; }" : Unit
+            #4 6-8 "qs" : Qubit[]
+            #6 11-19 "Qubit[2]" : Qubit[]
+            #7 17-18 "2" : Int
+            #9 25-32 "x : Int" : Int
+            #14 35-40 "qs[0]" : Qubit
+            #15 35-37 "qs" : Qubit[]
+            #18 38-39 "0" : Int
+            Error(Type(Error(TyMismatch(TyInfo { kind: Prim(Int), display: "Int" }, TyInfo { kind: Prim(Qubit), display: "Qubit" }, Span { lo: 35, hi: 40 }))))
+        "##]],
+    );
+}
+
+#[test]
+fn qubit_register_with_invalid_index_type() {
+    check(
+        "",
+        "{ use qs = Qubit[2]; qs[false] }",
+        &expect![[r##"
+            #1 0-32 "{ use qs = Qubit[2]; qs[false] }" : ?1
+            #2 0-32 "{ use qs = Qubit[2]; qs[false] }" : ?1
+            #4 6-8 "qs" : Qubit[]
+            #6 11-19 "Qubit[2]" : Qubit[]
+            #7 17-18 "2" : Int
+            #9 21-30 "qs[false]" : ?1
+            #10 21-23 "qs" : Qubit[]
+            #13 24-29 "false" : Bool
+            Error(Type(Error(MissingClassHasIndex("Qubit[]", "Bool", Span { lo: 21, hi: 30 }))))
+            Error(Type(Error(AmbiguousTy(Span { lo: 21, hi: 30 }))))
+        "##]],
+    );
+}
+
+#[test]
+fn index_respects_explicit_qubit_register_annotation() {
+    check(
+        "",
+        "{ use qs : Bool[] = Qubit[2]; qs[0] }",
+        &expect![[r##"
+            #1 0-37 "{ use qs : Bool[] = Qubit[2]; qs[0] }" : Bool
+            #2 0-37 "{ use qs : Bool[] = Qubit[2]; qs[0] }" : Bool
+            #4 6-17 "qs : Bool[]" : Bool[]
+            #10 20-28 "Qubit[2]" : Qubit[]
+            #11 26-27 "2" : Int
+            #13 30-35 "qs[0]" : Bool
+            #14 30-32 "qs" : Bool[]
+            #17 33-34 "0" : Int
+            Error(Type(Error(TyMismatch(TyInfo { kind: Prim(Qubit), display: "Qubit" }, TyInfo { kind: Prim(Bool), display: "Bool" }, Span { lo: 6, hi: 17 }))))
+        "##]],
+    );
+}
+
+#[test]
 fn array_index_error() {
     check(
         "",

@@ -100,11 +100,8 @@ extends:
   template: v1/1ES.Official.PipelineTemplate.yml@1ESPipelineTemplates
   parameters:
     settings:
-      # To fetch the Universal Package from the ADO feed, Azure blob access is needed.
       # See https://eng.ms/docs/cloud-ai-platform/devdiv/one-engineering-system-1es/1es-build/cloudbuild/security/1espt-network-isolation
-      # Here, using Permissive to try and address failures to fetch from GitHub or sent pipeline telemetry.
-      # As some point, try and narrow this down to the minimal required (starting with `AzureStorage,GitHub`)
-      networkIsolationPolicy: Permissive
+      networkIsolationPolicy: DefaultDeny
 
     sdl:
       autobaseline:

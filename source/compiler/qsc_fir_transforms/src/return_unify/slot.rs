@@ -539,7 +539,7 @@ fn create_default_value_kind(
     match ty {
         Ty::Prim(Prim::Bool) => Some(ExprKind::Lit(Lit::Bool(false))),
         Ty::Prim(Prim::Int) => Some(ExprKind::Lit(Lit::Int(0))),
-        Ty::Prim(Prim::BigInt) => Some(ExprKind::Lit(Lit::BigInt(BigInt::from(0)))),
+        Ty::Prim(Prim::BigInt) => Some(ExprKind::Lit(Lit::BigInt(Rc::new(BigInt::from(0))))),
         Ty::Prim(Prim::Double) => Some(ExprKind::Lit(Lit::Double(0.0))),
         Ty::Prim(Prim::Pauli) => Some(ExprKind::Lit(Lit::Pauli(qsc_fir::fir::Pauli::I))),
         Ty::Prim(Prim::Result) => Some(ExprKind::Lit(Lit::Result(Result::Zero))),
