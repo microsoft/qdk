@@ -63,7 +63,7 @@ parameters:
         envVars:
           QDK_GPU_TESTS: "1"
       - name: linux_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "azurelinux-3.0-gen2-arm64"
         os: linux
         arch: aarch64
@@ -86,7 +86,7 @@ parameters:
         envVars:
           QDK_GPU_TESTS: "1"
       - name: windows_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "windows-2025-gen2-arm64"
         os: windows
         arch: aarch64
