@@ -241,3 +241,54 @@ fn keeps_store_for_value_return_operand() {
             Return Variable(0, Integer)"#]]
     .assert_eq(&program.get_block(BlockId(1)).to_string());
 }
+
+#[test]
+fn alias_of_copied_variable_keeps_value_when_copy_is_assigned_again() {
+    let source = Variable::new_integer(VariableId(0));
+    let copy = Variable::new_integer(VariableId(1));
+    let alias = Variable::new_integer(VariableId(2));
+    let sum = Variable::new_integer(VariableId(3));
+    let mut program = Program::with_blocks(vec![
+        (
+            BlockId(0),
+            Block(vec![
+                Instruction::Store(Operand::Literal(Literal::Integer(4)), source),
+                Instruction::Jump(BlockId(1)),
+            ]),
+        ),
+        (
+            BlockId(1),
+            Block(vec![
+                Instruction::Store(Operand::Variable(source), copy),
+                Instruction::Store(Operand::Variable(copy), alias),
+                Instruction::Add(
+                    Operand::Variable(source),
+                    Operand::Literal(Literal::Integer(1)),
+                    sum,
+                ),
+                Instruction::Store(Operand::Variable(sum), source),
+                Instruction::Store(Operand::Variable(source), copy),
+                Instruction::Call(
+                    CallableId(1),
+                    vec![Operand::Variable(alias), Operand::Variable(copy)],
+                    None,
+                    None,
+                ),
+                Instruction::Return(None),
+            ]),
+        ),
+    ]);
+
+    prune_unneeded_stores(&mut program);
+
+    // The second copy must define a new variable, so that the alias still reads the first one.
+    expect![[r#"
+        Block:
+            Variable(1, Integer) = Load Variable(0, Integer)
+            Variable(3, Integer) = Add Variable(0, Integer), Integer(1)
+            Variable(0, Integer) = Store Variable(3, Integer)
+            Variable(4, Integer) = Load Variable(0, Integer)
+            Call id(1), args( Variable(1, Integer), Variable(4, Integer), )
+            Return"#]]
+    .assert_eq(&program.get_block(BlockId(1)).to_string());
+}

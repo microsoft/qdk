@@ -1,0 +1,71 @@
+# Developer ID sign qdk/_native*.so inside the macOS QDK PyPI wheel and repack
+# so PEP 427 RECORD hashes stay valid.
+parameters:
+  - name: wheelPattern
+    type: string
+    default: "qdk-*.whl"
+
+steps:
+  - bash: |
+      set -euo pipefail
+      shopt -s nullglob
+      if ! command -v dotnet >/dev/null 2>&1 && [ -x /usr/local/share/dotnet/dotnet ]; then
+        echo "##vso[task.prependpath]/usr/local/share/dotnet"
+      fi
+      python -m pip install --quiet wheel
+      wheels=(target/wheels/${{ parameters.wheelPattern }})
+      [ "${#wheels[@]}" -eq 1 ] || { echo "Expected 1 QDK wheel, found ${#wheels[@]}" >&2; exit 1; }
+      rm -rf target/wheel-sign target/mac-sign && mkdir -p target/mac-sign
+      python -m wheel unpack "${wheels[0]}" --dest target/wheel-sign
+      so=(target/wheel-sign/qdk-*/qdk/_native*.so)
+      [ "${#so[@]}" -eq 1 ] || { echo "Expected 1 _native*.so, found ${#so[@]}" >&2; exit 1; }
+      zip -j target/mac-sign/qdk_native.zip "${so[0]}"
+    displayName: Unpack macOS wheel and stage zip for ESRP signing
+
+  - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
+    displayName: "ESRP CodeSigning macOS wheel (.so via zip)"
+    condition: succeeded()
+    inputs:
+      ConnectedServiceName: "PME ESRP Azure Connection"
+      AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
+      AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+      EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+      UseMSIAuthentication: true
+      AuthAKVName: "quantum-esrp-kv"
+      AuthSignCertName: ESRPCert
+      FolderPath: "target/mac-sign"
+      Pattern: "qdk_native.zip"
+      UseMinimatch: false
+      signConfigType: inlineSignParams
+      inlineOperation: |
+        [
+          {
+            "KeyCode": "CP-401337-Apple",
+            "OperationCode": "MacAppDeveloperSign",
+            "Parameters": {
+              "Hardening": "--options=runtime"
+            },
+            "ToolName": "sign",
+            "ToolVersion": "1.0"
+          }
+        ]
+      SessionTimeout: 90
+      MaxConcurrency: 25
+      MaxRetryAttempts: 5
+      PendingAnalysisWaitTimeoutMinutes: 5
+
+  - bash: |
+      set -euo pipefail
+      shopt -s nullglob
+      so=(target/wheel-sign/qdk-*/qdk/_native*.so)
+      [ "${#so[@]}" -eq 1 ] || { echo "Expected 1 _native*.so, found ${#so[@]}" >&2; exit 1; }
+      unzip -qo target/mac-sign/qdk_native.zip "$(basename "${so[0]}")" -d "$(dirname "${so[0]}")"
+      chmod 755 "${so[0]}"
+      codesign --verify --verbose=4 "${so[0]}"
+      info="$(codesign --display --verbose=4 "${so[0]}" 2>&1)"
+      echo "$info"
+      echo "$info" | grep -q "Authority=Developer ID Application: Microsoft Corporation"
+      rm -f target/wheels/${{ parameters.wheelPattern }}
+      python -m wheel pack target/wheel-sign/qdk-* --dest-dir target/wheels
+      rm -rf target/wheel-sign target/mac-sign
+    displayName: Verify signature and repack macOS wheel

@@ -819,7 +819,8 @@ impl SparseSim {
             .collect::<Vec<_>>();
 
         let func = |x| {
-            let result = function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x)))?;
+            let result =
+                function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x).into()))?;
             let Value::BigInt(output) = result else {
                 return Err("classical arithmetic function must return a BigInt".to_string());
             };
@@ -1690,7 +1691,8 @@ impl Backend for CliffordSim {
                 let Value::Result(val::Result::Val(val)) = result else {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
-                Some(self.sim.post_select_z(val, id).map(|()| Value::unit()))
+                let q_id = self.qubit_id_map[id];
+                Some(self.sim.post_select_z(val, q_id).map(|()| Value::unit()))
             }
             _ => None,
         }

@@ -48,28 +48,27 @@ block_1:
   %var_44 = icmp slt i64 %var_43, 2
   br i1 %var_44, label %block_2, label %block_3
 block_2:
-  %var_59 = load i64, ptr %var_42
-  %var_60_offset_chk = icmp slt i64 %var_59, 0
-  %var_60_offset = select i1 %var_60_offset_chk, i64 1, i64 0
-  %var_60 = getelementptr [2 x ptr], ptr @array0, i64 %var_60_offset, i64 %var_59
-  %var_45 = load ptr, ptr %var_60
+  %var_58 = load i64, ptr %var_42
+  %var_59_offset_chk = icmp slt i64 %var_58, 0
+  %var_59_offset = select i1 %var_59_offset_chk, i64 1, i64 0
+  %var_59 = getelementptr [2 x ptr], ptr @array0, i64 %var_59_offset, i64 %var_58
+  %var_45 = load ptr, ptr %var_59
   call void @Reset(ptr %var_45)
-  %var_48 = load i64, ptr %var_42
-  %var_49 = add i64 %var_48, 1
-  store i64 %var_49, ptr %var_42
+  %var_48 = add i64 %var_58, 1
+  store i64 %var_48, ptr %var_42
   br label %block_1
 block_3:
-  %var_50 = load i1, ptr %var_15
-  %var_51 = load i1, ptr %var_21
-  %var_52 = load i1, ptr %var_40
-  %var_53 = load i1, ptr %var_41
+  %var_49 = load i1, ptr %var_15
+  %var_50 = load i1, ptr %var_21
+  %var_51 = load i1, ptr %var_40
+  %var_52 = load i1, ptr %var_41
   call void @__quantum__rt__tuple_record_output(i64 2, ptr @0)
   call void @__quantum__rt__tuple_record_output(i64 2, ptr @1)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_50, ptr @2)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_51, ptr @3)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_49, ptr @2)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_50, ptr @3)
   call void @__quantum__rt__tuple_record_output(i64 2, ptr @4)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_52, ptr @5)
-  call void @__quantum__rt__bool_record_output(i1 zeroext %var_53, ptr @6)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_51, ptr @5)
+  call void @__quantum__rt__bool_record_output(i1 zeroext %var_52, ptr @6)
   ret i64 0
 }
 

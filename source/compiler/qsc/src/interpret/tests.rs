@@ -284,7 +284,10 @@ mod given_interpreter {
                 [
                     (Rc::from("int_config"), Value::Int(123)),
                     (Rc::from("bool_config"), Value::Bool(true)),
-                    (Rc::from("string_config"), Value::String("value".into())),
+                    (
+                        Rc::from("string_config"),
+                        Value::String("value".to_string().into()),
+                    ),
                     (Rc::from("double_config"), Value::Double(124.1)),
                 ]
                 .into_iter()
@@ -308,7 +311,7 @@ mod given_interpreter {
                 &mut interpreter,
                 "Std.Core.ConfigValue(\"string_config\", \"\")",
             );
-            is_only_value(&result, &output, &Value::String("value".into()));
+            is_only_value(&result, &output, &Value::String("value".to_string().into()));
 
             // Double config.
             let (result, output) = line(
@@ -518,7 +521,7 @@ mod given_interpreter {
             is_only_value(&result, &output, &Value::unit());
 
             let (result, output) = line(&mut interpreter, "y");
-            is_only_value(&result, &output, &Value::String("Hello".into()));
+            is_only_value(&result, &output, &Value::String("Hello".to_string().into()));
         }
 
         #[test]
@@ -595,6 +598,56 @@ mod given_interpreter {
                 &output,
                 &expect![[r#"
                     cannot update immutable variable
+                       [line_1] [y]
+                "#]],
+            );
+        }
+
+        #[test]
+        fn runtime_fail_expr_and_unbound_vars_return_error_on_mutable_update() {
+            let mut interpreter = get_interpreter();
+
+            let (result, output) = line(&mut interpreter, "mutable y = 1 / 0;");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: division by zero
+                      cannot divide by zero [line_0] [0]
+                "#]],
+            );
+
+            let (result, output) = line(&mut interpreter, "y += 3");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: name is not bound
+                       [line_1] [y]
+                "#]],
+            );
+        }
+
+        #[test]
+        fn runtime_fail_expr_and_unbound_vars_return_error_on_mutable_array_index_update() {
+            let mut interpreter = get_interpreter();
+
+            let (result, output) = line(&mut interpreter, "mutable y = [1 / 0];");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: division by zero
+                      cannot divide by zero [line_0] [0]
+                "#]],
+            );
+
+            let (result, output) = line(&mut interpreter, "y[0] = 3");
+            is_only_error(
+                &result,
+                &output,
+                &expect![[r#"
+                    runtime error: name is not bound
                        [line_1] [y]
                 "#]],
             );
@@ -1153,7 +1206,7 @@ mod given_interpreter {
             let (result, output) = invoke(
                 &mut interpreter,
                 "Message",
-                Value::String("Hello, World!".into()),
+                Value::String("Hello, World!".to_string().into()),
             );
             is_unit_with_output(&result, &output, "Hello, World!");
         }
@@ -1752,7 +1805,7 @@ mod given_interpreter {
             let qir = interpreter
                 .qirgen_from_callable(
                     &invoke_with_qubits,
-                    Value::Tuple(vec![Value::Int(3), all_h].into(), None),
+                    Value::tuple(vec![Value::Int(3), all_h].into(), None),
                 )
                 .map(|result| result.qir)
                 .expect("expected success");
@@ -1788,7 +1841,7 @@ mod given_interpreter {
             let qir = interpreter
                 .qirgen_from_callable(
                     &invoke_with_qubits,
-                    Value::Tuple(vec![Value::Int(3), apply_h].into(), None),
+                    Value::tuple(vec![Value::Int(3), apply_h].into(), None),
                 )
                 .map(|result| result.qir)
                 .expect("expected success");
@@ -3623,9 +3676,17 @@ mod given_interpreter {
             .expect("interpreter should be created");
 
             let (result, output) = line(&mut interpreter, "Test.Hello()");
-            is_only_value(&result, &output, &Value::String("hello there...".into()));
+            is_only_value(
+                &result,
+                &output,
+                &Value::String("hello there...".to_string().into()),
+            );
             let (result, output) = line(&mut interpreter, "Test.Main()");
-            is_only_value(&result, &output, &Value::String("hello there...".into()));
+            is_only_value(
+                &result,
+                &output,
+                &Value::String("hello there...".to_string().into()),
+            );
         }
 
         #[test]
@@ -3807,9 +3868,17 @@ mod given_interpreter {
             )
             .expect("interpreter should be created");
             let (result, output) = line(&mut interpreter, "Test.Hello()");
-            is_only_value(&result, &output, &Value::String("hello there...".into()));
+            is_only_value(
+                &result,
+                &output,
+                &Value::String("hello there...".to_string().into()),
+            );
             let (result, output) = line(&mut interpreter, "Test2.Main()");
-            is_only_value(&result, &output, &Value::String("hello there...".into()));
+            is_only_value(
+                &result,
+                &output,
+                &Value::String("hello there...".to_string().into()),
+            );
         }
 
         #[test]
@@ -5604,7 +5673,7 @@ mod given_interpreter {
         }
 
         #[test]
-        fn dead_break_in_scalar_assignop_rhs_uses_pre_rhs_value() {
+        fn dead_break_in_scalar_assignop_rhs_ignores_pre_rhs_value() {
             let mut interpreter = get_interpreter();
             let (result, output) = line(
                 &mut interpreter,
@@ -5626,11 +5695,11 @@ mod given_interpreter {
             );
             is_only_value(&result, &output, &Value::unit());
             let (result, output) = run(&mut interpreter, "DeadBreakInScalarAssignOp()");
-            is_only_value(&result, &output, &Value::Int(15));
+            is_only_value(&result, &output, &Value::Int(25));
         }
 
         #[test]
-        fn dead_continue_in_scalar_assignop_rhs_uses_pre_rhs_value() {
+        fn dead_continue_in_scalar_assignop_rhs_ignores_pre_rhs_value() {
             let mut interpreter = get_interpreter();
             let (result, output) = line(
                 &mut interpreter,
@@ -5654,7 +5723,7 @@ mod given_interpreter {
             );
             is_only_value(&result, &output, &Value::unit());
             let (result, output) = run(&mut interpreter, "DeadContinueInScalarAssignOp()");
-            is_only_value(&result, &output, &Value::Int(115));
+            is_only_value(&result, &output, &Value::Int(125));
         }
 
         #[test]

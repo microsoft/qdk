@@ -68,7 +68,7 @@ parameters:
         envVars:
           QDK_GPU_TESTS: "1"
       - name: linux_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "azurelinux-3.0-gen2-arm64"
         os: linux
         arch: aarch64
@@ -91,7 +91,7 @@ parameters:
         envVars:
           QDK_GPU_TESTS: "1"
       - name: windows_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "windows-2025-gen2-arm64"
         os: windows
         arch: aarch64
@@ -151,7 +151,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -210,7 +210,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -341,7 +341,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -543,10 +543,18 @@ extends:
                           rustc --print target-list
                         displayName: View rust target info
 
+                  # Populate hostedtoolcache on pools without preinstalled Python 3.11
+                  # (mac_x86_64 already has 3.11 pre-cached; linux_aarch64 uses tdnf below).
+                  - ${{ if or(and(eq(target.os, 'linux'), eq(target.arch, 'x86_64')), and(eq(target.os, 'macOS'), eq(target.arch, 'aarch64')), eq(target.os, 'windows')) }}:
+                      - template: /.ado/templates/install-python-tool.yml@self
+                        parameters:
+                          os: ${{ target.os }}
+                          arch: ${{ target.arch }}
+
                   - task: UsePythonVersion@0
                     inputs:
                       versionSpec: "3.11"
-                      githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                      disableDownloadFromRegistry: true
                       ${{ if eq(target.arch, 'aarch64') }}:
                         architecture: "arm64"
                     condition: not(and(eq(variables['Agent.OS'], 'Linux'), eq(variables['arch'], 'aarch64')))
@@ -628,6 +636,14 @@ extends:
                           mkdir -p target/symbols
                           cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/_native.abi3.so.dwarf
                         displayName: Stage macOS DWARF debug symbols
+
+                  - ${{ if eq(target.os, 'windows') }}:
+                      - template: /.ado/templates/sign-windows-wheel.yml@self
+
+                  - ${{ if eq(target.os, 'macOS') }}:
+                      - template: /.ado/templates/sign-macos-wheel.yml@self
+                        parameters:
+                          wheelPattern: "qdk-*-cp310-abi3-*.whl"
 
                   - ${{ if ne(target.os, 'linux') }}:
                       - powershell: |
@@ -733,6 +749,10 @@ extends:
                               cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3.so.dwarf
                             displayName: Stage macOS ABI3T DWARF debug symbols
 
+                          - template: /.ado/templates/sign-macos-wheel.yml@self
+                            parameters:
+                              wheelPattern: "qdk-*-cp315-abi3.abi3t-*.whl"
+
                           - powershell: |
                               $ErrorActionPreference = "Stop"
                               $wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp315-abi3.abi3t-*.whl" -File)
@@ -810,10 +830,15 @@ extends:
                         inputs:
                           artifactFeeds: "AzureQuantum/azure-quantum"
 
+                      - template: /.ado/templates/install-python-tool.yml@self
+                        parameters:
+                          os: ${{ target.os }}
+                          arch: ${{ target.arch }}
+
                       - task: UsePythonVersion@0
                         inputs:
                           versionSpec: "3.11"
-                          githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                          disableDownloadFromRegistry: true
                           ${{ if eq(target.arch, 'aarch64') }}:
                             architecture: "arm64"
 
@@ -884,6 +909,8 @@ extends:
                           if not exist target\symbols (mkdir target\symbols || exit /b 1)
                           copy /Y target\release\qdk.pdb target\symbols\qdk.pdb || exit /b 1
                         displayName: Stage Windows ABI3T PDB debug symbols
+
+                      - template: /.ado/templates/sign-windows-wheel.yml@self
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
