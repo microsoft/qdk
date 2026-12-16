@@ -3469,11 +3469,11 @@ fn variables_used_multiple_times_in_block_generate_unique_load_instr() {
         block_2:
           %var_5 = load i64, ptr %var_1
           %var_7 = mul i64 %var_5, 2
-          %var_10 = load i64, ptr %var_1
-          %var_8 = add i64 %var_10, 10
-          store i64 %var_8, ptr %var_1
           %var_12 = load i64, ptr %var_1
-          call void @__quantum__rt__int_record_output(i64 %var_12, ptr @0)
+          %var_8 = add i64 %var_12, 10
+          store i64 %var_8, ptr %var_1
+          %var_10 = load i64, ptr %var_1
+          call void @__quantum__rt__int_record_output(i64 %var_10, ptr @0)
           ret i64 0
         }
 
