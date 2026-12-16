@@ -21,6 +21,11 @@ variables:
   CARGO_TERM_COLOR: always
   QDK_LIB_OVERRIDE_MICROSOFT_QDK: $(Build.SourcesDirectory)
   RUST_TOOLCHAIN_VERSION: "1.99"
+  # Temporarily pin Windows UTC release builds to ms-prod-1.97 (UTC 14.51) to avoid the
+  # ms-prod-1.99 (UTC 14.52) compile-time (~16m) and wheel-size (+26.6%) regression
+  # tracked in DevDiv WI #3101545. ms-prod-1.97 is supported and BinSkim BA2030-compliant
+  # through 2027-02-28 (EOS); remove once ms-prod-1.102 (or an earlier UTC fix) is adopted.
+  WINDOWS_RUST_TOOLCHAIN_VERSION: "1.97"
   # CFS requires that we have a .npmrc next to each package.json.  If we set this variable, it will
   # synthesize everything it requires during the pipeline run, leaving our external contributors
   # free to continue using the default npmjs.org registry.
@@ -494,7 +499,10 @@ extends:
                   - ${{ if ne(target.os, 'linux') }}:
                       - task: RustInstaller@1
                         inputs:
-                          rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
+                          ${{ if eq(target.os, 'windows') }}:
+                            rustVersion: ms-prod-$(WINDOWS_RUST_TOOLCHAIN_VERSION)
+                          ${{ else }}:
+                            rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
                           additionalTargets: wasm32-unknown-unknown
                           cratesIoFeedOverride: $(cratesIoFeedOverride)
                           toolchainFeed: $(toolchainFeed)
@@ -536,10 +544,12 @@ extends:
 
                   - template: /.ado/templates/create-authenticated-npmrc.yml@self
 
+                  # Skip on Windows while pinned to ms-prod-1.97 (DevDiv WI #3101545);
+                  # prereqs.py enforces the repo-wide 1.99 toolchain (also read by copilot-sandbox).
                   - script: |
                       python ./prereqs.py --skip-wasm
                     displayName: Install Prereqs
-                    condition: and(ne(variables['Agent.OS'], 'Linux'), ne(variables['arch'], 'aarch64'))
+                    condition: and(ne(variables['Agent.OS'], 'Linux'), ne(variables['Agent.OS'], 'Windows_NT'), ne(variables['arch'], 'aarch64'))
 
                   - script: |
                       python ./version.py
