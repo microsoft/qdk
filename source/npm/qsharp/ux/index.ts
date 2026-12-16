@@ -37,10 +37,6 @@ export { setRenderer, Markdown } from "./renderers.js";
 export { Atoms, type ZoneLayout, type TraceData } from "./atoms/index.js";
 export {
   Majorana,
-  MajoranaValidationError,
-  validateMajoranaInput,
-  validateMajoranaOptions,
-  validateMajoranaPresentationOptions,
   type JointQubitOperation,
   type JointQubitOperationName,
   type MajoranaController,
@@ -52,12 +48,10 @@ export {
   type MajoranaPresentationOptions,
   type MajoranaTrace,
   type MajoranaTraceStep,
-  type MajoranaValidationErrorCode,
   type MajoranaView,
   type ResolvedMajoranaOptions,
   type SingleQubitOperation,
   type SingleQubitOperationName,
-  type ValidatedMajoranaInput,
 } from "./majorana/index.js";
 export { MoleculeViewer } from "./chem/index.js";
 export { Entanglement, type EntanglementProps } from "./entanglement.js";

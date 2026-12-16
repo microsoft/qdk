@@ -4,7 +4,12 @@
 import { h, render } from "preact";
 import { MajoranaScene, type MajoranaSceneProps } from "./app.js";
 import { createMajoranaLayout, type MajoranaLayout } from "./layout.js";
-import { projectTraceStep } from "./operations.js";
+import {
+  normalizeMajoranaInput,
+  resolveMajoranaOptions,
+  resolveMajoranaView,
+} from "./input.js";
+import { projectTraceStep, type OperationProjection } from "./operations.js";
 import {
   MAJORANA_VIEWS,
   type MajoranaController,
@@ -17,25 +22,33 @@ import {
   type ValidatedMajoranaInput,
 } from "./types.js";
 import {
-  MajoranaValidationError,
-  validateMajoranaInput,
-  validateMajoranaOptions,
-  validateMajoranaPresentationOptions,
-} from "./validation.js";
+  MAJORANA_ZOOM_LIMITS,
+  adjustPlaybackSpeed,
+  describeMajoranaStep,
+  playbackDelay,
+  zoomBy,
+  type PlaybackSpeed,
+} from "./state.js";
 
-const playbackSpeeds = [0.25, 0.5, 1, 2, 3, 5] as const;
-type PlaybackSpeed = (typeof playbackSpeeds)[number];
+let nextInstanceId = 0;
 
 type MajoranaSceneModel = {
   validatedInput: ValidatedMajoranaInput;
   layout: MajoranaLayout;
+  projectedSteps: readonly (readonly OperationProjection[])[];
 };
 
+// Projecting every step up front surfaces any input the widget cannot draw
+// as one error, before anything is rendered.
 function createSceneModel(input: MajoranaInput): MajoranaSceneModel {
-  const validatedInput = validateMajoranaInput(input);
+  const validatedInput = normalizeMajoranaInput(input);
+  const layout = createMajoranaLayout(validatedInput.device);
   return {
     validatedInput,
-    layout: createMajoranaLayout(validatedInput.device),
+    layout,
+    projectedSteps: validatedInput.trace.map((step) =>
+      projectTraceStep(layout, step),
+    ),
   };
 }
 
@@ -45,8 +58,8 @@ export function Majorana(
   options?: MajoranaOptions,
 ): MajoranaController {
   const transitionDuration = 75;
-  const zoomStep = 0.15;
-  const resolvedOptions = validateMajoranaOptions(options);
+  const helpPanelId = `qs-majorana-help-${nextInstanceId++}`;
+  const resolvedOptions = resolveMajoranaOptions(options);
   let disposed = false;
   let scene: MajoranaSceneModel | undefined;
   let view = resolvedOptions.initialView;
@@ -56,8 +69,9 @@ export function Majorana(
   let playing = false;
   let speed: PlaybackSpeed = 1;
   let zoom = 1;
+  let helpOpen = false;
   let availableWidth = getAvailableWidth(container);
-  let error: MajoranaValidationError | undefined;
+  let error: Error | undefined;
   let presentation = presentationFromOptions(resolvedOptions);
   let playbackTimer: ReturnType<typeof setTimeout> | undefined;
   let fadeOutTimer: ReturnType<typeof setTimeout> | undefined;
@@ -68,10 +82,7 @@ export function Majorana(
   try {
     scene = createSceneModel(input);
   } catch (caught) {
-    if (!(caught instanceof MajoranaValidationError)) {
-      throw caught;
-    }
-    error = caught;
+    error = asError(caught);
   }
 
   const root = document.createElement("div");
@@ -80,14 +91,22 @@ export function Majorana(
   root.addEventListener("keydown", handleKeyDown);
   container.appendChild(root);
 
+  function getMaximumStep(): number {
+    return scene?.validatedInput.trace.length ?? 0;
+  }
+
+  function traceStep(step: number) {
+    return scene === undefined || step === 0
+      ? []
+      : scene.validatedInput.trace[step - 1];
+  }
+
   function renderScene(): void {
     const operations =
       scene === undefined || renderedStep === 0
         ? []
-        : projectTraceStep(
-            scene.layout,
-            scene.validatedInput.trace[renderedStep - 1],
-          );
+        : scene.projectedSteps[renderedStep - 1];
+    const maximumStep = getMaximumStep();
     const props: MajoranaSceneProps = {
       layout: scene?.layout,
       operations,
@@ -96,17 +115,28 @@ export function Majorana(
       step: renderedStep,
       transitionPhase,
       error,
+      announcement: describeMajoranaStep(
+        view,
+        selectedStep,
+        maximumStep,
+        traceStep(selectedStep),
+      ),
       controls: {
         view,
         step: selectedStep,
         presentation,
-        maximumStep: scene?.validatedInput.trace.length ?? 0,
+        maximumStep,
         playing,
+        canZoomIn: zoom < MAJORANA_ZOOM_LIMITS.maximum,
+        canZoomOut: zoom > MAJORANA_ZOOM_LIMITS.minimum,
+        helpOpen,
+        helpPanelId,
         onViewChange: setView,
         onStepChange: setStep,
         onPlayPause: togglePlayback,
         onZoomIn: zoomIn,
         onZoomOut: zoomOut,
+        onHelpToggle: () => setHelpOpen(!helpOpen),
         onShowQubitLabelsChange: (show) =>
           updatePresentation({ showQubitLabels: show }),
         onShowMzmLabelsChange: (show) =>
@@ -180,7 +210,7 @@ export function Majorana(
 
   function setStep(nextStep: number): void {
     assertActive();
-    const maximumStep = scene?.validatedInput.trace.length ?? 0;
+    const maximumStep = getMaximumStep();
     if (!Number.isInteger(nextStep) || nextStep < 0 || nextStep > maximumStep) {
       throw new RangeError(
         `Majorana visualization step must be an integer from 0 through ${maximumStep}`,
@@ -192,14 +222,17 @@ export function Majorana(
 
   function setView(nextView: MajoranaView): void {
     assertActive();
-    view = validateMajoranaOptions({ initialView: nextView }).initialView;
+    view = resolveMajoranaView(nextView);
     renderScene();
   }
 
   function updatePresentation(nextOptions: MajoranaPresentationOptions): void {
     assertActive();
-    const validatedOptions = validateMajoranaPresentationOptions(nextOptions);
-    presentation = { ...presentation, ...validatedOptions };
+    presentation = {
+      showQubitLabels:
+        nextOptions.showQubitLabels ?? presentation.showQubitLabels,
+      showMzmLabels: nextOptions.showMzmLabels ?? presentation.showMzmLabels,
+    };
     renderScene();
   }
 
@@ -207,8 +240,8 @@ export function Majorana(
     clearPlaybackTimer();
     playbackTimer = setTimeout(() => {
       playbackTimer = undefined;
-      const maximumStep = scene?.validatedInput.trace.length ?? 0;
-      const nextStep = selectedStep + 1;
+      const maximumStep = getMaximumStep();
+      const nextStep = Math.min(selectedStep + 1, maximumStep);
       transitionTo(nextStep, "automatic");
       if (nextStep >= maximumStep) {
         playing = false;
@@ -216,7 +249,7 @@ export function Majorana(
       } else {
         schedulePlayback();
       }
-    }, 1000 / speed);
+    }, playbackDelay(speed));
   }
 
   function togglePlayback(): void {
@@ -227,7 +260,10 @@ export function Majorana(
       return;
     }
 
-    const maximumStep = scene?.validatedInput.trace.length ?? 0;
+    const maximumStep = getMaximumStep();
+    if (maximumStep === 0) {
+      return;
+    }
     if (selectedStep === maximumStep) {
       transitionTo(0, "automatic");
     }
@@ -236,35 +272,54 @@ export function Majorana(
     renderScene();
   }
 
-  function setSpeed(nextSpeed: PlaybackSpeed): void {
-    assertActive();
-    speed = nextSpeed;
-    if (playing) {
-      schedulePlayback();
+  function adjustSpeed(direction: -1 | 1): void {
+    const nextSpeed = adjustPlaybackSpeed(speed, direction);
+    if (nextSpeed !== speed) {
+      speed = nextSpeed;
+      if (playing) {
+        schedulePlayback();
+      }
     }
   }
 
-  function adjustSpeed(direction: -1 | 1): void {
-    const speedIndex = playbackSpeeds.indexOf(speed);
-    const nextIndex = Math.min(
-      playbackSpeeds.length - 1,
-      Math.max(0, speedIndex + direction),
-    );
-    const nextSpeed = playbackSpeeds[nextIndex];
-    if (nextSpeed !== speed) {
-      setSpeed(nextSpeed);
+  function setZoom(nextZoom: number): void {
+    if (scene === undefined || nextZoom === zoom) {
+      return;
     }
+    zoom = nextZoom;
+    renderScene();
   }
 
   function zoomIn(): void {
     assertActive();
-    zoom += zoomStep * zoom;
-    renderScene();
+    setZoom(zoomBy(zoom, 1));
+  }
+
+  function zoomOut(): void {
+    assertActive();
+    setZoom(zoomBy(zoom, -1));
+  }
+
+  function setHelpOpen(open: boolean): void {
+    assertActive();
+    if (helpOpen !== open) {
+      helpOpen = open;
+      renderScene();
+    }
   }
 
   function handleKeyDown(event: KeyboardEvent): void {
+    // Leave browser and host chords such as Cmd+S or Ctrl+F alone.
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    const maximumStep = scene?.validatedInput.trace.length ?? 0;
+    if (key.startsWith("Arrow") && isRangeInput(event.target)) {
+      // The step slider handles its own arrow keys natively.
+      event.stopPropagation();
+      return;
+    }
+    const maximumStep = getMaximumStep();
     switch (key) {
       case "ArrowRight":
         if (selectedStep < maximumStep) {
@@ -281,6 +336,12 @@ export function Majorana(
         break;
       case "ArrowDown":
         zoomOut();
+        break;
+      case "Escape":
+        if (!helpOpen) {
+          return;
+        }
+        setHelpOpen(false);
         break;
       case "p":
         togglePlayback();
@@ -299,12 +360,6 @@ export function Majorana(
     }
     event.preventDefault();
     event.stopPropagation();
-  }
-
-  function zoomOut(): void {
-    assertActive();
-    zoom -= zoomStep * zoom;
-    renderScene();
   }
 
   function cycleView(): void {
@@ -344,18 +399,19 @@ export function Majorana(
       stopPlayback();
       cancelTransition(true);
       try {
+        const previousScene = scene;
         scene = createSceneModel(nextInput);
-        selectedStep = Math.min(
-          selectedStep,
-          scene.validatedInput.trace.length,
-        );
+        selectedStep =
+          previousScene === undefined
+            ? 0
+            : Math.min(selectedStep, scene.validatedInput.trace.length);
         renderedStep = selectedStep;
         error = undefined;
       } catch (caught) {
-        if (!(caught instanceof MajoranaValidationError)) {
-          throw caught;
-        }
-        error = caught;
+        scene = undefined;
+        selectedStep = 0;
+        renderedStep = 0;
+        error = asError(caught);
       }
       renderScene();
     },
@@ -376,6 +432,18 @@ export function Majorana(
   };
 }
 
+function isRangeInput(target: EventTarget | null): boolean {
+  return (
+    typeof HTMLInputElement !== "undefined" &&
+    target instanceof HTMLInputElement &&
+    target.type === "range"
+  );
+}
+
+function asError(caught: unknown): Error {
+  return caught instanceof Error ? caught : new Error(String(caught));
+}
+
 function getAvailableWidth(container: HTMLElement): number | undefined {
   return container.clientWidth > 0 ? container.clientWidth : undefined;
 }
@@ -389,13 +457,6 @@ function presentationFromOptions(
   };
 }
 
-export {
-  MajoranaValidationError,
-  validateMajoranaInput,
-  validateMajoranaOptions,
-  validateMajoranaPresentationOptions,
-} from "./validation.js";
-
 export type {
   JointQubitOperation,
   JointQubitOperationName,
@@ -408,10 +469,8 @@ export type {
   MajoranaPresentationOptions,
   MajoranaTrace,
   MajoranaTraceStep,
-  MajoranaValidationErrorCode,
   MajoranaView,
   ResolvedMajoranaOptions,
   SingleQubitOperation,
   SingleQubitOperationName,
-  ValidatedMajoranaInput,
 } from "./types.js";
