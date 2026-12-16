@@ -388,36 +388,48 @@ extends:
                   ${{ if eq(target.os, 'linux') }}:
                     authenticatedContainerRegistries:
                       - serviceConnection: qdkacr
-                    sdl:
+                  sdl:
+                    ${{ if eq(target.os, 'linux') }}:
                       binskim:
                         enabled: true
                         enabledInLinux: true
                         analyzeTargetGlob: "target/release/libqdk.so"
-                  ${{ if eq(target.os, 'windows') }}:
-                    sdl:
+                    ${{ if eq(target.os, 'windows') }}:
                       binskim:
                         enabled: true
                         analyzeTargetGlob: 'target\release\qdk.dll'
+                    # Exclude unrelated repo directories and ephemeral venvs from per-output SBOM
+                    # component detection so PipReport does not dry-run unrelated manifests on
+                    # native wheel jobs. Full-repo SBOM/CG coverage stays in Platform_Agnostic_Python,
+                    # VSCode, Node, and SDLSources.
+                    sbom:
+                      additionalComponentDetectorArgs: "--DirectoryExclusionList **/source/vscode/**;**/source/jupyterlab/**;**/source/widgets/**;**/samples/**;**/node_modules/**;**/.venv/**;**/.venv-manylinux/**"
+                  # Scan staged wheels and debug symbols under one parent directory so 1ES PT runs
+                  # Guardian binary analysis (AntiMalware, SPMI, BinSkim) once per job instead of twice.
+                  outputParentDirectory: $(System.DefaultWorkingDirectory)/target/artifacts
                   outputs:
-                    - output: pipelineArtifact
-                      displayName: "Upload Python Artifacts Mac"
-                      condition: and(succeeded(), eq(variables['Agent.OS'], 'Darwin'))
-                      targetPath: $(System.DefaultWorkingDirectory)/target/wheels
-                      artifactName: Wheels.Mac.${{ target.arch }}
-                    - output: pipelineArtifact
-                      displayName: "Upload Python Artifacts Win"
-                      condition: and(succeeded(), eq(variables['Agent.OS'], 'Windows_NT'))
-                      targetPath: $(System.DefaultWorkingDirectory)/target/wheels
-                      artifactName: Wheels.Win.${{ target.arch }}
-                    - output: pipelineArtifact
-                      displayName: "Upload Python Artifacts Linux"
-                      condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
-                      targetPath: $(System.DefaultWorkingDirectory)/target/wheels
-                      artifactName: Wheels.Linux.${{ target.arch }}
+                    - ${{ if eq(target.os, 'macOS') }}:
+                        - output: pipelineArtifact
+                          displayName: "Upload Python Artifacts Mac"
+                          condition: succeeded()
+                          targetPath: $(System.DefaultWorkingDirectory)/target/artifacts/wheels
+                          artifactName: Wheels.Mac.${{ target.arch }}
+                    - ${{ if eq(target.os, 'windows') }}:
+                        - output: pipelineArtifact
+                          displayName: "Upload Python Artifacts Win"
+                          condition: succeeded()
+                          targetPath: $(System.DefaultWorkingDirectory)/target/artifacts/wheels
+                          artifactName: Wheels.Win.${{ target.arch }}
+                    - ${{ if eq(target.os, 'linux') }}:
+                        - output: pipelineArtifact
+                          displayName: "Upload Python Artifacts Linux"
+                          condition: succeeded()
+                          targetPath: $(System.DefaultWorkingDirectory)/target/artifacts/wheels
+                          artifactName: Wheels.Linux.${{ target.arch }}
                     - output: pipelineArtifact
                       displayName: "Upload Python Debug Symbols"
                       condition: succeeded()
-                      targetPath: $(System.DefaultWorkingDirectory)/target/symbols
+                      targetPath: $(System.DefaultWorkingDirectory)/target/artifacts/symbols
                       artifactName: Symbols.${{ target.name }}
                 steps:
                   - task: PipAuthenticate@1
@@ -605,15 +617,30 @@ extends:
                   - ${{ if eq(target.os, 'macOS') }}:
                       - template: /.ado/templates/sign-macos-wheel.yml@self
 
-                  - script: |
-                      dir target\wheels\*
-                    displayName: List Py Packages on Win
-                    condition: eq(variables['Agent.OS'], 'Windows_NT')
+                  - ${{ if eq(target.os, 'windows') }}:
+                      - powershell: |
+                          $ErrorActionPreference = "Stop"
+                          Remove-Item "target\artifacts" -Recurse -Force -ErrorAction SilentlyContinue
+                          New-Item -ItemType Directory -Path "target\artifacts" -Force | Out-Null
+                          Move-Item "target\wheels" "target\artifacts\wheels"
+                          Move-Item "target\symbols" "target\artifacts\symbols"
+                          $wheels = @(Get-ChildItem "target\artifacts\wheels\qdk-*.whl")
+                          $symbols = @(Get-ChildItem "target\artifacts\symbols\*.pdb")
+                          if ($wheels.Count -ne 1 -or $symbols.Count -ne 1) {
+                            throw "Expected 1 wheel and 1 pdb, found $($wheels.Count) wheels and $($symbols.Count) symbols"
+                          }
+                          $wheels + $symbols
+                        displayName: Stage and list Windows artifacts
 
-                  - script: |
-                      ls target/wheels/*
-                    displayName: List Py Packages on non-Win
-                    condition: ne(variables['Agent.OS'], 'Windows_NT')
+                  - ${{ if ne(target.os, 'windows') }}:
+                      - bash: |
+                          set -euo pipefail
+                          rm -rf target/artifacts
+                          mkdir -p target/artifacts
+                          mv target/wheels target/artifacts/wheels
+                          mv target/symbols target/artifacts/symbols
+                          ls -la target/artifacts/wheels/* target/artifacts/symbols/*
+                        displayName: Stage and list non-Windows artifacts
 
       - stage: approval
         displayName: Approval
