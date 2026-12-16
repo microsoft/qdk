@@ -74,6 +74,45 @@ fn post_select_z_after_relabel_in_clifford_sim() {
 }
 
 #[test]
+fn clifford_release_rejects_an_entangled_qubit_for_every_seed() -> Result<(), String> {
+    for seed in 0..8 {
+        let mut sim = crate::backend::CliffordSim::new(2);
+        sim.set_seed(Some(seed));
+        let a = sim.qubit_allocate()?;
+        let b = sim.qubit_allocate()?;
+        sim.h(a)?;
+        sim.cx(a, b)?;
+
+        assert!(!sim.qubit_release(b)?, "seed {seed}");
+    }
+    Ok(())
+}
+
+#[test]
+fn clifford_release_checks_the_relabeled_qubit_and_resets_it() -> Result<(), String> {
+    let mut sim = crate::backend::CliffordSim::new(2);
+    let a = sim.qubit_allocate()?;
+    let b = sim.qubit_allocate()?;
+    sim.x(a)?;
+    sim.qubit_swap_id(a, b)?;
+
+    assert!(!sim.qubit_release(b)?);
+    let fresh = sim.qubit_allocate()?;
+    assert_eq!(sim.m(fresh)?, val::Result::Val(false));
+    assert!(sim.qubit_release(a)?);
+    Ok(())
+}
+
+#[test]
+fn noisy_clifford_release_still_allows_a_nonzero_qubit() -> Result<(), String> {
+    let mut sim = crate::backend::CliffordSim::new_with_noise_config(1, Default::default());
+    let q = sim.qubit_allocate()?;
+    sim.x(q)?;
+    assert!(sim.qubit_release(q)?);
+    Ok(())
+}
+
+#[test]
 fn fresh_qubit_does_not_inherit_loss() {
     let mut sim = SparseSim::new();
     sim.set_loss(1.0);
