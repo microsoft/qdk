@@ -495,7 +495,6 @@ extends:
                       - task: RustInstaller@1
                         inputs:
                           rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
-                          additionalTargets: wasm32-unknown-unknown
                           cratesIoFeedOverride: $(cratesIoFeedOverride)
                           toolchainFeed: $(toolchainFeed)
                         displayName: Install Rust toolchain
@@ -530,21 +529,31 @@ extends:
                     displayName: Install Python on Azure Linux 3.0 aarch64
                     condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'), eq(variables['arch'], 'aarch64'))
 
-                  - task: UseNode@1
-                    inputs:
-                      version: "22.x"
-
-                  - template: /.ado/templates/create-authenticated-npmrc.yml@self
-
                   - script: |
-                      python ./prereqs.py --skip-wasm
-                    displayName: Install Prereqs
+                      python ./prereqs.py --skip-wasm --skip-node
+                    displayName: Check Prereqs
                     condition: and(ne(variables['Agent.OS'], 'Linux'), ne(variables['arch'], 'aarch64'))
 
                   - script: |
                       python ./version.py
                     displayName: Set version
                     condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'))
+
+                  # Install qdk[ec] once on Linux x86_64 so EC tests and check_api_surface.py
+                  # still run against the release wheel without repeating static checks on all platforms.
+                  - ${{ if and(eq(target.os, 'linux'), eq(target.arch, 'x86_64')) }}:
+                      - bash: |
+                          set -euo pipefail
+                          shopt -s nullglob
+                          wheels=(target/wheels/qdk-*.whl)
+                          if [ "${#wheels[@]}" -ne 1 ]; then
+                            echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
+                            exit 1
+                          fi
+                          python -m venv source/qdk_package/.venv
+                          source source/qdk_package/.venv/bin/activate
+                          python -m pip install "$(pwd)/${wheels[0]}[ec]" --only-binary pyqir
+                        displayName: Install qdk[ec] extra for EC tests and API surface check
 
                   - ${{ if eq(target.os, 'linux') }}:
                       - bash: |
@@ -555,12 +564,20 @@ extends:
                             echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
                             exit 1
                           fi
-                          python build.py --qdk --qdk-wheel "${wheels[0]}" --no-check-prereqs --integration-tests
-                        displayName: Check and test Linux wheel on host
+                          if [ -f source/qdk_package/.venv/bin/activate ]; then
+                            source source/qdk_package/.venv/bin/activate
+                          fi
+                          python build.py --qdk --qdk-wheel "${wheels[0]}" --no-check --no-check-prereqs --integration-tests
+                        displayName: Test Linux wheel on host
 
-                  # Windows arm64
-                  # Skip checking because that would force npm install, which won't work properly until UseNode supports arm64
-                  # https://github.com/microsoft/azure-pipelines-tasks/issues/21743
+                  - ${{ if and(eq(target.os, 'linux'), eq(target.arch, 'x86_64')) }}:
+                      - bash: |
+                          set -euo pipefail
+                          source source/qdk_package/.venv/bin/activate
+                          python source/qdk_package/check_api_surface.py
+                        displayName: Check qdk public API surface
+
+                  # Windows arm64: skip integration tests and optional dependencies not available on Windows ARM64.
                   - script: |
                       python build.py --qdk --no-check --no-check-prereqs --no-integration-tests --no-optional-dependencies
                     displayName: Build Platform-Dependent Py Packages (Windows ARM64)
@@ -571,12 +588,10 @@ extends:
 
                   # Windows x86_64 and macOS
                   - script: |
-                      python build.py --qdk --no-check-prereqs --integration-tests
+                      python build.py --qdk --no-check --no-check-prereqs --integration-tests
                     displayName: Build Platform-Dependent Py Packages (Other)
                     condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
                     env:
-                      # Shared npm tooling installs Playwright, but this Python-only job needs no browser.
-                      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
                       CARGO_PROFILE_RELEASE_DEBUG: full
                       ${{ if eq(target.os, 'windows') }}:
                         CARGO_PROFILE_RELEASE_STRIP: none

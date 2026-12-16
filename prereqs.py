@@ -79,7 +79,7 @@ def add_wasm_tools_to_path():
         os.environ["PATH"] = wasmopt_path + os.pathsep + os.environ["PATH"]
 
 
-def check_prereqs(install=False, skip_wasm=False):
+def check_prereqs(install=False, skip_wasm=False, skip_node=False):
     ### Check the Python version ###
     if (
         sys.version_info.major != python_ver[0]
@@ -97,24 +97,25 @@ def check_prereqs(install=False, skip_wasm=False):
         print("pip not found. Please install pip for your Python installation.")
         exit(1)
 
-    ### Check the Node.js version ###
-    try:
-        node_version = subprocess.check_output(["node", "-v"])
-        print(f"Detected node.js version {node_version.decode()}")
-    except FileNotFoundError:
-        print("Node.js not found. Please install from https://nodejs.org/")
-        exit(1)
-
-    ver_match = re.search(r"v(\d+)\.(\d+)\.(\d+)", node_version.decode())
-    if ver_match:
-        found_ver = tuple(int(g) for g in ver_match.groups())
-        if found_ver < node_ver:
-            print(
-                f"Node.js v{node_ver[0]}.{node_ver[1]}.{node_ver[2]} or later is required. Please update."
-            )
+    if not skip_node:
+        ### Check the Node.js version ###
+        try:
+            node_version = subprocess.check_output(["node", "-v"])
+            print(f"Detected node.js version {node_version.decode()}")
+        except FileNotFoundError:
+            print("Node.js not found. Please install from https://nodejs.org/")
             exit(1)
-    else:
-        raise Exception("Unable to determine the Node.js version.")
+
+        ver_match = re.search(r"v(\d+)\.(\d+)\.(\d+)", node_version.decode())
+        if ver_match:
+            found_ver = tuple(int(g) for g in ver_match.groups())
+            if found_ver < node_ver:
+                print(
+                    f"Node.js v{node_ver[0]}.{node_ver[1]}.{node_ver[2]} or later is required. Please update."
+                )
+                exit(1)
+        else:
+            raise Exception("Unable to determine the Node.js version.")
 
     ### Check the rustc compiler version ###
     try:
@@ -324,5 +325,6 @@ def install_binaryen():
 
 if __name__ == "__main__":
     skip_wasm = "--skip-wasm" in sys.argv
+    skip_node = "--skip-node" in sys.argv
     install = "--install" in sys.argv
-    check_prereqs(install=install, skip_wasm=skip_wasm)
+    check_prereqs(install=install, skip_wasm=skip_wasm, skip_node=skip_node)
