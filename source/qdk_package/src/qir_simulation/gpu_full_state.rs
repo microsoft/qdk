@@ -451,6 +451,8 @@ fn map_instruction(qir_inst: &QirInstruction) -> Option<Op> {
         },
         QirInstruction::TwoQubitGate(id, control, target) => match id {
             QirInstructionId::M | QirInstructionId::MZ => Op::new_mz_gate(*control, *target),
+            QirInstructionId::MX => Op::new_mx_gate(*control, *target),
+            QirInstructionId::MY => Op::new_my_gate(*control, *target),
             QirInstructionId::MResetZ => Op::new_mresetz_gate(*control, *target),
             QirInstructionId::CX | QirInstructionId::CNOT => Op::new_cx_gate(*control, *target),
             QirInstructionId::CY => Op::new_cy_gate(*control, *target),
@@ -493,7 +495,13 @@ fn map_instruction(qir_inst: &QirInstruction) -> Option<Op> {
             // Ignore for now
             return None;
         }
-        QirInstruction::ThreeQubitGate(..) => panic!("unsupported instruction: {qir_inst:?}"),
+        QirInstruction::ThreeQubitGate(id, qubit1, qubit2, target) => match id {
+            QirInstructionId::MXX => Op::new_mxx_gate(*qubit1, *qubit2, *target),
+            QirInstructionId::MYY => Op::new_myy_gate(*qubit1, *qubit2, *target),
+            QirInstructionId::MZZ => Op::new_mzz_gate(*qubit1, *qubit2, *target),
+            QirInstructionId::MZY => Op::new_mzy_gate(*qubit1, *qubit2, *target),
+            _ => panic!("unsupported instruction: {qir_inst:?}"),
+        },
         QirInstruction::CorrelatedNoise(_, table_id, qubit_args) => {
             Op::new_correlated_noise_gate(*table_id, qubit_args)
         }
@@ -520,6 +528,7 @@ fn check_shot_result_codes(codes: &[u32]) -> PyResult<()> {
         5 => "invalid instruction",
         6 => "allocation out of bounds",
         7 => "memory out of bounds",
+        8 => "qubits in joint measurement are not unique",
         32 => "unsupported qubit-loss policy",
         _ => "unknown execution error",
     };
