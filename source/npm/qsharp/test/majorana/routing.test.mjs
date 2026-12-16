@@ -40,7 +40,7 @@ function validOperations(rows, columns) {
     )) {
       if (
         (islandRoute === "upper" && row === 0) ||
-        (islandRoute === "lower" && row === rows - 1)
+        (islandRoute === "lower" && rows > 1 && row === rows - 1)
       ) {
         continue;
       }
