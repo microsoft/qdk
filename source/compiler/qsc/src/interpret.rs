@@ -51,7 +51,7 @@ use qsc_data_structures::{
 };
 use qsc_eval::{
     Env, ErrorBehavior, State, VariableInfo,
-    backend::{Backend, CliffordSim, SparseSim, TracingBackend},
+    backend::{Backend, CliffordSim, Seed, SparseSim, TracingBackend},
     output::Receiver,
 };
 pub use qsc_eval::{
@@ -353,12 +353,13 @@ pub struct Interpreter {
     sim: SparseSim,
     /// When circuit tracing is enabled, the tracer that records the circuit during evaluation.
     circuit_tracer: Option<CircuitTracer>,
-    /// The quantum seed, if any. This is cached here so that it can be used in calls to
-    /// `run_internal` which use a passed instance of the simulator instead of the one above.
-    quantum_seed: Option<u64>,
-    /// The classical seed, if any. This needs to be passed to the evaluator for use in intrinsic
-    /// calls that produce classical random numbers.
-    classical_seed: Option<u64>,
+    /// The seed set with `set_quantum_seed`, if any. Runs derive their shot seeds from it.
+    quantum_seed: Option<Seed>,
+    /// The seed set with `set_classical_seed`, if any. Runs derive their shot seeds from it, and
+    /// evaluations in the persistent environment derive their evaluation seeds from it.
+    classical_seed: Option<Seed>,
+    /// The number of evaluations in the persistent environment since the classical seed was set.
+    evaluation_count: u64,
     /// The evaluator environment.
     env: Env,
     /// The execution graph configuration to use for evaluation.
@@ -661,6 +662,7 @@ impl Interpreter {
             }),
             quantum_seed: None,
             classical_seed: None,
+            evaluation_count: 0,
             package,
             source_package: map_hir_package_to_fir(source_package_id),
             eval_config,
@@ -1074,12 +1076,28 @@ impl Interpreter {
     }
 
     pub fn set_quantum_seed(&mut self, seed: Option<u64>) {
-        self.quantum_seed = seed;
-        self.sim.set_seed(seed);
+        self.quantum_seed = seed.map(Seed::new);
+        self.sim
+            .set_seed(self.quantum_seed.unwrap_or_else(Seed::system));
     }
 
     pub fn set_classical_seed(&mut self, seed: Option<u64>) {
-        self.classical_seed = seed;
+        self.classical_seed = seed.map(Seed::new);
+        self.evaluation_count = 0;
+    }
+
+    fn next_evaluation_seed(&mut self) -> Option<Seed> {
+        let evaluation = self.evaluation_count;
+        self.evaluation_count += 1;
+        self.classical_seed.map(|seed| seed.evaluation(evaluation))
+    }
+
+    fn shot_seeds(&self, seed: Option<u64>, shot: u64) -> (Option<Seed>, Option<Seed>) {
+        let seed = seed.map(Seed::new);
+        (
+            seed.or(self.quantum_seed).map(|s| s.shot(shot)),
+            seed.or(self.classical_seed).map(|s| s.shot(shot)),
+        )
     }
 
     pub fn check_source_lints(&self) -> Vec<Lint> {
@@ -1111,9 +1129,10 @@ impl Interpreter {
     pub fn eval_entry(&mut self, receiver: &mut impl Receiver) -> InterpretResult {
         let graph = self.get_entry_exec_graph()?;
         self.expr_graph = Some(graph.clone());
+        let classical_seed = self.next_evaluation_seed();
         eval(
             self.source_package,
-            self.classical_seed,
+            classical_seed,
             graph,
             self.eval_config,
             self.compiler.package_store(),
@@ -1124,21 +1143,24 @@ impl Interpreter {
         )
     }
 
-    /// Executes the entry expression until the end of execution, using the given simulator backend
-    /// and a new instance of the environment.
+    /// Executes the entry expression until the end of execution, as shot `shot` of a run, using the
+    /// given simulator backend and a new instance of the environment. If the interpreter's seeds are
+    /// set, the shot derives its seeds from them.
     pub fn eval_entry_with_sim(
         &mut self,
         sim: &mut impl Backend,
         receiver: &mut impl Receiver,
+        shot: u64,
     ) -> InterpretResult {
         let graph = self.get_entry_exec_graph()?;
         self.expr_graph = Some(graph.clone());
-        if self.quantum_seed.is_some() {
-            sim.set_seed(self.quantum_seed);
+        let (quantum_seed, classical_seed) = self.shot_seeds(None, shot);
+        if let Some(quantum_seed) = quantum_seed {
+            sim.set_seed(quantum_seed);
         }
         eval(
             self.source_package,
-            self.classical_seed,
+            classical_seed,
             graph,
             self.eval_config,
             self.compiler.package_store(),
@@ -1218,9 +1240,10 @@ impl Interpreter {
         // here to keep the package stores consistent.
         self.compiler.update(increment);
 
+        let classical_seed = self.next_evaluation_seed();
         eval(
             self.package,
-            self.classical_seed,
+            classical_seed,
             graph,
             self.eval_config,
             self.compiler.package_store(),
@@ -1238,9 +1261,10 @@ impl Interpreter {
         callable: Value,
         args: Value,
     ) -> InterpretResult {
+        let classical_seed = self.next_evaluation_seed();
         qsc_eval::invoke(
             self.package,
-            self.classical_seed,
+            classical_seed,
             &self.fir_store,
             self.eval_config,
             &mut self.env,
@@ -1259,8 +1283,10 @@ impl Interpreter {
         })
     }
 
-    // Invokes the given callable with the given arguments using the current compilation but with a fresh
-    // environment and simulator configured with the given noise, if any.
+    /// Invokes the given callable with the given arguments using the current compilation but with a
+    /// fresh environment and simulator configured with the given noise, if any. This is shot `shot`
+    /// of a run whose shots derive their seeds from `seed`, or from the interpreter's seeds if `seed`
+    /// is `None`.
     #[allow(clippy::too_many_arguments)]
     pub fn invoke_with_noise(
         &mut self,
@@ -1271,46 +1297,25 @@ impl Interpreter {
         qubit_loss: Option<f64>,
         noise_config: Option<NoiseConfig<f64, f64>>,
         seed: Option<u64>,
+        shot: u64,
         sim_type: SimType,
     ) -> InterpretResult {
-        let qubit_loss = if noise_config.is_none() {
-            qubit_loss
-        } else {
-            None
-        };
-
+        let (quantum_seed, classical_seed) = self.shot_seeds(seed, shot);
         match sim_type {
             SimType::Sparse => {
-                let mut sim = match noise {
-                    Some(noise) => SparseSim::new_with_noise(&noise),
-                    None => match noise_config {
-                        Some(config) => SparseSim::new_with_noise_config(config.into()),
-                        None => SparseSim::new(),
-                    },
-                };
-                if let Some(loss) = qubit_loss {
-                    sim.set_loss(loss);
-                }
-                if seed.is_some() {
-                    sim.set_seed(seed);
-                }
-                self.invoke_with_sim(&mut sim, receiver, callable, args, seed)
+                let mut sim = new_sparse_sim(noise, qubit_loss, noise_config, quantum_seed);
+                self.invoke_shot(&mut sim, receiver, callable, args, classical_seed)
             }
             SimType::Clifford(num_qubits) => {
-                let mut sim = match noise_config {
-                    Some(config) => CliffordSim::new_with_noise_config(num_qubits, config.into()),
-                    None => CliffordSim::new(num_qubits),
-                };
-                if seed.is_some() {
-                    sim.set_seed(seed);
-                }
-                self.invoke_with_sim(&mut sim, receiver, callable, args, seed)
+                let mut sim = new_clifford_sim(num_qubits, noise_config, quantum_seed);
+                self.invoke_shot(&mut sim, receiver, callable, args, classical_seed)
             }
         }
     }
 
     /// Runs the given entry expression on a new instance of the environment and simulator,
-    /// but using the current compilation.
+    /// but using the current compilation. This is shot `shot` of a run whose shots derive their seeds
+    /// from `seed`, or from the interpreter's seeds if `seed` is `None`.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &mut self,
@@ -1320,33 +1325,18 @@ impl Interpreter {
         qubit_loss: Option<f64>,
         noise_config: Option<NoiseConfig<f64, f64>>,
         seed: Option<u64>,
+        shot: u64,
         sim_type: SimType,
     ) -> InterpretResult {
-        let qubit_loss = if noise_config.is_none() {
-            qubit_loss
-        } else {
-            None
-        };
+        let (quantum_seed, classical_seed) = self.shot_seeds(seed, shot);
         match sim_type {
             SimType::Sparse => {
-                let mut sim = match noise {
-                    Some(noise) => SparseSim::new_with_noise(&noise),
-                    None => match noise_config {
-                        Some(config) => SparseSim::new_with_noise_config(config.into()),
-                        None => SparseSim::new(),
-                    },
-                };
-                if let Some(loss) = qubit_loss {
-                    sim.set_loss(loss);
-                }
-                self.run_with_sim(&mut sim, receiver, expr, seed)
+                let mut sim = new_sparse_sim(noise, qubit_loss, noise_config, quantum_seed);
+                self.run_shot(&mut sim, receiver, expr, classical_seed)
             }
             SimType::Clifford(num_qubits) => {
-                let mut sim = match noise_config {
-                    Some(config) => CliffordSim::new_with_noise_config(num_qubits, config.into()),
-                    None => CliffordSim::new(num_qubits),
-                };
-                self.run_with_sim(&mut sim, receiver, expr, seed)
+                let mut sim = new_clifford_sim(num_qubits, noise_config, quantum_seed);
+                self.run_shot(&mut sim, receiver, expr, classical_seed)
             }
         }
     }
@@ -1795,9 +1785,15 @@ impl Interpreter {
             self.eval_config
         };
 
+        // A simulated circuit follows shot 0 of a run with the interpreter's seeds.
+        let (quantum_seed, classical_seed) = self.shot_seeds(None, 0);
+
         match method {
             CircuitGenerationMethod::Simulate => {
                 let mut sim = SparseSim::new();
+                if let Some(quantum_seed) = quantum_seed {
+                    sim.set_seed(quantum_seed);
+                }
                 let mut tracing_backend = TracingBackend::new(&mut sim, Some(&mut tracer));
                 if let Some((callable, args)) = invoke_params {
                     self.invoke_with_tracing_backend(
@@ -1806,7 +1802,7 @@ impl Interpreter {
                         callable,
                         args,
                         eval_config,
-                        None,
+                        classical_seed,
                     )?;
                 } else {
                     self.run_with_tracing_backend(
@@ -1814,6 +1810,7 @@ impl Interpreter {
                         &mut out,
                         entry_expr.as_deref(),
                         eval_config,
+                        classical_seed,
                     )?;
                 }
             }
@@ -1826,7 +1823,7 @@ impl Interpreter {
                         callable,
                         args,
                         eval_config,
-                        None,
+                        classical_seed,
                     )?;
                 } else {
                     self.run_with_tracing_backend(
@@ -1834,6 +1831,7 @@ impl Interpreter {
                         &mut out,
                         entry_expr.as_deref(),
                         eval_config,
+                        classical_seed,
                     )?;
                 }
             }
@@ -2007,24 +2005,26 @@ impl Interpreter {
         expr: Option<&str>,
         seed: Option<u64>,
     ) -> InterpretResult {
-        let mut tracing_backend = TracingBackend::no_tracer(sim);
+        let (quantum_seed, classical_seed) = self.shot_seeds(seed, 0);
+        if let Some(quantum_seed) = quantum_seed {
+            sim.set_seed(quantum_seed);
+        }
+        self.run_shot(sim, receiver, expr, classical_seed)
+    }
+
+    fn run_shot(
+        &mut self,
+        sim: &mut impl Backend,
+        receiver: &mut impl Receiver,
+        expr: Option<&str>,
+        classical_seed: Option<Seed>,
+    ) -> InterpretResult {
         let graph = if let Some(expr) = expr {
             let (graph, _) = self.compile_entry_expr(expr)?;
             self.expr_graph = Some(graph.clone());
             graph
         } else {
             self.expr_graph.clone().ok_or(vec![Error::NoEntryPoint])?
-        };
-
-        if seed.is_some() {
-            tracing_backend.set_seed(seed);
-        } else if self.quantum_seed.is_some() {
-            tracing_backend.set_seed(self.quantum_seed);
-        }
-
-        let classical_seed = match seed {
-            Some(seed) => Some(seed),
-            None => self.classical_seed,
         };
 
         eval(
@@ -2035,7 +2035,7 @@ impl Interpreter {
             self.compiler.package_store(),
             &self.fir_store,
             &mut Env::default(),
-            &mut tracing_backend,
+            &mut TracingBackend::no_tracer(sim),
             receiver,
         )
     }
@@ -2046,6 +2046,7 @@ impl Interpreter {
         out: &mut GenericReceiver,
         entry_expr: Option<&str>,
         config: ExecGraphConfig,
+        classical_seed: Option<Seed>,
     ) -> InterpretResult {
         let (package_id, graph) = if let Some(entry_expr) = entry_expr {
             // entry expression is provided
@@ -2055,12 +2056,9 @@ impl Interpreter {
             // no entry expression, use the entrypoint in the package
             (self.source_package, self.get_entry_exec_graph()?)
         };
-        if self.quantum_seed.is_some() {
-            tracing_backend.set_seed(self.quantum_seed);
-        }
         eval(
             package_id,
-            self.classical_seed,
+            classical_seed,
             graph,
             config,
             self.compiler.package_store(),
@@ -2071,8 +2069,8 @@ impl Interpreter {
         )
     }
 
-    /// Invokes the given callable with the given arguments on the given simulator with a new instance of the environment
-    /// but using the current compilation.
+    /// Invokes the given callable with the given arguments on the given simulator with a new instance of
+    /// the environment but using the current compilation.
     pub fn invoke_with_sim(
         &mut self,
         sim: &mut impl Backend,
@@ -2081,13 +2079,28 @@ impl Interpreter {
         args: Value,
         seed: Option<u64>,
     ) -> InterpretResult {
+        let (quantum_seed, classical_seed) = self.shot_seeds(seed, 0);
+        if let Some(quantum_seed) = quantum_seed {
+            sim.set_seed(quantum_seed);
+        }
+        self.invoke_shot(sim, receiver, callable, args, classical_seed)
+    }
+
+    fn invoke_shot(
+        &mut self,
+        sim: &mut impl Backend,
+        receiver: &mut impl Receiver,
+        callable: Value,
+        args: Value,
+        classical_seed: Option<Seed>,
+    ) -> InterpretResult {
         self.invoke_with_tracing_backend(
             &mut TracingBackend::no_tracer(sim),
             receiver,
             callable,
             args,
             self.eval_config,
-            seed,
+            classical_seed,
         )
     }
 
@@ -2098,12 +2111,8 @@ impl Interpreter {
         callable: Value,
         args: Value,
         config: ExecGraphConfig,
-        seed: Option<u64>,
+        classical_seed: Option<Seed>,
     ) -> InterpretResult {
-        let classical_seed = match seed {
-            Some(seed) => Some(seed),
-            None => self.classical_seed,
-        };
         qsc_eval::invoke(
             self.package,
             classical_seed,
@@ -2491,11 +2500,47 @@ impl Debugger {
     }
 }
 
+fn new_sparse_sim(
+    noise: Option<PauliNoise>,
+    qubit_loss: Option<f64>,
+    noise_config: Option<NoiseConfig<f64, f64>>,
+    seed: Option<Seed>,
+) -> SparseSim {
+    let has_noise_config = noise_config.is_some();
+    let mut sim = match (noise, noise_config) {
+        (Some(noise), _) => SparseSim::new_with_noise(&noise),
+        (None, Some(config)) => SparseSim::new_with_noise_config(config.into()),
+        (None, None) => SparseSim::new(),
+    };
+    if !has_noise_config && let Some(loss) = qubit_loss {
+        sim.set_loss(loss);
+    }
+    if let Some(seed) = seed {
+        sim.set_seed(seed);
+    }
+    sim
+}
+
+fn new_clifford_sim(
+    num_qubits: usize,
+    noise_config: Option<NoiseConfig<f64, f64>>,
+    seed: Option<Seed>,
+) -> CliffordSim {
+    let mut sim = match noise_config {
+        Some(config) => CliffordSim::new_with_noise_config(num_qubits, config.into()),
+        None => CliffordSim::new(num_qubits),
+    };
+    if let Some(seed) = seed {
+        sim.set_seed(seed);
+    }
+    sim
+}
+
 /// Wrapper function for `qsc_eval::eval` that handles error conversion.
 #[allow(clippy::too_many_arguments)]
 fn eval<B: Backend>(
     package: PackageId,
-    classical_seed: Option<u64>,
+    classical_seed: Option<Seed>,
     exec_graph: ExecGraph,
     exec_graph_config: ExecGraphConfig,
     package_store: &PackageStore,

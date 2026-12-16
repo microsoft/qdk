@@ -27,7 +27,7 @@ pub mod output;
 pub mod state;
 pub mod val;
 
-use crate::backend::{Backend, TracingBackend};
+use crate::backend::{Backend, Seed, TracingBackend};
 use crate::callable::TypeArgs;
 use crate::val::{Value, index_array, slice_array, update_index_range, update_index_single};
 use core::panic;
@@ -35,6 +35,7 @@ use debug::{CallStack, Frame};
 use miette::Diagnostic;
 use num_bigint::BigInt;
 use output::Receiver;
+use qdk_simulators::seed::RngRole;
 use qsc_data_structures::{functors::FunctorApp, index_map::IndexMap, span::Span};
 use qsc_fir::fir::{
     self, BinOp, BlockId, CallableImpl, ConfiguredExecGraph, ExecGraph, ExecGraphConfig,
@@ -45,7 +46,7 @@ use qsc_fir::fir::{
 use qsc_fir::ty::Ty;
 pub use qsc_hir::hir::PackageSpan;
 use qsc_lowerer::{map_fir_package_span_to_hir, map_fir_package_to_hir};
-use rand::{SeedableRng, rngs::StdRng};
+use rand::rngs::StdRng;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::array;
 use std::collections::VecDeque;
@@ -276,7 +277,7 @@ impl Display for Spec {
 #[allow(clippy::too_many_arguments)]
 pub fn eval<B: Backend>(
     package: PackageId,
-    seed: Option<u64>,
+    seed: Option<Seed>,
     exec_graph: ExecGraph,
     exec_graph_config: ExecGraphConfig,
     globals: &impl PackageStoreLookup,
@@ -306,7 +307,7 @@ pub fn eval<B: Backend>(
 #[allow(clippy::too_many_arguments)]
 pub fn invoke<B: Backend>(
     package: PackageId,
-    seed: Option<u64>,
+    seed: Option<Seed>,
     globals: &impl PackageStoreLookup,
     exec_graph_config: ExecGraphConfig,
     env: &mut Env,
@@ -615,13 +616,14 @@ impl State {
         package: PackageId,
         exec_graph: ExecGraph,
         exec_graph_config: ExecGraphConfig,
-        classical_seed: Option<u64>,
+        classical_seed: Option<Seed>,
         error_behavior: ErrorBehavior,
     ) -> Self {
-        let rng = match classical_seed {
-            Some(seed) => RefCell::new(StdRng::seed_from_u64(seed)),
-            None => RefCell::new(StdRng::from_rng(&mut rand::rng())),
-        };
+        let rng = RefCell::new(
+            classical_seed
+                .unwrap_or_else(Seed::system)
+                .rng(RngRole::Classical),
+        );
         Self {
             exec_graph_stack: vec![exec_graph.select(exec_graph_config)],
             idx: 0,

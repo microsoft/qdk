@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 use crate::{
-    backend::{Backend, SparseSim},
+    backend::{Backend, Seed, SparseSim},
     noise::PauliNoise,
     state::{fmt_complex, format_state_id},
     val,
@@ -249,7 +249,7 @@ fn noisy_measurement() {
         .expect("bit flip noise with probability 100% should be constructable.");
     let mut sim = SparseSim::new_with_noise(&noise);
     assert!(!sim.is_noiseless(), "Expected noisy simulator.");
-    sim.set_seed(Some(0));
+    sim.set_seed(Seed::new(0));
     let mut true_count = 0;
     for _ in 0..1000 {
         let q = sim.qubit_allocate().expect("sparse simulator is infinite"); // Allocation is noiseless even with noise.
@@ -678,4 +678,93 @@ fn noise_config_gate_loss_causes_measurement_loss() {
         val::Result::Loss,
         "Expected measurement after gate loss to return Loss"
     );
+}
+
+fn x_fault_config(probability: f64) -> NoiseConfig<f64, f64> {
+    let mut config = NoiseConfig::NOISELESS;
+    config.x = NoiseTable {
+        qubits: 1,
+        pauli_strings: vec![encode_pauli("X")],
+        probabilities: vec![probability],
+        on_loss: LossPolicy::Skip,
+    };
+    config
+}
+
+#[test]
+fn seeded_noise_faults_are_independent_of_measurement_outcomes() {
+    // A fault with probability 1/2 on one qubit and a measurement of another qubit in |+⟩ are
+    // independent coin flips, so they agree in about half of the shots.
+    const SHOTS: u32 = 1000;
+    let mut agree = 0;
+    for seed in 0..SHOTS {
+        let mut sim = SparseSim::new_with_noise_config(x_fault_config(0.5).into());
+        sim.set_seed(Seed::new(seed.into()));
+        let faulty = sim.qubit_allocate().expect("allocation succeeds");
+        let coin = sim.qubit_allocate().expect("allocation succeeds");
+        sim.x(faulty).expect("x succeeds");
+        sim.h(coin).expect("h succeeds");
+        let coin = sim.m(coin).expect("measurement succeeds").unwrap_bool();
+        let fault = !sim.m(faulty).expect("measurement succeeds").unwrap_bool();
+        agree += u32::from(coin == fault);
+    }
+    let expected = f64::from(SHOTS) / 2.0;
+    let tolerance = 5.0 * (f64::from(SHOTS) / 4.0).sqrt();
+    assert!(
+        (f64::from(agree) - expected).abs() <= tolerance,
+        "faults and measurement outcomes agree in {agree} of {SHOTS} shots"
+    );
+}
+
+#[test]
+fn noise_enabled_during_a_seeded_run_is_reproducible() {
+    fn measure_fresh_qubits(enable_noise: impl Fn(&mut SparseSim)) -> Vec<val::Result> {
+        let mut sim = SparseSim::new();
+        sim.set_seed(Seed::new(7));
+        enable_noise(&mut sim);
+        (0..64)
+            .map(|_| {
+                let q = sim.qubit_allocate().expect("allocation succeeds");
+                let result = sim.m(q).expect("measurement succeeds");
+                sim.qubit_release(q).expect("release succeeds");
+                result
+            })
+            .collect()
+    }
+
+    let bit_flips = PauliNoise::from_probabilities(0.5, 0.0, 0.0).expect("noise is valid");
+    let enable_bit_flips = |sim: &mut SparseSim| sim.set_noise(&bit_flips);
+    let enable_loss = |sim: &mut SparseSim| sim.set_loss(0.5);
+    assert_eq!(
+        measure_fresh_qubits(enable_bit_flips),
+        measure_fresh_qubits(enable_bit_flips)
+    );
+    assert_eq!(
+        measure_fresh_qubits(enable_loss),
+        measure_fresh_qubits(enable_loss)
+    );
+}
+
+#[test]
+fn noise_status_tracks_configuration_changes() {
+    let mut sim = SparseSim::new();
+    assert!(sim.is_noiseless());
+
+    sim.set_noise(&PauliNoise::from_probabilities(0.5, 0.0, 0.0).expect("noise is valid"));
+    assert!(!sim.is_noiseless());
+    sim.set_noise(&PauliNoise::default());
+    assert!(sim.is_noiseless());
+
+    sim.set_loss(0.5);
+    assert!(!sim.is_noiseless());
+    sim.set_loss(0.0);
+    assert!(sim.is_noiseless());
+
+    sim.noise_config = Some(NoiseConfig::NOISELESS.into());
+    assert!(!sim.is_noiseless());
+    sim.set_noise(&PauliNoise::default());
+    sim.set_loss(0.0);
+    assert!(!sim.is_noiseless());
+    sim.noise_config = None;
+    assert!(sim.is_noiseless());
 }

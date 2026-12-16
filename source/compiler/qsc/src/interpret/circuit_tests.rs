@@ -281,7 +281,8 @@ fn circuit_with_options(
     config: TracerConfig,
 ) -> Result<Circuit, Vec<Error>> {
     let mut interpreter = interpreter(code, PackageType::Exe, profile);
-    interpreter.set_quantum_seed(Some(2));
+    // The seeds in these tests are chosen so that measurements take the branches the tests check.
+    interpreter.set_quantum_seed(Some(57));
     interpreter.circuit(entry, method, config)
 }
 
@@ -1209,7 +1210,7 @@ fn eval_method_result_comparison() {
         Profile::Unrestricted,
     );
 
-    interpreter.set_quantum_seed(Some(2));
+    interpreter.set_quantum_seed(Some(57));
 
     let circuit_err = interpreter
         .circuit(
@@ -2191,7 +2192,7 @@ mod debugger_stepping {
         )
         .expect("debugger creation should succeed");
 
-        debugger.interpreter.set_quantum_seed(Some(2));
+        debugger.interpreter.set_quantum_seed(Some(35));
 
         let mut out = std::io::sink();
         let mut r = GenericReceiver::new(&mut out);

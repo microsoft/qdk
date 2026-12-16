@@ -31,6 +31,7 @@ mod given_interpreter {
             None,
             None,
             None,
+            0,
             Default::default(),
         );
         (res, receiver.dump())
@@ -5926,6 +5927,246 @@ mod given_interpreter {
             // 0 + 1 + 2 = 3 before the break at i == 2 exits the loop.
             let (result, output) = run(&mut interpreter, "DiscardedValueBlockBreak()");
             is_only_value(&result, &output, &Value::Int(3));
+        }
+    }
+
+    mod seeds {
+        use super::*;
+        use crate::interpret::{CircuitEntryPoint, CircuitGenerationMethod, SimType};
+        use qsc_circuit::TracerConfig;
+        use qsc_eval::{backend::SparseSim, output::GenericReceiver};
+        use rustc_hash::FxHashSet;
+
+        /// Each shot measures 16 qubits in |+⟩ and draws a 40-bit integer, so shots that aren't
+        /// reproductions of each other agree with negligible probability, whatever the seeds.
+        const COINS: &str = "operation Coins() : (Result[], Int) { use qs = Qubit[16]; ApplyToEach(H, qs); (MResetEachZ(qs), Std.Random.DrawRandomInt(0, 1 <<< 40)) }";
+
+        fn interpreter_with_seeds(seed: Option<u64>) -> Interpreter {
+            let mut interpreter = get_interpreter();
+            let (result, _) = line(&mut interpreter, COINS);
+            result.expect("declaration should succeed");
+            interpreter.set_quantum_seed(seed);
+            interpreter.set_classical_seed(seed);
+            interpreter
+        }
+
+        fn run_shots(
+            interpreter: &mut Interpreter,
+            expr: &str,
+            seed: Option<u64>,
+            shots: u64,
+        ) -> Vec<Value> {
+            let mut cursor = Cursor::new(Vec::<u8>::new());
+            let mut receiver = CursorReceiver::new(&mut cursor);
+            (0..shots)
+                .map(|shot| {
+                    // Later shots rerun the expression compiled by the first.
+                    let expr = (shot == 0).then_some(expr);
+                    interpreter
+                        .run(
+                            &mut receiver,
+                            expr,
+                            None,
+                            None,
+                            None,
+                            seed,
+                            shot,
+                            SimType::Sparse,
+                        )
+                        .expect("run should succeed")
+                })
+                .collect()
+        }
+
+        fn invoke_shots(interpreter: &mut Interpreter, shots: u64) -> Vec<Value> {
+            let mut cursor = Cursor::new(Vec::<u8>::new());
+            let mut receiver = CursorReceiver::new(&mut cursor);
+            let callable = interpreter
+                .eval_fragments(&mut receiver, "Coins")
+                .expect("callable should evaluate");
+            (0..shots)
+                .map(|shot| {
+                    interpreter
+                        .invoke_with_noise(
+                            &mut receiver,
+                            callable.clone(),
+                            Value::unit(),
+                            None,
+                            None,
+                            None,
+                            None,
+                            shot,
+                            SimType::Sparse,
+                        )
+                        .expect("invoke should succeed")
+                })
+                .collect()
+        }
+
+        fn assert_distinct(values: &[Value]) {
+            let distinct: FxHashSet<String> = values.iter().map(ToString::to_string).collect();
+            assert_eq!(distinct.len(), values.len(), "values repeat: {values:?}");
+        }
+
+        #[test]
+        fn shots_with_interpreter_seeds_differ_and_reproduce() {
+            type Shots = fn(&mut Interpreter) -> Vec<Value>;
+            let entries: [Shots; 2] = [
+                |interpreter| run_shots(interpreter, "Coins()", None, 8),
+                |interpreter| invoke_shots(interpreter, 8),
+            ];
+            for shots in entries {
+                let first = shots(&mut interpreter_with_seeds(Some(42)));
+                assert_distinct(&first);
+                assert_eq!(first, shots(&mut interpreter_with_seeds(Some(42))));
+            }
+        }
+
+        #[test]
+        fn shots_with_a_run_seed_differ_reproduce_and_differ_from_nearby_seeds() {
+            let shots =
+                |seed| run_shots(&mut interpreter_with_seeds(None), "Coins()", Some(seed), 8);
+            let first = shots(1);
+            assert_distinct(&first);
+            assert_eq!(first, shots(1));
+            let mut both = first;
+            both.extend(shots(2));
+            assert_distinct(&both);
+        }
+
+        #[test]
+        fn seeded_measurements_are_independent_of_classical_draws() {
+            // Rotating by a uniformly random angle in [0, π/2] measures One with probability
+            // 1/2 - 1/π. If the angle and the measurement share random numbers, it never does.
+            const SHOTS: u32 = 1000;
+            let results = run_shots(
+                &mut interpreter_with_seeds(None),
+                "{ use q = Qubit(); Ry(Std.Random.DrawRandomDouble(0.0, Std.Math.PI() / 2.0), q); MResetZ(q) }",
+                Some(1),
+                SHOTS.into(),
+            );
+            let ones = results
+                .iter()
+                .filter(|result| result.to_string() == "One")
+                .count();
+            let expected_probability = 0.5 - std::f64::consts::FRAC_1_PI;
+            let expected = expected_probability * f64::from(SHOTS);
+            let tolerance = 5.0 * (expected * (1.0 - expected_probability)).sqrt();
+            let ones = f64::from(u32::try_from(ones).expect("count should fit in u32"));
+            assert!(
+                (ones - expected).abs() <= tolerance,
+                "measured One in {ones} of {SHOTS} shots, expected about {expected}"
+            );
+        }
+
+        #[test]
+        fn evaluations_continue_the_classical_sequence() {
+            let mut interpreter = get_interpreter();
+            let mut draws = || {
+                interpreter.set_classical_seed(Some(42));
+                (0..3)
+                    .map(|_| {
+                        line(&mut interpreter, "Std.Random.DrawRandomInt(0, 1 <<< 40)")
+                            .0
+                            .expect("draw should succeed")
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let first = draws();
+            assert_distinct(&first);
+            assert_eq!(first, draws());
+        }
+
+        #[test]
+        fn evaluations_and_shots_draw_different_values() {
+            let mut interpreter = get_interpreter();
+            interpreter.set_classical_seed(Some(42));
+            let expr = "Std.Random.DrawRandomInt(0, 1 <<< 40)";
+            let eval_draw = line(&mut interpreter, expr).0.expect("draw should succeed");
+            let shot_draw = run_shots(&mut interpreter, expr, None, 1)
+                .pop()
+                .expect("shot should produce a value");
+            assert_ne!(eval_draw, shot_draw);
+        }
+
+        #[test]
+        fn eval_entry_with_sim_shots_differ_and_reproduce() {
+            let source = r#"
+                namespace Test {
+                    @EntryPoint()
+                    operation Main() : (Result[], Int) {
+                        use qs = Qubit[16];
+                        ApplyToEach(H, qs);
+                        (MResetEachZ(qs), Std.Random.DrawRandomInt(0, 1 <<< 40))
+                    }
+                }
+            "#;
+            let run = || {
+                let capabilities = TargetCapabilityFlags::all();
+                let (std_id, store) = crate::compile::package_store_with_stdlib(capabilities);
+                let mut interpreter = Interpreter::new(
+                    SourceMap::new([("test.qs".into(), source.into())], None),
+                    PackageType::Exe,
+                    capabilities,
+                    LanguageFeatures::default(),
+                    store,
+                    &[(std_id, None)],
+                    FxHashMap::default(),
+                )
+                .expect("interpreter should be created");
+                interpreter.set_quantum_seed(Some(42));
+                interpreter.set_classical_seed(Some(42));
+                (0..4)
+                    .map(|shot| {
+                        let mut sink = std::io::sink();
+                        let mut out = GenericReceiver::new(&mut sink);
+                        interpreter
+                            .eval_entry_with_sim(&mut SparseSim::new(), &mut out, shot)
+                            .expect("entry point should succeed")
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let first = run();
+            assert_distinct(&first);
+            assert_eq!(first, run());
+        }
+
+        #[test]
+        fn simulated_circuits_follow_quantum_seed() {
+            let mut interpreter = get_interpreter();
+            let (result, _) = line(
+                &mut interpreter,
+                "operation Branches() : Unit { use t = Qubit(); for _ in 1..32 { use q = Qubit(); H(q); if MResetZ(q) == One { X(t); } else { Z(t); } } Reset(t); }",
+            );
+            result.expect("declaration should succeed");
+            interpreter.set_quantum_seed(Some(42));
+
+            let callable = line(&mut interpreter, "Branches")
+                .0
+                .expect("callable should evaluate");
+            let config = TracerConfig {
+                max_operations: TracerConfig::DEFAULT_MAX_OPERATIONS,
+                max_loop_iterations: None,
+                source_locations: false,
+                group_by_scope: false,
+                prune_classical_qubits: false,
+            };
+            let entries: [&dyn Fn() -> CircuitEntryPoint; 2] = [
+                &|| CircuitEntryPoint::EntryExpr("Branches()".into()),
+                &|| CircuitEntryPoint::Callable(callable.clone(), Value::unit()),
+            ];
+            for entry in entries {
+                let first = interpreter
+                    .circuit(entry(), CircuitGenerationMethod::Simulate, config)
+                    .expect("circuit should succeed")
+                    .to_string();
+                assert!(first.contains(" X ") && first.contains(" Z "), "{first}");
+                let second = interpreter
+                    .circuit(entry(), CircuitGenerationMethod::Simulate, config)
+                    .expect("circuit should succeed")
+                    .to_string();
+                assert_eq!(first, second);
+            }
         }
     }
 }
