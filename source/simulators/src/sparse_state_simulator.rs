@@ -1402,14 +1402,13 @@ impl SparseStateSim {
                     .id_map
                     .get(*target)
                     .unwrap_or_else(|| panic!("Unable to find qubit with id {target}"));
-                let swap_id = self
-                    .id_map
-                    .iter()
-                    .find(|&(_, &value)| value == target_loc)
-                    .expect("qubit id map should contain a mapping for every allocated qubit")
-                    .0;
                 self.swap_qubit_state(loc, target_loc);
-                self.id_map[swap_id] = loc;
+                // A released qubit can leave the destination unoccupied.
+                if let Some((swap_id, _)) =
+                    self.id_map.iter().find(|&(_, &value)| value == target_loc)
+                {
+                    self.id_map[swap_id] = loc;
+                }
                 self.id_map[*target] = target_loc;
             });
 
