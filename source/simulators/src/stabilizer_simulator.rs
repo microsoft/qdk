@@ -11,24 +11,17 @@ use crate::{
     noise_config::{
         CumulativeNoiseConfig, CumulativeNoiseTable, Fault, FaultTerm, IntrinsicID, LossPolicy,
     },
+    seed::{RngRole, Seed},
 };
 use branching_state::BranchingState;
 use operation::Operation;
 use paulimer::{PauliObservable, UnitaryOp, core::PositionedPauliObservable, pauli::SparsePauli};
 use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
-use rand::{RngExt as _, SeedableRng as _, rngs::StdRng};
+use rand::{RngExt as _, rngs::StdRng};
 use std::{
     f64::consts::{FRAC_PI_2, PI, TAU},
     sync::Arc,
 };
-
-fn seeded_randomness(seed: u64) -> (StdRng, StdRng) {
-    let mut seed_rng = StdRng::seed_from_u64(seed);
-    (
-        StdRng::from_rng(&mut seed_rng),
-        StdRng::from_rng(&mut seed_rng),
-    )
-}
 
 fn unsupported_apply_anyway(gate: &str) -> ! {
     unreachable!("the `{gate}` gate does not support the ApplyAnyway loss policy")
@@ -56,10 +49,9 @@ pub struct StabilizerSimulator {
 
 impl StabilizerSimulator {
     /// Sets the random seed of the simulator.
-    pub fn set_seed(&mut self, seed: u64) {
-        let (noise_rng, measurement_rng) = seeded_randomness(seed);
-        self.rng = noise_rng;
-        self.measurement_rng = measurement_rng;
+    pub fn set_seed(&mut self, seed: Seed) {
+        self.rng = seed.rng(RngRole::Noise);
+        self.measurement_rng = seed.rng(RngRole::Measurement);
     }
 
     /// Increment the simulation time by one.
@@ -433,12 +425,11 @@ impl Simulator for StabilizerSimulator {
     type Noise = Arc<CumulativeNoiseConfig>;
     type StateDumpData = BranchingState;
 
-    fn new(num_qubits: usize, num_results: usize, seed: u32, noise_config: Self::Noise) -> Self {
-        let (rng, measurement_rng) = seeded_randomness(u64::from(seed));
+    fn new(num_qubits: usize, num_results: usize, seed: Seed, noise_config: Self::Noise) -> Self {
         Self {
             noise_config,
-            rng,
-            measurement_rng,
+            rng: seed.rng(RngRole::Noise),
+            measurement_rng: seed.rng(RngRole::Measurement),
             state: BranchingState::new(num_qubits),
             loss: vec![false; num_qubits],
             measurements: vec![MeasurementResult::Zero; num_results],
@@ -840,13 +831,14 @@ mod tests {
     use super::StabilizerSimulator;
     use crate::{
         MeasurementResult, Simulator, cpu_full_state_simulator::FullStateSimulator,
-        noise_config::CumulativeNoiseConfig,
+        noise_config::CumulativeNoiseConfig, seed::Seed,
     };
     use std::sync::Arc;
 
     fn sample_t_interference<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>>(
         seed: u32,
     ) -> MeasurementResult {
+        let seed = Seed::new(seed.into());
         let mut simulator = S::new(1, 1, seed, Arc::new(CumulativeNoiseConfig::default()));
         simulator.h(0);
         simulator.t(0);
@@ -882,6 +874,7 @@ mod tests {
     fn sample_entangled_t_circuit<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>>(
         seed: u32,
     ) -> usize {
+        let seed = Seed::new(seed.into());
         let mut simulator = S::new(2, 2, seed, Arc::new(CumulativeNoiseConfig::default()));
         simulator.h(0);
         simulator.cx(0, 1);
