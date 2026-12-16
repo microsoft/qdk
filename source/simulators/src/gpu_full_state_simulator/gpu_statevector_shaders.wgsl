@@ -61,6 +61,7 @@ const ERR_CALL_STACK_UNDERFLOW = 4u;
 const ERR_INVALID_INSTRUCTION = 5u;
 const ERR_ALLOCA_OUT_OF_BOUNDS = 6u;
 const ERR_MEMORY_OUT_OF_BOUNDS = 7u;
+const ERR_QUBIT_UNIQUENESS = 8u;
 const ERR_UNSUPPORTED_LOSS_POLICY = 32u;
 
 //#endregion
@@ -90,6 +91,13 @@ const OPID_SWAP    = 24u;
 const OPID_MAT1Q   = 25u;
 const OPID_MAT2Q   = 26u;
 const OPID_CY      = 29u;
+// Non-MZ measurements, decomposed in the shader and run in three rounds by `prep_decomposed_measure`.
+const OPID_MX      = 30u;
+const OPID_MY      = 31u;
+const OPID_MXX     = 32u;
+const OPID_MYY     = 33u;
+const OPID_MZZ     = 34u;
+const OPID_MZY     = 35u;
 
 const OPID_PAULI_NOISE_1Q = 128u;
 const OPID_PAULI_NOISE_2Q = 129u;
@@ -389,13 +397,15 @@ struct InterpreterState {
     /// Call stack pointer.
     call_sp: u32,
     memory_top: u32,
+    /// Round (0..2) of the decomposed (non-MZ) measurement in progress; 0 when none is. Used in base mode too.
+    measure_step: u32,
+    /// Non-zero if the decomposed (non-MZ) measurement in progress has finished early (lost or repeated operand).
+    measure_skip: u32,
     reserved_0: u32,
     reserved_1: u32,
     reserved_2: u32,
     reserved_3: u32,
     reserved_4: u32,
-    reserved_5: u32,
-    reserved_6: u32,
     call_stack_frames: array<CallStackFrame, MAX_CALL_DEPTH>,
     /// Per-shot register file.
     registers: array<u32, MAX_REGISTERS>,
@@ -766,6 +776,8 @@ fn reset_all(shot_idx: i32) {
     shot.qubit_is_1_mask = 0u;
     shot.qubits_updated_last_op_mask = 0;
     shot.pending_loss_mask = 0u;
+    shot.interp.measure_step = 0u;
+    shot.interp.measure_skip = 0u;
 
     // Initialize all qubit probabilities to 100% |0>
     for (var i: i32 = 0; i < QUBIT_COUNT; i++) {
@@ -1020,6 +1032,177 @@ fn prep_measure_reset(shot_idx: u32, op_idx: u32, qubit: u32, result_id: u32, is
     // Use OPID_MRESETZ as the op_type for all three variants in execute stage
     // (they all use the same matrix-apply + update_all_qubit_probs path)
     shot.op_type = OPID_MRESETZ;
+}
+
+// Helper function to determine if an operation is a non-MZ measurement (MX, MY, MXX, MYY, MZZ, MZY)
+fn is_non_mz_measure(op_id: u32) -> bool {
+    return op_id >= OPID_MX && op_id <= OPID_MZY;
+}
+
+// Helper function to determine if an operation is a two-qubit measurement (MXX, MYY, MZZ, MZY)
+fn is_two_qubit_measure(op_id: u32) -> bool {
+    return op_id >= OPID_MXX && op_id <= OPID_MZY;
+}
+
+// Basis change U for all non-MZ measurements, chosen so that U·P·U† = Z on q1, where P is the measured
+// Pauli (observable). When `inverse = true`, this returns U†.
+// 1-qubit matrices use entries 0, 1, 4 and 5 as described in `ShotData`. 2-qubit matrices are in the
+// |q1 q2⟩ basis with q1 as the high bit, matching `apply_2q_op`:
+//   MX: H                   MY: H·S†                        MZZ: CX(q2→q1)
+//   MXX: (H⊗I).CX(q1→q2)   MYY: (H⊗I).CX(q1→q2)·(S†⊗S†)   MZY: CX(q2→q1)·(I ⊗ H·S†)
+fn rotate_basis(op_id: u32, inverse: bool) -> array<vec2f, 16> {
+    const R: f32 = 0.70710678118654752;
+    if op_id == OPID_MX {
+        if inverse {
+            return array<vec2f, 16>(
+                vec2f(R, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(R, 0.0), vec2f(-R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+        }
+        return array<vec2f, 16>(
+            vec2f(R, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(R, 0.0), vec2f(-R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+    } else if op_id == OPID_MY {
+        if inverse {
+            return array<vec2f, 16>(
+                vec2f(R, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, R), vec2f(0.0, -R), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+        }
+        return array<vec2f, 16>(
+            vec2f(R, 0.0), vec2f(0.0, -R), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(R, 0.0), vec2f(0.0, R), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+    } else if op_id == OPID_MXX {
+        if inverse {
+            return array<vec2f, 16>(
+                vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0),
+                vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(-R, 0.0),
+                vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(-R, 0.0), vec2f(0.0, 0.0));
+        }
+        return array<vec2f, 16>(
+            vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0),
+            vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0),
+            vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(-R, 0.0),
+            vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(-R, 0.0), vec2f(0.0, 0.0));
+    } else if op_id == OPID_MYY {
+        if inverse {
+            return array<vec2f, 16>(
+                vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, R), vec2f(0.0, 0.0), vec2f(0.0, R),
+                vec2f(0.0, 0.0), vec2f(0.0, R), vec2f(0.0, 0.0), vec2f(0.0, -R),
+                vec2f(-R, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0));
+        }
+        return array<vec2f, 16>(
+            vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(-R, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, -R), vec2f(0.0, -R), vec2f(0.0, 0.0),
+            vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, -R), vec2f(0.0, R), vec2f(0.0, 0.0));
+    } else if op_id == OPID_MZZ {
+        if inverse {
+            return array<vec2f, 16>(
+                vec2f(1.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(1.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+        }
+        return array<vec2f, 16>(
+            vec2f(1.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(1.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(1.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+    } else if op_id == OPID_MZY {
+        if inverse {
+            return array<vec2f, 16>(
+                vec2f(R, 0.0), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0),
+                vec2f(0.0, R), vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(0.0, -R),
+                vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(R, 0.0), vec2f(0.0, 0.0),
+                vec2f(0.0, 0.0), vec2f(0.0, -R), vec2f(0.0, R), vec2f(0.0, 0.0));
+        }
+        return array<vec2f, 16>(
+            vec2f(R, 0.0), vec2f(0.0, -R), vec2f(0.0, 0.0), vec2f(0.0, 0.0),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(0.0, R),
+            vec2f(0.0, 0.0), vec2f(0.0, 0.0), vec2f(R, 0.0), vec2f(0.0, -R),
+            vec2f(R, 0.0), vec2f(0.0, R), vec2f(0.0, 0.0), vec2f(0.0, 0.0));
+    }
+    return array<vec2f, 16>();
+}
+
+// Prepares one round of a MX/MY/MXX/MYY/MZZ/MZY measurement. Each measurement takes three prepare/execute/invert
+// rounds, tracked in `interp.measure_step` (the interpreter state is part of every shot, so this also works in
+// base mode):
+//   step 0: apply the basis change U (see `rotate_basis`), mapping the observable onto Z of q1
+//   step 1: measure q1 in Z with the usual measure instrument, writing `result_id`
+//   step 2: apply U† so both qubits are left in the measured eigenstate, not reset
+//
+// If an operand is lost (or, for joint measurements, both operands are the same qubit), step 0 records the outcome,
+// and the remaining steps are no-ops so the op still takes three rounds.
+// 
+// Returns true once the measurement is complete. `q2` is ignored for single-qubit measurements.
+fn prep_decomposed_measure(shot_idx: u32, op_idx: u32, op_id: u32, q1: u32, q2: u32, result_id: u32) -> bool {
+    let shot = &shots[shot_idx];
+    let joint = is_two_qubit_measure(op_id);
+    let step = shot.interp.measure_step;
+    shot.op_idx = op_idx;
+
+    if step == 1u {
+        shot.interp.measure_step = 2u;
+        if shot.interp.measure_skip != 0u {
+            shot.op_type = OPID_ID;
+            return false;
+        }
+        prep_measure_reset(shot_idx, op_idx, q1, result_id, false /* is_loss */, true /* stores_result */, false /* resets_to_zero */);
+        return false;
+    }
+
+    if step == 2u {
+        shot.interp.measure_step = 0u;
+        if shot.interp.measure_skip != 0u {
+            shot.interp.measure_skip = 0u;
+            shot.op_type = OPID_ID;
+            return true;
+        }
+        shot.unitary = rotate_basis(op_id, true);
+    } else {
+        // Step 0
+        shot.interp.measure_step = 1u;
+        shot.interp.measure_skip = 0u;
+        if joint && q1 == q2 {
+            // Only reachable with dynamically selected qubits on the adaptive path.
+            report_shot_error(shot_idx, ERR_QUBIT_UNIQUENESS);
+            shot.interp.measure_skip = 1u;
+            shot.op_type = OPID_ID;
+            return false;
+        }
+        // As for MZ, a lost operand gives a `Loss` result and is reloaded. For joint measurements only the first lost operand is reloaded.
+        let q1_lost = shot.qubit_state[q1].heat == -1.0;
+        let q2_lost = joint && shot.qubit_state[q2].heat == -1.0;
+        if q1_lost || q2_lost {
+            // TODO(pjain): To be revisited when `LossPolicy` for joint measurements is detailed.
+            atomicStore(&results[(shot_idx * RESULT_COUNT) + result_id], 2u);
+            shot.qubit_state[select(q2, q1, q1_lost)].heat = 0.0;
+            shot.interp.measure_skip = 1u;
+            shot.op_type = OPID_ID;
+            return false;
+        }
+        shot.unitary = rotate_basis(op_id, false);
+    }
+
+    // Steps 0 and 2 apply a basis-change matrix from the shot buffer. Indicate to use these matrices.
+    if joint {
+        shot.op_type = OPID_SHOT_BUFF_2Q;
+        shot.qubits_updated_last_op_mask = (1u << q1) | (1u << q2);
+    } else {
+        shot.op_type = OPID_SHOT_BUFF_1Q;
+        shot.qubits_updated_last_op_mask = 1u << q1;
+    }
+    return step == 2u;
 }
 
 //#endregion
@@ -2168,6 +2351,16 @@ fn resolve_q2(shot_idx: u32) -> u32 {
     return read_reg(shot_idx, instr.aux2);
 }
 
+// Resolves the aux3 operand of the current quantum instruction (the result id of a joint measurement).
+fn resolve_q3(shot_idx: u32) -> u32 {
+    let state = shots[shot_idx].interp;
+    let instr = fetch_instr(state.pc - 1);
+    if (instr.opcode & FLAG_AUX3_IMM) != 0 {
+        return instr.aux3;
+    }
+    return read_reg(shot_idx, instr.aux3);
+}
+
 // Resolves the rotation angle for the current quantum instruction.
 // The angle is stored in the instruction's src0 field (register or immediate).
 fn resolve_gate_angle(shot_idx: u32) -> f32 {
@@ -2328,7 +2521,7 @@ fn output_record_base(shot_idx: u32) -> u32 {
 // does work that is 'embarrassingly parallel' across the state vector amplitudes, but the PREPARE_OP stage
 // deal with preparing for that work, and collating results back into the shot state afterwards.
 //
-// This allows us to use the GPU 'dispatch' mechanism to ensure consistencty across shots without complex,
+// This allows us to use the GPU 'dispatch' mechanism to ensure consistency across shots without complex,
 // synchronization code, as the GPU guarantees that all threads in a dispatch complete before the next dispatch
 // starts, and all buffer writes are visible to the next dispatch.
 // *******************************
@@ -2375,6 +2568,15 @@ fn prepare_op_base_impl(shot_idx: u32) {
     if (op.id == OPID_RESETZ) {
         prep_measure_reset(shot_idx, op_idx, op.q1, op.q2, false /* is_loss */, false /* stores_result */, true /* resets_to_zero */);
         shot.next_op_idx = op_idx + 1u;
+        return;
+    }
+    // MX/MY/MXX/MYY/MZZ/MZY are decomposed here: three rounds on the same op (the host dispatches three prepare/execute/invert
+    // steps for them). The result id is in q2 for MX/MY (same as MZ) and in q3 for two-qubit measurements.
+    if (is_non_mz_measure(op.id)) {
+        let result_id = select(op.q2, op.q3, is_two_qubit_measure(op.id));
+        if (prep_decomposed_measure(shot_idx, op_idx, op.id, op.q1, op.q2, result_id)) {
+            shot.next_op_idx = op_idx + 1u;
+        }
         return;
     }
 
@@ -2570,6 +2772,13 @@ fn interpret_classical(@builtin(global_invocation_id) gid: vec3<u32>) {
     // -- Early-exit for shots that already finished or errored --
     let status = state.status;
     if status == STATUS_TERMINATED || status == STATUS_ERROR {
+        return;
+    }
+
+    // -- Wait for an in-progress decomposed (non-MZ) measurement --
+    // MX/MY/MXX/MYY/MZZ/MZY take three prepare/execute rounds (see `prep_decomposed_measure`). The shot
+    // stays QUANTUM_PENDING until the last round, so don't resume classical execution before then.
+    if state.measure_step != 0u {
         return;
     }
 
@@ -3614,6 +3823,17 @@ fn prepare_op_adaptive_impl(shot_idx: u32) {
             finalize_gate_op(shot_idx, op_idx, q1, q2);
         }
         case 1u { // Measure
+            if is_non_mz_measure(op.id) {
+                // Non-MZ measurements take three rounds. Until the last one, leave the shot
+                // QUANTUM_PENDING; `interpret_classical` waits while `measure_step` is non-zero.
+                let result_id = select(q2, resolve_q3(shot_idx), is_two_qubit_measure(op.id));
+                if !prep_decomposed_measure(shot_idx, op_idx, op.id, q1, q2, result_id) {
+                    return;
+                }
+                shots[shot_idx].interp.status = STATUS_RUNNING;
+                return;
+            }
+
             // Check for noise ops before the measure op
             // (noise is applied as Id+noise, then original measure, matching non-adaptive pattern)
             let pauli_op_idx = get_pauli_noise_idx(op_idx);

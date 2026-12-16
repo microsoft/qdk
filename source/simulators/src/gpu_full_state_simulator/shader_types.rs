@@ -152,9 +152,15 @@ pub enum OpID {
     Ryy = 18,
     Rzz = 19,
     Ccx = 20,
+    Mx = 30,
+    My = 31,
     Mz = 21,
     MResetZ = 22,
     MEveryZ = 23,
+    Mxx = 32,
+    Myy = 33,
+    Mzz = 34,
+    Mzy = 35,
     Swap = 24,
     Matrix = 25,
     Matrix2Q = 26,
@@ -207,9 +213,15 @@ impl TryFrom<u32> for OpID {
             18 => Ok(Self::Ryy),
             19 => Ok(Self::Rzz),
             20 => Ok(Self::Ccx),
+            30 => Ok(Self::Mx),
+            31 => Ok(Self::My),
             21 => Ok(Self::Mz),
             22 => Ok(Self::MResetZ),
             23 => Ok(Self::MEveryZ),
+            32 => Ok(Self::Mxx),
+            33 => Ok(Self::Myy),
+            34 => Ok(Self::Mzz),
+            35 => Ok(Self::Mzy),
             24 => Ok(Self::Swap),
             25 => Ok(Self::Matrix),
             26 => Ok(Self::Matrix2Q),
@@ -250,9 +262,15 @@ pub mod ops {
     pub const RYY: u32 = super::OpID::Ryy.as_u32();
     pub const RZZ: u32 = super::OpID::Rzz.as_u32();
     pub const CCX: u32 = super::OpID::Ccx.as_u32();
+    pub const MX: u32 = super::OpID::Mx.as_u32();
+    pub const MY: u32 = super::OpID::My.as_u32();
     pub const MZ: u32 = super::OpID::Mz.as_u32();
     pub const MRESETZ: u32 = super::OpID::MResetZ.as_u32();
     pub const MEVERYZ: u32 = super::OpID::MEveryZ.as_u32(); // Implicit at end of circuit (for now)
+    pub const MXX: u32 = super::OpID::Mxx.as_u32();
+    pub const MYY: u32 = super::OpID::Myy.as_u32();
+    pub const MZZ: u32 = super::OpID::Mzz.as_u32();
+    pub const MZY: u32 = super::OpID::Mzy.as_u32();
     pub const SWAP: u32 = super::OpID::Swap.as_u32();
     pub const MATRIX: u32 = super::OpID::Matrix.as_u32();
     pub const MATRIX_2Q: u32 = super::OpID::Matrix2Q.as_u32();
@@ -435,6 +453,32 @@ impl Op {
         // Treat is like an identity for now
         let mut op = Self::new_id_gate(qubit);
         op.id = ops::MOVE;
+        op
+    }
+
+    /// MX: Measures a qubit in the X basis using three separate dispatch rounds:
+    /// `rotate_basis(...inverse=false)`, `measure_z`, and `rotate_basis(...inverse=true)`.
+    ///
+    /// See: `gpu_statevector_shaders.wgsl::prep_decomposed_measure` for details.
+    #[must_use]
+    pub fn new_mx_gate(qubit: u32, result_id: u32) -> Self {
+        let mut op = Self::new_1q_gate(ops::MX, qubit);
+        // Store the result id in q2
+        op.q2 = result_id;
+        // Matrix will need to be determined in the simulator based on the measurement outcome
+        op
+    }
+
+    /// MY: Measures a qubit in the Y basis using three separate dispatch rounds:
+    /// `rotate_basis(...inverse=false)`, `measure_z`, and `rotate_basis(...inverse=true)`.
+    ///
+    /// See: `gpu_statevector_shaders.wgsl::prep_decomposed_measure` for details.
+    #[must_use]
+    pub fn new_my_gate(qubit: u32, result_id: u32) -> Self {
+        let mut op = Self::new_1q_gate(ops::MY, qubit);
+        // Store the result id in q2
+        op.q2 = result_id;
+        // Matrix will need to be determined in the simulator based on the measurement outcome
         op
     }
 
@@ -890,6 +934,58 @@ impl Op {
         op
     }
 
+    /// MXX: Joint measures two qubits in the X⊗X basis using three separate dispatch rounds:
+    /// `rotate_basis(...inverse=false)`, `measure_z(qubit1, result_id)`, and `rotate_basis(...inverse=true)`.
+    ///
+    /// See: `gpu_statevector_shaders.wgsl` for details.
+    #[must_use]
+    pub fn new_mxx_gate(qubit1: u32, qubit2: u32, result_id: u32) -> Self {
+        let mut op = Self::new_2q_gate(ops::MXX, qubit1, qubit2);
+        // Store the result id in q3
+        op.q3 = result_id;
+        // This operator will be decomposed by the simulator into basic gates and MZ during execution
+        op
+    }
+
+    /// MYY: Joint measures two qubits in the Y⊗Y basis using three separate dispatch rounds:
+    /// `rotate_basis(...inverse=false)`, `measure_z(qubit1, result_id)`, and `rotate_basis(...inverse=true)`.
+    ///
+    /// See: `gpu_statevector_shaders.wgsl::prep_decomposed_measure` for details.
+    #[must_use]
+    pub fn new_myy_gate(qubit1: u32, qubit2: u32, result_id: u32) -> Self {
+        let mut op = Self::new_2q_gate(ops::MYY, qubit1, qubit2);
+        // Store the result id in q3
+        op.q3 = result_id;
+        // This operator will be decomposed by the simulator into basic gates + MZ during execution
+        op
+    }
+
+    /// MZZ: Joint measures two qubits in the Z⊗Z basis using three separate dispatch rounds:
+    /// `rotate_basis(...inverse=false)`, `measure_z(qubit1, result_id)`, and `rotate_basis(...inverse=true)`.
+    ///
+    /// See: `gpu_statevector_shaders.wgsl::prep_decomposed_measure` for details.
+    #[must_use]
+    pub fn new_mzz_gate(qubit1: u32, qubit2: u32, result_id: u32) -> Self {
+        let mut op = Self::new_2q_gate(ops::MZZ, qubit1, qubit2);
+        // Store the result id in q3
+        op.q3 = result_id;
+        // This operator will be decomposed by the simulator into basic gates + MZ during execution
+        op
+    }
+
+    /// MZY: Joint measures two qubits in the Z⊗Y basis using three separate dispatch rounds:
+    /// `rotate_basis(...inverse=false)`, `measure_z(qubit1, result_id)`, and `rotate_basis(...inverse=true)`.
+    ///
+    /// See: `gpu_statevector_shaders.wgsl::prep_decomposed_measure` for details.
+    #[must_use]
+    pub fn new_mzy_gate(qubit1: u32, qubit2: u32, result_id: u32) -> Self {
+        let mut op = Self::new_2q_gate(ops::MZY, qubit1, qubit2);
+        // Store the result id in q3
+        op.q3 = result_id;
+        // This operator will be decomposed by the simulator into basic gates + MZ during execution
+        op
+    }
+
     #[must_use]
     pub fn new_correlated_noise_gate(noise_table: u32, qubits: &[u32]) -> Self {
         // Qubit count will never exceed 32
@@ -1114,8 +1210,12 @@ pub struct InterpreterState {
     /// Call stack pointer.
     pub call_sp: u32,
     pub memory_top: u32,
+    /// Round (0..2) of the decomposed (non-MZ) measurement in progress; 0 when none is.
+    pub measure_step: u32,
+    /// Non-zero if the decomposed (non-MZ) measurement in progress has finished early.
+    pub measure_skip: u32,
     // Keep the fixed interpreter prefix at 256 bytes, matching the shader layout.
-    reserved: [u32; 7],
+    reserved: [u32; 5],
     pub call_stack_frames: [CallStackFrame; MAX_CALL_DEPTH],
 }
 const _: () = {
@@ -1137,7 +1237,7 @@ pub fn build_op_pool(compact_ops: &[bytecode::Op<u32>]) -> Vec<Op> {
                  op_id,
                  q1,
                  q2,
-                 q3: _,
+                 q3,
                  angle,
              }| {
                 #[allow(clippy::cast_possible_truncation)]
@@ -1165,7 +1265,13 @@ pub fn build_op_pool(compact_ops: &[bytecode::Op<u32>]) -> Vec<Op> {
                     ops::RYY => Op::new_ryy_gate(angle_f32, q1, q2),
                     ops::RZZ => Op::new_rzz_gate(angle_f32, q1, q2),
                     ops::SWAP => Op::new_swap_gate(q1, q2),
+                    ops::MX => Op::new_mx_gate(q1, q2),
+                    ops::MY => Op::new_my_gate(q1, q2),
                     ops::MZ => Op::new_mz_gate(q1, q2),
+                    ops::MXX => Op::new_mxx_gate(q1, q2, q3),
+                    ops::MYY => Op::new_myy_gate(q1, q2, q3),
+                    ops::MZZ => Op::new_mzz_gate(q1, q2, q3),
+                    ops::MZY => Op::new_mzy_gate(q1, q2, q3),
                     ops::MRESETZ => Op::new_mresetz_gate(q1, q2),
                     ops::MOVE => Op::new_move_gate(q1),
                     ops::CORRELATED_NOISE => {
