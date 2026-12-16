@@ -30,15 +30,28 @@ def validate_qubit_arguments(call: pyqir.Call) -> None:
         raise ValueError(f"qubits in invocation of `{call.callee.name}` are not unique")
 
 
+# Unlike `validate_qubit_arguments`, this checks only the given arguments. Joint measurements
+# pass their two qubit operands, so the ``%Result*`` operand isn't mistaken for a repeated qubit.
+# Only qubits with static IDs can be checked; dynamically selected qubits are skipped.
+def validate_qubit_arguments_by_list(args: List[pyqir.Value], name: str) -> None:
+    """Raises a ``ValueError`` if ``args`` name the same qubit more than once."""
+    qubits = [
+        qubit
+        for arg in args
+        if isinstance(arg.type, pyqir.PointerType)
+        and (qubit := pyqir.ptr_id(arg)) is not None
+    ]
+    if len(qubits) != len(set(qubits)):
+        raise ValueError(f"qubits in invocation of `{name}` are not unique")
+
+
 class Bytecode(Enum):
     Bit32 = 32
     Bit64 = 64
 
 
 # ---------------------------------------------------------------------------
-# Gate name → OpID mapping (must match shader_types.rs OpID enum, except
-# measurement gates other than MZ, which only the CPU/Stabilizer runtime handle
-# natively; the GPU path lowers them via ``DecomposeMeasurementsPass()``)
+# Gate name → OpID mapping (must match shader_types.rs OpID enum)
 # ---------------------------------------------------------------------------
 
 GATE_MAP: Dict[str, int] = {
@@ -1058,6 +1071,7 @@ class AdaptiveProfilePass:
             )
             return
         if gate_name in JOINT_MEASURE_GATES:
+            validate_qubit_arguments_by_list(call.args[:2], call.callee.name)
             q1, q2, _ = self._resolve_qubit_operands(call.args[:2])
             r = self._resolve_result_operand(call.args[2])
             qop_idx = self._emit_quantum_op(op_id, q1.val, q2.val, r.val)

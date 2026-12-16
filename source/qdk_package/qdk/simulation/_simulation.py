@@ -43,6 +43,7 @@ from .._adaptive_pass import (
     Bytecode,
     OP_RECORD_OUTPUT,
     validate_qubit_arguments,
+    validate_qubit_arguments_by_list,
 )
 
 if TYPE_CHECKING:
@@ -263,6 +264,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__mxx__body":
+            validate_qubit_arguments_by_list(call.args[:2], call.callee.name)
             self.gates.append(
                 (
                     QirInstructionId.MXX,
@@ -272,6 +274,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__myy__body":
+            validate_qubit_arguments_by_list(call.args[:2], call.callee.name)
             self.gates.append(
                 (
                     QirInstructionId.MYY,
@@ -281,6 +284,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__mzz__body":
+            validate_qubit_arguments_by_list(call.args[:2], call.callee.name)
             self.gates.append(
                 (
                     QirInstructionId.MZZ,
@@ -290,6 +294,7 @@ class AggregateGatesPass(pyqir.QirModuleVisitor):
                 )
             )
         elif callee_name == "__quantum__qis__mzy__body":
+            validate_qubit_arguments_by_list(call.args[:2], call.callee.name)
             self.gates.append(
                 (
                     QirInstructionId.MZY,

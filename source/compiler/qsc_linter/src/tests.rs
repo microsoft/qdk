@@ -333,6 +333,52 @@ fn repeated_qubit_in_cy_and_cz() {
 }
 
 #[test]
+fn repeated_qubit_in_joint_measurements() {
+    check(
+        "import Std.Measurement.*;
+         operation Run(q : Qubit, qs : Qubit[]) : Unit {
+             let _ = MXX(q, q);
+             let _ = MYY(qs[0], qs[0]);
+             let _ = MZZ(qs[1], qs[1]);
+             let _ = MZY(q, q);
+             let _ = MZZ(qs[0], qs[1]);
+         }",
+        &expect![[r#"
+            [
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[0]",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "qs[1]",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+                SrcLint {
+                    source: "q",
+                    level: Error,
+                    message: "this qubit is used more than once in this call",
+                    help: "this operation expects different qubits",
+                    code_action: None,
+                },
+            ]
+        "#]],
+    );
+}
+
+#[test]
 fn repeated_qubit_under_adjoint() {
     check(
         "import Std.Intrinsic.CNOT as Flip;
