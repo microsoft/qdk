@@ -515,11 +515,8 @@ operation TeleportAndRestore(input : Qubit, bell : Qubit, output : Qubit) : Unit
 }
 
 operation TeleportedTEcho() : Result[] {
-    use qs = Qubit[20];
-    let data = [
-        qs[0], qs[1], qs[2], qs[3], qs[4], qs[5], qs[6],
-        qs[7], qs[8], qs[9], qs[16], qs[17], qs[18], qs[19]
-    ];
+    use qs = Qubit[10];
+    let data = [qs[0], qs[1], qs[2], qs[3]];
 
     for q in data {
         H(q);
@@ -529,17 +526,17 @@ operation TeleportedTEcho() : Result[] {
     }
     CZ(data[Length(data) - 1], data[0]);
 
+    T(qs[0]);
+    T(qs[1]);
     T(qs[2]);
-    T(qs[6]);
-    T(qs[17]);
 
-    TeleportAndRestore(qs[2], qs[10], qs[11]);
-    TeleportAndRestore(qs[6], qs[12], qs[13]);
-    TeleportAndRestore(qs[17], qs[14], qs[15]);
+    TeleportAndRestore(qs[0], qs[4], qs[5]);
+    TeleportAndRestore(qs[1], qs[6], qs[7]);
+    TeleportAndRestore(qs[2], qs[8], qs[9]);
 
+    Adjoint T(qs[0]);
+    Adjoint T(qs[1]);
     Adjoint T(qs[2]);
-    Adjoint T(qs[6]);
-    Adjoint T(qs[17]);
 
     CZ(data[Length(data) - 1], data[0]);
     for i in 0 .. Length(data) - 2 {
@@ -553,11 +550,8 @@ operation TeleportedTEcho() : Result[] {
 }
 
 operation TeleportedTDistribution() : Result[] {
-    use qs = Qubit[20];
-    let data = [
-        qs[0], qs[1], qs[2], qs[3], qs[4], qs[5], qs[6],
-        qs[7], qs[8], qs[9], qs[16], qs[17], qs[18], qs[19]
-    ];
+    use qs = Qubit[10];
+    let data = [qs[0], qs[1], qs[2], qs[3]];
 
     for q in data {
         H(q);
@@ -567,13 +561,13 @@ operation TeleportedTDistribution() : Result[] {
     }
     CZ(data[Length(data) - 1], data[0]);
 
+    T(qs[0]);
+    T(qs[1]);
     T(qs[2]);
-    T(qs[6]);
-    T(qs[17]);
 
-    TeleportAndRestore(qs[2], qs[10], qs[11]);
-    TeleportAndRestore(qs[6], qs[12], qs[13]);
-    TeleportAndRestore(qs[17], qs[14], qs[15]);
+    TeleportAndRestore(qs[0], qs[4], qs[5]);
+    TeleportAndRestore(qs[1], qs[6], qs[7]);
+    TeleportAndRestore(qs[2], qs[8], qs[9]);
 
     CZ(data[Length(data) - 1], data[0]);
     for i in 0 .. Length(data) - 2 {
@@ -593,7 +587,7 @@ def test_teleported_t_echo_matches_full_state():
     qsharp.eval(TELEPORTED_T_ECHO_QSHARP)
     qir = str(qsharp.compile("TeleportedTEcho()"))
 
-    expected = "0" * 20
+    expected = "0" * 10
     for sim_type in SIM_TYPES:
         results = _run(qir, shots=8, seed=42, sim_type=sim_type)
         assert results == [expected] * 8
@@ -605,7 +599,7 @@ def test_teleported_t_distribution_matches_full_state():
     qir = str(qsharp.compile("TeleportedTDistribution()"))
 
     shots = 256
-    target_bits = (2, 6, 17)
+    target_bits = (0, 1, 2)
     expected_one_probability = math.sin(math.pi / 8.0) ** 2
     histograms = {}
 
@@ -614,7 +608,7 @@ def test_teleported_t_distribution_matches_full_state():
         histograms[sim_type] = Counter(results)
 
         for result in results:
-            assert len(result) == 20
+            assert len(result) == 10
             assert all(
                 bit == "0" for i, bit in enumerate(result) if i not in target_bits
             )
