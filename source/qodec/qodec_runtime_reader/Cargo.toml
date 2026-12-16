@@ -13,6 +13,7 @@ qodec_runtime_model = { path = "../qodec_runtime_model" }
 rustc-hash = { workspace = true }
 
 [dev-dependencies]
+qdk_simulators = { path = "../../simulators", default-features = false }
 qodec_runtime = { path = "../qodec_runtime" }
 smallvec = { workspace = true }
 

@@ -157,6 +157,10 @@ const OPID_SWAP: u64 = 24;
 const OPID_MOVE: u64 = 28;
 const OPID_CY: u64 = 29;
 const OPID_CORRELATED_NOISE: u64 = 131;
+/// A call of an instruction by name, which only a [`QuantumSink`] that knows
+/// the program's call sites can run. Must match `INSTRUCTION_CALL_OP_ID` in
+/// the Python `qdk.simulation._qodec.bytecode` module.
+pub const OPID_INSTRUCTION_CALL: u64 = 132;
 
 // Sentinel
 const VOID_RETURN: u64 = 0xFFFF_FFFF_FFFF_FFFF;
@@ -254,103 +258,202 @@ impl Runtime {
 // Quantum op dispatch
 // ---------------------------------------------------------------------------
 
-fn dispatch_quantum_gate<S: Simulator>(
+/// What the interpreter runs a program's quantum operations on, and reads its
+/// results from. Every [`Simulator`] is one.
+pub trait QuantumSink {
+    /// Applies the gate `op_id` to `q1` (and `q2` for two-qubit gates), with
+    /// `angle` for rotations.
+    fn gate(&mut self, op_id: u64, angle: f64, q1: QubitID, q2: QubitID);
+
+    /// Applies the correlated noise intrinsic `intrinsic_id` to `targets`.
+    fn correlated_noise(&mut self, intrinsic_id: u32, targets: &[QubitID]);
+
+    /// Runs the single-qubit measurement `op_id` of `qubit` into `result_id`.
+    fn measure(&mut self, op_id: u64, qubit: QubitID, result_id: ResultID);
+
+    /// Runs the joint measurement `op_id` of `q1` and `q2` into `result_id`.
+    fn measure_joint(&mut self, op_id: u64, q1: QubitID, q2: QubitID, result_id: ResultID);
+
+    /// Runs the reset `op_id` of `qubit`.
+    fn reset(&mut self, op_id: u64, qubit: QubitID);
+
+    /// The value of `result_id`; `Zero` if nothing wrote it.
+    fn result(&mut self, result_id: ResultID) -> MeasurementResult;
+
+    /// Writes `value` to `result_id`.
+    fn write_result(&mut self, value: bool, result_id: ResultID);
+
+    /// Records into `result_id` whether `qubit` is lost, without measuring it.
+    fn peek_loss(&mut self, qubit: QubitID, result_id: ResultID);
+
+    /// Flips `result_id` with the given probabilities.
+    fn readout_noise(&mut self, p_zero_as_one: f64, p_one_as_zero: f64, result_id: ResultID);
+
+    /// Calls the instruction of call site `site` (see
+    /// [`OPID_INSTRUCTION_CALL`]) with `args`, the raw register values of the
+    /// call's arguments in order.
+    fn instruction_call(&mut self, site: u64, args: &[u64]) {
+        let _ = args;
+        panic!("instruction call site {site} needs a sink that knows the program's call sites");
+    }
+
+    /// Whether the shot must stop: the interpreter checks it after each
+    /// quantum operation and ends the shot early if it holds.
+    fn halted(&self) -> bool {
+        false
+    }
+}
+
+impl<S: Simulator> QuantumSink for S {
+    fn gate(&mut self, op_id: u64, angle: f64, q1: QubitID, q2: QubitID) {
+        match op_id {
+            OPID_X => self.x(q1),
+            OPID_Y => self.y(q1),
+            OPID_Z => self.z(q1),
+            OPID_H => self.h(q1),
+            OPID_S => self.s(q1),
+            OPID_S_ADJ => self.s_adj(q1),
+            OPID_T => self.t(q1),
+            OPID_T_ADJ => self.t_adj(q1),
+            OPID_SX => self.sx(q1),
+            OPID_SX_ADJ => self.sx_adj(q1),
+            OPID_RX => self.rx(angle, q1),
+            OPID_RY => self.ry(angle, q1),
+            OPID_RZ => self.rz(angle, q1),
+            OPID_CX => self.cx(q1, q2),
+            OPID_CY => self.cy(q1, q2),
+            OPID_CZ => self.cz(q1, q2),
+            OPID_RXX => self.rxx(angle, q1, q2),
+            OPID_RYY => self.ryy(angle, q1, q2),
+            OPID_RZZ => self.rzz(angle, q1, q2),
+            OPID_SWAP => self.swap(q1, q2),
+            OPID_MOVE => self.mov(q1),
+            _ => panic!("unsupported quantum gate op_id={op_id}"),
+        }
+    }
+
+    fn correlated_noise(&mut self, intrinsic_id: u32, targets: &[QubitID]) {
+        self.correlated_noise_intrinsic(intrinsic_id, targets);
+    }
+
+    fn measure(&mut self, op_id: u64, qubit: QubitID, result_id: ResultID) {
+        match op_id {
+            OPID_MX => self.mx(qubit, result_id),
+            OPID_MY => self.my(qubit, result_id),
+            OPID_MZ => self.mz(qubit, result_id),
+            OPID_MRESETZ => self.mresetz(qubit, result_id),
+            _ => panic!("unsupported measure op_id={op_id}"),
+        }
+    }
+
+    fn measure_joint(&mut self, op_id: u64, q1: QubitID, q2: QubitID, result_id: ResultID) {
+        match op_id {
+            OPID_MXX => self.mxx(q1, q2, result_id),
+            OPID_MYY => self.myy(q1, q2, result_id),
+            OPID_MZZ => self.mzz(q1, q2, result_id),
+            OPID_MZY => self.mzy(q1, q2, result_id),
+            _ => panic!("unsupported joint measure op_id={op_id}"),
+        }
+    }
+
+    fn reset(&mut self, op_id: u64, qubit: QubitID) {
+        match op_id {
+            OPID_RESETZ => self.resetz(qubit),
+            _ => panic!("unsupported reset op_id={op_id}"),
+        }
+    }
+
+    fn result(&mut self, result_id: ResultID) -> MeasurementResult {
+        self.measurements()
+            .get(result_id)
+            .copied()
+            .unwrap_or(MeasurementResult::Zero)
+    }
+
+    fn write_result(&mut self, value: bool, result_id: ResultID) {
+        Simulator::write_result(self, value, result_id);
+    }
+
+    fn peek_loss(&mut self, qubit: QubitID, result_id: ResultID) {
+        Simulator::peek_loss(self, qubit, result_id);
+    }
+
+    fn readout_noise(&mut self, p_zero_as_one: f64, p_one_as_zero: f64, result_id: ResultID) {
+        self.apply_readout_noise(p_zero_as_one, p_one_as_zero, result_id);
+    }
+}
+
+/// The register values of the arguments of a call-like quantum op, whose
+/// argument count and offset into `call_args` are in `aux1` and `aux2`.
+fn call_op_args(
     program: &AdaptiveProgram<u64>,
-    sim: &mut S,
+    instr: &Instruction<u64>,
+    rt: &Runtime,
+) -> Vec<u64> {
+    let count = rt.resolve_u64(instr.aux1, instr.opcode, 4) as usize;
+    let offset = rt.resolve_u64(instr.aux2, instr.opcode, 5) as usize;
+    (0..count)
+        .map(|i| rt.read_reg(program.call_args[offset + i]))
+        .collect()
+}
+
+fn dispatch_quantum_gate<Q: QuantumSink + ?Sized>(
+    program: &AdaptiveProgram<u64>,
+    sink: &mut Q,
     instr: &Instruction<u64>,
     rt: &Runtime,
 ) {
-    let op_idx = instr.aux0 as usize;
-    let op = &program.quantum_ops[op_idx];
-    let op_id = op.op_id;
-
-    if op_id == OPID_CORRELATED_NOISE {
-        let qubit_count = rt.resolve_u64(instr.aux1, instr.opcode, 4) as usize;
-        let arg_offset = rt.resolve_u64(instr.aux2, instr.opcode, 5) as usize;
-        let table_id = op.q1 as u32;
-        let targets: Vec<QubitID> = (0..qubit_count)
-            .map(|i| rt.read_reg(program.call_args[arg_offset + i]) as QubitID)
-            .collect();
-        sim.correlated_noise_intrinsic(table_id, &targets);
-    } else {
-        let angle = rt.resolve_f64(instr.src0, instr.opcode, 0);
-        let q1 = rt.resolve_u64(instr.aux1, instr.opcode, 4) as QubitID;
-        let q2 = rt.resolve_u64(instr.aux2, instr.opcode, 5) as QubitID;
-        match op_id {
-            OPID_X => sim.x(q1),
-            OPID_Y => sim.y(q1),
-            OPID_Z => sim.z(q1),
-            OPID_H => sim.h(q1),
-            OPID_S => sim.s(q1),
-            OPID_S_ADJ => sim.s_adj(q1),
-            OPID_T => sim.t(q1),
-            OPID_T_ADJ => sim.t_adj(q1),
-            OPID_SX => sim.sx(q1),
-            OPID_SX_ADJ => sim.sx_adj(q1),
-            OPID_RX => sim.rx(angle, q1),
-            OPID_RY => sim.ry(angle, q1),
-            OPID_RZ => sim.rz(angle, q1),
-            OPID_CX => sim.cx(q1, q2),
-            OPID_CY => sim.cy(q1, q2),
-            OPID_CZ => sim.cz(q1, q2),
-            OPID_RXX => sim.rxx(angle, q1, q2),
-            OPID_RYY => sim.ryy(angle, q1, q2),
-            OPID_RZZ => sim.rzz(angle, q1, q2),
-            OPID_SWAP => sim.swap(q1, q2),
-            OPID_MOVE => sim.mov(q1),
-            _ => panic!("unsupported quantum gate op_id={op_id}"),
+    let op = &program.quantum_ops[instr.aux0 as usize];
+    match op.op_id {
+        OPID_CORRELATED_NOISE => {
+            let targets: Vec<QubitID> = call_op_args(program, instr, rt)
+                .into_iter()
+                .map(|q| q as QubitID)
+                .collect();
+            sink.correlated_noise(op.q1 as u32, &targets);
+        }
+        OPID_INSTRUCTION_CALL => {
+            sink.instruction_call(op.q1, &call_op_args(program, instr, rt));
+        }
+        op_id => {
+            let angle = rt.resolve_f64(instr.src0, instr.opcode, 0);
+            let q1 = rt.resolve_u64(instr.aux1, instr.opcode, 4) as QubitID;
+            let q2 = rt.resolve_u64(instr.aux2, instr.opcode, 5) as QubitID;
+            sink.gate(op_id, angle, q1, q2);
         }
     }
 }
 
-fn dispatch_measure<S: Simulator>(
+fn dispatch_measure<Q: QuantumSink + ?Sized>(
     program: &AdaptiveProgram<u64>,
-    sim: &mut S,
+    sink: &mut Q,
     instr: &Instruction<u64>,
     rt: &Runtime,
 ) {
-    let op_idx = instr.aux0 as usize;
-    let op = &program.quantum_ops[op_idx];
+    let op = &program.quantum_ops[instr.aux0 as usize];
     let q1 = rt.resolve_u64(instr.aux1, instr.opcode, 4) as QubitID;
     match op.op_id {
         OPID_MXX | OPID_MYY | OPID_MZZ | OPID_MZY => {
             let q2 = rt.resolve_u64(instr.aux2, instr.opcode, 5) as QubitID;
             let result_id = rt.resolve_u64(instr.aux3, instr.opcode, 6) as ResultID;
-            match op.op_id {
-                OPID_MXX => sim.mxx(q1, q2, result_id),
-                OPID_MYY => sim.myy(q1, q2, result_id),
-                OPID_MZZ => sim.mzz(q1, q2, result_id),
-                OPID_MZY => sim.mzy(q1, q2, result_id),
-                _ => unreachable!("unexpected op_id for joint measurements"),
-            }
+            sink.measure_joint(op.op_id, q1, q2, result_id);
         }
         _ => {
             let result_id = rt.resolve_u64(instr.aux2, instr.opcode, 5) as ResultID;
-            match op.op_id {
-                OPID_MX => sim.mx(q1, result_id),
-                OPID_MY => sim.my(q1, result_id),
-                OPID_MZ => sim.mz(q1, result_id),
-                OPID_MRESETZ => sim.mresetz(q1, result_id),
-                _ => panic!("unsupported measure op_id={}", op.op_id),
-            }
+            sink.measure(op.op_id, q1, result_id);
         }
     }
 }
 
-fn dispatch_reset<S: Simulator>(
+fn dispatch_reset<Q: QuantumSink + ?Sized>(
     program: &AdaptiveProgram<u64>,
-    sim: &mut S,
+    sink: &mut Q,
     instr: &Instruction<u64>,
     rt: &Runtime,
 ) {
-    let op_idx = instr.aux0 as usize;
-    let op = &program.quantum_ops[op_idx];
+    let op = &program.quantum_ops[instr.aux0 as usize];
     let qubit = rt.resolve_u64(instr.aux1, instr.opcode, 4) as QubitID;
-
-    match op.op_id {
-        OPID_RESETZ => sim.resetz(qubit),
-        _ => panic!("unsupported reset op_id={}", op.op_id),
-    }
+    sink.reset(op.op_id, qubit);
 }
 
 // ---------------------------------------------------------------------------
@@ -359,10 +462,14 @@ fn dispatch_reset<S: Simulator>(
 
 /// Runs a single shot of `program` on `sim` and returns the recorded outputs.
 ///
-/// The interpreter runs until the program returns; a program that never
-/// returns will not terminate.
+/// The interpreter runs until the program returns, or until `sim` halts
+/// (see [`QuantumSink::halted`]); a program that never returns will not
+/// terminate.
 #[allow(clippy::too_many_lines)]
-pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Vec<OutputRecord> {
+pub fn run_shot<Q: QuantumSink + ?Sized>(
+    program: &AdaptiveProgram<u64>,
+    sim: &mut Q,
+) -> Vec<OutputRecord> {
     let entry_pc = program.block_table[program.entry_block as usize].instr_offset;
     let mut rt = Runtime::new(
         program.num_registers,
@@ -468,31 +575,35 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
             OP_QUANTUM_GATE => {
                 dispatch_quantum_gate(program, sim, &instr, &rt);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_MEASURE => {
                 dispatch_measure(program, sim, &instr, &rt);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_RESET => {
                 dispatch_reset(program, sim, &instr, &rt);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_READ_RESULT => {
                 let result_id = rt.resolve_u64(instr.src0, flags, 0) as ResultID;
-                let measurements = sim.measurements();
-                let val = if result_id < measurements.len() {
-                    match measurements[result_id] {
-                        MeasurementResult::One => 1u64,
-                        _ => 0u64,
-                    }
-                } else {
-                    0u64
-                };
+                let val = u64::from(sim.result(result_id) == MeasurementResult::One);
                 rt.write_reg(instr.dst, val);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_WRITE_RESULT => {
@@ -504,6 +615,9 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
                 let result_id = rt.resolve_u64(instr.src1, flags, 1) as ResultID;
                 sim.write_result(value, result_id);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_READ_LOSS => {
@@ -513,13 +627,12 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
                 // the measurement; here we simply project that to a 1/0 bool
                 // for the program to branch on.
                 let result_id = rt.resolve_u64(instr.src0, flags, 0) as ResultID;
-                let measurements = sim.measurements();
-                let val = u64::from(
-                    result_id < measurements.len()
-                        && matches!(measurements[result_id], MeasurementResult::Loss),
-                );
+                let val = u64::from(sim.result(result_id) == MeasurementResult::Loss);
                 rt.write_reg(instr.dst, val);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_PEEK_LOSS => {
@@ -527,14 +640,20 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
                 let result_id = rt.resolve_u64(instr.aux1, flags, 4) as ResultID;
                 sim.peek_loss(target, result_id);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_READOUT_NOISE => {
                 let p_zero_as_one = rt.resolve_f64(instr.aux0, flags, 3);
                 let p_one_as_zero = rt.resolve_f64(instr.aux1, flags, 4);
                 let result_id = rt.resolve_u64(instr.aux2, flags, 5) as ResultID;
-                sim.apply_readout_noise(p_zero_as_one, p_one_as_zero, result_id);
+                sim.readout_noise(p_zero_as_one, p_one_as_zero, result_id);
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             OP_RECORD_OUTPUT => {
@@ -550,12 +669,7 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
                 match instr.aux1 {
                     0 => {
                         let result_id = rt.resolve_u64(instr.src0, flags, 0) as ResultID;
-                        let measurements = sim.measurements();
-                        let value = measurements
-                            .get(result_id)
-                            .copied()
-                            .unwrap_or(MeasurementResult::Zero);
-                        records.push(OutputRecord::Result(value));
+                        records.push(OutputRecord::Result(sim.result(result_id)));
                     }
                     3 => records.push(OutputRecord::Bool(
                         rt.resolve_u64(instr.src0, flags, 0) != 0,
@@ -565,6 +679,9 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
                     _ => {}
                 }
                 rt.pc += 1;
+                if sim.halted() {
+                    return records;
+                }
             }
 
             // ----- Integer arithmetic -----

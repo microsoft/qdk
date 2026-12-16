@@ -1777,6 +1777,7 @@ dependencies = [
  "num-complex",
  "num-traits",
  "paulimer",
+ "qodec_runtime_interface",
  "qsc_data_structures",
  "rand 0.10.2",
  "regex-lite",
@@ -1825,6 +1826,7 @@ dependencies = [
 name = "qodec_runtime_reader"
 version = "0.0.0"
 dependencies = [
+ "qdk_simulators",
  "qodec",
  "qodec_runtime",
  "qodec_runtime_model",
