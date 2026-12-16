@@ -398,12 +398,14 @@ extends:
                       binskim:
                         enabled: true
                         analyzeTargetGlob: 'target\release\qdk.dll'
-                    # Exclude unrelated repo directories and ephemeral venvs from per-output SBOM
-                    # component detection so PipReport does not dry-run unrelated manifests on
-                    # native wheel jobs. Full-repo SBOM/CG coverage stays in Platform_Agnostic_Python,
-                    # VSCode, Node, and SDLSources.
+                    # Exclude unrelated repo directories and ephemeral venvs from SBOM and
+                    # Component Governance scans on native wheel jobs so PipReport does not
+                    # dry-run unrelated manifests. Full-repo SBOM/CG coverage stays intact in
+                    # Platform_Agnostic_Python, VSCode, Node, and SDLSources.
                     sbom:
                       additionalComponentDetectorArgs: "--DirectoryExclusionList **/source/vscode/**;**/source/jupyterlab/**;**/source/widgets/**;**/samples/**;**/node_modules/**;**/.venv/**;**/.venv-manylinux/**"
+                    componentgovernance:
+                      ignoreDirectories: "$(Build.SourcesDirectory)/source/vscode,$(Build.SourcesDirectory)/source/jupyterlab,$(Build.SourcesDirectory)/source/widgets,$(Build.SourcesDirectory)/samples,$(Build.SourcesDirectory)/node_modules,$(Build.SourcesDirectory)/source/qdk_package/.venv,$(Build.SourcesDirectory)/.venv-manylinux"
                   # Scan staged wheels and debug symbols under one parent directory so 1ES PT runs
                   # Guardian binary analysis (AntiMalware, SPMI, BinSkim) once per job instead of twice.
                   outputParentDirectory: $(System.DefaultWorkingDirectory)/target/artifacts
