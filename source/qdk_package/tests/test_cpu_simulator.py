@@ -17,6 +17,7 @@ from qdk import openqasm
 
 from qdk.simulation import NoiseConfig
 from qdk.simulation._simulation import OutputRecordingPass, run_qir_cpu
+from simulator_test_utils import statistical_tolerance
 
 
 @pytest.mark.parametrize("profile", [TargetProfile.Base, TargetProfile.Adaptive_RIF])
@@ -89,22 +90,50 @@ def test_cpu_seeding_no_noise():
 
     qir = str(qsharp.compile("BellTest()"))
 
-    results = [run_qir_cpu(qir, 1, None, seed)[0] for seed in range(100)]
-    print(results)
+    seeds = [*range(100), 2**32 - 1]
+    results = [run_qir_cpu(qir, 1, None, seed)[0] for seed in seeds]
 
-    # Results will be an array of 100 lists [Result, Result]
-    # Each result should be [Zero, Zero] or [One, One]
-    # As evident from a manual experiment running with the seeds of 0..99
-    # gives 41:59 results split. Experiment should be repeatable for fixed seeds.
-
-    # Verify we have 6 of each result
+    # Each result is [Zero, Zero] or [One, One], both occur across seeds, and the same seeds
+    # reproduce the same results.
     count_00 = sum(1 for r in results if r == [Result.Zero, Result.Zero])
     count_11 = sum(1 for r in results if r == [Result.One, Result.One])
-    assert count_00 == 41
-    assert count_11 == 100 - 41
-    # TODO: count_00 is always suspiciously lower than count_11 for MANY ranges of seeds.
-    # Investigate if there's some bias in the simulator. Technically this isn't indication of a fault:
-    # we need roughly equal counts for shots, not for seeds.
+    assert count_00 + count_11 == len(seeds)
+    assert 0 < count_00 < len(seeds)
+    assert results == [run_qir_cpu(qir, 1, None, seed)[0] for seed in seeds]
+
+
+def test_cpu_nearby_seeds_produce_unrelated_shots():
+    qsharp.init(target_profile=TargetProfile.Adaptive_RI)
+    qsharp.eval(
+        "operation Coins() : Result[] { use q = Qubit(); mutable rs = []; for _ in 1..32 { H(q); set rs += [MResetZ(q)]; } rs }"
+    )
+    qir = str(qsharp.compile("Coins()"))
+
+    first = [str(shot) for shot in run_qir_cpu(qir, 10, None, 42)]
+    second = [str(shot) for shot in run_qir_cpu(qir, 10, None, 43)]
+    assert len(set(first)) == len(first)
+    assert not set(first) & set(second)
+
+
+def test_cpu_noise_is_independent_of_measurement_outcomes():
+    # Measures |+⟩ twice with a 30% X fault after each measurement. The fault after the first
+    # measurement must flip the second one with probability 0.3, whatever the first outcome was.
+    qsharp.init(target_profile=TargetProfile.Adaptive_RI)
+    qsharp.eval(
+        "operation P() : (Result, Result) { use q = Qubit(); H(q); let r1 = M(q); let r2 = M(q); Reset(q); (r1, r2) }"
+    )
+    noise = NoiseConfig()
+    # A tiny chance of noise on H makes the noise generator draw for it too.
+    noise.h.set_pauli_noise("X", 1e-9)
+    noise.mz.set_pauli_noise("X", 0.3)
+    shots = run_qir_cpu(qsharp.compile("P()"), 2000, noise, 1)
+
+    for first in (Result.Zero, Result.One):
+        seconds = [second for (r1, second) in shots if r1 == first]
+        flip_rate = sum(1 for second in seconds if second != first) / len(seconds)
+        assert abs(flip_rate - 0.3) <= statistical_tolerance(len(seconds), 0.3, 0.0), (
+            f"after {first}, the second measurement flipped in {flip_rate:.3f} of shots"
+        )
 
 
 def test_cpu_no_noise():
@@ -291,9 +320,9 @@ def test_cpu_x_chain(
     error_percent = [abs(a - b) * 100.0 / n_shots for (a, b) in zip(histogram, p_N)]
     print(", ".join(f"{a} (Δ≈{b:.1f}%)" for (a, b) in zip(histogram, error_percent)))
 
-    # We tolerate configured percentage error.
     assert all(
-        err < max_percent for err in error_percent
+        err / 100.0 <= statistical_tolerance(n_shots, p / n_shots, max_percent / 100.0)
+        for err, p in zip(error_percent, p_N)
     ), f"Error percent too high: {error_percent}"
 
 
@@ -460,9 +489,12 @@ operation tiny_coeffs() : Result[] {{
     print(summary_msg)
     for pattern, expected_count in allowed:
         actual_count = counts[pattern]
+        allowed_count = n_shots * statistical_tolerance(
+            n_shots, expected_count / n_shots, tolerance_percent / 100.0
+        )
         assert (
-            abs(actual_count - expected_count) <= tolerance
-        ), f"Count for {pattern} off by more than {tolerance_percent:.1f}% of shots. Actual={actual_count}, Expected={expected_count:.0f}, noise#{noise_number}, Program={program}."
+            abs(actual_count - expected_count) <= allowed_count
+        ), f"Count for {pattern} off by more than {allowed_count:.0f} shots. Actual={actual_count}, Expected={expected_count:.0f}, noise#{noise_number}, Program={program}."
 
 
 def test_ccx_gate_gets_decomposed():
