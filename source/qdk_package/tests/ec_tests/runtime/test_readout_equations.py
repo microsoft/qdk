@@ -189,7 +189,7 @@ def test_syndrome_decoder_solves_readout_aliases_without_declaration_order(cycli
     from qodec.actions import Observe
 
     from qdk.simulation._qodec.decoding import prepare_syndrome_decoder
-    from .test_execution_pipeline import decode_gadget
+    from . import decode_gadget
 
     codec = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml"))
     layer = codec.layers[0]
@@ -257,7 +257,7 @@ def test_explicit_output_frame_emits_the_corresponding_logical_correction(bit):
     from qdk.simulation._qodec.decoding import prepare_syndrome_decoder
     from qdk.simulation._qodec.protocols import Correction
     from qdk.simulation._qodec.quantum_operations import Operation
-    from .test_execution_pipeline import decode_gadget, invocation_for
+    from . import decode_gadget, invocation_for
 
     layer, gadget = framed_gadget({"out[0].z[0]": ["circuit.readouts[0]", 1]})
     session = prepare_syndrome_decoder(layer)(7)
@@ -276,7 +276,7 @@ def test_explicit_output_frame_emits_the_corresponding_logical_correction(bit):
 def test_unavailable_frame_bit_is_an_unresolved_shot_failure():
     from qdk.simulation._qodec.decoding import prepare_syndrome_decoder
     from qdk.simulation._qodec.protocols import ExecutionUnresolved
-    from .test_execution_pipeline import decode_gadget
+    from . import decode_gadget
 
     layer, gadget = framed_gadget({"out[0].z[0]": ["circuit.readouts[0]"]})
     session = prepare_syndrome_decoder(layer)(7)
@@ -328,7 +328,7 @@ def test_partial_css_measurement_syndrome_can_correct_a_logical_readout():
     from qodec.instructions import Block, BlockOperand
 
     from qdk.simulation._qodec.decoding import prepare_syndrome_decoder
-    from .test_execution_pipeline import decode_gadget
+    from . import decode_gadget
 
     code = qodec.Code(
         "css", ["X_0 X_1 X_2 X_3", "Z_0 Z_1", "Z_2 Z_3"], ["X_0 X_1"], ["Z_0 Z_2"]
@@ -375,7 +375,7 @@ def test_boundary_transport_uses_prior_output_evidence_and_lifetime_identity():
 
     from qdk.simulation._qodec.decoding import SyndromeSession, prepare_syndrome_decoder
     from qdk.simulation._qodec.protocols import BlockReference, Invocation
-    from .test_execution_pipeline import drive_requests
+    from . import drive_requests
 
     layer = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml")).layers[0]
     prepare = layer.gadgets["prepare_z"]
@@ -430,7 +430,7 @@ def test_boundary_transport_uses_prior_output_evidence_and_lifetime_identity():
 
 def test_an_unobserved_required_readout_remains_unavailable():
     from qdk.simulation._qodec.decoding import prepare_syndrome_decoder
-    from .test_execution_pipeline import decode_gadget
+    from . import decode_gadget
     import qodec
 
     layer = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml")).layers[0]
@@ -451,7 +451,7 @@ def test_declared_logical_boundary_relations_honor_incoming_signs(x_sign, z_sign
 
     from qdk.simulation._qodec.decoding import SyndromeSession, prepare_syndrome_decoder
     from qdk.simulation._qodec.protocols import BlockReference, Invocation
-    from .test_execution_pipeline import drive_requests
+    from . import drive_requests
 
     layer = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml")).layers[0]
     gadget = layer.gadgets["idle"]
@@ -497,7 +497,7 @@ def test_failed_explicit_frame_correction_does_not_commit_output_state():
     from contextlib import closing
 
     from qdk.simulation._qodec.decoding import SyndromeSession, prepare_syndrome_decoder
-    from .test_execution_pipeline import invocation_for
+    from . import invocation_for
 
     layer, gadget = framed_gadget({"out[0].z[0]": [1]})
     session = prepare_syndrome_decoder(layer)(7)
@@ -534,7 +534,7 @@ def test_decoders_leave_unbound_parity_references_unresolved(
         prepare_frame_decoder,
         prepare_syndrome_decoder,
     )
-    from .test_execution_pipeline import decode_gadget
+    from . import decode_gadget
 
     prepare = {
         "syndrome": prepare_syndrome_decoder,
@@ -554,7 +554,7 @@ def test_missing_readout_equations_are_not_filled():
     import qodec
 
     from qdk.simulation._qodec.decoding import prepare_syndrome_decoder
-    from .test_execution_pipeline import decode_gadget
+    from . import decode_gadget
 
     layer = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml")).layers[0]
     gadget = layer.gadgets["__quantum__qis__m__body"]

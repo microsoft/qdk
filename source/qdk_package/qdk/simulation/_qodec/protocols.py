@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Callable, Generator, Sequence
 from copy import copy
-from dataclasses import dataclass, field
-from types import MappingProxyType
+from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
     Literal,
@@ -14,36 +13,17 @@ from typing import (
 )
 
 from qodec import Gadget, Layer
-from qodec.gadgets import Circuit
 from qodec.instructions import InstructionCall
 
 from .. import NoiseConfig
-from .quantum_operations import FrameUpdate, Operation, RestoreMeasured
+from .quantum_operations import Operation
 
 if TYPE_CHECKING:
-    from ..._adaptive_pass import AdaptiveProgram
-    from ._interpreter import OutputRecordValue
-    from .executor import ExecutionPipelineFactory
-    from .layer_runtime import LayerPlan
-    from .native_batch import CircuitTrace
+    from .circuit_trace import CircuitTrace, OutputRecordValue
 
-ProgramT = TypeVar("ProgramT", contravariant=True)
 ResultT = TypeVar("ResultT", covariant=True)
 
 Readouts: TypeAlias = tuple[bool | None, ...]
-Request: TypeAlias = Operation | InstructionCall | RestoreMeasured | FrameUpdate
-Requests: TypeAlias = Generator[Request, Readouts | None, ResultT]
-
-
-@dataclass(frozen=True)
-class Resources:
-    qubits: int = 0
-    blocks: Mapping[str, int] = field(default_factory=dict)
-
-    def __post_init__(self) -> None:
-        if any(count < 0 for count in (self.qubits, *self.blocks.values())):
-            raise ValueError("Resource capacities must be non-negative")
-        object.__setattr__(self, "blocks", MappingProxyType(dict(self.blocks)))
 
 
 @dataclass(frozen=True)
@@ -95,61 +75,9 @@ class ExecutionUnresolved(RuntimeError):
     pass
 
 
-class ClassicalRuntime(Protocol[ProgramT, ResultT]):
-    def required_resources(self, program: ProgramT, /) -> Resources: ...
-
-    def run(self, program: ProgramT, /) -> Requests[ResultT]: ...
-
-
-ClassicalRuntimeFactory: TypeAlias = Callable[[], ClassicalRuntime[ProgramT, ResultT]]
-
-
-@dataclass(frozen=True)
-class PreparedCircuit:
-    labels: tuple[str, ...]
-    create_runtime: ClassicalRuntimeFactory[Invocation, Readouts]
-    block_types: Mapping[str, str] = field(default_factory=dict)
-
-
-PrepareCircuit: TypeAlias = Callable[[Circuit], PreparedCircuit]
-
-
-class ExecutionLayer(Protocol):
-    def required_resources(self, upper: Resources, /) -> Resources: ...
-
-    def handle(self, request: Request, /) -> Requests[Readouts]: ...
-
-
-class OperationExecutor(Protocol):
-    def execute(self, request: Operation | FrameUpdate, /) -> Readouts: ...
-
-
-QuantumBackendFactory: TypeAlias = Callable[
-    [NoiseConfig | None, int], OperationExecutor
-]
-
-
-@runtime_checkable
-class Startable(Protocol):
-    def start(self, resources: Resources, /) -> None: ...
-
-
 @runtime_checkable
 class Closable(Protocol):
     def close(self) -> None: ...
-
-
-class QuantumEngine(Closable, Protocol):
-    def apply(
-        self, operation: str, targets: Sequence[int], *, angle: float | None = None
-    ) -> None: ...
-
-    def measure(self, target: int) -> int: ...
-
-    def reset(self, target: int) -> None: ...
-
-
-QuantumEngineFactory: TypeAlias = Callable[[int, int | None], QuantumEngine]
 
 
 class DecoderSession(Closable, Protocol):
@@ -244,7 +172,8 @@ class BatchDecoderFactory(Protocol):
 
 
 class BatchUnsupported(Exception):
-    """Batch preparation cannot preserve semantics; use the layer interpreter."""
+    """Batch preparation cannot preserve semantics; each shot decodes with its
+    own session."""
 
 
 @runtime_checkable
@@ -254,19 +183,6 @@ class CircuitDecoderFactory(Protocol):
     def prepare_circuit(
         self, trace: CircuitTrace, noise: NoiseConfig | None, /
     ) -> CircuitBatch: ...
-
-
-@runtime_checkable
-class _PreparedCircuitDecoder(CircuitDecoderFactory, Protocol):
-    """A circuit decoder that owns reusable lowering and tracing preparation."""
-
-    layer_plan: LayerPlan
-
-    def record_circuit(
-        self,
-        program: AdaptiveProgram,
-        factory: ExecutionPipelineFactory[AdaptiveProgram, list[OutputRecordValue]],
-    ) -> CircuitTrace | None: ...
 
 
 class CircuitBatch(Protocol):

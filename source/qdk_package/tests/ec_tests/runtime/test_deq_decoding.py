@@ -75,7 +75,7 @@ def simulate(circuit_decoder):
 @pytest.fixture
 def sample_records(monkeypatch):
     """Replace sampling, not the public compilation or decoding path."""
-    from qdk.simulation._qodec.native_batch import CircuitTrace
+    from qdk.simulation._qodec.circuit_trace import CircuitTrace
 
     def inject(rows):
         def sample(trace, shots, noise, *, seed):
@@ -90,7 +90,7 @@ def sample_records(monkeypatch):
 
 @pytest.fixture
 def physical_samples(monkeypatch):
-    from qdk.simulation._qodec.native_batch import CircuitTrace
+    from qdk.simulation._qodec.circuit_trace import CircuitTrace
 
     rows = []
     sample = CircuitTrace.sample
@@ -280,10 +280,81 @@ def unencoded_codec(width=1):
     )
 
 
+class _FrameMasks:
+    """The records that a Pauli at a position of a circuit flips."""
+
+    def __init__(self, instructions):
+        self.instructions = instructions
+
+    def mask(self, position, qubit, pauli):
+        from qdk._native import QirInstructionId as Id
+
+        xs = {qubit} if pauli in ("x", "y") else set()
+        zs = {qubit} if pauli in ("y", "z") else set()
+
+        def assign(group, qubit, present):
+            if present:
+                group.add(qubit)
+            else:
+                group.discard(qubit)
+
+        flips = 0
+        for opcode, *targets in self.instructions[position:]:
+            if opcode in (Id.X, Id.Y, Id.Z, Id.Move):
+                continue
+            if opcode == Id.MZ:
+                if targets[0] in xs:
+                    flips ^= 1 << targets[1]
+            elif opcode == Id.RESET:
+                xs.discard(targets[0])
+                zs.discard(targets[0])
+            elif opcode == Id.H:
+                (target,) = targets
+                in_x, in_z = target in xs, target in zs
+                assign(xs, target, in_z)
+                assign(zs, target, in_x)
+            elif opcode in (Id.S, Id.SAdj):
+                if targets[0] in xs:
+                    zs.symmetric_difference_update({targets[0]})
+            elif opcode in (Id.SX, Id.SXAdj):
+                if targets[0] in zs:
+                    xs.symmetric_difference_update({targets[0]})
+            elif opcode == Id.CX:
+                control, target = targets
+                if control in xs:
+                    xs.symmetric_difference_update({target})
+                if target in zs:
+                    zs.symmetric_difference_update({control})
+            elif opcode == Id.CY:
+                control, target = targets
+                target_x, target_z = target in xs, target in zs
+                if control in xs:
+                    xs.symmetric_difference_update({target})
+                    zs.symmetric_difference_update({target})
+                if target_x != target_z:
+                    zs.symmetric_difference_update({control})
+            elif opcode == Id.CZ:
+                first, second = targets
+                first_x, second_x = first in xs, second in xs
+                if second_x:
+                    zs.symmetric_difference_update({first})
+                if first_x:
+                    zs.symmetric_difference_update({second})
+            elif opcode == Id.SWAP:
+                first, second = targets
+                for group in (xs, zs):
+                    first_in, second_in = first in group, second in group
+                    assign(group, first, second_in)
+                    assign(group, second, first_in)
+            else:
+                raise ValueError(f"Unexpected instruction {opcode!r}")
+        return flips
+
+
 def physical_faults(trace, noise):
     from qdk._native import QirInstructionId
+    from qdk.simulation._qodec.circuit_trace import _GATES
     from qdk.simulation._qodec.deq_conversion import _channel
-    from qdk.simulation._qodec.native_batch import _FrameMasks, _GATES
 
     masks = _FrameMasks(trace.instructions)
     for position, (opcode, *operands) in enumerate(trace.instructions):
@@ -322,20 +393,16 @@ def test_circuit_deq_never_constructs_or_replays_syndrome_decoder(
 def test_circuit_deq_records_once_without_constructing_a_replay_batch(
     simulate, monkeypatch, prepared_batches
 ):
-    from qdk.simulation._qodec import native_batch
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("deq must consume a trace, not a replay decoder")
+    from qdk import _native
 
     recordings = []
-    record = native_batch._trace
+    record = _native.trace_qodec_adaptive
 
     def trace(*args):
         recordings.append(args[0])
         return record(*args)
 
-    monkeypatch.setattr(native_batch, "ReplayBatch", forbidden)
-    monkeypatch.setattr(native_batch, "_trace", trace)
+    monkeypatch.setattr(_native, "trace_qodec_adaptive", trace)
     assert simulate(seed=9) == [[Result.Zero]] * 3
     (batch,) = prepared_batches
     assert len(recordings) == 1
@@ -345,32 +412,19 @@ def test_circuit_deq_records_once_without_constructing_a_replay_batch(
     assert batch.trace.outputs == ()
 
 
-def test_deq_skips_replay_probes_and_reuses_layer_preparation(simulate, monkeypatch):
-    from qdk.simulation._qodec import native_batch
-    from qdk.simulation._qodec.layer_runtime import LayerPlan
+def test_deq_traces_each_gadget_once(simulate, monkeypatch):
+    from qdk import _native
 
-    plans = []
-    checked = []
-    original_plan = LayerPlan.__init__
-    original_check = native_batch._require_static_circuit
+    traced = []
+    record = _native.trace_qodec_gadget
 
-    def prepare(plan, *args, **kwargs):
-        plans.append(plan)
-        original_plan(plan, *args, **kwargs)
+    def trace(bundle, mnemonic, *args):
+        traced.append(mnemonic)
+        return record(bundle, mnemonic, *args)
 
-    def check(plan, operations, invocation):
-        checked.append(invocation.call.mnemonic)
-        original_check(plan, operations, invocation)
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("deq tracing must not construct correction-replay metadata")
-
-    monkeypatch.setattr(LayerPlan, "__init__", prepare)
-    monkeypatch.setattr(native_batch, "_require_static_circuit", check)
-    monkeypatch.setattr(native_batch._DeferringDecoder, "_probe", forbidden)
+    monkeypatch.setattr(_native, "trace_qodec_gadget", trace)
     assert simulate(memory_program()) == [[Result.Zero, Result.Zero]] * 3
-    assert len(plans) == 1
-    assert sorted(checked) == ["__quantum__qis__m__body", "idle", "prepare_z"]
+    assert sorted(traced) == ["__quantum__qis__m__body", "idle", "prepare_z"]
 
 
 def test_circuit_deq_connects_reusable_local_gadget_types(simulate, compilations):
@@ -1656,28 +1710,20 @@ def test_deq_rejects_undeclared_quantum_calls_during_compilation(circuit_decoder
         run_qir(program, qodec=codec, decoder=circuit_decoder, shots=3, seed=42)
 
 
-def test_deq_never_propagates_frames_in_python(simulate, monkeypatch):
-    from qdk.simulation._qodec import native_batch
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("deq must own cross-gadget frame propagation")
-
-    monkeypatch.setattr(native_batch, "_FrameMasks", forbidden)
-    monkeypatch.setattr(native_batch, "_static_flips", forbidden)
+def test_deq_never_propagates_frames_in_python(simulate):
     codec = repetition_with_parity_flag()
     codec.layers[0].gadgets["prepare_z"].frames = {"out[0].z[0]": [1]}
     assert simulate(codec=codec) == [[Result.One]] * 3
 
 
 def test_gadget_conversion_does_not_need_a_program_trace(circuit_decoder, monkeypatch):
-    from qdk.simulation._qodec import native_batch
+    from qdk import _native
     from qdk.simulation._qodec.deq_conversion import _LibraryBuilder
 
     def forbidden(*args, **kwargs):
         pytest.fail("Gadget conversion must not trace a program")
 
-    monkeypatch.setattr(native_batch, "_trace", forbidden)
-    monkeypatch.setattr(native_batch, "CircuitTrace", forbidden)
+    monkeypatch.setattr(_native, "trace_qodec_adaptive", forbidden)
     compiler = _LibraryBuilder(repetition_with_parity_flag().layers[0], None)
     first = compiler.add_gadget("__quantum__qis__m__body", {})
     assert compiler.add_gadget("__quantum__qis__m__body", {}) is first
@@ -1706,7 +1752,8 @@ def test_deq_rejects_nonlocal_or_invalid_flag_dependencies(simulate, equations):
     measure.readouts = [["in[0].z[0]"], *equations]
     measure.implements.flags = [f"reject_{index}" for index in range(len(equations))]
     with pytest.raises(
-        (ValueError, ExecutionUnresolved), match="encoding signs|aliases|unavailable"
+        (ValueError, ExecutionUnresolved),
+        match="encoding signs|aliases|unavailable|out of range",
     ):
         simulate(codec=codec)
 
@@ -1764,7 +1811,7 @@ def test_deq_does_not_use_checks_to_erase_raw_flag_evidence(simulate, sample_rec
 
 def test_circuit_faults_follow_measurement_and_reset_timing(circuit_decoder):
     from qdk._native import QirInstructionId as Id
-    from qdk.simulation._qodec.native_batch import CircuitTrace
+    from qdk.simulation._qodec.circuit_trace import CircuitTrace
 
     trace = CircuitTrace(
         instructions=(
@@ -1898,9 +1945,9 @@ def test_circuit_deq_preserves_bit_order_across_bytes(simulate):
 
 
 def test_circuit_deq_preserves_reused_blocks_and_discards(simulate):
-    from .test_native_batch import _repetition_code_with_x_circuit
+    from . import repetition_code_with_x_circuit
 
-    codec = _repetition_code_with_x_circuit("X 0 1 2\nCX 3 0 3 1\nM 3")
+    codec = repetition_code_with_x_circuit("X 0 1 2\nCX 3 0 3 1\nM 3")
     program = qir_program(
         [
             ("prepare_z", [0], []),
@@ -1991,7 +2038,7 @@ def test_circuit_deq_rejects_unsupported_traces(simulate, kind):
     elif kind == "rotation":
         source = source.replace("x data", "rz(0.1) data")
     else:
-        from .test_execution_pipeline import nested_repetition_qodec
+        from . import nested_repetition_qodec
 
         source = 'include "stdgates.inc";'
         codec = nested_repetition_qodec()
