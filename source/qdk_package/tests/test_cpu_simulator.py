@@ -482,3 +482,15 @@ def test_ccx_gate_gets_decomposed():
     result = [result_array_to_string(cast(Sequence[Result], x)) for x in output]
     histogram = Counter(result)
     assert histogram.get("111", 0) == 1000
+
+
+# Test hand-written Base QIR for joint-measurements
+@pytest.mark.parametrize("sim_type", ["cpu", "stabilizer"])
+def test_native_joint_measurements_in_base_qir(sim_type):
+    from qdk.simulation import run_qir
+
+    qir = read_file_relative("JointMeasurementsBase.ll")
+    output = run_qir(qir, shots=10, type=sim_type)
+    result = [result_array_to_string(cast(Sequence[Result], r)) for r in output]
+    histogram = Counter(result)
+    assert histogram.get("0101", 0) == 10

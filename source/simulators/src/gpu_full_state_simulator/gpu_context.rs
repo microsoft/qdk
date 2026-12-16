@@ -289,11 +289,12 @@ impl GpuContext {
                 let is_noise = matches!(op.id, ops::PAULI_NOISE_1Q..=ops::PAULI_NOISE_2Q);
 
                 if !is_noise {
-                    non_noise_count += 1;
+                    let rounds = dispatch_rounds(op.id);
+                    non_noise_count += rounds;
                     if non_noise_count > max_ops_per_dispatch {
                         // Start a new chunk
                         op_chunks.push(std::mem::take(&mut current_chunk));
-                        non_noise_count = 1;
+                        non_noise_count = rounds;
                     }
                 }
 
@@ -341,6 +342,18 @@ impl GpuContext {
 
                             compute_pass.set_pipeline(&kernels.execute_op);
                             compute_pass.dispatch_workgroups(execute_workgroup_count, 1, 1);
+                        }
+                        // Non-MZ measurements that are non-native and must be decomposed
+                        ops::MX..=ops::MZY => {
+                            // MX/MY/joint measurements are decomposed in the shader and take three rounds on the same op
+                            // (basis change, MZ, inverse basis change); see `prep_decomposed_measure`.
+                            for _ in 0..dispatch_rounds(op.id) {
+                                compute_pass.set_pipeline(&kernels.prepare_op);
+                                compute_pass.dispatch_workgroups(prepare_workgroup_count, 1, 1);
+
+                                compute_pass.set_pipeline(&kernels.execute_op);
+                                compute_pass.dispatch_workgroups(execute_workgroup_count, 1, 1);
+                            }
                         }
                         // Pauli noise ops are consumed inline by the preceding gate
                         ops::PAULI_NOISE_1Q..=ops::PAULI_NOISE_2Q => {}
@@ -1102,6 +1115,15 @@ fn add_noise_to_adaptive_ops(
     }
 
     (noisy_ops, index_map)
+}
+
+/// Number of `prepare_op` + `execute_op` rounds the base path dispatches for an op.
+/// Currently they are only used for non-MZ measurement ops.
+fn dispatch_rounds(op_id: u32) -> i32 {
+    match op_id {
+        ops::MX..=ops::MZY => 3,
+        _ => 1,
+    }
 }
 
 // Helpers to ease conversion boilerplate where it should always succeed
