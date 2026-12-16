@@ -146,6 +146,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -204,6 +205,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -334,6 +336,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -502,6 +505,8 @@ extends:
                           rustc --print target-list
                         displayName: View rust target info
 
+                  # Populate hostedtoolcache on pools without preinstalled Python 3.11
+                  # (mac_x86_64 already has 3.11 pre-cached; linux_aarch64 uses tdnf below).
                   - ${{ if or(and(eq(target.os, 'linux'), eq(target.arch, 'x86_64')), and(eq(target.os, 'macOS'), eq(target.arch, 'aarch64')), eq(target.os, 'windows')) }}:
                       - template: /.ado/templates/install-python-tool.yml@self
                         parameters:
@@ -511,6 +516,7 @@ extends:
                   - task: UsePythonVersion@0
                     inputs:
                       versionSpec: "3.11"
+                      disableDownloadFromRegistry: true
                       ${{ if eq(target.arch, 'aarch64') }}:
                         architecture: "arm64"
                     condition: not(and(eq(variables['Agent.OS'], 'Linux'), eq(variables['arch'], 'aarch64')))

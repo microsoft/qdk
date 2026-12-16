@@ -29,12 +29,12 @@ steps:
   - ${{ if ne(parameters.os, 'windows') }}:
       - bash: |
           set -euo pipefail
-          pkg="${AGENT_TEMPDIRECTORY}/python-tool-pkg"
-          ext="${AGENT_TEMPDIRECTORY}/python-tool-extract"
-          trap 'rm -rf "$ext" "$pkg"' EXIT
-          rm -rf "$ext" && mkdir -p "$ext"
-          tar -xzf "$pkg"/*.tar.gz -C "$ext"
-          (cd "$ext" && bash ./setup.sh)
+          pkg_dir="${AGENT_TEMPDIRECTORY}/python-tool-pkg"
+          extract_dir="${AGENT_TEMPDIRECTORY}/python-tool-extract"
+          trap 'rm -rf "$extract_dir" "$pkg_dir"' EXIT
+          rm -rf "$extract_dir" && mkdir -p "$extract_dir"
+          tar -xzf "$pkg_dir"/*.tar.gz -C "$extract_dir"
+          (cd "$extract_dir" && bash ./setup.sh)
         displayName: Install Python 3.11 into tool cache
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
@@ -42,15 +42,15 @@ steps:
 
   - ${{ if eq(parameters.os, 'windows') }}:
       - script: |
-          set "PKG=%AGENT_TEMPDIRECTORY%\python-tool-pkg"
-          set "EXT=%AGENT_TEMPDIRECTORY%\python-tool-extract"
-          if exist "%EXT%" rmdir /s /q "%EXT%"
-          mkdir "%EXT%" || exit /b 1
-          for %%f in ("%PKG%\*.zip") do (tar -xf "%%f" -C "%EXT%" || exit /b 1)
-          pushd "%EXT%" && powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File setup.ps1
+          set "PKG_DIR=%AGENT_TEMPDIRECTORY%\python-tool-pkg"
+          set "EXTRACT_DIR=%AGENT_TEMPDIRECTORY%\python-tool-extract"
+          if exist "%EXTRACT_DIR%" rmdir /s /q "%EXTRACT_DIR%"
+          mkdir "%EXTRACT_DIR%" || exit /b 1
+          for %%f in ("%PKG_DIR%\*.zip") do (tar -xf "%%f" -C "%EXTRACT_DIR%" || exit /b 1)
+          pushd "%EXTRACT_DIR%" && powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File setup.ps1
           set "RC=%ERRORLEVEL%"
           popd
-          rmdir /s /q "%EXT%" "%PKG%" 2>nul
+          rmdir /s /q "%EXTRACT_DIR%" "%PKG_DIR%" 2>nul
           exit /b %RC%
         displayName: Install Python 3.11 into tool cache
         env:
