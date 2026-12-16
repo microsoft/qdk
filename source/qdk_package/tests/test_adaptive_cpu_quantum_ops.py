@@ -585,7 +585,53 @@ operation TeleportedTDistribution() : Result[] {
 
     return MResetEachZ(qs);
 }
+
+operation TeleportedTDistribution12() : Result[] {
+    use qs = Qubit[12];
+    let data = [qs[0], qs[1], qs[2], qs[3], qs[10], qs[11]];
+
+    for q in data {
+        H(q);
+    }
+    for i in 0 .. Length(data) - 2 {
+        CZ(data[i], data[i + 1]);
+    }
+    CZ(data[Length(data) - 1], data[0]);
+
+    T(qs[1]);
+    T(qs[3]);
+    T(qs[11]);
+
+    TeleportAndRestore(qs[1], qs[4], qs[5]);
+    TeleportAndRestore(qs[3], qs[6], qs[7]);
+    TeleportAndRestore(qs[11], qs[8], qs[9]);
+
+    CZ(data[Length(data) - 1], data[0]);
+    for i in 0 .. Length(data) - 2 {
+        CZ(data[i], data[i + 1]);
+    }
+    for q in data {
+        H(q);
+    }
+
+    return MResetEachZ(qs);
+}
 """
+
+
+def _assert_teleported_t_distribution(
+    results: list[str], num_qubits: int, target_bits: tuple[int, ...]
+) -> None:
+    expected_one_probability = math.sin(math.pi / 8.0) ** 2
+    shots = len(results)
+
+    for result in results:
+        assert len(result) == num_qubits
+        assert all(bit == "0" for i, bit in enumerate(result) if i not in target_bits)
+
+    for bit in target_bits:
+        probability = sum(result[bit] == "1" for result in results) / shots
+        assert abs(probability - expected_one_probability) < 0.07
 
 
 def test_teleported_t_echo_matches_full_state():
@@ -599,30 +645,24 @@ def test_teleported_t_echo_matches_full_state():
         assert results == [expected] * 8
 
 
-@pytest.mark.slow
 def test_teleported_t_distribution_matches_full_state():
+    # Use a 6-qubit data ring (+6 teleportation ancillas = 12 qubits) so the
+    # 256-shot CPU full-statevector differential check stays fast across all
+    # platforms while exercising the same 3 T gates and 3 teleportations.
     qsharp.init(target_profile=TargetProfile.Adaptive_RIF)
     qsharp.eval(TELEPORTED_T_ECHO_QSHARP)
-    qir = str(qsharp.compile("TeleportedTDistribution()"))
+    qir = str(qsharp.compile("TeleportedTDistribution12()"))
 
     shots = 256
-    target_bits = (2, 6, 17)
-    expected_one_probability = math.sin(math.pi / 8.0) ** 2
+    target_bits = (1, 3, 11)
     histograms = {}
 
     for sim_type in SIM_TYPES:
         results = _run(qir, shots=shots, seed=42, sim_type=sim_type)
         histograms[sim_type] = Counter(results)
-
-        for result in results:
-            assert len(result) == 20
-            assert all(
-                bit == "0" for i, bit in enumerate(result) if i not in target_bits
-            )
-
-        for bit in target_bits:
-            probability = sum(result[bit] == "1" for result in results) / shots
-            assert abs(probability - expected_one_probability) < 0.07
+        _assert_teleported_t_distribution(
+            results, num_qubits=12, target_bits=target_bits
+        )
 
     support = set(histograms["cpu"]) | set(histograms["stabilizer"])
     total_variation_distance = (
@@ -634,6 +674,17 @@ def test_teleported_t_distribution_matches_full_state():
         / 2.0
     )
     assert total_variation_distance < 0.15
+
+
+def test_teleported_t_distribution_20q_stabilizer():
+    qsharp.init(target_profile=TargetProfile.Adaptive_RIF)
+    qsharp.eval(TELEPORTED_T_ECHO_QSHARP)
+    qir = str(qsharp.compile("TeleportedTDistribution()"))
+
+    shots = 256
+    target_bits = (2, 6, 17)
+    results = _run(qir, shots=shots, seed=42, sim_type="stabilizer")
+    _assert_teleported_t_distribution(results, num_qubits=20, target_bits=target_bits)
 
 
 # Z maps |+> to |->, so after correcting on the first MX result

@@ -555,14 +555,14 @@ extends:
                             echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
                             exit 1
                           fi
-                          python build.py --qdk --qdk-wheel "${wheels[0]}" --no-check-prereqs --no-slow-tests --integration-tests
+                          python build.py --qdk --qdk-wheel "${wheels[0]}" --no-check-prereqs --integration-tests
                         displayName: Check and test Linux wheel on host
 
                   # Windows arm64
                   # Skip checking because that would force npm install, which won't work properly until UseNode supports arm64
                   # https://github.com/microsoft/azure-pipelines-tasks/issues/21743
                   - script: |
-                      python build.py --qdk --no-check --no-check-prereqs --no-slow-tests --no-integration-tests --no-optional-dependencies
+                      python build.py --qdk --no-check --no-check-prereqs --no-integration-tests --no-optional-dependencies
                     displayName: Build Platform-Dependent Py Packages (Windows ARM64)
                     condition: and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))
                     env:
@@ -571,7 +571,7 @@ extends:
 
                   # Windows x86_64 and macOS
                   - script: |
-                      python build.py --qdk --no-check-prereqs --no-slow-tests --integration-tests
+                      python build.py --qdk --no-check-prereqs --integration-tests
                     displayName: Build Platform-Dependent Py Packages (Other)
                     condition: and(succeeded(), ne(variables['Agent.OS'], 'Linux'), not(and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))))
                     env:
