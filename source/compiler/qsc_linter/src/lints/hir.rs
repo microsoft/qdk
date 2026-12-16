@@ -135,6 +135,11 @@ impl RepeatedQubit {
                     ("Intrinsic", "CNOT", SINGLE_CONTROL),
                     ("Intrinsic", "CCNOT", DOUBLE_CONTROL),
                     ("Intrinsic", "AND", DOUBLE_CONTROL),
+                    // Extending SINGLE_CONTROL for two-qubit measurements as they also involve two qubit operands
+                    ("Measurement", "MXX", SINGLE_CONTROL),
+                    ("Measurement", "MYY", SINGLE_CONTROL),
+                    ("Measurement", "MZZ", SINGLE_CONTROL),
+                    ("Measurement", "MZY", SINGLE_CONTROL),
                 ]
                 .into_iter()
                 .filter_map(|(namespace, name, rule)| {

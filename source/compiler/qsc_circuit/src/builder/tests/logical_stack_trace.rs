@@ -895,7 +895,7 @@ fn joint_measurements_are_traced_once_with_both_qubits() {
             Main@A.qs:2:12 -> MXX@qsharp-library-source:Std/Measurement.qs:248:4 -> measure_joint(MXX, q_1, q_0, Id(0))
             Main@A.qs:3:12 -> MYY@qsharp-library-source:Std/Measurement.qs:268:4 -> measure_joint(MYY, q_0, q_1, Id(1))
             Main@A.qs:4:12 -> MZZ@qsharp-library-source:Std/Measurement.qs:288:4 -> measure_joint(MZZ, q_1, q_0, Id(2))
-            Main@A.qs:5:12 -> MZY@qsharp-library-source:Std/Measurement.qs:308:4 -> measure_joint(MZY, q_0, q_1, Id(3))
+            Main@A.qs:5:12 -> MZY@qsharp-library-source:Std/Measurement.qs:309:4 -> measure_joint(MZY, q_0, q_1, Id(3))
             Main@A.qs:1:27 -> qubit_release(q_1)
             Main@A.qs:1:18 -> qubit_release(q_0)
         "#]],
