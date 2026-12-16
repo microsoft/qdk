@@ -392,3 +392,33 @@ fn end_repeat_without_begin_fails() {
         "unexpected error message: {err}"
     );
 }
+
+#[test]
+fn quantum_seed_makes_measurement_dependent_traces_reproducible() {
+    // Each measurement outcome decides whether an X gate is traced, so traces with independent
+    // outcomes differ with probability 1 - 2^-32.
+    let source = indoc! {
+        "
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use qs = Qubit[32];
+                for q in qs {
+                    H(q);
+                    if M(q) == One {
+                        X(q);
+                    }
+                }
+            }
+        }
+        "
+    };
+    let trace = || {
+        let mut interpreter = build_interpreter(source).expect("interpreter should build");
+        interpreter.set_quantum_seed(Some(42));
+        trace_expr(&mut interpreter, "Test.Main()")
+            .expect("trace should build")
+            .to_string()
+    };
+    assert_eq!(trace(), trace());
+}
