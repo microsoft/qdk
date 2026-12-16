@@ -599,6 +599,7 @@ def test_teleported_t_echo_matches_full_state():
         assert results == [expected] * 8
 
 
+@pytest.mark.slow
 def test_teleported_t_distribution_matches_full_state():
     qsharp.init(target_profile=TargetProfile.Adaptive_RIF)
     qsharp.eval(TELEPORTED_T_ECHO_QSHARP)

@@ -102,6 +102,13 @@ parser.add_argument(
 )
 
 parser.add_argument(
+    "--slow-tests",
+    action=argparse.BooleanOptionalAction,
+    default=True,
+    help="Run slow Python unit tests (default is --slow-tests)",
+)
+
+parser.add_argument(
     "--optional-dependencies",
     action=argparse.BooleanOptionalAction,
     default=True,
@@ -599,7 +606,10 @@ if build_qdk:
     if run_tests:
         step_start("Running tests for the qdk python package")
         # Run its test suite
-        run_python_tests(os.path.join(qdk_python_src, "tests"), python_bin, pip_env)
+        pytest_args = () if args.slow_tests else ("-m", "not slow")
+        run_python_tests(
+            os.path.join(qdk_python_src, "tests"), python_bin, pip_env, *pytest_args
+        )
         step_end()
 
     if args.integration_tests:

@@ -69,6 +69,9 @@ all = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: long-running tests that can be skipped with -m 'not slow' or build.py --no-slow-tests",
+]
 
 [tool.maturin]
 module-name = "qdk._native"
