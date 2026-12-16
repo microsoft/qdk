@@ -120,7 +120,9 @@ flowchart LR
 ## How it runs a program
 
 - **Once per run**, from the program alone: the chain (one site per qubit,
-  bonds of at most χ) and the qubit order.
+  bonds of at most χ) and the qubit order, from the two-qubit gates and
+  joint measurements of one shot replayed on the program's classical
+  part, its measurements read from a coin.
 - **Group by group**, batch by batch: the machine resumes the group's
   context, each call becomes steps on sites, the engine applies each gate
   once to the group's one state, and each shot draws against it.
@@ -175,8 +177,8 @@ assert!(records.iter().all(|shot| shot[0] == shot[1]));
 [The module's tests](tests.rs), and those beside each of its files, check the rules of each phase
 through `QirResumer::run`, on an exact engine or on a spy over one that
 records the engine's calls and fails them on demand; the qubit order's
-search, which no run exposes, is checked by its own tests. All run in
-every `cargo test`.
+search and its replayed shot, which no run exposes, are checked by their
+own tests. All run in every `cargo test`.
 
 ## Platforms
 

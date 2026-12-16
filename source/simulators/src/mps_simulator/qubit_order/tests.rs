@@ -4,11 +4,16 @@
 //! The qubit order's rules: the identity unless another order spans less
 //! (a chain of gates among the scenes, placed on neighboring sites); an
 //! order no swap of two qubits' sites improves; a permutation, the same for
-//! the same gates; and the gates whose qubits are in registers not weighed.
+//! the same gates; and, for a program, the pairs a shot runs on qubits from
+//! registers placed near each other, and a program that runs each gate
+//! once ordered by its gates. What the replayed shot gives is in
+//! `qubit_order/shot_replay/tests.rs`.
 
 use crate::bytecode::encoding::OPID_CX;
 use crate::mps_simulator::qubit_order::{InteractionWeights, QubitOrder, local_search_order};
-use crate::mps_simulator::test_utils::programs::{gate2, gate2_from_register, program, ret, set};
+use crate::mps_simulator::test_utils::programs::{
+    bell_pairs_from_registers_in_a_loop, gate2, program, ret,
+};
 use tensornet::sampling::SplitMix64;
 
 /// A scene of interaction weights: its name, its qubits, its gates, and
@@ -81,19 +86,33 @@ fn no_swap_of_two_qubits_lowers_the_span_of_the_order() {
     }
 }
 
-/// A gate whose qubit is in a register is not weighed: the program orders
-/// its qubits as its gates of known qubits alone would.
+/// A program that takes its qubits from registers in a loop gets the
+/// pairs its shot runs on neighboring sites: three Bell pairs, on qubits
+/// `i` and `i + 3`, which the identity order places three sites apart.
 #[test]
-fn gates_with_a_qubit_in_a_register_are_not_weighed() {
-    let known = [(0, 3), (3, 1), (1, 2)];
-    let mut block = vec![set(0, 1)];
-    block.extend(known.iter().map(|&(a, b)| gate2(OPID_CX, a, b)));
-    block.extend((0..4).map(|_| gate2_from_register(OPID_CX, 0, 3)));
+fn qubits_from_registers_in_a_loop_get_their_pairs_on_neighboring_sites() {
+    let order = QubitOrder::for_program(&bell_pairs_from_registers_in_a_loop());
+    for (a, b) in [(0, 3), (1, 4), (2, 5)] {
+        assert_eq!(
+            order.sites[a].abs_diff(order.sites[b]),
+            1,
+            "qubits {a} and {b} on neighboring sites: {:?}",
+            order.sites
+        );
+    }
+}
+
+/// A program of constant qubits that runs each gate once gets the order of
+/// its gates, as the gates the program names: the chain of gates on qubits
+/// far apart, among the scenes.
+#[test]
+fn a_program_that_runs_each_of_its_gates_once_gets_the_order_of_its_gates() {
+    let chain = [(0, 5), (5, 2), (2, 4), (4, 1), (1, 3)];
+    let mut block: Vec<_> = chain.iter().map(|&(a, b)| gate2(OPID_CX, a, b)).collect();
     block.push(ret());
-    let program = program(4, &[&block]);
     let weights = InteractionWeights::from_gates(
-        4,
-        known.map(|(a, b)| {
+        6,
+        chain.map(|(a, b)| {
             (
                 usize::try_from(a).expect("a qubit"),
                 usize::try_from(b).expect("a qubit"),
@@ -101,7 +120,7 @@ fn gates_with_a_qubit_in_a_register_are_not_weighed() {
         }),
     );
     assert_eq!(
-        QubitOrder::for_program(&program),
+        QubitOrder::for_program(&program(6, &[&block])),
         local_search_order(&weights)
     );
 }

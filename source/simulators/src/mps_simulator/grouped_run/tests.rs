@@ -3,8 +3,9 @@
 
 //! The grouped run's rules: shots share one state until their draws
 //! differ, a shot with no quantum call prepares none, a shot draws at a
-//! measurement or reset whose value is certain, and a run holds at most
-//! ⌊log₂ N⌋ + 1 states at once; a failed run names its first failing shot
+//! measurement or reset whose value is certain, a run holds at most
+//! ⌊log₂ N⌋ + 1 states at once, and a shot's records do not depend on the
+//! qubit order; a failed run names its first failing shot
 //! in the order of its shots, whichever group goes on, no group runs on
 //! when its shots all come after that shot, a group that ends reads its
 //! weight even after the run failed, the report keeps the least weight
@@ -34,10 +35,11 @@ use crate::mps_simulator::grouped_run::test_utils::{
     Failure, failed_at, gate_on, in_a_run, stopped, the_first_group,
 };
 use crate::mps_simulator::lowering::SiteStep;
+use crate::mps_simulator::qubit_order::QubitOrder;
 use crate::mps_simulator::shot_rng::shot_rng;
 use crate::mps_simulator::test_utils::programs::{
-    branch, coin_copied_by_a_branch, coins, gate, gate1, gate2, jump, measure, mz, program,
-    program_with, read_result, readout_noise, reset, ret, set,
+    bell_pairs_from_registers_in_a_loop, branch, coin_copied_by_a_branch, coins, gate, gate1,
+    gate2, jump, measure, mz, program, program_with, read_result, readout_noise, reset, ret, set,
 };
 use crate::mps_simulator::test_utils::reference_spy::{
     BASIS_STATE_WEIGHT_STEP, Call, ReferenceSpy, Weight,
@@ -200,6 +202,32 @@ fn a_run_holds_at_most_log2_of_its_shots_plus_one_states() {
                 resumer.engine.most_live()
             );
         }
+    }
+}
+
+/// A shot's records do not depend on the qubit order, on an engine that
+/// does not truncate: 16 shots of three Bell pairs whose qubits a loop
+/// reads from registers record the same under the run's order, the
+/// identity, and its reverse.
+#[test]
+fn a_shots_records_do_not_depend_on_the_qubit_order() {
+    let program = bell_pairs_from_registers_in_a_loop();
+    let shots = QirShotId::first(16);
+    let records_under = |sites: Option<Vec<usize>>| {
+        in_a_run(&ReferenceSpy::new(), &program, &shots, None, |mut run| {
+            if let Some(sites) = sites {
+                run.qubit_order = QubitOrder::from_sites(sites);
+            }
+            run.run().expect("the program runs")
+        })
+    };
+    let under_the_runs_order = records_under(None);
+    for sites in [(0..6).collect::<Vec<_>>(), (0..6).rev().collect()] {
+        assert_eq!(
+            records_under(Some(sites.clone())),
+            under_the_runs_order,
+            "under the order {sites:?}"
+        );
     }
 }
 

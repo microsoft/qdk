@@ -5,7 +5,8 @@
 //! qubit of a program. Lowering reads it to put each call on its qubits'
 //! sites. [`QubitOrder::for_program`] chooses it at the start of each run,
 //! from the program alone and before any shot, so every run of a program
-//! starts with the same order.
+//! starts with the same order. It weighs the two-qubit gates and joint
+//! measurements of one replayed shot (`qubit_order/shot_replay.rs`).
 //!
 //! An MPS is a chain, so its cost depends on where the qubits sit. An
 //! engine applies a gate on distant sites at a cost that grows with their
@@ -24,10 +25,13 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::qir::{QirProgram, TwoQubitGate};
-
+mod shot_replay;
 #[cfg(test)]
 mod tests;
+
+use crate::qir::QirProgram;
+
+use shot_replay::{REPLAY_CALL_BUDGET, for_each_replayed_two_qubit_call};
 
 /// The site of each qubit: a permutation of `0..qubits`.
 #[derive(Debug, PartialEq, Eq)]
@@ -44,21 +48,17 @@ impl QubitOrder {
         }
     }
 
-    /// The order for `program`: [`local_search_order`] over its two-qubit
-    /// gates whose qubits it knows before any run
-    /// ([`TwoQubitGate::Known`]). It does not weigh a gate whose qubit is
-    /// in a register, nor a gate on one qubit twice, which lowering
-    /// refuses.
+    /// The order for `program`: [`local_search_order`] over the two-qubit
+    /// calls one replayed shot runs, each weighed as often as it runs
+    /// ([`for_each_replayed_two_qubit_call`], within
+    /// [`REPLAY_CALL_BUDGET`]).
     pub(crate) fn for_program(program: &QirProgram) -> Self {
         let qubits = usize::try_from(program.qubits()).expect("a u32 fits a usize");
-        let gates = program
-            .two_qubit_gates()
-            .iter()
-            .filter_map(|gate| match gate {
-                TwoQubitGate::Known { q1, q2 } if q1 != q2 => Some((*q1 as usize, *q2 as usize)),
-                _ => None,
-            });
-        local_search_order(&InteractionWeights::from_gates(qubits, gates))
+        let mut weights = InteractionWeights::new(qubits);
+        for_each_replayed_two_qubit_call(program, REPLAY_CALL_BUDGET, |a, b| {
+            weights.add_gate(a, b);
+        });
+        local_search_order(&weights)
     }
 
     /// The site of `qubit`, which is below the order's qubits.
@@ -67,9 +67,10 @@ impl QubitOrder {
     }
 }
 
-/// How often each pair of a program's qubits meets in a two-qubit gate,
-/// counting each gate of the program once, whether a shot runs it many
-/// times (a loop) or never (a branch no shot takes).
+/// How often each pair of a program's qubits meets in a two-qubit gate of
+/// one replayed shot, counting each time the shot runs the gate. A joint
+/// measurement counts as one gate on its pair, as it couples the pair as a
+/// gate does.
 struct InteractionWeights {
     /// How many qubits the program has; every pair's qubits are below it.
     qubits: usize,
@@ -78,14 +79,22 @@ struct InteractionWeights {
 }
 
 impl InteractionWeights {
-    /// The weights of `gates`, each on two distinct qubits below `qubits`.
-    fn from_gates(qubits: usize, gates: impl IntoIterator<Item = (usize, usize)>) -> Self {
-        let mut pairs = BTreeMap::new();
-        for (a, b) in gates {
-            debug_assert!(a != b && a.max(b) < qubits, "a gate on two of the qubits");
-            *pairs.entry((a.min(b), a.max(b))).or_default() += 1;
+    /// No gate yet, on `qubits` qubits.
+    fn new(qubits: usize) -> Self {
+        Self {
+            qubits,
+            pairs: BTreeMap::new(),
         }
-        Self { qubits, pairs }
+    }
+
+    /// Counts one more gate on qubits `a` and `b`, distinct and below the
+    /// weights' qubits.
+    fn add_gate(&mut self, a: usize, b: usize) {
+        debug_assert!(
+            a != b && a.max(b) < self.qubits,
+            "a gate on two of the qubits"
+        );
+        *self.pairs.entry((a.min(b), a.max(b))).or_default() += 1;
     }
 
     /// Σ gates · |site(a) − site(b)| over the pairs: a proxy for what the
@@ -141,8 +150,8 @@ type Neighbors = Vec<Vec<(usize, u64)>>;
 /// each pair of qubits shares.
 ///
 /// On H₂'s iterative phase estimation (29 qubits, about 89,000 two-qubit
-/// gates), the search lowered the weighted span from 628,526 to 216,950.
-/// The tests check the search's rules, not these figures.
+/// gates in a shot), the search lowered the weighted span from 620,666 to
+/// 214,078. The tests check the search's rules, not these figures.
 fn local_search_order(weights: &InteractionWeights) -> QubitOrder {
     let from_identity = local_search(QubitOrder::identity(weights.qubits), weights);
     let from_rcm = local_search(reverse_cuthill_mckee(weights), weights);
@@ -287,5 +296,19 @@ impl QubitOrder {
             "the sites {sites:?} are a permutation"
         );
         Self { sites }
+    }
+}
+
+/// What the tests need of the weights beyond what a run uses: to weigh the
+/// gates a test gives, rather than a replayed shot's.
+#[cfg(test)]
+impl InteractionWeights {
+    /// The weights of `gates`, each on two distinct qubits below `qubits`.
+    fn from_gates(qubits: usize, gates: impl IntoIterator<Item = (usize, usize)>) -> Self {
+        let mut weights = Self::new(qubits);
+        for (a, b) in gates {
+            weights.add_gate(a, b);
+        }
+        weights
     }
 }

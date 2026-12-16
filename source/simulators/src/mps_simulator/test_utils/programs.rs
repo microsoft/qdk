@@ -2,16 +2,18 @@
 // Licensed under the MIT License.
 
 //! The tests' programs, written in the Adaptive Profile bytecode block by
-//! block, and the writer they use. Each instruction names its qubits and
-//! results by constants, as the Python pass writes most of them.
+//! block, and the writer they use. Most instructions name their qubits and
+//! results by constants, as the Python pass writes most of them; a few
+//! read a qubit from a register, as a loop over an array does.
 
 use crate::bytecode::{AdaptiveProgram, Block, Instruction, Op};
 use crate::qir::QirProgram;
 
 use crate::bytecode::encoding::{
-    FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_DST_IMM, FLAG_SRC0_IMM, OP_BRANCH, OP_JUMP,
-    OP_MEASURE, OP_MOV, OP_QUANTUM_GATE, OP_READ_RESULT, OP_READOUT_NOISE, OP_RECORD_OUTPUT,
-    OP_RESET, OP_RET, OPID_CORRELATED_NOISE, OPID_H, OPID_MZ, OPID_RESETZ, OPID_X,
+    FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_AUX3_IMM, FLAG_DST_IMM, FLAG_SRC0_IMM,
+    FLAG_SRC1_IMM, ICMP_ULT, OP_ADD, OP_BRANCH, OP_ICMP, OP_JUMP, OP_MEASURE, OP_MOV,
+    OP_QUANTUM_GATE, OP_READ_RESULT, OP_READOUT_NOISE, OP_RECORD_OUTPUT, OP_RESET, OP_RET,
+    OPID_CORRELATED_NOISE, OPID_CX, OPID_H, OPID_MZ, OPID_RESETZ, OPID_X,
 };
 
 /// A program of `blocks`, the first its entry block, on `qubits` qubits,
@@ -105,14 +107,35 @@ pub(crate) fn gate2(operation: u64, q1: u64, q2: u64) -> Instruction<u64> {
     gate(operation, q1, q2, 0.0)
 }
 
-/// The two-qubit gate of operation id `operation` (no angle) on the qubit
-/// held in register `register` and the constant `q2`.
-pub(crate) fn gate2_from_register(operation: u64, register: u64, q2: u64) -> Instruction<u64> {
+/// The two-qubit gate of operation id `operation` (no angle) on the qubits
+/// held in registers `r1` and `r2`.
+pub(crate) fn gate2_from_registers(operation: u64, r1: u64, r2: u64) -> Instruction<u64> {
     Instruction {
         aux0: operation,
-        aux1: register,
-        aux2: q2,
-        ..op(OP_QUANTUM_GATE, FLAG_SRC0_IMM | FLAG_AUX2_IMM)
+        aux1: r1,
+        aux2: r2,
+        ..op(OP_QUANTUM_GATE, FLAG_SRC0_IMM)
+    }
+}
+
+/// Register `dst` set to register `src` plus `constant`.
+pub(crate) fn add(dst: u64, src: u64, constant: u64) -> Instruction<u64> {
+    Instruction {
+        dst,
+        src0: src,
+        src1: constant,
+        ..op(OP_ADD, FLAG_SRC1_IMM)
+    }
+}
+
+/// Register `dst` set to 1 when register `src` is below `constant`
+/// (unsigned), to 0 otherwise.
+pub(crate) fn below(dst: u64, src: u64, constant: u64) -> Instruction<u64> {
+    Instruction {
+        dst,
+        src0: src,
+        src1: constant,
+        ..op(OP_ICMP, FLAG_SRC1_IMM | (u64::from(ICMP_ULT) << 8))
     }
 }
 
@@ -130,6 +153,18 @@ pub(crate) fn measure(operation: u64, qubit: u64, result: u64) -> Instruction<u6
 /// `mz` of `qubit` into the result of the same number.
 pub(crate) fn mz(qubit: u64) -> Instruction<u64> {
     measure(OPID_MZ, qubit, qubit)
+}
+
+/// The joint measurement of operation id `operation` (`mxx`, `myy`, `mzz`
+/// or `mzy`) of qubits `q1` and `q2` into `result`.
+pub(crate) fn joint_measure(operation: u64, q1: u64, q2: u64, result: u64) -> Instruction<u64> {
+    Instruction {
+        aux0: operation,
+        aux1: q1,
+        aux2: q2,
+        aux3: result,
+        ..op(OP_MEASURE, FLAG_AUX1_IMM | FLAG_AUX2_IMM | FLAG_AUX3_IMM)
+    }
 }
 
 /// The reset of `qubit`.
@@ -234,4 +269,34 @@ pub(crate) fn coins(coins: u32) -> QirProgram {
         .collect();
     block.push(ret());
     program(coins, &[&block])
+}
+
+/// Three Bell pairs, on qubits `i` and `i + 3` for `i` below 3, made by a
+/// loop whose `cx` reads both qubits from registers, then each qubit
+/// measured. Every shot records each pair's two values equal.
+pub(crate) fn bell_pairs_from_registers_in_a_loop() -> QirProgram {
+    let (counter, partner, again) = (0, 1, 2);
+    let (pair, measure_all) = (1, 2);
+    let mut measures: Vec<_> = (0..6).map(mz).collect();
+    measures.push(ret());
+    program(
+        6,
+        &[
+            &[
+                gate1(OPID_H, 0),
+                gate1(OPID_H, 1),
+                gate1(OPID_H, 2),
+                set(counter, 0),
+                jump(pair),
+            ],
+            &[
+                add(partner, counter, 3),
+                gate2_from_registers(OPID_CX, counter, partner),
+                add(counter, counter, 1),
+                below(again, counter, 3),
+                branch(again, pair, measure_all),
+            ],
+            &measures,
+        ],
+    )
 }
