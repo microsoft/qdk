@@ -2387,6 +2387,17 @@ impl Lowerer {
         let args = stmt.args.iter().map(|arg| {
             let arg = self.lower_expr(arg);
             match &arg.kind.as_ref() {
+                // Preserve the implicit cast so code generation can recover
+                // the phase that would be lost by folding modulo 2π.
+                semantic::ExprKind::Lit(semantic::LiteralKind::Float(value))
+                    if !(0.0..std::f64::consts::TAU).contains(value)
+                        && self
+                            .symbols
+                            .get_symbol_by_name(&stmt.name.name)
+                            .is_ok_and(|(_, symbol)| symbol.is_controlled_rotation(&modifiers)) =>
+                {
+                    self.cast_expr_to_type(&carg_ty, &arg)
+                }
                 semantic::ExprKind::Lit(kind) => {
                     if can_cast_literal(&carg_ty, &arg.ty)
                         || can_cast_literal_with_value_knowledge(&carg_ty, kind)

@@ -43,6 +43,49 @@ _BROADCAST_SOURCE = """
 # Run
 
 
+@pytest.mark.parametrize("gate", ["crx", "cry", "crz", "ctrl @ rx", "ctrl @ ry", "ctrl @ rz"])
+@pytest.mark.parametrize(
+    "first,second,expected",
+    [
+        ("-0.5", "0.5", Result.Zero),
+        ("2 * pi", "0.0", Result.One),
+        ("4 * pi", "0.0", Result.Zero),
+        ("6.5", "4 * pi - 6.5", Result.Zero),
+        ("angle(2 * pi)", "0.0", Result.Zero),
+    ],
+)
+def test_controlled_rotation_preserves_relative_phase(gate, first, second, expected) -> None:
+    # A full turn negates only the controlled branch. The final H makes that phase observable.
+    results = run(
+        f"""
+        include "stdgates.inc";
+        qubit[2] q;
+        output bit result;
+        h q[0];
+        {gate}({first}) q[0], q[1];
+        {gate}({second}) q[0], q[1];
+        h q[0];
+        result = measure q[0];
+        """,
+        shots=1,
+    )
+    assert results == [expected]
+
+
+def test_custom_crx_keeps_its_gate_definition() -> None:
+    results = run(
+        """
+        gate crx(theta) c, t { U(pi, 0.0, pi) t; }
+        qubit[2] q;
+        output bit result;
+        crx(2 * pi) q[0], q[1];
+        result = measure q[1];
+        """,
+        shots=1,
+    )
+    assert results == [Result.One]
+
+
 def test_run_with_noise_produces_noisy_results() -> None:
     result = run(
         """

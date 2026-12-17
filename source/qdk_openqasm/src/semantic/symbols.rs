@@ -118,6 +118,21 @@ impl Symbol {
         }
     }
 
+    /// Standard controlled rotations have a 4π period. User-defined gates
+    /// with the same names have a source span, unlike the stdgates.inc symbols.
+    #[must_use]
+    pub fn is_controlled_rotation(&self, modifiers: &[super::ast::QuantumGateModifier]) -> bool {
+        use super::ast::GateModifierKind::{Ctrl, NegCtrl};
+        self.span == Span::default()
+            && match self.name.as_str() {
+                "crx" | "cry" | "crz" => true,
+                "rx" | "ry" | "rz" => modifiers
+                    .iter()
+                    .any(|m| matches!(m.kind, Ctrl(_) | NegCtrl(_))),
+                _ => false,
+            }
+    }
+
     pub(crate) fn err(name: &str, span: Span) -> Self {
         Symbol {
             name: name.to_string(),

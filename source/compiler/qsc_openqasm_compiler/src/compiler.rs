@@ -1290,19 +1290,34 @@ impl QasmCompiler {
             .iter()
             .map(|q| self.compile_gate_operand(q))
             .collect();
-        let args: Vec<_> = stmt.args.iter().map(|arg| self.compile_expr(arg)).collect();
-
-        // Take the number of qubit args that the gates expects from the source qubits.
+        let name_span = stmt.gate_name_span.to_qsharp();
+        let stmt_span = stmt.span.to_qsharp();
         let gate_qubits =
             qubits.split_off(qubits.len().saturating_sub(stmt.quantum_arity as usize));
 
-        // Then merge the classical args with the qubit args. This will give
-        // us the args for the call prior to wrapping in tuples for controls.
-        let args: Vec<_> = args.into_iter().chain(gate_qubits).collect();
-        let mut args = build_gate_call_param_expr(args, qubits.len());
-        let stmt_span = stmt.span.to_qsharp();
-        let mut callee =
-            build_path_ident_expr(&symbol.name, stmt.gate_name_span.to_qsharp(), stmt_span);
+        // For a controlled rotation, reducing a float modulo 2π discards
+        // a relative phase. Only bypass the implicit conversion to Angle.
+        let (mut callee, mut args) = if let [arg] = stmt.args.as_ref()
+            && let semast::ExprKind::Cast(cast) = arg.kind.as_ref()
+            && matches!(cast.kind, semast::CastKind::Implicit)
+            && matches!(cast.expr.ty, Type::Float(..))
+            && symbol.is_controlled_rotation(&stmt.modifiers)
+            && let [controls @ .., target] = gate_qubits.as_slice()
+        {
+            crate::ast_builder::build_rotation_call(
+                &symbol.name,
+                self.compile_expr(&cast.expr),
+                controls,
+                target.clone(),
+                name_span,
+                stmt_span,
+            )
+        } else {
+            let args = stmt.args.iter().map(|arg| self.compile_expr(arg));
+            let args = args.chain(gate_qubits).collect();
+            let callee = build_path_ident_expr(&symbol.name, name_span, stmt_span);
+            (callee, build_gate_call_param_expr(args, qubits.len()))
+        };
 
         for modifier in &stmt.modifiers {
             let modifier_span = modifier.span.to_qsharp();

@@ -125,6 +125,26 @@ fn crx_gate_can_be_called() -> miette::Result<(), Vec<Report>> {
 }
 
 #[test]
+fn crx_preserves_a_float_literal_beyond_one_turn() -> miette::Result<(), Vec<Report>> {
+    let source = r#"
+        include "stdgates.inc";
+        qubit ctl;
+        qubit target;
+        crx(6.5) ctl, target;
+    "#;
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        borrow ctl = Qubit();
+        borrow target = Qubit();
+        Controlled Std.Intrinsic.Rx([ctl], (6.5, target));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
 fn cry_gate_can_be_called() -> miette::Result<(), Vec<Report>> {
     let source = r#"
         include "stdgates.inc";

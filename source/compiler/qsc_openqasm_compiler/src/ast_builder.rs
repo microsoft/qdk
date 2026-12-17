@@ -289,6 +289,36 @@ pub(crate) fn build_math_call_from_exprs(name: &str, exprs: Vec<Expr>, span: Spa
     }
 }
 
+pub(crate) fn build_rotation_call(
+    gate: &str,
+    theta: Expr,
+    controls: &[Expr],
+    target: Expr,
+    name_span: Span,
+    span: Span,
+) -> (Expr, Expr) {
+    let name = match gate {
+        "rx" | "crx" => "Rx",
+        "ry" | "cry" => "Ry",
+        "rz" | "crz" => "Rz",
+        _ => unreachable!("expected a standard rotation"),
+    };
+    let mut callee = build_path_ident_expr(name, name_span, span);
+    if let ast::ExprKind::Path(PathKind::Ok(path)) = callee.kind.as_mut() {
+        path.segments = build_idents(&["Std", "Intrinsic"]);
+    }
+    let args = build_tuple_expr(vec![theta, target]);
+    if controls.is_empty() {
+        (callee, args)
+    } else {
+        let ctrl = build_expr_array_expr(controls.to_vec(), name_span);
+        (
+            build_unary_op_expr(ast::UnOp::Functor(ast::Functor::Ctl), callee, name_span),
+            build_tuple_expr(vec![ctrl, args]),
+        )
+    }
+}
+
 pub(crate) fn build_path_ident_expr<S: AsRef<str>>(
     name: S,
     name_span: Span,
