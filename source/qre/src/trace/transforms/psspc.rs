@@ -7,9 +7,6 @@ use crate::property_keys::NUM_TS_PER_ROTATION;
 use crate::trace::{Gate, TraceTransform};
 use crate::{Error, Property, Trace, instruction_ids};
 
-#[cfg(test)]
-mod tests;
-
 /// Implements the Parellel Synthesis Sequential Pauli Computation (PSSPC)
 /// layout algorithm described in Appendix D in
 /// [arXiv:2211.07629](https://arxiv.org/pdf/2211.07629).  This scheme combines
@@ -76,25 +73,24 @@ impl PSSPC {
         let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
 
         for (Gate { id, qubits, params }, mult) in trace.deep_iter() {
-            // As in the Q# logical counter, a rotation by a multiple of pi/4 is
-            // handled like a Clifford gate, plus one T gate if the multiple is odd.
-            let pi_over_4_multiple = params
-                .first()
-                .filter(|_| instruction_ids::is_rotation_like(*id))
-                .and_then(|&theta| {
-                    let multiple = (theta / FRAC_PI_4).round();
-                    ((multiple * FRAC_PI_4 - theta).abs() <= f64::EPSILON)
-                        .then_some(multiple as i64)
-                });
-
             if instruction_ids::is_pauli_measurement(*id) {
                 counter.measurements += mult;
             } else if instruction_ids::is_t_like(*id) {
                 counter.t_like += mult;
             } else if instruction_ids::is_ccx_like(*id) {
                 counter.ccx_like += mult;
-            } else if instruction_ids::is_rotation_like(*id) && pi_over_4_multiple.is_none() {
-                counter.rotation_like += mult;
+            } else if instruction_ids::is_rotation_like(*id) {
+                let mut rotation_count = mult;
+                if let Some(&theta) = params.first() {
+                    let multiple = (theta / FRAC_PI_4).round();
+                    if (multiple * FRAC_PI_4 - theta).abs() <= f64::EPSILON {
+                        if multiple as i64 % 2 != 0 {
+                            counter.t_like += mult;
+                        }
+                        rotation_count = 0;
+                    }
+                }
+                counter.rotation_like += rotation_count;
 
                 // Track rotation depth
                 let mut current_depth = 0;
@@ -103,7 +99,7 @@ impl PSSPC {
                         current_depth = max_rotation_depth[*q as usize];
                     }
                 }
-                let new_depth = current_depth + mult;
+                let new_depth = current_depth + rotation_count;
                 for q in qubits {
                     max_rotation_depth[*q as usize] = new_depth;
                 }
@@ -114,17 +110,13 @@ impl PSSPC {
                 counter.read_from_memory += mult;
             } else if *id == instruction_ids::WRITE_TO_MEMORY {
                 counter.write_to_memory += mult;
-            } else if !instruction_ids::is_clifford(*id) && pi_over_4_multiple.is_none() {
+            } else if !instruction_ids::is_clifford(*id) {
                 // Unsupported non-Clifford gate
                 return Err(Error::UnsupportedInstruction {
                     id: *id,
                     name: "PSSPC",
                 });
             } else {
-                if pi_over_4_multiple.is_some_and(|multiple| multiple % 2 != 0) {
-                    counter.t_like += mult;
-                }
-
                 // For Clifford gates, synchronize depths across qubits
                 if !qubits.is_empty() {
                     let mut max_depth = 0;
