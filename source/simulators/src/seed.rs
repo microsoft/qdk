@@ -80,3 +80,13 @@ impl From<u64> for Seed {
         Self::new(seed)
     }
 }
+
+/// Returns whether any value repeats across the first 64 draws of `rngs`.
+#[doc(hidden)]
+#[must_use]
+pub fn share_draws<R: rand::Rng>(rngs: impl IntoIterator<Item = R>) -> bool {
+    const DRAWS: usize = 64;
+    let mut seen = rustc_hash::FxHashSet::default();
+    rngs.into_iter()
+        .any(|mut rng| (0..DRAWS).any(|_| !seen.insert(rng.next_u64())))
+}

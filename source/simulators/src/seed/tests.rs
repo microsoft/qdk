@@ -1,20 +1,13 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use super::{RngRole, Seed};
+use super::{RngRole, Seed, share_draws};
 use expect_test::expect;
-use rand::{Rng, SeedableRng as _, rngs::StdRng};
+use rand::{Rng as _, SeedableRng as _, rngs::StdRng};
 use rustc_hash::FxHashSet;
 use std::fmt::Write as _;
 
 const ROLES: [RngRole; 3] = [RngRole::Measurement, RngRole::Noise, RngRole::Classical];
-
-/// Identical or offset streams repeat a value within the window; independent ones almost never do.
-fn share_draws(rngs: impl IntoIterator<Item = impl Rng>) -> bool {
-    let mut seen = FxHashSet::default();
-    rngs.into_iter()
-        .any(|mut rng| (0..64).any(|_| !seen.insert(rng.next_u64())))
-}
 
 #[test]
 fn share_draws_detects_offset_copies_of_a_stream() {

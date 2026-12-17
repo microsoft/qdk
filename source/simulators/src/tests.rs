@@ -4,8 +4,8 @@
 use crate::{
     MeasurementResult, Simulator,
     cpu_full_state_simulator::FullStateSimulator,
-    noise_config::{CumulativeNoiseConfig, LossPolicy, NoiseConfig, NoiseTable, encode_pauli},
-    seed::Seed,
+    noise_config::CumulativeNoiseConfig,
+    seed::{Seed, share_draws},
     stabilizer_simulator::StabilizerSimulator,
 };
 use std::sync::Arc;
@@ -76,55 +76,93 @@ fn test_joint_measurement_reports_loss() {
     check_forced_loss_on_joint_measurements::<FullStateSimulator>();
 }
 
-fn x_fault_table(probability: f64) -> NoiseTable<f64> {
-    NoiseTable {
-        qubits: 1,
-        pauli_strings: vec![encode_pauli("X")],
-        probabilities: vec![probability],
-        on_loss: LossPolicy::Skip,
+#[test]
+fn noise_and_measurement_streams_share_no_draws() {
+    for seed in [0, 1, u64::MAX].map(Seed::new) {
+        let noise = Arc::new(CumulativeNoiseConfig::default());
+        let mut cpu = FullStateSimulator::new(1, 1, seed, noise.clone());
+        assert!(!share_draws(cpu.rngs_mut()), "cpu, {seed:?}");
+        let mut stabilizer = StabilizerSimulator::new(1, 1, seed, noise.clone());
+        assert!(!share_draws(stabilizer.rngs_mut()), "stabilizer, {seed:?}");
+        stabilizer.set_seed(seed);
+        assert!(
+            !share_draws(stabilizer.rngs_mut()),
+            "reseeded stabilizer, {seed:?}"
+        );
     }
 }
 
-/// Measures a qubit in `|+⟩` twice, with an X fault after each measurement. The fault after the
-/// first measurement must flip the second one with its own probability, whatever the first
-/// outcome was.
-fn check_measurement_noise_is_independent_of_outcomes<
+const COINS: usize = 64;
+
+fn coins<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>>(
+    seed: Seed,
+    noise_draws: usize,
+) -> Vec<MeasurementResult> {
+    let mut simulator = S::new(1, COINS, seed, Arc::new(CumulativeNoiseConfig::default()));
+    for result in 0..COINS {
+        for _ in 0..noise_draws {
+            simulator.apply_readout_noise(0.0, 0.0, result);
+        }
+        simulator.h(0);
+        simulator.mresetz(0, result);
+    }
+    simulator.take_measurements()
+}
+
+fn faults<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>>(
+    seed: Seed,
+    measurement_draws: usize,
+) -> Vec<MeasurementResult> {
+    let mut simulator = S::new(
+        2,
+        COINS + 1,
+        seed,
+        Arc::new(CumulativeNoiseConfig::default()),
+    );
+    for result in 0..COINS {
+        for _ in 0..measurement_draws {
+            simulator.h(1);
+            simulator.mresetz(1, COINS);
+        }
+        simulator.mz(0, result);
+        simulator.apply_readout_noise(0.5, 0.5, result);
+    }
+    let mut measurements = simulator.take_measurements();
+    measurements.truncate(COINS);
+    measurements
+}
+
+fn assert_random(outcomes: &[MeasurementResult]) {
+    assert!(
+        outcomes.contains(&MeasurementResult::Zero) && outcomes.contains(&MeasurementResult::One),
+        "{outcomes:?}"
+    );
+}
+
+fn check_draws_of_one_kind_do_not_shift_another<
     S: Simulator<Noise = Arc<CumulativeNoiseConfig>>,
 >() {
-    const SHOTS: u64 = 2000;
-    const P_FAULT: f64 = 0.3;
-    let mut config = NoiseConfig::NOISELESS;
-    // A tiny chance of noise on H makes both generators draw for it.
-    config.h = x_fault_table(1e-9);
-    config.mz = x_fault_table(P_FAULT);
-    let noise = Arc::new(CumulativeNoiseConfig::from(config));
+    for seed in (0..4).map(Seed::new) {
+        let measured = coins::<S>(seed, 0);
+        assert_random(&measured);
+        assert_eq!(
+            measured,
+            coins::<S>(seed, 3),
+            "noise draws changed measurements"
+        );
 
-    // [first outcome][whether the second outcome differs]
-    let mut counts = [[0_u32; 2]; 2];
-    for seed in 0..SHOTS {
-        let mut simulator = S::new(1, 2, Seed::new(seed), noise.clone());
-        simulator.h(0);
-        simulator.mz(0, 0);
-        simulator.mz(0, 1);
-        let [first, second] = simulator.measurements() else {
-            panic!("expected two measurements");
-        };
-        counts[usize::from(*first == MeasurementResult::One)][usize::from(first != second)] += 1;
-    }
-
-    for (first, [same, flipped]) in counts.into_iter().enumerate() {
-        let n = f64::from(same + flipped);
-        let rate = f64::from(flipped) / n;
-        let tolerance = 5.0 * (P_FAULT * (1.0 - P_FAULT) / n).sqrt();
-        assert!(
-            (rate - P_FAULT).abs() <= tolerance,
-            "after a first outcome of {first}, the fault rate is {rate}, expected {P_FAULT}"
+        let faulted = faults::<S>(seed, 0);
+        assert_random(&faulted);
+        assert_eq!(
+            faulted,
+            faults::<S>(seed, 3),
+            "measurements changed noise draws"
         );
     }
 }
 
 #[test]
-fn measurement_noise_is_independent_of_outcomes() {
-    check_measurement_noise_is_independent_of_outcomes::<StabilizerSimulator>();
-    check_measurement_noise_is_independent_of_outcomes::<FullStateSimulator>();
+fn draws_of_one_kind_do_not_shift_another() {
+    check_draws_of_one_kind_do_not_shift_another::<StabilizerSimulator>();
+    check_draws_of_one_kind_do_not_shift_another::<FullStateSimulator>();
 }

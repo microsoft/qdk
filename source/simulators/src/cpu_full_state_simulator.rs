@@ -310,6 +310,11 @@ pub struct FullStateSimulator {
 }
 
 impl FullStateSimulator {
+    #[cfg(test)]
+    pub(crate) fn rngs_mut(&mut self) -> [&mut StdRng; 2] {
+        [&mut self.rng, self.state.rng_mut()]
+    }
+
     /// Increment the simulation time by one.
     /// This is used to compute the idle noise on qubits.
     pub fn step(&mut self) {

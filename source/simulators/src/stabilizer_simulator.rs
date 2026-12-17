@@ -48,6 +48,11 @@ pub struct StabilizerSimulator {
 }
 
 impl StabilizerSimulator {
+    #[cfg(test)]
+    pub(crate) fn rngs_mut(&mut self) -> [&mut StdRng; 2] {
+        [&mut self.rng, &mut self.measurement_rng]
+    }
+
     /// Sets the random seed of the simulator.
     pub fn set_seed(&mut self, seed: Seed) {
         self.rng = seed.rng(RngRole::Noise);

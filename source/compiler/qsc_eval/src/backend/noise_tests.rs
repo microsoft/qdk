@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 use crate::{
+    ErrorBehavior, State,
     backend::{Backend, Seed, SparseSim},
     noise::PauliNoise,
     state::{fmt_complex, format_state_id},
@@ -10,7 +11,11 @@ use crate::{
 use expect_test::{Expect, expect};
 use num_bigint::BigUint;
 use num_complex::Complex;
-use qdk_simulators::noise_config::{LossPolicy, NoiseConfig, NoiseTable, encode_pauli};
+use qdk_simulators::{
+    noise_config::{LossPolicy, NoiseConfig, NoiseTable, encode_pauli},
+    seed::share_draws,
+};
+use qsc_fir::fir::{ExecGraph, ExecGraphConfig, PackageId};
 use std::fmt::Write;
 
 #[test]
@@ -680,69 +685,133 @@ fn noise_config_gate_loss_causes_measurement_loss() {
     );
 }
 
-fn x_fault_config(probability: f64) -> NoiseConfig<f64, f64> {
-    let mut config = NoiseConfig::NOISELESS;
-    config.x = NoiseTable {
-        qubits: 1,
-        pauli_strings: vec![encode_pauli("X")],
-        probabilities: vec![probability],
-        on_loss: LossPolicy::Skip,
-    };
-    config
-}
-
 #[test]
-fn seeded_noise_faults_are_independent_of_measurement_outcomes() {
-    // A fault with probability 1/2 on one qubit and a measurement of another qubit in |+⟩ are
-    // independent coin flips, so they agree in about half of the shots.
-    const SHOTS: u32 = 1000;
-    let mut agree = 0;
-    for seed in 0..SHOTS {
-        let mut sim = SparseSim::new_with_noise_config(x_fault_config(0.5).into());
-        sim.set_seed(Seed::new(seed.into()));
-        let faulty = sim.qubit_allocate().expect("allocation succeeds");
-        let coin = sim.qubit_allocate().expect("allocation succeeds");
-        sim.x(faulty).expect("x succeeds");
-        sim.h(coin).expect("h succeeds");
-        let coin = sim.m(coin).expect("measurement succeeds").unwrap_bool();
-        let fault = !sim.m(faulty).expect("measurement succeeds").unwrap_bool();
-        agree += u32::from(coin == fault);
+fn classical_measurement_and_noise_streams_from_one_seed_share_no_draws() {
+    for seed in [0, 1, u64::MAX].map(Seed::new) {
+        let mut sim = SparseSim::new_with_noise_config(NoiseConfig::NOISELESS.into());
+        sim.set_seed(seed);
+        let mut measurement = sim.sim.take_rng();
+        let mut state = State::new(
+            PackageId::CORE,
+            ExecGraph::default(),
+            ExecGraphConfig::NoDebug,
+            Some(seed),
+            ErrorBehavior::FailOnError,
+        );
+        assert!(
+            !share_draws([&mut sim.rng, &mut measurement, state.rng.get_mut()]),
+            "{seed:?}"
+        );
     }
-    let expected = f64::from(SHOTS) / 2.0;
-    let tolerance = 5.0 * (f64::from(SHOTS) / 4.0).sqrt();
-    assert!(
-        (f64::from(agree) - expected).abs() <= tolerance,
-        "faults and measurement outcomes agree in {agree} of {SHOTS} shots"
-    );
 }
 
 #[test]
-fn noise_enabled_during_a_seeded_run_is_reproducible() {
-    fn measure_fresh_qubits(enable_noise: impl Fn(&mut SparseSim)) -> Vec<val::Result> {
+fn noise_configured_after_seeding_uses_the_seeded_stream() {
+    let run = |configure: fn(&mut SparseSim)| {
         let mut sim = SparseSim::new();
-        sim.set_seed(Seed::new(7));
-        enable_noise(&mut sim);
+        sim.set_seed(Seed::new(0));
+        configure(&mut sim);
         (0..64)
             .map(|_| {
                 let q = sim.qubit_allocate().expect("allocation succeeds");
-                let result = sim.m(q).expect("measurement succeeds");
+                let result = sim.mresetz(q).expect("measurement succeeds");
                 sim.qubit_release(q).expect("release succeeds");
                 result
             })
-            .collect()
+            .collect::<Vec<_>>()
+    };
+    let bit_flips = |sim: &mut SparseSim| {
+        sim.set_noise(&PauliNoise::from_probabilities(0.5, 0.0, 0.0).expect("noise is valid"));
+    };
+    let losses = |sim: &mut SparseSim| sim.set_loss(0.5);
+    for configure in [bit_flips as fn(&mut SparseSim), losses] {
+        let first = run(configure);
+        assert!(first.iter().any(|result| *result != first[0]), "{first:?}");
+        assert_eq!(first, run(configure));
     }
+}
 
-    let bit_flips = PauliNoise::from_probabilities(0.5, 0.0, 0.0).expect("noise is valid");
-    let enable_bit_flips = |sim: &mut SparseSim| sim.set_noise(&bit_flips);
-    let enable_loss = |sim: &mut SparseSim| sim.set_loss(0.5);
-    assert_eq!(
-        measure_fresh_qubits(enable_bit_flips),
-        measure_fresh_qubits(enable_bit_flips)
+const COINS: usize = 64;
+
+fn pauli_table(pauli: &str, probability: f64) -> NoiseTable<f64> {
+    NoiseTable {
+        qubits: 1,
+        pauli_strings: vec![encode_pauli(pauli)],
+        probabilities: vec![probability],
+        on_loss: LossPolicy::Skip,
+    }
+}
+
+fn seeded_sparse_sim(config: NoiseConfig<f64, f64>, seed: Seed) -> SparseSim {
+    let mut sim = SparseSim::new_with_noise_config(config.into());
+    sim.set_seed(seed);
+    sim
+}
+
+fn measure(sim: &mut SparseSim, q: usize) -> bool {
+    sim.mresetz(q).expect("measurement succeeds").unwrap_bool()
+}
+
+fn assert_random(outcomes: &[bool]) {
+    assert!(
+        outcomes.contains(&false) && outcomes.contains(&true),
+        "{outcomes:?}"
     );
-    assert_eq!(
-        measure_fresh_qubits(enable_loss),
-        measure_fresh_qubits(enable_loss)
-    );
+}
+
+fn sparse_coins(seed: Seed, noisy: bool) -> Vec<bool> {
+    let mut config = NoiseConfig::<f64, f64>::NOISELESS;
+    if noisy {
+        // Z faults on H consume noise draws without changing Z-basis probabilities.
+        config.h = pauli_table("Z", 0.5);
+    }
+    let mut sim = seeded_sparse_sim(config, seed);
+    let q = sim.qubit_allocate().expect("allocation succeeds");
+    (0..COINS)
+        .map(|_| {
+            sim.h(q).expect("H succeeds");
+            measure(&mut sim, q)
+        })
+        .collect()
+}
+
+fn sparse_faults(seed: Seed, measurement_draws: usize) -> Vec<bool> {
+    let mut config = NoiseConfig::<f64, f64>::NOISELESS;
+    config.x = pauli_table("X", 0.5);
+    let mut sim = seeded_sparse_sim(config, seed);
+    let q = sim.qubit_allocate().expect("allocation succeeds");
+    let other = sim.qubit_allocate().expect("allocation succeeds");
+    (0..COINS)
+        .map(|_| {
+            for _ in 0..measurement_draws {
+                sim.h(other).expect("H succeeds");
+                measure(&mut sim, other);
+            }
+            sim.x(q).expect("X succeeds");
+            measure(&mut sim, q)
+        })
+        .collect()
+}
+
+#[test]
+fn sparse_draws_of_one_kind_do_not_shift_another() {
+    for seed in (0..4).map(Seed::new) {
+        let measured = sparse_coins(seed, false);
+        assert_random(&measured);
+        assert_eq!(
+            measured,
+            sparse_coins(seed, true),
+            "noise draws changed measurements"
+        );
+
+        let faulted = sparse_faults(seed, 0);
+        assert_random(&faulted);
+        assert_eq!(
+            faulted,
+            sparse_faults(seed, 3),
+            "measurements changed noise draws"
+        );
+    }
 }
 
 #[test]
