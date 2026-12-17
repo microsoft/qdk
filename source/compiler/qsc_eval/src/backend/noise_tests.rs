@@ -82,7 +82,7 @@ fn post_select_z_after_relabel_in_clifford_sim() {
 fn clifford_release_rejects_an_entangled_qubit_for_every_seed() -> Result<(), String> {
     for seed in 0..8 {
         let mut sim = crate::backend::CliffordSim::new(2);
-        sim.set_seed(Some(seed));
+        sim.set_seed(Seed::new(seed));
         let a = sim.qubit_allocate()?;
         let b = sim.qubit_allocate()?;
         sim.h(a)?;
