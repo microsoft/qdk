@@ -27,7 +27,7 @@ impl DirEntry for JSFileEntry {
 #[async_trait(?Send)]
 pub trait JSProjectHost {
     async fn read_file(&self, uri: &str) -> miette::Result<(Arc<str>, Arc<str>)>;
-    async fn list_directory(&self, dir_uri: &str) -> Vec<JSFileEntry>;
+    async fn list_directory(&self, dir_uri: &str) -> miette::Result<Vec<JSFileEntry>>;
     async fn resolve_path(&self, base: &str, path: &str) -> miette::Result<Arc<str>>;
     async fn fetch_github(
         &self,
@@ -55,7 +55,7 @@ where
     }
 
     async fn list_directory(&self, path: &std::path::Path) -> miette::Result<Vec<Self::Entry>> {
-        return Ok(self.list_directory(&path.to_string_lossy()).await);
+        self.list_directory(&path.to_string_lossy()).await
     }
 
     async fn resolve_path(

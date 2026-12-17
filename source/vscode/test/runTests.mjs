@@ -20,8 +20,9 @@
 
 import { runTests as runTestsWeb } from "@vscode/test-web";
 import { runTests as runTestsElectron } from "@vscode/test-electron";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { SourceMap } from "node:module";
+import { tmpdir } from "node:os";
 import path, { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -127,23 +128,44 @@ async function runSuite(name) {
 
     // Also run the tests in Electron to catch any issues specific to that environment.
     if (name !== "empty") {
-      await runTestsElectron({
-        extensionDevelopmentPath,
-        extensionTestsPath: join(thisDir, "out", "node", name, "index.node.js"),
-        launchArgs: [
-          workspacePath,
-          "--log=info",
-          "--disable-extensions",
-          // Match the flags VS Code's own integration tests use to suppress
-          // background network traffic (scripts/test-integration.sh).
-          "--disable-telemetry",
-          "--disable-experiments",
-          "--disable-updates",
-          "--skip-welcome",
-          "--skip-release-notes",
-          hostResolverRules,
-        ],
-      });
+      // A fresh profile for each run, so that state VS Code saved in earlier runs and
+      // suites (e.g. editors to restore) can't affect this one, and concurrent runs
+      // don't hand off to each other's instance. Names are short because VS Code puts
+      // its IPC socket in the user data dir, and macOS limits socket paths to 104 bytes.
+      const profileDir = mkdtempSync(join(tmpdir(), "qdkvt-"));
+      try {
+        await runTestsElectron({
+          extensionDevelopmentPath,
+          extensionTestsPath: join(
+            thisDir,
+            "out",
+            "node",
+            name,
+            "index.node.js",
+          ),
+          launchArgs: [
+            workspacePath,
+            `--user-data-dir=${join(profileDir, "u")}`,
+            `--extensions-dir=${join(profileDir, "e")}`,
+            "--log=info",
+            "--disable-extensions",
+            // Match the flags VS Code's own integration tests use to suppress
+            // background network traffic (scripts/test-integration.sh).
+            "--disable-telemetry",
+            "--disable-experiments",
+            "--disable-updates",
+            "--skip-welcome",
+            "--skip-release-notes",
+            hostResolverRules,
+          ],
+        });
+      } finally {
+        try {
+          rmSync(profileDir, { recursive: true, force: true, maxRetries: 5 });
+        } catch (err) {
+          console.warn(`Failed to remove ${profileDir}: ${err}`);
+        }
+      }
     }
   } finally {
     restoreConsole();
