@@ -102,6 +102,40 @@ def test_cpu_seeding_no_noise():
     }
 
 
+def test_cpu_nearby_seeds_produce_unrelated_shots():
+    qsharp.init(target_profile=TargetProfile.Adaptive_RI)
+    qsharp.eval(
+        "operation Coins() : Result[] { use q = Qubit(); mutable rs = []; for _ in 1..32 { H(q); set rs += [MResetZ(q)]; } rs }"
+    )
+    qir = str(qsharp.compile("Coins()"))
+
+    first = [str(shot) for shot in run_qir_cpu(qir, 10, None, 42)]
+    second = [str(shot) for shot in run_qir_cpu(qir, 10, None, 43)]
+    assert len(set(first)) == len(first)
+    assert not set(first) & set(second)
+
+
+def test_cpu_noise_is_independent_of_measurement_outcomes():
+    # Measures |+⟩ twice with a 30% X fault after each measurement. The fault after the first
+    # measurement must flip the second one with probability 0.3, whatever the first outcome was.
+    qsharp.init(target_profile=TargetProfile.Adaptive_RI)
+    qsharp.eval(
+        "operation P() : (Result, Result) { use q = Qubit(); H(q); let r1 = M(q); let r2 = M(q); Reset(q); (r1, r2) }"
+    )
+    noise = NoiseConfig()
+    # A tiny chance of noise on H makes the noise generator draw for it too.
+    noise.h.set_pauli_noise("X", 1e-9)
+    noise.mz.set_pauli_noise("X", 0.3)
+    shots = run_qir_cpu(qsharp.compile("P()"), 2000, noise, 1)
+
+    for first in (Result.Zero, Result.One):
+        seconds = [second for (r1, second) in shots if r1 == first]
+        flip_rate = sum(1 for second in seconds if second != first) / len(seconds)
+        assert abs(flip_rate - 0.3) <= statistical_tolerance(len(seconds), 0.3, 0.0), (
+            f"after {first}, the second measurement flipped in {flip_rate:.3f} of shots"
+        )
+
+
 def test_cpu_no_noise():
     """Simple test that CPU simulator works without noise."""
     qsharp.init(target_profile=TargetProfile.Base)

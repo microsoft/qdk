@@ -12,6 +12,7 @@ use num_traits::Zero;
 use qdk_simulators::{
     MeasurementResult, NearlyZero, Simulator as _, SparseStateSim,
     noise_config::{CumulativeNoiseConfig, CumulativeNoiseTable, FaultTerm},
+    seed::Seed,
     stabilizer_simulator::StabilizerSimulator,
 };
 use qsc_data_structures::{
@@ -1348,12 +1349,11 @@ pub struct CliffordSim {
 impl CliffordSim {
     #[must_use]
     pub fn new(num_qubits: usize) -> Self {
-        let seed = rand::rng().next_u32();
         Self {
             sim: StabilizerSimulator::new(
                 num_qubits,
                 1,
-                seed,
+                Seed::system(),
                 CumulativeNoiseConfig::default().into(),
             ),
             num_qubits,
@@ -1364,9 +1364,8 @@ impl CliffordSim {
 
     #[must_use]
     pub fn new_with_noise_config(num_qubits: usize, noise_config: CumulativeNoiseConfig) -> Self {
-        let seed = rand::rng().next_u32();
         Self {
-            sim: StabilizerSimulator::new(num_qubits, 1, seed, noise_config.into()),
+            sim: StabilizerSimulator::new(num_qubits, 1, Seed::system(), noise_config.into()),
             num_qubits,
             qubit_id_map: IndexMap::new(),
             is_noisy: true,
@@ -1700,11 +1699,7 @@ impl Backend for CliffordSim {
     }
 
     fn set_seed(&mut self, seed: Option<u64>) {
-        if let Some(seed) = seed {
-            self.sim.set_seed(seed);
-        } else {
-            self.sim.set_seed(rand::rng().next_u64());
-        }
+        self.sim.set_seed(seed.map_or_else(Seed::system, Seed::new));
     }
 }
 
