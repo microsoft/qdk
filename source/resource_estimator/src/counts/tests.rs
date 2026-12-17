@@ -13,7 +13,7 @@ use qsc::{
     target::Profile,
 };
 
-use crate::logical_counts_call;
+use crate::{logical_counts_call, logical_counts_expr};
 
 use super::LogicalCounter;
 
@@ -407,6 +407,109 @@ fn memory_annotations_work() {
             }
         "#]],
     );
+}
+
+#[test]
+fn estimate_caching_does_not_change_automatic_memory_transfers() {
+    // `Fragment` stands in for a table lookup: its estimate is cached by operand count alone.
+    // Each history stops after `steps` steps so that the transfer totals can be compared at
+    // every boundary, with caching off and on.
+    let source = indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+
+            operation Fragment(cache : Bool, qs : Qubit[]) : Unit {
+                if not cache or BeginEstimateCaching("Fragment", Length(qs)) {
+                    for q in qs {
+                        T(q);
+                        Rz(0.3, q);
+                    }
+                    if cache {
+                        EndEstimateCaching();
+                    }
+                }
+            }
+
+            operation WarmThenCold(cache : Bool, capacity : Int, steps : Int) : Unit {
+                EnableMemoryComputeArchitecture(capacity, LeastRecentlyUsed());
+                use (a, b, c) = (Qubit(), Qubit(), Qubit());
+                X(a);
+                Fragment(cache, [a]);
+                if steps > 1 {
+                    X(b);
+                    X(c);
+                }
+                if steps > 2 {
+                    Fragment(cache, [a]);
+                }
+                if steps > 3 {
+                    X(b);
+                }
+            }
+
+            operation ColdThenWarm(cache : Bool, capacity : Int, steps : Int) : Unit {
+                EnableMemoryComputeArchitecture(capacity, LeastRecentlyUsed());
+                use (a, b, c) = (Qubit(), Qubit(), Qubit());
+                X(b);
+                X(c);
+                Fragment(cache, [a]);
+                if steps > 1 {
+                    X(b);
+                }
+                if steps > 2 {
+                    Fragment(cache, [a]);
+                }
+                if steps > 3 {
+                    X(c);
+                }
+                if steps > 4 {
+                    X(a);
+                }
+            }
+        }
+    "#};
+    let source_map = SourceMap::new([("test".into(), source.into())], None);
+    let (std_id, store) = qsc::compile::package_store_with_stdlib(TargetCapabilityFlags::all());
+    let mut interpreter = Interpreter::new(
+        source_map,
+        PackageType::Lib,
+        Profile::Unrestricted.into(),
+        LanguageFeatures::default(),
+        store,
+        &[(std_id, None)],
+        Default::default(),
+    )
+    .expect("compilation should succeed");
+
+    // `ledger` lists the (reads, writes) totals after each step. A qubit that is not in
+    // compute is read on use, including its first use; when compute is full, the least
+    // recently used qubit is written to memory first.
+    let mut check = |history: &str, capacity: usize, ledger: &[(u64, u64)]| {
+        for cache in [false, true] {
+            for (step, transfers) in ledger.iter().enumerate() {
+                let expr = format!("Test.{history}({cache}, {capacity}, {})", step + 1);
+                let counts = logical_counts_expr(&mut interpreter, &expr)
+                    .expect("logical counting should succeed");
+                assert_eq!(
+                    (counts.read_from_memory_count, counts.write_to_memory_count),
+                    (Some(transfers.0), Some(transfers.1)),
+                    "{expr}"
+                );
+                if step + 1 == ledger.len() {
+                    // Two single-qubit calls, each with one native T and one rotation.
+                    assert_eq!((counts.t_count, counts.rotation_count), (2, 2), "{expr}");
+                }
+            }
+        }
+    };
+
+    // The second call has to bring `a` back, which evicts `b`; the probe then reloads `b`.
+    check("WarmThenCold", 2, &[(1, 0), (3, 1), (4, 2), (5, 3)]);
+    // The second call finds `a` in compute and refreshes it, so `X(c)` evicts `b` and the
+    // final `X(a)` is free.
+    check("ColdThenWarm", 2, &[(3, 1), (4, 2), (4, 2), (5, 3), (5, 3)]);
+    // Everything fits: only the three first uses are charged.
+    check("ColdThenWarm", 3, &[(3, 0); 5]);
 }
 
 #[test]
