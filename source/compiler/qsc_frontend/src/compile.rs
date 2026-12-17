@@ -176,6 +176,24 @@ impl PackageStore {
             "The id of the inserted unit should match the next_id of the store."
         );
         self.next_id = id.successor();
+        // Use the resolved intrinsic so imports and local names cannot change
+        // which calls are treated as cache boundaries by compiler passes.
+        let globals = &unit.ast.globals;
+        if self.core.end_estimate_caching.is_none()
+            && let Some(ns) = globals.find_namespace(["Std", "ResourceEstimation"], None)
+            && let Some(terms) = globals.table(resolve::NameKind::Term).get(ns)
+            && let Some(item) = terms
+                .get("EndEstimateCaching")
+                .and_then(resolve::Res::item_id)
+            && item.package == id
+            && let Some(hir::Item {
+                kind: hir::ItemKind::Callable(decl),
+                ..
+            }) = unit.package.items.get(item.item)
+            && decl.body.body == hir::SpecBody::Gen(hir::SpecGen::Intrinsic)
+        {
+            self.core.end_estimate_caching = Some(item);
+        }
         self.units.insert(id, unit);
         id
     }

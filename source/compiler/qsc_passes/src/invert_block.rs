@@ -47,6 +47,10 @@ impl MutVisitor for BlockInverter<'_> {
     fn visit_block(&mut self, block: &mut Block) {
         // Each block is split into classical and quantum statements based on the presence of operation
         // calls, so that the quantum statements can be reversed.
+
+        // EndEstimateCaching is a function. Hoisting it with the other
+        // classical statements would cache an empty adjoint.
+        let cache_end = block.stmts.pop_if(|stmt| self.ends_cache(stmt));
         let mut classical_stmts = Vec::new();
         let mut quantum_stmts = Vec::new();
         for mut stmt in block.stmts.drain(..) {
@@ -63,6 +67,7 @@ impl MutVisitor for BlockInverter<'_> {
         quantum_stmts.reverse();
         block.stmts.append(&mut classical_stmts);
         block.stmts.append(&mut quantum_stmts);
+        block.stmts.extend(cache_end);
     }
 
     fn visit_expr(&mut self, expr: &mut Expr) {
@@ -81,6 +86,20 @@ impl MutVisitor for BlockInverter<'_> {
 }
 
 impl BlockInverter<'_> {
+    fn ends_cache(&self, stmt: &Stmt) -> bool {
+        let Some(end) = self.core.end_estimate_caching else {
+            return false;
+        };
+        let (StmtKind::Semi(expr) | StmtKind::Expr(expr)) = &stmt.kind else {
+            return false;
+        };
+        let ExprKind::Call(callee, arg) = &expr.kind else {
+            return false;
+        };
+        matches!(&arg.kind, ExprKind::Tuple(items) if items.is_empty())
+            && matches!(&callee.kind, ExprKind::Var(Res::Item(id), _) if *id == end)
+    }
+
     fn reverse_loop(&mut self, pat: &Pat, iterable: &Expr, block: &Block) -> Expr {
         let mut wrapper = Block {
             id: NodeId::default(),
