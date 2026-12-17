@@ -61,7 +61,7 @@ parameters:
     type: object
     default:
       - name: linux_x86_64
-        poolName: "Azure-Pipelines-DevTools-GPU"
+        poolName: "Azure-Pipelines-DevTools-GPU-NC8"
         imageName: "ubuntu-2204-qdk-gpu"
         os: linux
         arch: x86_64
@@ -84,7 +84,7 @@ parameters:
         envVars:
           QDK_GPU_TESTS: "1"
       - name: windows_x86_64
-        poolName: "Azure-Pipelines-DevTools-GPU"
+        poolName: "Azure-Pipelines-DevTools-GPU-NC8"
         imageName: "1es-pt-dsvm-windows-2022" # Win-specific Py + Platform-independent Py.
         os: windows
         arch: x86_64

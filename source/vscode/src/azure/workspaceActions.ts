@@ -83,13 +83,13 @@ export async function getWorkspacePortalLink(workspace: WorkspaceConnection) {
 
   if (isV2Workspace) {
     // Quantum OS link format:
-    // https://manage.quantum.microsoft.com/workspaces/<workspace-name>
+    // https://manage.quantum.microsoft.com/workspace
     //   #tenantId=<tenant-id>&subscriptionId=<sub-id>&role=Researcher&offeringId=<provider-id>&workspaceId=<workspace-id>
     //
     // workspace.id starts with '/' (e.g. "/subscriptions/.../Workspaces/<name>"),
     // so it is appended directly to produce a clean path with literal slashes.
     const fragment = await buildQuantumOsFragment(workspace);
-    return `${getQuantumOsRoot()}/workspaces/${workspace.name}#${fragment}`;
+    return `${getQuantumOsRoot()}/workspace#${fragment}`;
   }
 
   // Azure Portal link format:
