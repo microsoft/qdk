@@ -16,7 +16,7 @@ use qsc_fir::{
     assigner::Assigner,
     fir::{
         BinOp, BlockId, Expr, ExprId, ExprKind, LocalVarId, Mutability, Package, PackageId,
-        PackageLookup, StmtId, StmtKind,
+        PackageLookup, Res, StmtId, StmtKind,
     },
     ty::{Prim, Ty},
 };
@@ -797,6 +797,38 @@ fn transform_while_stmt(
     );
 }
 
+/// Returns the loop's step statement if lowering the body is going to drop it.
+///
+/// An unconditional `return` ends the body, so the statements after it are
+/// discarded. A trailing update of a local read by the condition (such as the
+/// index increment of a desugared `for`) has to stay in the loop: without it,
+/// later passes see a constant index and evaluate the body with it even when
+/// the loop runs zero times.
+fn dropped_loop_step(package: &Package, cond_id: ExprId, body_id: BlockId) -> Option<StmtId> {
+    let (&last, rest) = package.get_block(body_id).stmts.split_last()?;
+    if !rest
+        .iter()
+        .any(|&stmt_id| stmt_unconditionally_returns(package, stmt_id))
+    {
+        return None;
+    }
+    let StmtKind::Semi(update_id) = package.get_stmt(last).kind else {
+        return None;
+    };
+    let ExprKind::AssignOp(_, target_id, _) = package.get_expr(update_id).kind else {
+        return None;
+    };
+    let ExprKind::Var(Res::Local(step_var), _) = package.get_expr(target_id).kind else {
+        return None;
+    };
+    let mut read_by_condition = false;
+    for_each_expr(package, cond_id, &mut |_, expr| {
+        read_by_condition |=
+            matches!(expr.kind, ExprKind::Var(Res::Local(var), _) if var == step_var);
+    });
+    read_by_condition.then_some(last)
+}
+
 /// Lowers `while`-with-return loops nested anywhere inside `expr_id`.
 ///
 /// The enclosing statement was routed here by
@@ -833,8 +865,8 @@ fn transform_while_in_expr(
 ) {
     let expr = package.get_expr(expr_id).clone();
     match &expr.kind {
-        ExprKind::While(cond_id, body_block_id) => {
-            let mut cond_id = *cond_id;
+        ExprKind::While(original_cond_id, body_block_id) => {
+            let mut cond_id = *original_cond_id;
             let body_block_id = *body_block_id;
 
             if contains_return_in_expr(package, cond_id) {
@@ -870,6 +902,7 @@ fn transform_while_in_expr(
             );
 
             if contains_return_in_block(package, body_block_id) {
+                let dropped_step = dropped_loop_step(package, *original_cond_id, body_block_id);
                 replace_returns_in_block(
                     package,
                     assigner,
@@ -878,6 +911,21 @@ fn transform_while_in_expr(
                     arrow_default_cache,
                     FlagBlockOutput::Unit,
                 );
+                if let Some(step) = dropped_step {
+                    let guarded = guard_stmt_with_flag(
+                        package,
+                        assigner,
+                        flag_context,
+                        step,
+                        arrow_default_cache,
+                    );
+                    package
+                        .blocks
+                        .get_mut(body_block_id)
+                        .expect("block not found")
+                        .stmts
+                        .push(guarded);
+                }
             }
 
             let e = package.exprs.get_mut(expr_id).expect("expr not found");
