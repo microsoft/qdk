@@ -59,7 +59,8 @@ class PSSPC(TraceTransform):
 
     Attributes:
         num_ts_per_rotation (int): Number of T states used per rotation
-            gate. Default is 20.
+            gate. Rotations by multiples of pi/4 are instead counted as
+            Clifford gates, or as T gates for odd multiples. Default is 20.
         ccx_magic_states (bool): If True, CCX gates are treated as magic
             states rather than being decomposed into T gates. Default is
             False.
