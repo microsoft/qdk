@@ -161,12 +161,22 @@ operation Lookup(
 
         if options.lookupAlgorithm == DoPPLookup() {
             // Lookup via power products without address split.
-            LookupViaPP(input.fitData, input.fitAddress, target);
+            LookupViaPPWithUncompute(
+                options.preferMeasurementBasedUncomputation,
+                input.fitData,
+                input.fitAddress,
+                target
+            );
             return ();
         }
 
         if options.lookupAlgorithm == DoSplitPPLookup() {
-            LookupViaSplitPP(input.fitData, input.fitAddress, target);
+            LookupViaSplitPPWithUncompute(
+                options.preferMeasurementBasedUncomputation,
+                input.fitData,
+                input.fitAddress,
+                target
+            );
             return ();
         }
 
@@ -229,9 +239,19 @@ operation Lookup(
                 } apply {
                     // Add control as the most significant address qubit.
                     if options.lookupAlgorithm == DoPPLookup() {
-                        LookupViaPP(input.fitData, input.fitAddress + [single_control], target);
+                        LookupViaPPWithUncompute(
+                            options.preferMeasurementBasedUncomputation,
+                            input.fitData,
+                            input.fitAddress + [single_control],
+                            target
+                        );
                     } elif options.lookupAlgorithm == DoSplitPPLookup() {
-                        LookupViaSplitPP(input.fitData, input.fitAddress + [single_control], target);
+                        LookupViaSplitPPWithUncompute(
+                            options.preferMeasurementBasedUncomputation,
+                            input.fitData,
+                            input.fitAddress + [single_control],
+                            target
+                        );
                     } else {
                         fail $"Unknown lookup algorithm specified ({options.lookupAlgorithm}).";
                     }
