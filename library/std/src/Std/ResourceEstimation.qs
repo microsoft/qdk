@@ -33,11 +33,6 @@ function SingleVariant() : Int {
 /// needs to be executed in order to collect and cache estimates.
 /// `false` indicates if cached estimates have been incorporated into the overall costs
 /// and the code fragment should be skipped.
-///
-/// # Remarks
-/// With automatic memory/compute placement (see `EnableMemoryComputeArchitecture`),
-/// memory transfers depend on which qubits the code fragment acts on, so estimates are
-/// not reused and this function always returns `true`.
 function BeginEstimateCaching(name : String, variant : Int) : Bool {
     body intrinsic;
 }
