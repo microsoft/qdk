@@ -52,7 +52,7 @@ use qdk_openqasm::{
         },
         broadcast::{ScalarGateCall, expand_gate_call},
         symbols::{IOKind, Symbol, SymbolId, SymbolTable},
-        types::{Type, promote_types},
+        types::{ArrayDimensions, Type, promote_types},
         visit::{Visitor, walk_stmt},
     },
     stdlib::complex::Complex,
@@ -87,6 +87,24 @@ fn err_expr(span: Span) -> qsast::Expr {
     qsast::Expr {
         span,
         ..Default::default()
+    }
+}
+
+/// Returns the length of the outermost dimension of an array type, if it is
+/// statically known.
+fn outer_array_len(ty: &Type) -> Option<u32> {
+    if let Type::BitArray(len, _) = ty {
+        return Some(*len);
+    }
+    match ty.array_dims()? {
+        ArrayDimensions::One(len)
+        | ArrayDimensions::Two(len, ..)
+        | ArrayDimensions::Three(len, ..)
+        | ArrayDimensions::Four(len, ..)
+        | ArrayDimensions::Five(len, ..)
+        | ArrayDimensions::Six(len, ..)
+        | ArrayDimensions::Seven(len, ..) => Some(len),
+        ArrayDimensions::Err => None,
     }
 }
 
@@ -828,9 +846,34 @@ impl QasmCompiler {
     }
 
     fn compile_assign_stmt(&mut self, stmt: &semast::AssignStmt) -> Option<qsast::Stmt> {
-        let lhs = self.compile_expr(&stmt.lhs);
+        let lhs = self.compile_assign_target(&stmt.lhs);
         let rhs = self.compile_expr(&stmt.rhs);
         Some(build_assignment_statement(lhs, rhs, stmt.span.to_qsharp()))
+    }
+
+    /// Compiles the left-hand side of an assignment.
+    fn compile_assign_target(&mut self, expr: &semast::Expr) -> qsast::Expr {
+        let semast::ExprKind::IndexedExpr(index_expr) = expr.kind.as_ref() else {
+            return self.compile_expr(expr);
+        };
+        let collection = self.compile_assign_target(&index_expr.collection);
+        let index = self.compile_assign_index(&index_expr.index, &index_expr.collection.ty);
+        build_index_expr(collection, index, index_expr.span.to_qsharp())
+    }
+
+    /// Compiles an index being assigned through. Q# array updates reject negative
+    /// indices, so a constant one is rewritten to count from the start.
+    fn compile_assign_index(&mut self, index: &Index, collection_ty: &Type) -> qsast::Expr {
+        if let Index::Expr(expr) = index
+            && let Some(LiteralKind::Int(value)) = expr.get_const_value()
+            && value < 0
+            && let Some(len) = outer_array_len(collection_ty)
+            && let Some(from_start) = i64::from(len).checked_add(value)
+            && from_start >= 0
+        {
+            return build_lit_int_expr(from_start, expr.span.to_qsharp());
+        }
+        self.compile_index(index)
     }
 
     fn compile_indexed_assign_stmt(
@@ -841,7 +884,7 @@ impl QasmCompiler {
         //            rhs can be assigned to the fully indexed rhs.
 
         // Compile the partially indexed lhs.
-        let lhs = self.compile_expr(&stmt.lhs);
+        let lhs = self.compile_assign_target(&stmt.lhs);
 
         // Compile the rhs, which already was casted to the type of the fully indexed lhs.
         let rhs = self.compile_expr(&stmt.rhs);

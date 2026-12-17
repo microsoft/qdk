@@ -4860,6 +4860,23 @@ impl Lowerer {
         self.lower_indexed_ident_expr_rec(collection, indices.into())
     }
 
+    /// Records the value of a constant negative index, which the compiler
+    /// needs in order to assign through it.
+    fn with_negative_const_value(&mut self, index: semantic::Index) -> semantic::Index {
+        match index {
+            semantic::Index::Expr(expr) if expr.ty.is_const() => {
+                let evaluated = expr.clone().with_const_value(self);
+                match evaluated.const_value {
+                    Some(semantic::LiteralKind::Int(value)) if value < 0 => {
+                        semantic::Index::Expr(evaluated)
+                    }
+                    _ => semantic::Index::Expr(expr),
+                }
+            }
+            index => index,
+        }
+    }
+
     /// Returns `None` if `idx` is a const index that isn't an int or that
     /// failed to const evaluate. An error has been reported in both cases.
     fn change_index_endianness(
@@ -4957,6 +4974,7 @@ impl Lowerer {
         //                 and handle the rest recursively.
         if expr.ty.is_array() {
             let index = indices.pop_front().expect("there is at least one index");
+            let index = self.with_negative_const_value(index);
             let indexed_ty = expr.ty.get_indexed_type(self, &index, expr.span);
             let span = Span {
                 lo: expr.span.lo,
