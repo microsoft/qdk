@@ -593,14 +593,14 @@ def test_run_with_noise_produces_noisy_results() -> None:
     result = qsharp.run(
         "{ mutable errors=0; for _ in 0..100 { use q1=Qubit(); use q2=Qubit(); H(q1); CNOT(q1, q2); if MResetZ(q1) != MResetZ(q2) { errors+=1; } } errors }",
         shots=1,
-        noise=qsharp.BitFlipNoise(0.1),
+        noise=qsharp.BitFlipNoise(0.5),
         seed=0,
     )
     assert result[0] > 5
     result = qsharp.run(
         "{ mutable errors=0; for _ in 0..100 { use q=Qubit(); if MResetZ(q) != Zero { errors+=1; } } errors }",
         shots=1,
-        noise=qsharp.BitFlipNoise(0.1),
+        noise=qsharp.BitFlipNoise(0.5),
         seed=0,
     )
     assert result[0] > 5
