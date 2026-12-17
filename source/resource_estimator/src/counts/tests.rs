@@ -21,6 +21,14 @@ fn run_logical_counts_result(
     source: &str,
     entry: Option<&str>,
 ) -> Result<LogicalResourceCounts, String> {
+    run_logical_counts_with_quantum_seed(source, entry, None)
+}
+
+fn run_logical_counts_with_quantum_seed(
+    source: &str,
+    entry: Option<&str>,
+    quantum_seed: Option<u64>,
+) -> Result<LogicalResourceCounts, String> {
     let source_map = SourceMap::new([("test".into(), source.into())], entry.map(Into::into));
     let (std_id, store) = qsc::compile::package_store_with_stdlib(TargetCapabilityFlags::all());
 
@@ -43,6 +51,9 @@ fn run_logical_counts_result(
             return Err(format!("compilation failed:\n{}", messages.join("\n")));
         }
     };
+    if quantum_seed.is_some() {
+        interpreter.set_quantum_seed(quantum_seed);
+    }
     let mut counter = LogicalCounter::default();
     let mut stdout = std::io::sink();
     let mut out = GenericReceiver::new(&mut stdout);
@@ -676,4 +687,34 @@ fn is_resource_estimating_is_true() {
             }
         "#});
     assert_eq!(counts.t_count, 1);
+}
+
+#[test]
+fn quantum_seed_chooses_measurement_outcomes() {
+    // Each measurement that returns One adds a T gate, so the T count depends on the outcomes.
+    let source = indoc! {"
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use qs = Qubit[32];
+                for q in qs {
+                    H(q);
+                    if M(q) == One {
+                        T(q);
+                    }
+                }
+            }
+        }
+    "};
+    let t_count = |seed| {
+        run_logical_counts_with_quantum_seed(source, None, Some(seed))
+            .unwrap_or_else(|err| panic!("failed to compute logical counts: {err}"))
+            .t_count
+    };
+    let t_counts: Vec<u64> = (1..=5).map(t_count).collect();
+    assert_eq!(t_counts, (1..=5).map(t_count).collect::<Vec<_>>());
+    assert!(
+        t_counts.iter().any(|&count| count != t_counts[0]),
+        "every quantum seed gave the same T count: {t_counts:?}"
+    );
 }

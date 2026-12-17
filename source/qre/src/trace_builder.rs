@@ -5,10 +5,10 @@
 mod tests;
 
 use qsc::{
-    Backend, BackendResult,
+    Backend, BackendResult, RngRole, Seed,
     interpret::{self, GenericReceiver, Interpreter, Value},
 };
-use rand::RngExt;
+use rand::{RngExt, rngs::StdRng};
 use rustc_hash::FxHashMap;
 
 use crate::{Trace, instruction_ids};
@@ -23,6 +23,7 @@ pub struct TraceBuilder {
     next_free: usize,
     live_qubits: usize,
     max_live_qubits: usize,
+    measurement_rng: Option<StdRng>,
 }
 
 enum PendingOperation {
@@ -113,9 +114,11 @@ impl TraceBuilder {
     }
 
     fn measurement_result(&mut self, q: usize) -> bool {
-        self.post_select_measurements
-            .remove(&q)
-            .unwrap_or_else(|| rand::rng().random_bool(0.5))
+        self.post_select_measurements.remove(&q).unwrap_or_else(|| {
+            self.measurement_rng
+                .get_or_insert_with(|| Seed::system().rng(RngRole::Measurement))
+                .random_bool(0.5)
+        })
     }
 }
 
@@ -382,6 +385,10 @@ impl Backend for TraceBuilder {
             }
             _ => None,
         }
+    }
+
+    fn set_seed(&mut self, seed: Seed) {
+        self.measurement_rng = Some(seed.rng(RngRole::Measurement));
     }
 }
 
