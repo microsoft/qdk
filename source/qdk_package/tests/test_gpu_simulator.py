@@ -94,6 +94,26 @@ def test_gpu_seeding_no_noise():
 
 
 @pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_gpu_runs_with_different_seeds_are_independent():
+    # Same-numbered shots of runs with different seeds agree on about half of their measured bits.
+    qsharp.init(target_profile=TargetProfile.Base)
+    qsharp.eval(
+        "operation Coins() : Result[] { use qs = Qubit[12]; ApplyToEach(H, qs); MResetEachZ(qs) }"
+    )
+    qir = str(qsharp.compile("Coins()"))
+
+    def bits(seed: int) -> list[bool]:
+        return [r == Result.One for shot in run_qir_gpu(qir, 2000, None, seed) for r in shot]
+
+    first = bits(1)
+    for seed in (2, 1000):
+        agreement = sum(a == b for a, b in zip(first, bits(seed))) / len(first)
+        assert abs(agreement - 0.5) <= statistical_tolerance(len(first), 0.5, 0.0), (
+            f"seeds 1 and {seed} agree on {agreement:.3f} of bits"
+        )
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
 def test_gpu_no_noise():
     """Simple test that GPU simulator works without noise."""
     qsharp.init(target_profile=TargetProfile.Base)
