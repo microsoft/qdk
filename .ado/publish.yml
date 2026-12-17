@@ -656,8 +656,6 @@ extends:
                         displayName: Check QDK ABI3 wheel
 
                       - ${{ if and(eq(target.os, 'macOS'), eq(target.arch, 'aarch64')) }}:
-                          # UsePythonVersion@0 rejects free-threaded architectures:
-                          # https://github.com/microsoft/azure-pipelines-tasks/pull/22752
                           - pwsh: |
                               $ErrorActionPreference = "Stop"
                               $version = "$(PYTHON_FREETHREADED_VERSION)"
@@ -850,7 +848,6 @@ extends:
                         displayName: Set version
 
                       - ${{ if eq(target.os, 'windows') }}:
-                          # Use the same CFS-provisioned interpreter as the sequential build.
                           - task: NuGetCommand@2
                             displayName: Download Python 3.15 free-threaded
                             inputs:
