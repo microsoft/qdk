@@ -655,13 +655,13 @@ extends:
                           Write-Host "Built ABI3 wheel: $($abi3Wheels[0].FullName)"
                         displayName: Check QDK ABI3 wheel
 
-                      - ${{ if eq(target.os, 'macOS') }}:
+                      - ${{ if and(eq(target.os, 'macOS'), eq(target.arch, 'aarch64')) }}:
                           # UsePythonVersion@0 rejects free-threaded architectures:
                           # https://github.com/microsoft/azure-pipelines-tasks/pull/22752
                           - pwsh: |
                               $ErrorActionPreference = "Stop"
                               $version = "$(PYTHON_FREETHREADED_VERSION)"
-                              $arch = if ("${{ target.arch }}" -eq "aarch64") { "arm64-freethreaded" } else { "x64-freethreaded" }
+                              $arch = "arm64-freethreaded"
                               $expectedSha256 = $env:PYTHON_FREETHREADED_SHA256
                               $manifest = Invoke-RestMethod "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
                               $files = @(
@@ -698,10 +698,7 @@ extends:
                             name: Python315t
                             displayName: Install Python 3.15 free-threaded
                             env:
-                              ${{ if eq(target.arch, 'aarch64') }}:
-                                PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_ARM64_SHA256)
-                              ${{ else }}:
-                                PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_X64_SHA256)
+                              PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_ARM64_SHA256)
 
                           - powershell: |
                               $ErrorActionPreference = "Stop"
@@ -784,8 +781,8 @@ extends:
                     displayName: List Py Packages on non-Win
                     condition: ne(variables['Agent.OS'], 'Windows_NT')
 
-              # Windows ABI3T work runs independently of the ordinary-wheel job.
-              - ${{ if eq(target.os, 'windows') }}:
+              # Windows and Intel macOS ABI3T work runs independently of the ordinary-wheel job.
+              - ${{ if or(eq(target.os, 'windows'), and(eq(target.os, 'macOS'), eq(target.arch, 'x86_64'))) }}:
                   - job: Python_${{ target.name }}_abi3t_job
                     pool:
                       name: ${{ target.poolName }}
@@ -793,27 +790,32 @@ extends:
                       os: ${{ target.os }}
                     variables:
                       arch: ${{ target.arch }}
-                      ${{ if eq(target.arch, 'aarch64') }}:
-                        PYTHON315T_NUGET_PACKAGE: pythonarm64-freethreaded
-                      ${{ else }}:
-                        PYTHON315T_NUGET_PACKAGE: python-freethreaded
+                      ${{ if eq(target.os, 'windows') }}:
+                        ${{ if eq(target.arch, 'aarch64') }}:
+                          PYTHON315T_NUGET_PACKAGE: pythonarm64-freethreaded
+                        ${{ else }}:
+                          PYTHON315T_NUGET_PACKAGE: python-freethreaded
                       ${{ if target.envVars }}:
                         ${{ each envVar in target.envVars }}:
                           ${{ envVar.key }}: ${{ envVar.value }}
                     timeoutInMinutes: 90
                     templateContext:
-                      sdl:
-                        binskim:
-                          enabled: true
-                          analyzeTargetGlob: 'target\release\qdk.dll'
+                      ${{ if eq(target.os, 'windows') }}:
+                        sdl:
+                          binskim:
+                            enabled: true
+                            analyzeTargetGlob: 'target\release\qdk.dll'
                       outputs:
                         - output: pipelineArtifact
-                          displayName: Upload Python ABI3T Artifacts Win
+                          displayName: Upload Python ABI3T Artifacts
                           condition: succeeded()
                           targetPath: $(System.DefaultWorkingDirectory)/target/wheels
-                          artifactName: Wheels.Win.ABI3T.${{ target.arch }}
+                          ${{ if eq(target.os, 'windows') }}:
+                            artifactName: Wheels.Win.ABI3T.${{ target.arch }}
+                          ${{ else }}:
+                            artifactName: Wheels.Mac.ABI3T.${{ target.arch }}
                         - output: pipelineArtifact
-                          displayName: Upload Python ABI3T Debug Symbols Win
+                          displayName: Upload Python ABI3T Debug Symbols
                           condition: succeeded()
                           targetPath: $(System.DefaultWorkingDirectory)/target/symbols
                           artifactName: Symbols.ABI3T.${{ target.name }}
@@ -830,10 +832,11 @@ extends:
                         inputs:
                           artifactFeeds: "AzureQuantum/azure-quantum"
 
-                      - template: /.ado/templates/install-python-tool.yml@self
-                        parameters:
-                          os: ${{ target.os }}
-                          arch: ${{ target.arch }}
+                      - ${{ if eq(target.os, 'windows') }}:
+                          - template: /.ado/templates/install-python-tool.yml@self
+                            parameters:
+                              os: ${{ target.os }}
+                              arch: ${{ target.arch }}
 
                       - task: UsePythonVersion@0
                         inputs:
@@ -846,30 +849,78 @@ extends:
                           python ./version.py
                         displayName: Set version
 
-                      # Use the same CFS-provisioned interpreter as the sequential build.
-                      - task: NuGetCommand@2
-                        displayName: Download Python 3.15 free-threaded
-                        inputs:
-                          command: custom
-                          arguments: >-
-                            install $(PYTHON315T_NUGET_PACKAGE)
-                            -Version $(PYTHON_FREETHREADED_VERSION)
-                            -ExcludeVersion
-                            -OutputDirectory "$(Agent.TempDirectory)\python315t"
-                            -Source "$(toolchainFeed)"
+                      - ${{ if eq(target.os, 'windows') }}:
+                          # Use the same CFS-provisioned interpreter as the sequential build.
+                          - task: NuGetCommand@2
+                            displayName: Download Python 3.15 free-threaded
+                            inputs:
+                              command: custom
+                              arguments: >-
+                                install $(PYTHON315T_NUGET_PACKAGE)
+                                -Version $(PYTHON_FREETHREADED_VERSION)
+                                -ExcludeVersion
+                                -OutputDirectory "$(Agent.TempDirectory)\python315t"
+                                -Source "$(toolchainFeed)"
 
-                      - powershell: |
-                          $ErrorActionPreference = "Stop"
-                          $tools = (Resolve-Path (Join-Path "$(Agent.TempDirectory)" "python315t\$(PYTHON315T_NUGET_PACKAGE)\tools")).Path
-                          Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$tools"
-                        name: Python315t
-                        displayName: Locate Python 3.15 free-threaded
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $tools = (Resolve-Path (Join-Path "$(Agent.TempDirectory)" "python315t\$(PYTHON315T_NUGET_PACKAGE)\tools")).Path
+                              Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$tools"
+                            name: Python315t
+                            displayName: Locate Python 3.15 free-threaded
+
+                      - ${{ if eq(target.os, 'macOS') }}:
+                          - pwsh: |
+                              $ErrorActionPreference = "Stop"
+                              $version = "$(PYTHON_FREETHREADED_VERSION)"
+                              $arch = "x64-freethreaded"
+                              $expectedSha256 = $env:PYTHON_FREETHREADED_SHA256
+                              $manifest = Invoke-RestMethod "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
+                              $files = @(
+                                ($manifest | Where-Object version -eq $version).files |
+                                  Where-Object { $_.platform -eq "darwin" -and $_.arch -eq $arch }
+                              )
+                              if ($files.Count -ne 1) {
+                                throw "Expected one Python $version ($arch) macOS package, found $($files.Count)."
+                              }
+
+                              $installer = Join-Path "$(Agent.TempDirectory)" ("python-freethreaded-" + [guid]::NewGuid().ToString("N"))
+                              New-Item -ItemType Directory -Path $installer | Out-Null
+                              $archive = Join-Path $installer "python.tar.gz"
+                              Invoke-WebRequest $files[0].download_url -OutFile $archive
+                              $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+                              if ($actualSha256 -ne $expectedSha256) {
+                                throw "SHA-256 mismatch for $($files[0].filename): expected $expectedSha256, got $actualSha256."
+                              }
+                              Write-Host "Verified SHA-256 for $($files[0].filename): $actualSha256"
+                              tar -xzf $archive -C $installer
+                              if ($LASTEXITCODE -ne 0) { throw "Failed to extract $($files[0].filename)." }
+
+                              Push-Location $installer
+                              try {
+                                bash ./setup.sh
+                                if ($LASTEXITCODE -ne 0) { throw "Python installer failed." }
+                              }
+                              finally {
+                                Pop-Location
+                              }
+
+                              $location = Join-Path "$(Agent.ToolsDirectory)" "Python/$version/$arch"
+                              Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$location"
+                            name: Python315t
+                            displayName: Install Python 3.15 free-threaded
+                            env:
+                              PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_X64_SHA256)
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
                           $pythonLocation = "$(Python315t.pythonLocation)"
                           Write-Host "pythonLocation: $pythonLocation"
-                          $pythonExecutable = Join-Path $pythonLocation "python.exe"
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                            Join-Path $pythonLocation "python.exe"
+                          } else {
+                            Join-Path $pythonLocation "bin/python"
+                          }
 
                           @'
                           import sys, sysconfig; print(sys.executable); print(sys.version); gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED"); print(gil_disabled); assert sys.version_info[:2] == (3, 15); assert gil_disabled == 1
@@ -881,7 +932,11 @@ extends:
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
-                          $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                            Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                          } else {
+                            Join-Path "$(Python315t.pythonLocation)" "bin/python"
+                          }
 
                           @'
                           import subprocess
@@ -903,14 +958,29 @@ extends:
                         displayName: Build QDK ABI3T wheel
                         env:
                           CARGO_PROFILE_RELEASE_DEBUG: full
-                          CARGO_PROFILE_RELEASE_STRIP: none
+                          ${{ if eq(target.os, 'windows') }}:
+                            CARGO_PROFILE_RELEASE_STRIP: none
+                          ${{ else }}:
+                            CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
 
-                      - script: |
-                          if not exist target\symbols (mkdir target\symbols || exit /b 1)
-                          copy /Y target\release\qdk.pdb target\symbols\qdk.pdb || exit /b 1
-                        displayName: Stage Windows ABI3T PDB debug symbols
+                      - ${{ if eq(target.os, 'windows') }}:
+                          - script: |
+                              if not exist target\symbols (mkdir target\symbols || exit /b 1)
+                              copy /Y target\release\qdk.pdb target\symbols\qdk.pdb || exit /b 1
+                            displayName: Stage Windows ABI3T PDB debug symbols
 
-                      - template: /.ado/templates/sign-windows-wheel.yml@self
+                          - template: /.ado/templates/sign-windows-wheel.yml@self
+
+                      - ${{ if eq(target.os, 'macOS') }}:
+                          - bash: |
+                              set -euo pipefail
+                              mkdir -p target/symbols/abi3t
+                              cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3.so.dwarf
+                            displayName: Stage macOS ABI3T DWARF debug symbols
+
+                          - template: /.ado/templates/sign-macos-wheel.yml@self
+                            parameters:
+                              wheelPattern: "qdk-*-cp315-abi3.abi3t-*.whl"
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
@@ -920,12 +990,21 @@ extends:
                           }
                           Write-Host "Built ABI3T wheel: $($wheels[0].FullName)"
 
-                          $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                            Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                          } else {
+                            Join-Path "$(Python315t.pythonLocation)" "bin/python"
+                          }
                           $venv = Join-Path "$(Agent.TempDirectory)" "qdk-abi3t"
                           & $pythonExecutable -m venv $venv
                           if ($LASTEXITCODE -ne 0) { throw "Failed to create the QDK ABI3T test environment." }
-                          $bin = Join-Path $venv "Scripts"
-                          $python = Join-Path $bin "python.exe"
+                          if ($env:AGENT_OS -eq "Windows_NT") {
+                            $bin = Join-Path $venv "Scripts"
+                            $python = Join-Path $bin "python.exe"
+                          } else {
+                            $bin = Join-Path $venv "bin"
+                            $python = Join-Path $bin "python"
+                          }
                           $env:VIRTUAL_ENV = $venv
                           $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
 
@@ -1046,6 +1125,9 @@ extends:
                   artifactName: Wheels.Mac.x86_64
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-x86_64
                 - input: pipelineArtifact
+                  artifactName: Wheels.Mac.ABI3T.x86_64
+                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-abi3t-x86_64
+                - input: pipelineArtifact
                   artifactName: Wheels.Mac.aarch64
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-aarch64
                 - input: pipelineArtifact
@@ -1061,7 +1143,7 @@ extends:
                     - input: pipelineArtifact
                       artifactName: Symbols.${{ target.name }}
                       targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/${{ target.name }}
-                    - ${{ if eq(target.os, 'windows') }}:
+                    - ${{ if or(eq(target.os, 'windows'), and(eq(target.os, 'macOS'), eq(target.arch, 'x86_64'))) }}:
                         - input: pipelineArtifact
                           artifactName: Symbols.ABI3T.${{ target.name }}
                           targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/abi3t/${{ target.name }}
