@@ -237,8 +237,11 @@ def test_on_loss_forbidden_policies_raise_error():
             original = getattr(noise, attr).on_loss
             with pytest.raises(
                 AttributeError, match="only supports the following policies"
-            ):
+            ) as exc_info:
                 setattr(getattr(noise, attr), "on_loss", policy)
+            message = str(exc_info.value)
+            assert f"for the {attr} gate" in message
+            assert "{}" not in message
             assert getattr(noise, attr).on_loss == original
 
     # Single-qubit gate tables reject on_loss for *every* policy: loss policies
