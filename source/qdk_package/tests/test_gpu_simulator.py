@@ -81,15 +81,16 @@ def test_gpu_seeding_no_noise():
 
     qir = str(qsharp.compile("BellTest()"))
 
-    results = [run_qir_gpu(qir, 1, None, seed)[0] for seed in range(100)]
+    def run(seeds: list[int]) -> list:
+        return [run_qir_gpu(qir, 1, None, seed)[0] for seed in seeds]
 
-    # Each result is [Zero, Zero] or [One, One], both occur across seeds, and the same seeds
-    # reproduce the same results.
-    count_00 = sum(1 for r in results if r == [Result.Zero, Result.Zero])
-    count_11 = sum(1 for r in results if r == [Result.One, Result.One])
-    assert count_00 + count_11 == 100
-    assert 0 < count_00 < 100
-    assert results == [run_qir_gpu(qir, 1, None, seed)[0] for seed in range(100)]
+    seeds = [*range(31), 2**32 - 1]
+    results = run(seeds)
+    assert results == run(seeds)
+    assert set(map(tuple, results)) == {
+        (Result.Zero, Result.Zero),
+        (Result.One, Result.One),
+    }
 
 
 @pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)

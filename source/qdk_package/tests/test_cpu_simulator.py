@@ -90,16 +90,16 @@ def test_cpu_seeding_no_noise():
 
     qir = str(qsharp.compile("BellTest()"))
 
-    seeds = [*range(100), 2**32 - 1]
-    results = [run_qir_cpu(qir, 1, None, seed)[0] for seed in seeds]
+    def run(seeds: list[int]) -> list:
+        return [run_qir_cpu(qir, 1, None, seed)[0] for seed in seeds]
 
-    # Each result is [Zero, Zero] or [One, One], both occur across seeds, and the same seeds
-    # reproduce the same results.
-    count_00 = sum(1 for r in results if r == [Result.Zero, Result.Zero])
-    count_11 = sum(1 for r in results if r == [Result.One, Result.One])
-    assert count_00 + count_11 == len(seeds)
-    assert 0 < count_00 < len(seeds)
-    assert results == [run_qir_cpu(qir, 1, None, seed)[0] for seed in seeds]
+    seeds = [*range(100), 2**32 - 1]
+    results = run(seeds)
+    assert results == run(seeds)
+    assert set(map(tuple, results)) == {
+        (Result.Zero, Result.Zero),
+        (Result.One, Result.One),
+    }
 
 
 def test_cpu_nearby_seeds_produce_unrelated_shots():
