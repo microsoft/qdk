@@ -818,7 +818,6 @@ impl Lowerer {
             block_instruction, ..
         } = block;
 
-        // Stim matches instruction names case-insensitively, so `repeat` is `REPEAT`.
         match block_instruction.name.to_ascii_uppercase().as_str() {
             "REPEAT" => Some(self.lower_repeat_block(block)?),
             "SELECT" => Some(self.lower_select_block(block)?),
@@ -916,10 +915,7 @@ impl Lowerer {
     }
 
     fn lower_instruction(&mut self, instruction: &parser::Instruction) -> Vec<Instruction> {
-        // Stim matches instruction names case-insensitively, so `cx`, `Cnot` and `CX` are the
-        // same gate. Errors still name the instruction as it was written.
-        let name = instruction.name.to_ascii_uppercase();
-        let name = name.as_str();
+        let name = &*instruction.name.to_ascii_uppercase();
 
         if let Some(gate) = SingleQubitGateKind::from_name(name) {
             return self.broadcast_single_qubit_gate(instruction, gate);
