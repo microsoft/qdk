@@ -395,30 +395,30 @@ fn end_repeat_without_begin_fails() {
 
 #[test]
 fn quantum_seed_makes_measurement_dependent_traces_reproducible() {
-    // Each measurement outcome decides whether an X gate is traced, so traces with independent
-    // outcomes differ with probability 1 - 2^-32.
     let source = indoc! {
         "
         namespace Test {
             @EntryPoint()
             operation Main() : Unit {
-                use qs = Qubit[32];
-                for q in qs {
+                use target = Qubit();
+                for _ in 1..64 {
+                    use q = Qubit();
                     H(q);
-                    if M(q) == One {
-                        X(q);
-                    }
+                    if MResetZ(q) == One { X(target); } else { Z(target); }
                 }
+                Reset(target);
             }
         }
         "
     };
     let trace = || {
         let mut interpreter = build_interpreter(source).expect("interpreter should build");
-        interpreter.set_quantum_seed(Some(42));
+        interpreter.set_quantum_seed(Some(1));
         trace_expr(&mut interpreter, "Test.Main()")
             .expect("trace should build")
             .to_string()
     };
-    assert_eq!(trace(), trace());
+    let first = trace();
+    assert!(first.contains("X(") && first.contains("Z("), "{first}");
+    assert_eq!(first, trace());
 }
