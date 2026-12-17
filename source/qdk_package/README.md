@@ -676,7 +676,6 @@ Submodules:
 - `qdk.simulation` – noise-aware simulation utilities: `NeutralAtomDevice`, `NoiseConfig`, `run_qir`, `DensityMatrixSimulator`, `StateVectorSimulator`, and related types.
 - `qdk.code` – dynamic namespace populated at runtime with user-defined Q# and OpenQASM callables.
 - `qdk.qre` – quantum resource estimation v3: `estimate`, `Application`, `Architecture`, `ISA`, `ISATransform`, and related types.
-- `qdk.applications` – domain-specific quantum applications (e.g. `qdk.applications.magnets`).
 - `qdk.widgets` – Jupyter widgets for visualization (requires the `qdk[jupyter]` extra).
 - `qdk.azure` – Azure Quantum service integration (requires the `qdk[azure]` extra).
 - `qdk.qiskit` – Qiskit interop: `QSharpBackend`, `NeutralAtomBackend`, and related types (requires the `qdk[qiskit]` extra).
