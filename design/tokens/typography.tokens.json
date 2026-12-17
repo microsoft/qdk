@@ -1,0 +1,88 @@
+{
+  "typography": {
+    "font-family": {
+      "$type": "fontFamily",
+      "ui": {
+        "$value": ["system-ui", "Segoe UI", "Roboto", "sans-serif"],
+        "$description": "Primary UI sans-serif font stack shared across QDK hosts.",
+        "$extensions": {
+          "com.microsoft.qdk": {
+            "cssVar": "--qdk-font-family"
+          }
+        }
+      },
+      "monospace": {
+        "$value": ["Consolas", "Menlo", "Liberation Mono", "monospace"],
+        "$description": "Monospace stack for code, gate parameters, and quantum state labels.",
+        "$extensions": {
+          "com.microsoft.qdk": {
+            "cssVar": "--qdk-font-family-monospace",
+            "cssHostFallback": "--vscode-editor-font-family"
+          }
+        }
+      }
+    },
+    "font-size": {
+      "$type": "dimension",
+      "xs": {
+        "$value": { "value": 11, "unit": "px" },
+        "$description": "Compact metadata and axis tick labels.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-size-xs" }
+        }
+      },
+      "sm": {
+        "$value": { "value": 12, "unit": "px" },
+        "$description": "Secondary captions, badges, and visualization annotations.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-size-sm" }
+        }
+      },
+      "md": {
+        "$value": { "value": 14, "unit": "px" },
+        "$description": "Default UI body copy and controls.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-size-md" }
+        }
+      },
+      "lg": {
+        "$value": { "value": 16, "unit": "px" },
+        "$description": "Section titles and panel headings.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-size-lg" }
+        }
+      },
+      "xl": {
+        "$value": { "value": 20, "unit": "px" },
+        "$description": "Top-level view headings.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-size-xl" }
+        }
+      }
+    },
+    "font-weight": {
+      "$type": "fontWeight",
+      "regular": {
+        "$value": 400,
+        "$description": "Standard body weight.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-weight-regular" }
+        }
+      },
+      "medium": {
+        "$value": 500,
+        "$description": "Control labels and subtle emphasis.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-weight-medium" }
+        }
+      },
+      "semibold": {
+        "$value": 600,
+        "$description": "Headings and primary interactive emphasis.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-font-weight-semibold" }
+        }
+      }
+    }
+  }
+}

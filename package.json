@@ -10,6 +10,10 @@
     "node": ">=22.14.0"
   },
   "scripts": {
+    "design:build": "node design/scripts/tokens.mjs",
+    "design:check": "node design/scripts/tokens.mjs --check && node --test design/test/tokens.test.mjs",
+    "design:comps": "node design/comps/server.mjs",
+    "design:render": "node design/comps/render.mjs",
     "eslint:check": "eslint -c ./eslint.config.mjs --max-warnings 0 ./",
     "prettier:check": "prettier -c --no-config ./",
     "check": "npm run eslint:check && npm run prettier:check",

@@ -78,6 +78,10 @@ Most of the core components are implemented in Rust. These components are packag
   - **src/**: Product source
   - **test/**: Integration tests
 
+**Design System**
+
+- **design/**: Surface-agnostic QDK Brand 2026 design language (W3C DTCG `2025.10` tokens + `resolver.json`, `rules.md`, and `comps/` code-as-comp Playwright preview workbench). Kept outside `source/` so it is never packaged into npm, `.vsix`, or Python wheels; compiles runtime tokens into `source/npm/qsharp/ux/qdk-theme.css` and `tokens.generated.ts` via `npm run design:build`. See `.github/instructions/qdk-design.instructions.md`.
+
 ## Development Workflow
 
 - `./build.py` runs full CI checks, including lints and unit tests.

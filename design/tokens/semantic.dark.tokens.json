@@ -1,0 +1,162 @@
+{
+  "semantic": {
+    "$type": "color",
+    "$description": "QDK Brand 2026 semantic tokens for dark theme.",
+    "surface": {
+      "primary": {
+        "$value": "{brand.grey-900}",
+        "$description": "Primary dark surface background; defers to host editor/notebook background when present.",
+        "$extensions": {
+          "com.microsoft.qdk": {
+            "cssVar": "--qdk-surface-primary",
+            "cssValue": "var(--qdk-host-background)"
+          }
+        }
+      },
+      "secondary": {
+        "$value": "{brand.grey-700}",
+        "$description": "Subtle secondary dark surface for panels, cards, and headers.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-surface-secondary" }
+        }
+      },
+      "accent-subtle": {
+        "$value": "{brand.dark-teal}",
+        "$description": "Brand-tinted dark surface for gates, subtle highlights, and secondary cards.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-surface-accent-subtle" }
+        }
+      }
+    },
+    "text": {
+      "primary": {
+        "$value": "{brand.white}",
+        "$description": "Primary high-contrast foreground text on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-text-primary" }
+        }
+      },
+      "secondary": {
+        "$value": "{brand.grey-300}",
+        "$description": "Secondary descriptive text and supporting metadata on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-text-secondary" }
+        }
+      },
+      "accent": {
+        "$value": "{brand.teal}",
+        "$description": "Brand-colored text and links on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-text-accent" }
+        }
+      },
+      "inverse": {
+        "$value": "{brand.blue-black}",
+        "$description": "Dark ink placed on filled teal accent surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-text-inverse" }
+        }
+      }
+    },
+    "border": {
+      "subtle": {
+        "$value": "{brand.grey-700}",
+        "$description": "Subtle structural borders, dividers, and passive connectors on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-border-subtle" }
+        }
+      },
+      "strong": {
+        "$value": "{brand.grey-500}",
+        "$description": "Standard interactive control borders and qubit wires on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-border-strong" }
+        }
+      },
+      "accent": {
+        "$value": "{brand.teal}",
+        "$description": "Emphasized brand border and active group outlines on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-border-accent" }
+        }
+      },
+      "focus": {
+        "$value": "{brand.teal}",
+        "$description": "Keyboard focus ring; defers to VS Code focusBorder when hosted in VS Code.",
+        "$extensions": {
+          "com.microsoft.qdk": {
+            "cssVar": "--qdk-border-focus",
+            "cssHostFallback": "--vscode-focusBorder"
+          }
+        }
+      }
+    },
+    "accent": {
+      "primary": {
+        "$value": "{brand.teal}",
+        "$description": "Primary filled brand action and selected control surface on dark backgrounds.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-accent-primary" }
+        }
+      },
+      "primary-hover": {
+        "$value": "{brand.light-teal}",
+        "$description": "Hover state for primary filled brand actions on dark backgrounds.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-accent-primary-hover" }
+        }
+      },
+      "primary-foreground": {
+        "$value": "{brand.blue-black}",
+        "$description": "Foreground ink paired with --qdk-accent-primary in dark theme.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-accent-primary-foreground" }
+        }
+      },
+      "secondary": {
+        "$value": "{brand.dark-teal}",
+        "$description": "Secondary brand fill on dark backgrounds (e.g., unitary quantum gates).",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-accent-secondary" }
+        }
+      },
+      "secondary-foreground": {
+        "$value": "{brand.white}",
+        "$description": "Foreground ink paired with --qdk-accent-secondary in dark theme.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-accent-secondary-foreground" }
+        }
+      }
+    },
+    "status": {
+      "active": {
+        "$value": "{brand.orange}",
+        "$description": "High-salience active operation or measurement indicator.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-status-active" }
+        }
+      },
+      "pulse": {
+        "$value": "{brand.medium-purple}",
+        "$description": "Lightened purple highlight for legibility on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-status-pulse" }
+        }
+      },
+      "info": {
+        "$value": "{brand.light-blue}",
+        "$description": "Lightened informational blue for legibility on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-status-info" }
+        }
+      },
+      "positive": {
+        "$value": "{brand.green}",
+        "$description": "Positive visual cue on dark surfaces.",
+        "$extensions": {
+          "com.microsoft.qdk": { "cssVar": "--qdk-status-positive" }
+        }
+      }
+    }
+  }
+}

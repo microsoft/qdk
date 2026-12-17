@@ -1,0 +1,191 @@
+/* Copyright (c) Microsoft Corporation.
+   Licensed under the MIT License. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--qdk-font-family);
+  font-size: var(--qdk-font-size-md);
+  background-color: var(--qdk-surface-primary);
+  color: var(--qdk-text-primary);
+}
+
+.qdk-harness-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 20px;
+  background-color: var(--qdk-surface-secondary);
+  border-bottom: 1px solid var(--qdk-border-subtle);
+}
+
+.qdk-harness-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--qdk-font-size-sm);
+  color: var(--qdk-text-secondary);
+}
+
+.qdk-harness-toolbar select {
+  font-family: var(--qdk-font-family);
+  font-size: var(--qdk-font-size-sm);
+  padding: 4px 8px;
+  border: 1px solid var(--qdk-border-strong);
+  border-radius: 4px;
+  background-color: var(--qdk-surface-primary);
+  color: var(--qdk-text-primary);
+}
+
+.qdk-harness-toolbar select:focus-visible {
+  outline: 2px solid var(--qdk-border-focus);
+  outline-offset: 1px;
+}
+
+.qdk-comp-page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.qdk-comp-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--qdk-border-subtle);
+}
+
+.qdk-comp-title {
+  margin: 0;
+  font-size: var(--qdk-font-size-xl);
+  font-weight: var(--qdk-font-weight-semibold);
+}
+
+.qdk-comp-subtitle {
+  margin: 4px 0 0;
+  font-size: var(--qdk-font-size-sm);
+  color: var(--qdk-text-secondary);
+}
+
+.qdk-comp-badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.qdk-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: var(--qdk-font-size-sm);
+  font-weight: var(--qdk-font-weight-medium);
+  border: 1px solid var(--qdk-border-subtle);
+}
+
+.qdk-badge-primary {
+  background-color: var(--qdk-accent-primary);
+  color: var(--qdk-accent-primary-foreground);
+  border-color: var(--qdk-accent-primary);
+}
+
+.qdk-badge-secondary {
+  background-color: var(--qdk-accent-secondary);
+  color: var(--qdk-accent-secondary-foreground);
+  border-color: var(--qdk-border-accent);
+}
+
+.qdk-badge-active {
+  background-color: var(--qdk-status-active);
+  color: var(--qdk-brand-blue-black);
+  border-color: var(--qdk-status-active);
+}
+
+.qdk-badge-pulse {
+  background-color: var(--qdk-status-pulse);
+  color: var(--qdk-brand-white);
+  border-color: var(--qdk-status-pulse);
+}
+
+.qdk-comp-section {
+  margin-top: 24px;
+}
+
+.qdk-comp-section h2 {
+  margin: 0 0 12px;
+  font-size: var(--qdk-font-size-lg);
+  font-weight: var(--qdk-font-weight-semibold);
+}
+
+.qdk-pairing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.qdk-pairing-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--qdk-border-subtle);
+  font-weight: var(--qdk-font-weight-medium);
+}
+
+.qdk-pairing-ratio {
+  font-family: var(--qdk-font-family-monospace);
+  font-size: var(--qdk-font-size-sm);
+}
+
+.qdk-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.qdk-swatch-card {
+  border: 1px solid var(--qdk-border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: var(--qdk-surface-secondary);
+}
+
+.qdk-swatch-chip {
+  height: 52px;
+  border-bottom: 1px solid var(--qdk-border-subtle);
+}
+
+.qdk-swatch-meta {
+  padding: 8px 10px;
+}
+
+.qdk-swatch-name {
+  font-size: var(--qdk-font-size-sm);
+  font-weight: var(--qdk-font-weight-semibold);
+}
+
+.qdk-swatch-hex {
+  font-family: var(--qdk-font-family-monospace);
+  font-size: var(--qdk-font-size-xs);
+  color: var(--qdk-text-secondary);
+  margin-top: 2px;
+}
+
+.qdk-swatch-var {
+  display: block;
+  font-family: var(--qdk-font-family-monospace);
+  font-size: var(--qdk-font-size-xs);
+  color: var(--qdk-text-accent);
+  margin-top: 4px;
+  word-break: break-all;
+}

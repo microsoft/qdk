@@ -1,0 +1,146 @@
+{
+  "brand": {
+    "$type": "color",
+    "$description": "QDK Brand 2026 extended accent shades for complex multi-category quantum visualizations.",
+    "purple": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.4314, 0.2824, 0.6745],
+        "hex": "#6e48ac"
+      },
+      "$description": "Extended accent: deep purple for light-theme pulse highlights and distinct categorical series.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-purple",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "medium-purple": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.5843, 0.4078, 0.8784],
+        "hex": "#9568e0"
+      },
+      "$description": "Extended accent: medium purple for dark-theme pulse highlights and categorical series.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-medium-purple",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "light-purple": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8353, 0.6196, 0.8431],
+        "hex": "#d59ed7"
+      },
+      "$description": "Extended accent: light purple for MZM markers and soft purple overlays.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-light-purple",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "orange": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1, 0.3608, 0.2235],
+        "hex": "#ff5c39"
+      },
+      "$description": "Extended accent: high-salience orange for active measurements, T-pulses, and alert highlights.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-orange",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "light-orange": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1, 0.6353, 0.5412],
+        "hex": "#ffa28a"
+      },
+      "$description": "Extended accent: soft orange tint for secondary active indicators.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-light-orange",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "blue": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0, 0.4706, 0.8275],
+        "hex": "#0078d3"
+      },
+      "$description": "Extended accent: informational blue for data series and secondary interactive accents.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-blue",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "medium-blue": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.3059, 0.6157, 0.8275],
+        "hex": "#4e9dd3"
+      },
+      "$description": "Extended accent: medium blue for dark-theme informational accents and secondary series.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-medium-blue",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "light-blue": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.5529, 0.7804, 0.9098],
+        "hex": "#8dc7e8"
+      },
+      "$description": "Extended accent: soft blue tint for supporting fills and dark-theme highlights.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-light-blue",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "green": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.5529, 0.9137, 0.4392],
+        "hex": "#8de970"
+      },
+      "$description": "Extended accent: bright green for positive visualization cues and categorical series.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-green",
+          "paletteGroup": "extended"
+        }
+      }
+    },
+    "light-green": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8275, 0.9216, 0.5569],
+        "hex": "#d3eb8e"
+      },
+      "$description": "Extended accent: soft green tint for secondary positive fills.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-light-green",
+          "paletteGroup": "extended"
+        }
+      }
+    }
+  }
+}
