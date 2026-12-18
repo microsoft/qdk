@@ -327,3 +327,43 @@ def test_unsupported_gate_raises_value_error(sampler) -> None:
     )
     with pytest.raises(ValueError, match="QASM 3.0"):
         sampler.run(circuit, repetitions=5)
+
+
+# ---------------------------------------------------------------------------
+# Repeated measurement keys
+# ---------------------------------------------------------------------------
+
+
+def test_repeated_measurement_key_preserves_all_instances(device) -> None:
+    """Repeated measurement keys must retain every instance in result.records."""
+    q = cirq.LineQubit(0)
+    circuit = cirq.Circuit(
+        cirq.measure(q, key="m"),
+        cirq.X(q),
+        cirq.measure(q, key="m"),
+    )
+    ref = cirq.Simulator(seed=1).run(circuit, repetitions=4)
+    result = NeutralAtomSampler(simulator_type="cpu", seed=1, device=device).run(
+        circuit, repetitions=4
+    )
+    assert result.records["m"].tolist() == ref.records["m"].tolist()
+    with pytest.raises(ValueError, match="repeated keys"):
+        _ = result.measurements
+
+
+def test_repeated_measurement_key_mixed_with_unique_key(device) -> None:
+    """A circuit mixing repeated and non-repeated keys preserves both in records."""
+    q0, q1 = cirq.LineQubit.range(2)
+    circuit = cirq.Circuit(
+        cirq.measure(q0, key="m"),
+        cirq.X(q0),
+        cirq.X(q1),
+        cirq.measure(q0, key="m"),
+        cirq.measure(q1, key="a"),
+    )
+    ref = cirq.Simulator(seed=1).run(circuit, repetitions=3)
+    result = NeutralAtomSampler(simulator_type="cpu", seed=1, device=device).run(
+        circuit, repetitions=3
+    )
+    assert result.records["m"].tolist() == ref.records["m"].tolist()
+    assert result.records["a"].tolist() == ref.records["a"].tolist()
