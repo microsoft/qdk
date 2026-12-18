@@ -21,11 +21,8 @@ variables:
   CARGO_TERM_COLOR: always
   QDK_LIB_OVERRIDE_MICROSOFT_QDK: $(Build.SourcesDirectory)
   RUST_TOOLCHAIN_VERSION: "1.99"
-  # Windows/macOS provisioning; Linux uses the interpreter already in qdkBuild.
-  PYTHON_FREETHREADED_VERSION: "3.15.2"
-  # Expected macOS archive digests; update alongside PYTHON_FREETHREADED_VERSION.
-  PYTHON_MAC_X64_SHA256: 40d77d85d5293256e0fdaafc43faac628ceb1dafaa6ebcd9d2f78232b0ba9c7c
-  PYTHON_MAC_ARM64_SHA256: 0c164aca56952e34683717fe92b534d9cc995340fb89e3decc98c43956d43708
+  # Windows uses NuGet, macOS uses mirrored archives, and Linux uses qdkBuild.
+  PYTHON_FREETHREADED_VERSION: "3.15.3"
   # CFS requires that we have a .npmrc next to each package.json.  If we set this variable, it will
   # synthesize everything it requires during the pipeline run, leaving our external contributors
   # free to continue using the default npmjs.org registry.
@@ -656,47 +653,21 @@ extends:
                         displayName: Check QDK ABI3 wheel
 
                       - ${{ if and(eq(target.os, 'macOS'), eq(target.arch, 'aarch64')) }}:
-                          - pwsh: |
-                              $ErrorActionPreference = "Stop"
-                              $version = "$(PYTHON_FREETHREADED_VERSION)"
-                              $arch = "arm64-freethreaded"
-                              $expectedSha256 = $env:PYTHON_FREETHREADED_SHA256
-                              $manifest = Invoke-RestMethod "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
-                              $files = @(
-                                ($manifest | Where-Object version -eq $version).files |
-                                  Where-Object { $_.platform -eq "darwin" -and $_.arch -eq $arch }
-                              )
-                              if ($files.Count -ne 1) {
-                                throw "Expected one Python $version ($arch) macOS package, found $($files.Count)."
-                              }
+                          - template: /.ado/templates/install-python-tool.yml@self
+                            parameters:
+                              os: ${{ target.os }}
+                              arch: ${{ target.arch }}
+                              packageName: python-tool-darwin-arm64-freethreaded
+                              packageVersion: $(PYTHON_FREETHREADED_VERSION)
 
-                              $installer = Join-Path "$(Agent.TempDirectory)" ("python-freethreaded-" + [guid]::NewGuid().ToString("N"))
-                              New-Item -ItemType Directory -Path $installer | Out-Null
-                              $archive = Join-Path $installer "python.tar.gz"
-                              Invoke-WebRequest $files[0].download_url -OutFile $archive
-                              $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-                              if ($actualSha256 -ne $expectedSha256) {
-                                throw "SHA-256 mismatch for $($files[0].filename): expected $expectedSha256, got $actualSha256."
-                              }
-                              Write-Host "Verified SHA-256 for $($files[0].filename): $actualSha256"
-                              tar -xzf $archive -C $installer
-                              if ($LASTEXITCODE -ne 0) { throw "Failed to extract $($files[0].filename)." }
-
-                              Push-Location $installer
-                              try {
-                                bash ./setup.sh
-                                if ($LASTEXITCODE -ne 0) { throw "Python installer failed." }
-                              }
-                              finally {
-                                Pop-Location
-                              }
-
-                              $location = Join-Path "$(Agent.ToolsDirectory)" "Python/$version/$arch"
-                              Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$location"
+                          - task: UsePythonVersion@0
                             name: Python315t
-                            displayName: Install Python 3.15 free-threaded
-                            env:
-                              PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_ARM64_SHA256)
+                            displayName: Use Python 3.15 free-threaded
+                            inputs:
+                              versionSpec: $(PYTHON_FREETHREADED_VERSION)
+                              architecture: arm64-freethreaded
+                              addToPath: false
+                              disableDownloadFromRegistry: true
 
                           - powershell: |
                               $ErrorActionPreference = "Stop"
@@ -867,47 +838,21 @@ extends:
                             displayName: Locate Python 3.15 free-threaded
 
                       - ${{ if eq(target.os, 'macOS') }}:
-                          - pwsh: |
-                              $ErrorActionPreference = "Stop"
-                              $version = "$(PYTHON_FREETHREADED_VERSION)"
-                              $arch = "x64-freethreaded"
-                              $expectedSha256 = $env:PYTHON_FREETHREADED_SHA256
-                              $manifest = Invoke-RestMethod "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
-                              $files = @(
-                                ($manifest | Where-Object version -eq $version).files |
-                                  Where-Object { $_.platform -eq "darwin" -and $_.arch -eq $arch }
-                              )
-                              if ($files.Count -ne 1) {
-                                throw "Expected one Python $version ($arch) macOS package, found $($files.Count)."
-                              }
+                          - template: /.ado/templates/install-python-tool.yml@self
+                            parameters:
+                              os: ${{ target.os }}
+                              arch: ${{ target.arch }}
+                              packageName: python-tool-darwin-x64-freethreaded
+                              packageVersion: $(PYTHON_FREETHREADED_VERSION)
 
-                              $installer = Join-Path "$(Agent.TempDirectory)" ("python-freethreaded-" + [guid]::NewGuid().ToString("N"))
-                              New-Item -ItemType Directory -Path $installer | Out-Null
-                              $archive = Join-Path $installer "python.tar.gz"
-                              Invoke-WebRequest $files[0].download_url -OutFile $archive
-                              $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-                              if ($actualSha256 -ne $expectedSha256) {
-                                throw "SHA-256 mismatch for $($files[0].filename): expected $expectedSha256, got $actualSha256."
-                              }
-                              Write-Host "Verified SHA-256 for $($files[0].filename): $actualSha256"
-                              tar -xzf $archive -C $installer
-                              if ($LASTEXITCODE -ne 0) { throw "Failed to extract $($files[0].filename)." }
-
-                              Push-Location $installer
-                              try {
-                                bash ./setup.sh
-                                if ($LASTEXITCODE -ne 0) { throw "Python installer failed." }
-                              }
-                              finally {
-                                Pop-Location
-                              }
-
-                              $location = Join-Path "$(Agent.ToolsDirectory)" "Python/$version/$arch"
-                              Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$location"
+                          - task: UsePythonVersion@0
                             name: Python315t
-                            displayName: Install Python 3.15 free-threaded
-                            env:
-                              PYTHON_FREETHREADED_SHA256: $(PYTHON_MAC_X64_SHA256)
+                            displayName: Use Python 3.15 free-threaded
+                            inputs:
+                              versionSpec: $(PYTHON_FREETHREADED_VERSION)
+                              architecture: x64-freethreaded
+                              addToPath: false
+                              disableDownloadFromRegistry: true
 
                       - powershell: |
                           $ErrorActionPreference = "Stop"
