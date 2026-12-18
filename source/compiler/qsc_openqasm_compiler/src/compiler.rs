@@ -581,22 +581,52 @@ impl QasmCompiler {
             // we have no output, but need to set the entry point return type
             crate::types::Type::Tuple(vec![])
         } else if let Some(output) = output {
-            let output_exprs = if is_qiskit {
-                output
-                    .iter()
-                    .rev()
-                    .filter(|symbol| {
-                        matches!(symbol.ty, qdk_openqasm::semantic::types::Type::BitArray(..))
-                    })
-                    .map(|symbol| {
-                        let span = symbol.span.to_qsharp();
-                        let ident = build_path_ident_expr(symbol.name.as_str(), span, span);
+            // this is the output whether it is inferred or explicitly defined
+            // map the output symbols into a return statement, add it to the nodes list,
+            // and get the entry point return type
+            let (output_exprs, output_types) = if is_qiskit {
+                let mut exprs = Vec::new();
+                let mut types = Vec::new();
+                let mut loose_bits = Vec::new();
 
-                        build_array_reverse_expr(ident)
-                    })
-                    .collect::<Vec<_>>()
+                let flush_loose_bits =
+                    |loose_bits: &mut Vec<qsast::Expr>,
+                     exprs: &mut Vec<qsast::Expr>,
+                     types: &mut Vec<crate::types::Type>| {
+                        if !loose_bits.is_empty() {
+                            exprs.push(build_expr_array_expr(
+                                std::mem::take(loose_bits),
+                                Span::default(),
+                            ));
+                            types.push(crate::types::Type::ResultArray(
+                                crate::types::ArrayDimensions::One,
+                            ));
+                        }
+                    };
+
+                for symbol in output.iter().rev() {
+                    match symbol.ty {
+                        qdk_openqasm::semantic::types::Type::BitArray(..) => {
+                            flush_loose_bits(&mut loose_bits, &mut exprs, &mut types);
+                            let span = symbol.span.to_qsharp();
+                            let ident = build_path_ident_expr(symbol.name.as_str(), span, span);
+                            exprs.push(build_array_reverse_expr(ident));
+                            types.push(
+                                self.map_semantic_type_to_qsharp_type(&symbol.ty, symbol.ty_span),
+                            );
+                        }
+                        qdk_openqasm::semantic::types::Type::Bit(..) => {
+                            let span = symbol.span.to_qsharp();
+                            let ident = build_path_ident_expr(symbol.name.as_str(), span, span);
+                            loose_bits.push(ident);
+                        }
+                        _ => {}
+                    }
+                }
+                flush_loose_bits(&mut loose_bits, &mut exprs, &mut types);
+                (exprs, types)
             } else {
-                output
+                let exprs = output
                     .iter()
                     .map(|symbol| {
                         let span = symbol.span.to_qsharp();
@@ -608,22 +638,8 @@ impl QasmCompiler {
                             ident
                         }
                     })
-                    .collect::<Vec<_>>()
-            };
-            // this is the output whether it is inferred or explicitly defined
-            // map the output symbols into a return statement, add it to the nodes list,
-            // and get the entry point return type
-            let output_types = if is_qiskit {
-                output
-                    .iter()
-                    .rev()
-                    .filter(|symbol| {
-                        matches!(symbol.ty, qdk_openqasm::semantic::types::Type::BitArray(..))
-                    })
-                    .map(|symbol| self.map_semantic_type_to_qsharp_type(&symbol.ty, symbol.ty_span))
-                    .collect::<Vec<_>>()
-            } else {
-                output
+                    .collect::<Vec<_>>();
+                let types = output
                     .iter()
                     .map(|symbol| {
                         let qsharp_ty =
@@ -634,7 +650,8 @@ impl QasmCompiler {
                             qsharp_ty
                         }
                     })
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>();
+                (exprs, types)
             };
 
             let (output_ty, output_expr) = if output_types.len() == 1 {
