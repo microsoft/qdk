@@ -339,7 +339,7 @@ impl SparseStateSim {
         let random_sample = self.rng.borrow_mut().random::<f64>();
         let prob = self.check_joint_probability(&[loc]);
         let res = random_sample < prob;
-        self.collapse(loc, res, prob);
+        self.collapse(loc, res, if res { prob } else { 1.0 - prob });
         res
     }
 
@@ -468,25 +468,20 @@ impl SparseStateSim {
     ///
     /// This function will panic if the given identifier does not correspond to an allocated qubit.
     pub fn force_collapse(&mut self, val: bool, id: usize) -> f64 {
-        // Like with measure, flush the queue here if there are pending H, Rx, or Ry operations.
-        // Any operations in `self.op_queue` will get applied when `check_joint_probability`
-        // iterates through the state vector.
+        // Flush pending basis changes before summing the requested outcome.
         self.maybe_flush_queue(&[id], FlushLevel::HRxRy);
 
         let loc = *self
             .id_map
             .get(id)
             .unwrap_or_else(|| panic!("Unable to find qubit with id {id}"));
-        let prob = self.check_joint_probability(&[loc]);
-        // Only perform the collapse if the resulting probability is greater than zero, otherwise it would
-        // collapse to non-existant states and fail normalization computation with a divide by zero.
-        // Since `check_joint_probability` sums the probability of measuring `true`, we must check that
-        // either val is true and the probability is not zero or that val is false and
-        // the 1.0 minus the probability is not zero.
-        if (val && !prob.is_nearly_zero()) || (!val && !(1.0 - prob).is_nearly_zero()) {
+        // Sum the retained branch directly. Subtracting the other branch's
+        // probability from one amplifies normalization error on repeated projections.
+        let prob = self.probability_of_parity(&[loc], val);
+        if !prob.is_nearly_zero() {
             self.collapse(loc, val, prob);
         }
-        if val { prob } else { 1.0 - prob }
+        prob
     }
 
     /// Performs a joint measurement to get the parity of the given qubits, collapsing the state
@@ -515,14 +510,17 @@ impl SparseStateSim {
         let random_sample = self.rng.borrow_mut().random::<f64>();
         let prob = self.check_joint_probability(&locs);
         let res = random_sample < prob;
-        self.joint_collapse(&locs, res, prob);
+        self.joint_collapse(&locs, res, if res { prob } else { 1.0 - prob });
         res
     }
 
-    /// Utility to get the sum of all probabilies where an odd number of the bits at the given locations
-    /// are set. This corresponds to the probability of jointly measuring those qubits in the computational
-    /// basis.
+    /// Returns the probability of measuring odd parity in the computational basis.
     fn check_joint_probability(&mut self, locs: &[usize]) -> f64 {
+        self.probability_of_parity(locs, true)
+    }
+
+    /// Sums the probability of the requested measurement parity.
+    fn probability_of_parity(&mut self, locs: &[usize], outcome: bool) -> f64 {
         let mask = locs.iter().fold(BigUint::zero(), |accum, loc| {
             accum | (BigUint::one() << loc)
         });
@@ -531,7 +529,7 @@ impl SparseStateSim {
 
         self.state.iter_mut().fold(0.0_f64, |accum, (index, val)| {
             apply_ops(&ops, index, val);
-            if (&*index & &mask).count_ones() & 1 > 0 {
+            if (&*index & &mask).count_ones() & 1 == u64::from(outcome) {
                 accum + val.norm_sqr()
             } else {
                 accum
@@ -557,26 +555,20 @@ impl SparseStateSim {
     /// Utility to collapse the probability at the given location based on the boolean value. This means
     /// that if the given value is 'true' then all keys in the sparse state where the given location
     /// has a zero bit will be reduced to zero and removed. Then the sparse state is normalized.
-    fn collapse(&mut self, loc: usize, val: bool, scaling_denominator: f64) {
-        self.joint_collapse(&[loc], val, scaling_denominator);
+    fn collapse(&mut self, loc: usize, val: bool, outcome_probability: f64) {
+        self.joint_collapse(&[loc], val, outcome_probability);
     }
 
     /// Utility to collapse the joint probability of a particular set of locations in the sparse state.
     /// The entries that do not correspond to the given boolean value are removed, and then the whole
     /// state is normalized.
-    fn joint_collapse(&mut self, locs: &[usize], val: bool, scaling_denominator: f64) {
+    fn joint_collapse(&mut self, locs: &[usize], val: bool, outcome_probability: f64) {
         let mask = locs.iter().fold(BigUint::zero(), |accum, loc| {
             accum | (BigUint::one() << loc)
         });
 
-        // Normalize the new state using the accumulated scaling.
-        let scaling = 1.0
-            / (if val {
-                scaling_denominator
-            } else {
-                1.0 - scaling_denominator
-            })
-            .sqrt();
+        // Normalize by the probability of the outcome we keep.
+        let scaling = 1.0 / outcome_probability.sqrt();
         self.state = self
             .state
             .drain(..)
@@ -1402,14 +1394,13 @@ impl SparseStateSim {
                     .id_map
                     .get(*target)
                     .unwrap_or_else(|| panic!("Unable to find qubit with id {target}"));
-                let swap_id = self
-                    .id_map
-                    .iter()
-                    .find(|&(_, &value)| value == target_loc)
-                    .expect("qubit id map should contain a mapping for every allocated qubit")
-                    .0;
                 self.swap_qubit_state(loc, target_loc);
-                self.id_map[swap_id] = loc;
+                // A released qubit can leave the destination unoccupied.
+                if let Some((swap_id, _)) =
+                    self.id_map.iter().find(|&(_, &value)| value == target_loc)
+                {
+                    self.id_map[swap_id] = loc;
+                }
                 self.id_map[*target] = target_loc;
             });
 
@@ -1464,6 +1455,7 @@ impl SparseStateSim {
 
         self.flush_queue(targets, FlushLevel::HRxRy);
         Self::check_for_duplicates(targets);
+        let targets: Vec<u64> = targets.iter().map(|&id| self.id_map[id] as u64).collect();
 
         // `f` is a bijection, so distinct basis states map to distinct outputs.
         // We can remap basis states in place and leave amplitudes untouched.
@@ -1471,7 +1463,7 @@ impl SparseStateSim {
             // Read the target qubits as a little-endian integer.
             let mut input_int = BigUint::zero();
             for (i, &target) in targets.iter().enumerate() {
-                if basis_idx.bit(target as u64) {
+                if basis_idx.bit(target) {
                     input_int.set_bit(i as u64, true);
                 }
             }
@@ -1480,7 +1472,7 @@ impl SparseStateSim {
 
             // Write the function output back into the target qubits.
             for (i, &target) in targets.iter().enumerate() {
-                basis_idx.set_bit(target as u64, output_int.bit(i as u64));
+                basis_idx.set_bit(target, output_int.bit(i as u64));
             }
         }
 

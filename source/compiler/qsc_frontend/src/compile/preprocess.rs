@@ -86,10 +86,9 @@ impl Conditional {
 
 impl MutVisitor for Conditional {
     fn visit_namespace(&mut self, namespace: &mut Namespace) {
-        namespace.items = namespace
-            .items
-            .iter()
-            .filter_map(|item| {
+        namespace.items = std::mem::take(&mut namespace.items)
+            .into_iter()
+            .filter(|item| {
                 if matches_config(&item.attrs, self.capabilities) {
                     match item.kind.as_ref() {
                         ItemKind::Callable(callable) => {
@@ -104,7 +103,7 @@ impl MutVisitor for Conditional {
                         }),
                         _ => {}
                     }
-                    Some(item.clone())
+                    true
                 } else {
                     self.dropped_spans.push(item.span);
                     match item.kind.as_ref() {
@@ -120,11 +119,10 @@ impl MutVisitor for Conditional {
                         }),
                         _ => {}
                     }
-                    None
+                    false
                 }
             })
-            .collect::<Vec<_>>()
-            .into_boxed_slice();
+            .collect();
     }
 
     fn visit_stmt(&mut self, stmt: &mut Stmt) {

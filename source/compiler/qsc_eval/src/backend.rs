@@ -819,7 +819,8 @@ impl SparseSim {
             .collect::<Vec<_>>();
 
         let func = |x| {
-            let result = function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x)))?;
+            let result =
+                function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x).into()))?;
             let Value::BigInt(output) = result else {
                 return Err("classical arithmetic function must return a BigInt".to_string());
             };
@@ -1626,10 +1627,11 @@ impl Backend for CliffordSim {
     }
 
     fn qubit_release(&mut self, q: usize) -> Result<bool, String> {
-        let is_zero = self.mresetz(q).expect("mresetz should not fail");
+        // A sampled zero doesn't prove the qubit was in the zero state.
+        let valid = self.is_noisy || self.sim.qubit_is_zero(self.qubit_id_map[q]);
+        self.mresetz(q)?;
         self.qubit_id_map.remove(q);
-        // We return true for released qubits if simulation is noisy or if the qubit is known to be in the zero state.
-        Ok(self.is_noisy || !matches!(is_zero, val::Result::Val(true)))
+        Ok(valid)
     }
 
     fn qubit_swap_id(&mut self, q0: usize, q1: usize) -> Result<(), String> {
@@ -1690,7 +1692,8 @@ impl Backend for CliffordSim {
                 let Value::Result(val::Result::Val(val)) = result else {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
-                Some(self.sim.post_select_z(val, id).map(|()| Value::unit()))
+                let q_id = self.qubit_id_map[id];
+                Some(self.sim.post_select_z(val, q_id).map(|()| Value::unit()))
             }
             _ => None,
         }

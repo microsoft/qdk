@@ -19,7 +19,7 @@ fn post_select_loss_reports_error() {
         let q = crate::Rc::new(val::Qubit(
             sim.qubit_allocate().expect("allocation succeeds"),
         ));
-        let arg = val::Value::Tuple(
+        let arg = val::Value::tuple(
             vec![
                 val::Value::Result(val::Result::Loss),
                 val::Value::Qubit((&q).into()),
@@ -39,6 +39,77 @@ fn post_select_loss_reports_error() {
     }
     check(&mut SparseSim::new());
     check(&mut crate::backend::CliffordSim::new(1));
+}
+
+#[test]
+fn post_select_z_after_relabel_in_clifford_sim() {
+    let mut sim = crate::backend::CliffordSim::new(2);
+    let q0 = crate::Rc::new(val::Qubit(
+        sim.qubit_allocate().expect("allocation succeeds"),
+    ));
+    let q1 = sim.qubit_allocate().expect("allocation succeeds");
+    sim.h(q1).expect("H succeeds");
+    sim.qubit_swap_id(q0.0, q1).expect("relabel succeeds");
+
+    // Only the relabeled q0 can be projected onto One.
+    let arg = val::Value::tuple(
+        vec![
+            val::Value::Result(val::Result::Val(true)),
+            val::Value::Qubit((&q0).into()),
+        ]
+        .into(),
+        None,
+    );
+    sim.custom_intrinsic("PostSelectZ", arg, &qsc_fir::fir::PackageStore::new())
+        .expect("PostSelectZ is supported")
+        .expect("post-selection succeeds");
+    assert_eq!(
+        sim.m(q0.0).expect("measurement succeeds"),
+        val::Result::Val(true)
+    );
+    assert_eq!(
+        sim.m(q1).expect("measurement succeeds"),
+        val::Result::Val(false)
+    );
+}
+
+#[test]
+fn clifford_release_rejects_an_entangled_qubit_for_every_seed() -> Result<(), String> {
+    for seed in 0..8 {
+        let mut sim = crate::backend::CliffordSim::new(2);
+        sim.set_seed(Some(seed));
+        let a = sim.qubit_allocate()?;
+        let b = sim.qubit_allocate()?;
+        sim.h(a)?;
+        sim.cx(a, b)?;
+
+        assert!(!sim.qubit_release(b)?, "seed {seed}");
+    }
+    Ok(())
+}
+
+#[test]
+fn clifford_release_checks_the_relabeled_qubit_and_resets_it() -> Result<(), String> {
+    let mut sim = crate::backend::CliffordSim::new(2);
+    let a = sim.qubit_allocate()?;
+    let b = sim.qubit_allocate()?;
+    sim.x(a)?;
+    sim.qubit_swap_id(a, b)?;
+
+    assert!(!sim.qubit_release(b)?);
+    let fresh = sim.qubit_allocate()?;
+    assert_eq!(sim.m(fresh)?, val::Result::Val(false));
+    assert!(sim.qubit_release(a)?);
+    Ok(())
+}
+
+#[test]
+fn noisy_clifford_release_still_allows_a_nonzero_qubit() -> Result<(), String> {
+    let mut sim = crate::backend::CliffordSim::new_with_noise_config(1, Default::default());
+    let q = sim.qubit_allocate()?;
+    sim.x(q)?;
+    assert!(sim.qubit_release(q)?);
+    Ok(())
 }
 
 #[test]
