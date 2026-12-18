@@ -375,6 +375,8 @@ extends:
                   os: ${{ target.os }}
                   ${{ if and(eq(target.arch, 'aarch64'), eq(target.os, 'linux')) }}:
                     hostArchitecture: Arm64
+                  ${{ if and(eq(target.arch, 'aarch64'), eq(target.os, 'windows')) }}:
+                    hostArchitecture: arm64
                   ${{ if eq(target.poolName, 'AcesShared') }}:
                     demands:
                       - ImageOverride -equals ACES_VM_SharedPool_Sequoia
@@ -712,7 +714,7 @@ extends:
                           - bash: |
                               set -euo pipefail
                               mkdir -p target/symbols/abi3t
-                              cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3.so.dwarf
+                              cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3t.so.dwarf
                             displayName: Stage macOS ABI3T DWARF debug symbols
 
                           - template: /.ado/templates/sign-macos-wheel.yml@self
@@ -757,6 +759,8 @@ extends:
                       name: ${{ target.poolName }}
                       image: ${{ target.imageName }}
                       os: ${{ target.os }}
+                      ${{ if eq(target.arch, 'aarch64') }}:
+                        hostArchitecture: arm64
                     variables:
                       arch: ${{ target.arch }}
                       ${{ if eq(target.os, 'windows') }}:
@@ -917,7 +921,7 @@ extends:
                           - bash: |
                               set -euo pipefail
                               mkdir -p target/symbols/abi3t
-                              cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3.so.dwarf
+                              cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3t.so.dwarf
                             displayName: Stage macOS ABI3T DWARF debug symbols
 
                           - template: /.ado/templates/sign-macos-wheel.yml@self
