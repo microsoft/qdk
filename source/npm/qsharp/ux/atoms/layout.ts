@@ -134,7 +134,12 @@ function fillQubitLocations(
   return qubits;
 }
 
-/** Maps each original instruction column index to its visual column index after skipped columns are removed. */
+/**
+ * Maps each original instruction column index to its visual column index after skipped columns are removed.
+ * A skipped column maps to the next visible column (or one past the last), and columns outside [0, cols) are
+ * left unmapped. We don't reject those inputs because existing callers render legacy traces whose producer
+ * didn't validate positions, and throwing would break visualizations that currently (mostly) work.
+ */
 function createColumnMap(cols: number, skipCols: readonly number[]): number[] {
   const columnMap = new Array<number>(cols);
   let skippedBefore = 0;
@@ -840,7 +845,6 @@ export class Layout {
           const [oldX, oldY] = this.getQubitCenter(move.qubit);
           const [newX, newY] = this.getLocationCenter(move.to[0], move.to[1]);
           const qubit = this.qubits[move.qubit][2];
-          if (!qubit) throw "Invalid qubit index";
           if (this.showTracks) {
             if (this.showDottedPath) {
               // Render a hollow circle at the start position
