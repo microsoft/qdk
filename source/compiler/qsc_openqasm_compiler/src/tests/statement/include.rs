@@ -85,9 +85,9 @@ fn programs_with_includes_with_includes_can_be_compiled() -> miette::Result<(), 
         namespace qasm_import {
             import Std.OpenQASM.Intrinsic.*;
             @EntryPoint()
-            operation Test() : Unit {
+            operation Test() : Result[] {
                 mutable a = Zero;
-                ()
+                [a]
             }
         }"#]]
     .assert_eq(&qsharp);
