@@ -41,11 +41,12 @@ class NeutralAtomCirqResult(cirq.ResultDict):
         self,
         *,
         params: cirq.ParamResolver,
-        measurements: Dict[str, np.ndarray],
+        measurements: Optional[Dict[str, np.ndarray]] = None,
         raw_shots: List[Any],
         measurement_dict: Mapping[str, Sequence[int]],
+        records: Optional[Dict[str, np.ndarray]] = None,
     ) -> None:
-        super().__init__(params=params, measurements=measurements)
+        super().__init__(params=params, measurements=measurements, records=records)
         self.raw_shots = raw_shots
         self._measurement_dict_data = measurement_dict
         self._raw_measurements_cache: Optional[Dict[str, Any]] = None
@@ -275,6 +276,7 @@ def to_cirq_result(
     raw_shots: List[Any],
     meas_dict: Dict[str, List[int]],
     param_resolver: Optional[cirq.ParamResolverOrSimilarType] = None,
+    key_instances: Optional[Mapping[str, Sequence[str]]] = None,
 ) -> NeutralAtomCirqResult:
     """Build a :class:`NeutralAtomCirqResult` from raw simulation output.
 
@@ -282,6 +284,9 @@ def to_cirq_result(
     :param meas_dict: ``{key: [qubit_indices]}`` as returned by :func:`measurement_dict`.
     :param param_resolver: Cirq parameter resolver for the circuit. Defaults to the
         empty resolver.
+    :param key_instances: Optional mapping from each original measurement key to
+        the ordered list of temporary keys used during QASM serialization when
+        repeated measurement keys are present.
     :return: A :class:`NeutralAtomCirqResult` whose ``measurements`` field contains only
         loss-free shots, and whose ``raw_shots`` / ``raw_measurements()`` retain
         all shots including those with loss markers.
@@ -294,6 +299,33 @@ def to_cirq_result(
 
     normalized = meas_dict or {"m": []}
     shots_by_key = _shots_to_rows(raw_shots, normalized)
+
+    if key_instances is not None:
+        records: Dict[str, np.ndarray] = {}
+        for orig_key, temp_keys in key_instances.items():
+            if not temp_keys:
+                records[orig_key] = np.zeros((0, 0, 0), dtype=np.int8)
+                continue
+            num_accepted = len(shots_by_key.get(temp_keys[0], []))
+            if num_accepted == 0:
+                width = len(normalized.get(temp_keys[0], []))
+                records[orig_key] = np.zeros(
+                    (0, len(temp_keys), width), dtype=np.int8
+                )
+            else:
+                per_shot = [
+                    [shots_by_key[tk][i] for tk in temp_keys]
+                    for i in range(num_accepted)
+                ]
+                records[orig_key] = np.asarray(per_shot, dtype=np.int8)
+
+        return NeutralAtomCirqResult(
+            params=param_resolver,
+            records=records,
+            raw_shots=raw_shots,
+            measurement_dict=normalized,
+        )
+
     measurement_keys = list(normalized.keys())
 
     measurements: Dict[str, np.ndarray] = {}
