@@ -183,17 +183,13 @@ fn round_trip_with_repeated_block() {
 
     assert!(!unmemorized.has_memory_qubits());
 
-    let gates = collect_gates(&unmemorized);
-    // All gates should be H on the original logical qubit IDs.
-    assert!(gates.iter().all(|(id, _)| *id == H));
-
-    // The unique H positions: 2 outside + 1 inside block = 3 unique.
-    assert_eq!(gates.len(), 3);
+    assert!(unmemorized.deep_iter().all(|(gate, _)| gate.id == H));
+    let executions: u64 = unmemorized.deep_iter().map(|(_, count)| count).sum();
+    assert_eq!(executions, 7); // 2 outside + 5 inside the loop.
 }
 
 #[test]
-fn preserves_block_structure() {
-    // Verify that block structure is preserved through round-trip.
+fn preserves_prologue_and_steady_state_blocks() {
     let mut trace = Trace::new(3);
     trace.add_operation(H, vec![0], vec![]);
     let block = trace.add_block(10);
@@ -217,6 +213,7 @@ fn preserves_block_structure() {
             Operation::GateOperation(..) => None,
         })
         .collect();
-    assert_eq!(child_blocks.len(), 1);
-    assert_eq!(child_blocks[0].repetitions, 10);
+    assert_eq!(child_blocks.len(), 2);
+    assert_eq!(child_blocks[0].repetitions, 1);
+    assert_eq!(child_blocks[1].repetitions, 9);
 }
