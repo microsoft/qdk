@@ -332,6 +332,7 @@ export class LearningTools {
   /**
    * Reset the current activity to its original starter code
    * and clear its completion status.
+   * Notebook activities reset in place; Q# exercises reveal the Lesson panel.
    */
   async resetActivity(): Promise<StateSnapshot> {
     await this.ensureInitialized();
@@ -351,7 +352,9 @@ export class LearningTools {
       }
       const state = selected ?? this.service.getState();
       await this.service.resetActivity(state.position.location, "chat");
-      await this.showActivity();
+      if (state.course.kind === "qsharp") {
+        await this.showActivity();
+      }
       return { state: this.serializeState(this.selectedNotebookCell()) };
     });
   }
