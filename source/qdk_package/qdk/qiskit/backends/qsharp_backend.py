@@ -20,6 +20,22 @@ from .errors import Errors
 logger = logging.getLogger(__name__)
 
 
+def _split_noise(noise: Any) -> Tuple[Optional[Any], Optional[Any]]:
+    from ..._native import NoiseConfig
+    from ..._types import PauliNoise
+
+    if isinstance(noise, NoiseConfig):
+        return noise, None
+    if isinstance(noise, PauliNoise) or (isinstance(noise, tuple) and len(noise) == 3):
+        return None, noise
+    if noise is not None:
+        raise ValueError(
+            "noise must be a NoiseConfig, PauliNoise, or a 3-tuple of Pauli "
+            "error probabilities."
+        )
+    return None, None
+
+
 class QSharpBackend(BackendBase):
     """
     A virtual backend for running Qiskit circuits using the Q# simulator.
@@ -55,6 +71,10 @@ class QSharpBackend(BackendBase):
               Defaults to ``OutputSemantics.Qiskit``.
             - ``shots`` (int): The number of shots to run the program for. Defaults to ``1024``.
             - ``seed`` (int): The seed to use for the random number generator. Defaults to ``None``.
+            - ``noise`` (NoiseConfig or PauliNoise): Optional noise for gates in the exported
+              OpenQASM program as compiled by QDK (for example, Qiskit ``X`` exports as
+              ``rx(pi)``, so configure ``noise.rx``). Qubit loss is not supported; use
+              ``NeutralAtomBackend`` for loss-aware simulation.
             - ``search_path`` (str): The path to search for imports. Defaults to ``'.'``.
             - ``output_fn`` (Callable): A callback function to receive the output of the circuit.
               Defaults to ``None``.
@@ -78,6 +98,7 @@ class QSharpBackend(BackendBase):
             search_path=".",
             shots=1024,
             seed=None,
+            noise=None,
             output_fn=None,
             target_profile=TargetProfile.Unrestricted,
             output_semantics=OutputSemantics.Qiskit,
@@ -101,6 +122,10 @@ class QSharpBackend(BackendBase):
               Defaults to ``OutputSemantics.Qiskit``.
             - ``shots`` (int): The number of shots to run the program for. Defaults to ``1024``.
             - ``seed`` (int): The seed to use for the random number generator. Defaults to ``None``.
+            - ``noise`` (NoiseConfig or PauliNoise): Optional noise for gates in the exported
+              OpenQASM program as compiled by QDK (for example, Qiskit ``X`` exports as
+              ``rx(pi)``, so configure ``noise.rx``). Qubit loss is not supported; use
+              ``NeutralAtomBackend`` for loss-aware simulation.
             - ``search_path`` (str): The path to search for imports. Defaults to ``'.'``.
             - ``output_fn`` (Callable): A callback function to receive the output of the circuit.
               Defaults to ``None``.
@@ -112,8 +137,20 @@ class QSharpBackend(BackendBase):
         :raises ValueError: If run_input is not a QuantumCircuit or List[QuantumCircuit].
         """
 
+        noise = options["noise"] if "noise" in options else self.options.noise
+        _split_noise(noise)
         run_input = self._validate_quantum_circuits(run_input)
         return cast(QsSimJob, self._run(run_input, **options))
+
+    def _map_result_bit(self, v: Any) -> str:
+        from ... import Result as QSharpResult
+
+        if v == QSharpResult.Loss:
+            raise ValueError(
+                "QSharpBackend does not support qubit loss; use NeutralAtomBackend "
+                "for loss-aware simulation."
+            )
+        return super()._map_result_bit(v)
 
     def _execute(
         self, programs: List[Compilation], **input_params: Any
@@ -185,6 +222,10 @@ def _run_qasm(
         - ``search_path`` (str): The optional search path for resolving qasm imports.
         - ``shots`` (int): The number of shots to run the program for.
         - ``seed`` (int): The seed to use for the random number generator.
+        - ``noise`` (NoiseConfig or PauliNoise): Optional noise for gates in the exported
+          OpenQASM program as compiled by QDK (for example, Qiskit ``X`` exports as
+          ``rx(pi)``, so configure ``noise.rx``). Qubit loss is not supported; use
+          ``NeutralAtomBackend`` for loss-aware simulation.
         - ``output_fn`` (Callable): A callback for each output. Defaults to ``None``.
     :return: A list of results or runtime errors.
     :raises QSharpError: If there is an error evaluating the source code.
@@ -221,11 +262,13 @@ def _run_qasm(
     if (seed := value_or_default("seed")) is not None:
         args["seed"] = seed
 
+    noise_config, pauli_noise = _split_noise(value_or_default("noise"))
+
     return run_qasm_program(
         qasm,
         output_fn,
-        None,
-        None,
+        noise_config,
+        pauli_noise,
         None,
         read_file,
         list_directory,
