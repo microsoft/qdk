@@ -1,7 +1,6 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
-from dataclasses import dataclass
 from typing import Generator
 
 from ..._instruction import ISATransform, constraint, LOGICAL
@@ -11,38 +10,26 @@ from ...instruction_ids import LATTICE_SURGERY, MEMORY
 from ...property_keys import DISTANCE
 
 
-@dataclass
 class OneCatLine(ISATransform):
+    """Model a row of data patches paired with a row of cat-state ancillas.
+
+    Configure the underlying code on the source, for example
+    ``OneCatLine.q(source=ThreeAux.q(distance=7, single_rail=False))``.
+    The memory inherits the code distance and uses the source's logical
+    lattice-surgery costs for both rows: storing ``n`` qubits requires
+    the space of ``2 * n`` patches.
+
+    The model assumes a memory round lasts three single-patch surgery steps.
+    If the error per patch per step is ``p``, the union-bound contribution
+    per round is ``6 * n * p``. QRE charges a full round for a partial final
+    round without extending the algorithm runtime.
+
+    For the underlying ``ThreeAux`` patch model, see Grans-Samuelsson et al.,
+    [Improved Pairwise Measurement-Based Surface Code](https://arxiv.org/abs/2310.12981).
     """
-    This class models a simple quantum memory using a single line of data
-    qubits with a single line of cat-state.
-
-    Attributes:
-        crossing_prefactor: float
-            The prefactor for logical error rate (Default is 0.05)
-        error_correction_threshold: float
-            The error correction threshold (Default is 0.0051)
-
-    References:
-
-    - Linnea Grans-Samuelsson, Ryan V. Mishmash, David Aasen, Christina Knapp,
-      Bela Bauer, Brad Lackey, Marcus P. da Silva, Parsa Bonderson: Improved
-      Pairwise Measurement-Based Surface Code,
-      [arXiv:2310.12981](https://arxiv.org/abs/2310.12981)
-    """
-
-    # NOTE: The crossing_prefactor is relative to that of the underlying surface
-    # code.
-    crossing_prefactor: float = 0.0051
-
-    # NOTE: The threshold is relative to that of the underlying surface code.
-    error_correction_threshold: float = 0.05
 
     @staticmethod
     def required_isa() -> ISARequirements:
-        # We require a lattice surgery instruction that also provides the code
-        # distance as a property. This is necessary to compute the time
-        # and error rate formulas for the provided memory instruction.
         return ISARequirements(
             constraint(LATTICE_SURGERY, LOGICAL, arity=None, distance=True),
         )

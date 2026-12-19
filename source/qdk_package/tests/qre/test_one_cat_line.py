@@ -15,6 +15,18 @@ from qdk.qre.property_keys import (
 )
 
 
+@pytest.mark.parametrize("name", ["crossing_prefactor", "error_correction_threshold"])
+def test_one_cat_line_rejects_unused_calibration(name):
+    overrides = {name: 0.1}
+    with pytest.raises(TypeError):
+        OneCatLine(**overrides)
+
+    ctx = Majorana().context()
+    code = ThreeAux.q(distance=7, single_rail=False)
+    with pytest.raises(TypeError):
+        list(OneCatLine.q(source=code, **overrides).enumerate(ctx))
+
+
 @pytest.mark.parametrize(
     "encoding, properties", [(PHYSICAL, {"distance": 7}), (LOGICAL, {})]
 )
