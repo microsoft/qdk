@@ -41,8 +41,8 @@ class BlackBoxFactory(ISATransform):
         if (
             not isinstance(self.error_rate, (int, float))
             or isinstance(self.error_rate, bool)
-            or not isfinite(self.error_rate)
             or not 0 <= self.error_rate <= 1
+            or not isfinite(self.error_rate)
         ):
             raise ValueError("error_rate must be a finite number between 0 and 1")
 
