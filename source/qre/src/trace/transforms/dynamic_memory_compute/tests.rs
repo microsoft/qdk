@@ -260,7 +260,8 @@ fn evict_and_reload_round_trip() {
     let gates = collect_gates(&result);
     assert_eq!(count_instruction(&gates, WRITE_TO_MEMORY), 2);
     assert_eq!(count_instruction(&gates, READ_FROM_MEMORY), 1);
-    assert_eq!(result.memory_qubits(), Some(1));
+    // The outgoing and incoming qubits use different addresses until the read.
+    assert_eq!(result.memory_qubits(), Some(2));
 }
 
 // ---------- Block tests ----------
