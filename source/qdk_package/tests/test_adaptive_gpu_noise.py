@@ -121,7 +121,6 @@ declare void @__quantum__qis__z__body(%Qubit*)
 declare void @__quantum__qis__s__body(%Qubit*)
 declare void @__quantum__qis__t__body(%Qubit*)
 declare void @__quantum__qis__cz__body(%Qubit*, %Qubit*)
-declare void @__quantum__qis__rz__body(double, %Qubit*)
 declare i1 @__quantum__qis__read_result__body(%Result*)
 declare void @__quantum__rt__tuple_record_output(i64, i8*)
 declare void @__quantum__rt__result_record_output(%Result*, i8*)
@@ -499,4 +498,179 @@ def test_readout_noise_matches_expected_distribution():
         counts,
         {"00": 0.24, "01": 0.56, "10": 0.06, "11": 0.14},
         tolerance=0.04,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Noise on rotations whose angle is only known at run time
+# ---------------------------------------------------------------------------
+
+# Prologue for a rotation angle that is only known at run time: flip and measure
+# `qubit` (writing `result`), then pick pi if it read One and 0 otherwise, in
+# %angle. The adaptive interpreter has to compute the rotation matrix from %angle,
+# so the matrix in the op pool, which is built before the program runs, is wrong.
+def runtime_pi_angle_qir(qubit: int, result: int) -> str:
+    return f"""
+entry:
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 {qubit} to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 {qubit} to %Qubit*), %Result* inttoptr (i64 {result} to %Result*))
+  %is_one = call i1 @__quantum__qis__read_result__body(%Result* inttoptr (i64 {result} to %Result*))
+  br i1 %is_one, label %angle_pi, label %angle_zero
+angle_pi:
+  br label %angle_join
+angle_zero:
+  br label %angle_join
+angle_join:
+  %angle = phi double [3.141592653589793, %angle_pi], [0.0, %angle_zero]
+"""
+
+
+ROTATION_DECLS = """
+declare void @__quantum__qis__rx__body(double, %Qubit*)
+declare void @__quantum__qis__ry__body(double, %Qubit*)
+declare void @__quantum__qis__rz__body(double, %Qubit*)
+declare void @__quantum__qis__rxx__body(double, %Qubit*, %Qubit*)
+declare void @__quantum__qis__ryy__body(double, %Qubit*, %Qubit*)
+declare void @__quantum__qis__rzz__body(double, %Qubit*, %Qubit*)
+"""
+
+
+# Rx(pi)|0> = -i|1>. A Pauli fault after the gate acts on that state: Z only
+# changes the phase, X and Y give |0>. The fault has to go on the matrix for the
+# run-time angle, not on the one built for the op pool (angle ~0).
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("fault, expected", [("Z", "1"), ("X", "0"), ("Y", "0")])
+def test_pauli_fault_on_runtime_angle_rx(fault, expected):
+    noise = NoiseConfig()
+    noise.rx.set_pauli_noise(fault, 1.0)
+    qir = (
+        runtime_pi_angle_qir(qubit=1, result=1)
+        + """
+  call void @__quantum__qis__rx__body(double %angle, %Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+"""
+    )
+    check_result(
+        qir,
+        expected,
+        extra_decls=ROTATION_DECLS,
+        num_qubits=2,
+        num_results=2,
+        noise=noise,
+        record=[0],
+    )
+
+
+# Ry(pi)|0> = |1>. Z only changes the phase, X gives |0>.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("fault, expected", [("Z", "1"), ("X", "0")])
+def test_pauli_fault_on_runtime_angle_ry(fault, expected):
+    noise = NoiseConfig()
+    noise.ry.set_pauli_noise(fault, 1.0)
+    qir = (
+        runtime_pi_angle_qir(qubit=1, result=1)
+        + """
+  call void @__quantum__qis__ry__body(double %angle, %Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+"""
+    )
+    check_result(
+        qir,
+        expected,
+        extra_decls=ROTATION_DECLS,
+        num_qubits=2,
+        num_results=2,
+        noise=noise,
+        record=[0],
+    )
+
+
+# H Rz(pi) H |0> = |1>. Rz(pi) turns |+> into |->, and an X fault only changes the
+# phase of that state, so the result stays 1. With angle 0 the same fault leaves |+>
+# alone and the result would be 0.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_pauli_fault_on_runtime_angle_rz():
+    noise = NoiseConfig()
+    noise.rz.set_pauli_noise("X", 1.0)
+    qir = (
+        runtime_pi_angle_qir(qubit=1, result=1)
+        + """
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__rz__body(double %angle, %Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+"""
+    )
+    check_result(
+        qir,
+        "1",
+        extra_decls=ROTATION_DECLS,
+        num_qubits=2,
+        num_results=2,
+        noise=noise,
+        record=[0],
+    )
+
+
+# Rxx(pi)|00> = -i|11>. A ZZ fault only changes the phase, an XX fault gives |00>.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("fault, expected", [("ZZ", "11"), ("XX", "00")])
+def test_pauli_fault_on_runtime_angle_rxx(fault, expected):
+    noise = NoiseConfig()
+    noise.rxx.set_pauli_noise(fault, 1.0)
+    qir = (
+        runtime_pi_angle_qir(qubit=2, result=2)
+        + """
+  call void @__quantum__qis__rxx__body(double %angle, %Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+"""
+    )
+    check_result(
+        qir,
+        expected,
+        extra_decls=ROTATION_DECLS,
+        num_qubits=3,
+        num_results=3,
+        noise=noise,
+        record=[0, 1],
+    )
+
+
+# The qubit `a` is lost by the S gate, so the two-qubit rotation is degraded
+# (the default loss policy of Rxx, Ryy and Rzz) to the single-qubit rotation with
+# the same angle on `b`. The angle has to be the run-time one.
+DEGRADED_ROTATIONS = [
+    # (gate, preparation of b, rotation of b back to the Z basis, expected for b)
+    ("rxx", "", "", "1"),  # Rx(pi)|0> = -i|1>
+    ("ryy", "", "", "1"),  # Ry(pi)|0> = |1>
+    ("rzz", "h", "h", "1"),  # H Rz(pi) H |0> = |1>
+]
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("gate, prepare, finish, expected_b", DEGRADED_ROTATIONS)
+def test_degraded_rotation_with_runtime_angle(gate, prepare, finish, expected_b):
+    noise = NoiseConfig()
+    noise.s.loss = 1.0
+    b = "%Qubit* inttoptr (i64 1 to %Qubit*)"
+    qir = (
+        runtime_pi_angle_qir(qubit=2, result=2)
+        + (f"  call void @__quantum__qis__{prepare}__body({b})\n" if prepare else "")
+        + f"""  call void @__quantum__qis__s__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__{gate}__body(double %angle, %Qubit* inttoptr (i64 0 to %Qubit*), {b})
+"""
+        + (f"  call void @__quantum__qis__{finish}__body({b})\n" if finish else "")
+        + """  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+"""
+    )
+    check_result(
+        qir,
+        "L" + expected_b,
+        extra_decls=ROTATION_DECLS,
+        num_qubits=3,
+        num_results=3,
+        noise=noise,
+        record=[0, 1],
     )
