@@ -10,6 +10,7 @@ from qdk.qre import EstimationTable, estimate
 from qdk.qre.application import QSharpApplication
 from qdk.qre.instruction_ids import T
 from qdk.qre.models import BlackBoxFactory, GateBased, SurfaceCode
+from qdk.qre.property_keys import PHYSICAL_FACTORY_QUBITS
 
 
 def _estimate(
@@ -47,9 +48,44 @@ def test_black_box_factory_matches_direct_estimation():
 def test_black_box_factory_costs():
     (base,) = _estimate(BlackBoxFactory(space=100, time=5000, error_rate=1e-8))
     (larger,) = _estimate(BlackBoxFactory(space=200, time=5000, error_rate=1e-8))
-    (slower,) = _estimate(BlackBoxFactory(space=100, time=10000, error_rate=1e-8))
     (noisier,) = _estimate(BlackBoxFactory(space=100, time=5000, error_rate=2e-8))
 
     assert larger.qubits - base.qubits == 100 * base.factories[T].copies
-    assert slower.factories[T].copies > base.factories[T].copies
     assert noisier.error - base.error == pytest.approx(100 * 1e-8)
+
+
+@pytest.mark.parametrize("use_graph", [True, False])
+@pytest.mark.parametrize(
+    "latency, runs, copies", [(4900, 50, 2), (4901, 49, 3), (245000, 1, 100)]
+)
+def test_factory_production_boundary(use_graph, latency, runs, copies):
+    # At 4900 ns, two copies produce exactly 100 states. One ns more costs a third.
+    factory = BlackBoxFactory(space=100, time=latency, error_rate=1e-8)
+    (result,) = _estimate(factory, use_graph=use_graph)
+    production = result.factories[T]
+    assert result.runtime == 245000
+    assert production.states == 100
+    assert production.runs == runs
+    assert production.copies == copies
+    assert result.properties[PHYSICAL_FACTORY_QUBITS] == copies * factory.space
+
+
+@pytest.mark.parametrize("use_graph", [True, False])
+@pytest.mark.parametrize(
+    "latency, error_rate, reason",
+    [
+        (245001, 1e-8, "exceeds algorithm runtime"),
+        (5000, 0.002, "exceeded the application's error budget"),
+    ],
+)
+def test_infeasible_factory_is_not_replaced(
+    use_graph, latency, error_rate, reason, capsys
+):
+    factory = BlackBoxFactory(space=100, time=latency, error_rate=error_rate)
+    assert not _estimate(factory, use_graph=use_graph)
+    assert reason in capsys.readouterr().out
+
+
+def test_factory_rejects_error_rate_too_large_for_float():
+    with pytest.raises(ValueError, match="error_rate"):
+        BlackBoxFactory(space=100, time=5000, error_rate=10**1000)
