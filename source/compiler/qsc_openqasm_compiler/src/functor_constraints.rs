@@ -247,8 +247,10 @@ impl Visitor for FunctorConstraintSolver {
                     call_constraints.requires_ctl = true;
                 }
                 GateModifierKind::Pow(_) => {
-                    // The pow modifier uses ApplyOperationPowerA which requires Adj functor
-                    // because it needs to invert the operation for negative powers.
+                    // The pow modifier uses ApplyOperationPowerA, or ApplyOperationPowerCA
+                    // under a ctrl or negctrl, which require the Adj functor because they
+                    // invert the operation for negative powers. The ctrl and negctrl
+                    // modifiers add the Ctl functor that ApplyOperationPowerCA also needs.
                     call_constraints.requires_adj = true;
                 }
             }
