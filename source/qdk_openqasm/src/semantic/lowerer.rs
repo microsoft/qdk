@@ -1306,6 +1306,12 @@ impl Lowerer {
                 // that requires more than 64 bits to represent. We should probably
                 // introduce a new type for this as openqasm promotion rules don't
                 // cover this case as far as I know.
+                // Until then, report it: an untyped literal would otherwise reach
+                // the Q# lowerer as an error expression.
+                self.push_unsupported_error_message(
+                    "integer literals that do not fit in a signed 64-bit integer",
+                    expr.span,
+                );
                 (
                     semantic::ExprKind::Lit(semantic::LiteralKind::BigInt(value.clone())),
                     Type::Err,
