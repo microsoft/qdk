@@ -645,6 +645,47 @@ def test_run_with_callable_and_seed_produces_deterministic_shot_results() -> Non
     assert result1 != result3
 
 
+@pytest.mark.parametrize("entry", ["expression", "callable"])
+def test_run_shots_are_independent_under_run_and_context_seeds(entry: str) -> None:
+    # Each shot draws 32 measurement outcomes and a 40-bit integer, so shots that aren't
+    # reproductions of each other agree with negligible probability, whatever the seeds.
+    def shots(seed: int | None = None, context_seed: int | None = None) -> list:
+        qsharp.init()
+        qsharp.eval(
+            "operation Rand() : (Int, Int) { use qs = Qubit[32]; for q in qs { H(q); }; (MeasureInteger(qs), Std.Random.DrawRandomInt(0, 1 <<< 40)) }"
+        )
+        qsharp.set_quantum_seed(context_seed)
+        qsharp.set_classical_seed(context_seed)
+        entry_expr = "Rand()" if entry == "expression" else qdk.code.Rand
+        return qsharp.run(entry_expr, shots=8, seed=seed)
+
+    by_run_seed = shots(seed=1)
+    by_context_seeds = shots(context_seed=1)
+    for result in (by_run_seed, by_context_seeds):
+        assert len(set(result)) == len(result)
+    assert by_run_seed == shots(seed=1)
+    assert by_context_seeds == shots(context_seed=1)
+    assert not set(by_run_seed) & set(shots(seed=2))
+
+
+def test_eval_continues_seeded_random_sequences() -> None:
+    qsharp.init()
+    qsharp.eval(
+        "operation Rand() : (Int, Int) { use qs = Qubit[32]; for q in qs { H(q); }; (MeasureInteger(qs), Std.Random.DrawRandomInt(0, 1 <<< 62)) }"
+    )
+
+    def evaluate():
+        qsharp.set_quantum_seed(42)
+        qsharp.set_classical_seed(42)
+        return [qsharp.eval("Rand()") for _ in range(3)]
+
+    result = evaluate()
+    measured, drawn = zip(*result)
+    assert len(set(measured)) == len(result)
+    assert len(set(drawn)) == len(result)
+    assert result == evaluate()
+
+
 def test_compile_qir_input_data() -> None:
     qsharp.init(target_profile=qsharp.TargetProfile.Base)
     qsharp.eval("operation Program() : Result { use q = Qubit(); return M(q) }")
