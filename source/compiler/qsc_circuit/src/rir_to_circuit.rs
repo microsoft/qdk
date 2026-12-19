@@ -83,6 +83,7 @@ pub fn rir_to_circuit(
 
     // All operations from the program collected, finalize the circuit.
     let qubits = wire_map_builder.into_wire_map().to_qubits(source_lookup);
+    let has_non_z_measurements = builder.has_non_z_measurements();
     let operations = builder.into_operations();
     let circuit = finish_circuit(
         source_lookup,
@@ -90,6 +91,7 @@ pub fn rir_to_circuit(
         qubits,
         config.group_by_scope,
         config.max_loop_iterations,
+        has_non_z_measurements,
     );
 
     Ok(circuit)
@@ -1130,9 +1132,9 @@ fn process_call_variables(
             } = callable_spec(variables, callable, operands)?
                 .expect("measurement should have a signature");
 
-            if control_qubits.len() != 1 {
+            if control_qubits.is_empty() || control_qubits.len() > 2 {
                 return Err(Error::UnsupportedFeature(format!(
-                    "a measurement must have exactly one control qubit, found {} in {}",
+                    "a measurement must have one or two control qubits, found {} in {}",
                     control_qubits.len(),
                     name
                 )));
@@ -1144,7 +1146,11 @@ fn process_call_variables(
                     name
                 )));
             }
-            let qubit = control_qubits[0];
+            // A joint measurement's result hangs off its lower wire.
+            let qubit = *control_qubits
+                .iter()
+                .max_by_key(|q| wire_map_builder.current().qubit_wire(**q))
+                .expect("measurement should have a control qubit");
             let result = target_results[0];
             wire_map_builder.link_result_to_qubit(qubit, result);
         }
@@ -1349,10 +1355,9 @@ fn trace_measurement(
         target_results.len() == 1,
         "measurement should have exactly one target result"
     );
-    assert_eq!(
-        control_qubits.len(),
-        1,
-        "measurement should have exactly one control qubit"
+    assert!(
+        matches!(control_qubits.len(), 1 | 2),
+        "measurement should have one or two control qubits"
     );
 
     if !control_results.is_empty() {
@@ -1361,13 +1366,24 @@ fn trace_measurement(
         ));
     }
 
-    builder_ctx.builder.measurement(
-        builder_ctx.wire_map,
-        name,
-        control_qubits[0],
-        target_results[0],
-        stack,
-    );
+    if let [q0, q1] = control_qubits[..] {
+        builder_ctx.builder.joint_measurement(
+            builder_ctx.wire_map,
+            name,
+            q0,
+            q1,
+            target_results[0],
+            stack,
+        );
+    } else {
+        builder_ctx.builder.measurement(
+            builder_ctx.wire_map,
+            name,
+            control_qubits[0],
+            target_results[0],
+            stack,
+        );
+    }
 
     Ok(())
 }
@@ -1440,6 +1456,18 @@ impl<'a> GateSpec<'a> {
         Self {
             name,
             operand_types: vec![OperandType::ControlQubit, OperandType::TargetResult],
+            is_adjoint: false,
+        }
+    }
+
+    fn two_qubit_measurement_gate(name: &'a str) -> Self {
+        Self {
+            name,
+            operand_types: vec![
+                OperandType::ControlQubit,
+                OperandType::ControlQubit,
+                OperandType::TargetResult,
+            ],
             is_adjoint: false,
         }
     }
@@ -1642,6 +1670,12 @@ fn known_gate_spec(callable_name: &str) -> Option<GateSpec<'static>> {
         // measurement gates
         "__quantum__qis__mresetz__body" => GateSpec::measurement_gate("MResetZ"),
         "__quantum__qis__m__body" => GateSpec::measurement_gate("M"),
+        "__quantum__qis__mx__body" => GateSpec::measurement_gate("MX"),
+        "__quantum__qis__my__body" => GateSpec::measurement_gate("MY"),
+        "__quantum__qis__mxx__body" => GateSpec::two_qubit_measurement_gate("MXX"),
+        "__quantum__qis__myy__body" => GateSpec::two_qubit_measurement_gate("MYY"),
+        "__quantum__qis__mzz__body" => GateSpec::two_qubit_measurement_gate("MZZ"),
+        "__quantum__qis__mzy__body" => GateSpec::two_qubit_measurement_gate("MZY"),
         _ => return None,
     };
     Some(name)

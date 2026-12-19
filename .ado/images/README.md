@@ -71,6 +71,10 @@ Use the `build-images.yml` ADO pipeline to create the `qdk-build` image. This re
 a "Docker Registry" service connection has been set up in ADO that has Pull and Push permissions
 to the Azure Container Registry.
 
+After `build-images.yml` succeeds, update `parameters.qdkBuildTag` in `.ado/publish.yml` to
+`<BuildId>@<Digest>` using the `Digest: sha256:...` printed at the end of `publishImageManifest`
+(`docker buildx imagetools inspect`), and validate with a manual release pipeline branch run before merging.
+
 ## Updating artifacts
 
 Now and again the artifacts used within the `qdk-build` image will need updating. For example, let says you want to update
@@ -96,3 +100,9 @@ az artifacts universal publish \
   - In `build-images.yml` the task to "Download Python 3.15 source" had the "packageVersion" updated to "3.15.1"
   - In `qdk-build/Dockerfile` the filename in `ARG PY315_ARCHIVE=Python-3.15.0.tar.xz` was updated to `Python-3.15.1.tar.xz` and
     the sha256 value piped into the command `| sha256sum -c -` was updated to match that verified above.
+
+## Copilot sandbox images
+
+The `sandbox-agent` and `sandbox-proxy` directories contain the sandbox image definitions.
+The `build-sandbox-images.yml` ADO pipeline builds, scans, and publishes both images.
+See [the sandbox documentation](../../tools/copilot-sandbox/README.md) for local builds and usage.

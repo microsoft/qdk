@@ -14,7 +14,7 @@ parameters:
         arch: x86_64
         tag: amd64
       - name: linux_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "azurelinux-3.0-gen2-arm64"
         os: linux
         arch: aarch64
@@ -100,11 +100,8 @@ extends:
   template: v1/1ES.Official.PipelineTemplate.yml@1ESPipelineTemplates
   parameters:
     settings:
-      # To fetch the Universal Package from the ADO feed, Azure blob access is needed.
       # See https://eng.ms/docs/cloud-ai-platform/devdiv/one-engineering-system-1es/1es-build/cloudbuild/security/1espt-network-isolation
-      # Here, using Permissive to try and address failures to fetch from GitHub or sent pipeline telemetry.
-      # As some point, try and narrow this down to the minimal required (starting with `AzureStorage,GitHub`)
-      networkIsolationPolicy: Permissive
+      networkIsolationPolicy: DefaultDeny
 
     sdl:
       autobaseline:
@@ -207,10 +204,11 @@ extends:
                       # Need to copy the LLVM and Python source into the container before building it
                       - script: |
                           set -euxo pipefail
+                          cp "$(Build.SourcesDirectory)/.ado/images/install-msrustup.sh" "$(Build.SourcesDirectory)/.ado/images/qdk-build/"
                           cp -R "$(Pipeline.Workspace)/llvm-src/." "$(Build.SourcesDirectory)/.ado/images/qdk-build"
                           cp -R "$(Pipeline.Workspace)/python-src/." "$(Build.SourcesDirectory)/.ado/images/qdk-build"
                           ls -la "$(Build.SourcesDirectory)/.ado/images/qdk-build"
-                        displayName: Copy LLVM 20 and Python 3.15 source into container build context
+                        displayName: Copy installer, LLVM 20 and Python 3.15 source into container build context
 
                       - task: 1ES.BuildContainerImage@1
                         inputs:

@@ -106,7 +106,7 @@ impl Program {
     }
 
     #[must_use]
-    pub fn all_callable_ids(&self) -> Vec<CallableId> {
+    pub(crate) fn all_callable_ids(&self) -> Vec<CallableId> {
         self.callables.iter().map(|(id, _)| id).collect()
     }
 
@@ -550,6 +550,18 @@ impl From<VariableId> for usize {
 impl From<usize> for VariableId {
     fn from(id: usize) -> Self {
         Self(id.try_into().expect("variable id should fit into u32"))
+    }
+}
+
+impl From<VariableId> for u32 {
+    fn from(value: VariableId) -> Self {
+        value.0
+    }
+}
+
+impl From<u32> for VariableId {
+    fn from(id: u32) -> Self {
+        Self(id)
     }
 }
 

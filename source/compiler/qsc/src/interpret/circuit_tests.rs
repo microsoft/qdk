@@ -361,7 +361,7 @@ fn static_circuit_from_callable_with_callable_arg_matches_classical_eval() {
         .expect("AllH should be a source global")
         .value
         .clone();
-    let args = Value::Tuple(vec![Value::Int(3), all_h].into(), None);
+    let args = Value::tuple(vec![Value::Int(3), all_h].into(), None);
 
     let cfg = TracerConfig {
         group_by_scope: false,
@@ -673,8 +673,12 @@ fn dynamic_for_loop_is_grouped() {
         r"
             operation Main() : Unit {
                use qubit = Qubit();
+                mutable iteration = 0;
                 repeat {
-                    H(qubit);
+                    set iteration += 1;
+                    if iteration < 4 {
+                        X(qubit);
+                    }
                 } until M(qubit) == Zero
                 fixup {
                     Reset(qubit);
@@ -703,46 +707,46 @@ fn dynamic_for_loop_is_grouped() {
                               ╘═════
 
         [1] Main:
-            q_0@test.qs:2:15 ─ loop: M(qubit) == Zero@test.qs:3:16[2] ──
+            q_0@test.qs:2:15 ─ loop: M(qubit) == Zero@test.qs:4:16[2] ──
                                                   ╘═════════════════════
                                                   ╘═════════════════════
                                                   ╘═════════════════════
                                                   ╘═════════════════════
 
         [2] loop: M(qubit) == Zero:
-            q_0@test.qs:2:15 ─ (1)@test.qs:3:23[3] ── (2)@test.qs:3:23[4] ── (3)@test.qs:3:23[5] ── (4)@test.qs:3:23[6] ─
+            q_0@test.qs:2:15 ─ (1)@test.qs:4:23[3] ── (2)@test.qs:4:23[4] ── (3)@test.qs:4:23[5] ── (4)@test.qs:4:23[6] ─
                                         ╘══════════════════════┆══════════════════════┆══════════════════════┆═══════════
                                                                ╘══════════════════════┆══════════════════════┆═══════════
                                                                                       ╘══════════════════════┆═══════════
                                                                                                              ╘═══════════
 
         [3] (1):
-            q_0@test.qs:2:15 ─ H@test.qs:4:20 ─── M@test.qs:5:24 ──── |0〉@test.qs:7:20 ───
+            q_0@test.qs:2:15 ─ X@test.qs:7:24 ─── M@test.qs:9:24 ──── |0〉@test.qs:11:20 ──
                                                          ╘════════════════════════════════
 
 
 
 
         [4] (2):
-            q_0@test.qs:2:15 ─ H@test.qs:4:20 ─── M@test.qs:5:24 ──── |0〉@test.qs:7:20 ───
+            q_0@test.qs:2:15 ─ X@test.qs:7:24 ─── M@test.qs:9:24 ──── |0〉@test.qs:11:20 ──
                                                          │
                                                          ╘════════════════════════════════
 
 
 
         [5] (3):
-            q_0@test.qs:2:15 ─ H@test.qs:4:20 ─── M@test.qs:5:24 ──── |0〉@test.qs:7:20 ───
+            q_0@test.qs:2:15 ─ X@test.qs:7:24 ─── M@test.qs:9:24 ──── |0〉@test.qs:11:20 ──
                                                          │
                                                          │
                                                          ╘════════════════════════════════
 
 
         [6] (4):
-            q_0@test.qs:2:15 ─ H@test.qs:4:20 ─── M@test.qs:5:24 ──
-                                                         │
-                                                         │
-                                                         │
-                                                         ╘═════════
+            q_0@test.qs:2:15 ─ M@test.qs:9:24 ──
+                                      │
+                                      │
+                                      │
+                                      ╘═════════
     "#]]
     .assert_eq(&circ);
 }
@@ -1011,6 +1015,38 @@ fn m_default_profile() {
 }
 
 #[test]
+fn joint_measurements() {
+    // Classical eval and static generation must agree; `circuit_without_groups` checks both.
+    let circ = circuit_without_groups(
+        r"
+            namespace Test {
+                import Std.Measurement.*;
+                @EntryPoint()
+                operation Main() : Result[] {
+                    use qs = Qubit[3];
+                    let xx = MXX(qs[0], qs[1]);
+                    let zy = MZY(qs[2], qs[0]);
+                    let z = M(qs[1]);
+                    [xx, zy, z]
+                }
+            }
+        ",
+        CircuitEntryPoint::EntryPoint,
+    );
+
+    expect![[r#"
+        q_0@test.qs:5:20 ─ MXX@test.qs:6:29 ─── MZY@test.qs:7:29 ─────────────────────
+                                   │                    │
+        q_1@test.qs:5:20 ─ MXX@test.qs:6:29 ────────────┼─────────── MZ@test.qs:8:28 ─
+                                   ╘════════════════════╪═══════════════════╪═════════
+                                                        │                   ╘═════════
+        q_2@test.qs:5:20 ────────────────────── MZY@test.qs:7:29 ─────────────────────
+                                                        ╘═════════════════════════════
+    "#]]
+    .assert_eq(&circ);
+}
+
+#[test]
 fn mresetz_unrestricted_profile() {
     let circ = circuit_without_groups(
         r"
@@ -1162,8 +1198,8 @@ fn eval_method_result_comparison() {
                 operation Main() : Result[] {
                     use q1 = Qubit();
                     use q2 = Qubit();
-                    H(q1);
-                    H(q2);
+                    X(q1);
+                    X(q2);
                     let r1 = M(q1);
                     let r2 = M(q2);
                     if (r1 == r2) {
@@ -1213,9 +1249,9 @@ fn eval_method_result_comparison() {
         .expect("circuit generation should succeed");
 
     expect![[r#"
-        q_0@test.qs:5:20 ─ H@test.qs:7:20 ─── M@test.qs:9:29 ───── X@test.qs:12:24 ───── |0〉@test.qs:14:20 ──
+        q_0@test.qs:5:20 ─ X@test.qs:7:20 ─── M@test.qs:9:29 ───── X@test.qs:12:24 ───── |0〉@test.qs:14:20 ──
                                                      ╘═══════════════════════════════════════════════════════
-        q_1@test.qs:6:20 ─ H@test.qs:8:20 ─── M@test.qs:10:29 ─── |0〉@test.qs:14:20 ─────────────────────────
+        q_1@test.qs:6:20 ─ X@test.qs:8:20 ─── M@test.qs:10:29 ─── |0〉@test.qs:14:20 ─────────────────────────
                                                      ╘═══════════════════════════════════════════════════════
     "#]]
     .assert_eq(&circ.to_string());
@@ -1230,9 +1266,9 @@ fn eval_method_result_comparison() {
 
     let circuit = interpreter.get_circuit();
     expect![[r#"
-        q_0@test.qs:5:20 ─ H@test.qs:7:20 ─── M@test.qs:9:29 ───── X@test.qs:12:24 ───── |0〉@test.qs:14:20 ──
+        q_0@test.qs:5:20 ─ X@test.qs:7:20 ─── M@test.qs:9:29 ───── X@test.qs:12:24 ───── |0〉@test.qs:14:20 ──
                                                      ╘═══════════════════════════════════════════════════════
-        q_1@test.qs:6:20 ─ H@test.qs:8:20 ─── M@test.qs:10:29 ─── |0〉@test.qs:14:20 ─────────────────────────
+        q_1@test.qs:6:20 ─ X@test.qs:8:20 ─── M@test.qs:10:29 ─── |0〉@test.qs:14:20 ─────────────────────────
                                                      ╘═══════════════════════════════════════════════════════
     "#]]
     .assert_eq(&circuit.to_string());
@@ -2271,7 +2307,7 @@ mod debugger_stepping {
                     @EntryPoint()
                     operation Main() : Result[] {
                         use q = Qubit();
-                        H(q);
+                        X(q);
                         let r = M(q);
                         if (r == One) {
                             X(q);
@@ -2283,33 +2319,29 @@ mod debugger_stepping {
             Profile::Unrestricted,
         );
 
-        // We set the random seed in the test to account for
-        // the nondeterministic output. Since the debugger is running
-        // the real simulator, the circuit is going to vary from run to run
-        // depending on measurement outcomes.
         expect![[r#"
             step:
             step:
             q_0@test.qs:5:24
             step:
-            q_0@test.qs:5:24 ─ H@test.qs:6:24 ──
+            q_0@test.qs:5:24 ─ X@test.qs:6:24 ──
             step:
-            q_0@test.qs:5:24 ─ H@test.qs:6:24 ─── M@test.qs:7:32 ──
+            q_0@test.qs:5:24 ─ X@test.qs:6:24 ─── M@test.qs:7:32 ──
                                                          ╘═════════
             step:
-            q_0@test.qs:5:24 ─ H@test.qs:6:24 ─── M@test.qs:7:32 ──
+            q_0@test.qs:5:24 ─ X@test.qs:6:24 ─── M@test.qs:7:32 ──
                                                          ╘═════════
             step:
-            q_0@test.qs:5:24 ─ H@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
+            q_0@test.qs:5:24 ─ X@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
                                                          ╘════════════════════════════
             step:
-            q_0@test.qs:5:24 ─ H@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
+            q_0@test.qs:5:24 ─ X@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
                                                          ╘════════════════════════════
             step:
-            q_0@test.qs:5:24 ─ H@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
+            q_0@test.qs:5:24 ─ X@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
                                                          ╘════════════════════════════
             step:
-            q_0@test.qs:5:24 ─ H@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
+            q_0@test.qs:5:24 ─ X@test.qs:6:24 ─── M@test.qs:7:32 ─── X@test.qs:9:28 ──
                                                          ╘════════════════════════════
         "#]]
         .assert_eq(&circs);

@@ -1104,7 +1104,7 @@ fn eval_fir_graph(
     pkg_id: fir::PackageId,
     graph: fir::ExecGraph,
 ) -> Result<qsc_eval::val::Value, String> {
-    use qsc_eval::backend::{SparseSim, TracingBackend};
+    use qsc_eval::backend::{Seed, SparseSim, TracingBackend};
     use qsc_eval::output::GenericReceiver;
     use qsc_fir::fir::ExecGraphConfig;
 
@@ -1114,7 +1114,7 @@ fn eval_fir_graph(
     let mut receiver = GenericReceiver::new(&mut out);
     qsc_eval::eval(
         pkg_id,
-        Some(42),
+        Some(Seed::new(42)),
         graph,
         ExecGraphConfig::NoDebug,
         store,
@@ -1145,6 +1145,12 @@ pub(crate) enum TraceOp {
     Measure {
         name: String,
         qubit: usize,
+        result: qsc_eval::val::Result,
+    },
+    MeasureJoint {
+        name: String,
+        qubit1: usize,
+        qubit2: usize,
         result: qsc_eval::val::Result,
     },
     Reset(usize),
@@ -1207,6 +1213,22 @@ impl qsc_eval::backend::Tracer for OpTracer {
         });
     }
 
+    fn measure_joint(
+        &mut self,
+        _stack: &[qsc_eval::debug::Frame],
+        name: &str,
+        q0: usize,
+        q1: usize,
+        r: &qsc_eval::val::Result,
+    ) {
+        self.ops.push(TraceOp::MeasureJoint {
+            name: name.to_string(),
+            qubit1: q0,
+            qubit2: q1,
+            result: *r,
+        });
+    }
+
     fn reset(&mut self, _stack: &[qsc_eval::debug::Frame], q: usize) {
         self.ops.push(TraceOp::Reset(q));
     }
@@ -1238,7 +1260,7 @@ fn eval_fir_entry_with_observables(
     store: &fir::PackageStore,
     pkg_id: fir::PackageId,
 ) -> EvaluationObservables {
-    use qsc_eval::backend::{SparseSim, TracingBackend};
+    use qsc_eval::backend::{Seed, SparseSim, TracingBackend};
     use qsc_eval::output::GenericReceiver;
     use qsc_fir::fir::ExecGraphConfig;
 
@@ -1251,7 +1273,7 @@ fn eval_fir_entry_with_observables(
     let mut receiver = GenericReceiver::new(&mut out);
     let result = qsc_eval::eval(
         pkg_id,
-        Some(42),
+        Some(Seed::new(42)),
         entry_graph,
         ExecGraphConfig::NoDebug,
         store,

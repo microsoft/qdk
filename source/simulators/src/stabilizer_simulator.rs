@@ -11,24 +11,17 @@ use crate::{
     noise_config::{
         CumulativeNoiseConfig, CumulativeNoiseTable, Fault, FaultTerm, IntrinsicID, LossPolicy,
     },
+    seed::{RngRole, Seed},
 };
 use branching_state::BranchingState;
 use operation::Operation;
 use paulimer::{PauliObservable, UnitaryOp, core::PositionedPauliObservable, pauli::SparsePauli};
-use qsc_data_structures::measurement::MeasurementBasis;
-use rand::{RngExt as _, SeedableRng as _, rngs::StdRng};
+use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
+use rand::{RngExt as _, rngs::StdRng};
 use std::{
     f64::consts::{FRAC_PI_2, PI, TAU},
     sync::Arc,
 };
-
-fn seeded_randomness(seed: u64) -> (StdRng, StdRng) {
-    let mut seed_rng = StdRng::seed_from_u64(seed);
-    (
-        StdRng::from_rng(&mut seed_rng),
-        StdRng::from_rng(&mut seed_rng),
-    )
-}
 
 fn unsupported_apply_anyway(gate: &str) -> ! {
     unreachable!("the `{gate}` gate does not support the ApplyAnyway loss policy")
@@ -55,11 +48,15 @@ pub struct StabilizerSimulator {
 }
 
 impl StabilizerSimulator {
+    #[cfg(test)]
+    pub(crate) fn rngs_mut(&mut self) -> [&mut StdRng; 2] {
+        [&mut self.rng, &mut self.measurement_rng]
+    }
+
     /// Sets the random seed of the simulator.
-    pub fn set_seed(&mut self, seed: u64) {
-        let (noise_rng, measurement_rng) = seeded_randomness(seed);
-        self.rng = noise_rng;
-        self.measurement_rng = measurement_rng;
+    pub fn set_seed(&mut self, seed: Seed) {
+        self.rng = seed.rng(RngRole::Noise);
+        self.measurement_rng = seed.rng(RngRole::Measurement);
     }
 
     /// Increment the simulation time by one.
@@ -91,6 +88,16 @@ impl StabilizerSimulator {
         for gate in gates {
             self.apply_gate_in_place(gate);
         }
+    }
+
+    /// Returns whether a Z measurement is certain to yield zero, without measuring.
+    #[must_use]
+    pub fn qubit_is_zero(&self, target: QubitID) -> bool {
+        !self.loss[target]
+            && self
+                .state
+                .outcome_probability(&[paulimer::core::z(target)].into(), true)
+                .is_nearly_zero()
     }
 
     /// Forces the state of a qubit to collapse to a specific value.
@@ -299,8 +306,20 @@ impl StabilizerSimulator {
     }
 
     /// Records a single `Pauli`-measurement on the given `target`.
-    fn record_m_pauli(&mut self, target: QubitID, result_id: ResultID, pauli: MeasurementBasis) {
-        let measurement = self.m_pauli_impl(target, pauli);
+    fn record_m_single(&mut self, target: QubitID, result_id: ResultID, basis: MeasurementBasis) {
+        let measurement = self.m_single_impl(target, basis);
+        self.measurements[result_id] = measurement;
+    }
+
+    /// Records a `Pauli \otimes Pauli`-measurement on the given `q0, q1`.
+    fn record_m_joint(
+        &mut self,
+        q1: QubitID,
+        q2: QubitID,
+        result_id: ResultID,
+        basis: JointMeasurementBasis,
+    ) {
+        let measurement = self.m_joint_impl(q1, q2, basis);
         self.measurements[result_id] = measurement;
     }
 
@@ -311,18 +330,75 @@ impl StabilizerSimulator {
     }
 
     /// Measures a `Pauli` observable on the given `target`.
-    fn m_pauli_impl(&mut self, target: QubitID, pauli: MeasurementBasis) -> MeasurementResult {
+    fn m_single_impl(&mut self, target: QubitID, basis: MeasurementBasis) -> MeasurementResult {
+        if self.loss[target] {
+            self.loss[target] = false;
+            return MeasurementResult::Loss;
+        }
+        let observable = match basis {
+            MeasurementBasis::X => [paulimer::core::x(target)].into(),
+            MeasurementBasis::Y => [paulimer::core::y(target)].into(),
+            MeasurementBasis::Z => [paulimer::core::z(target)].into(),
+        };
+        self.measure_observable(&observable)
+    }
+
+    /// Measures a Z observable on the given `target` and reset the qubit to the zero state.
+    fn mresetz_impl(&mut self, target: QubitID) -> MeasurementResult {
         if self.loss[target] {
             self.loss[target] = false;
             return MeasurementResult::Loss;
         }
 
-        let observable = match pauli {
-            MeasurementBasis::X => [paulimer::core::x(target)].into(),
-            MeasurementBasis::Y => [paulimer::core::y(target)].into(),
-            MeasurementBasis::Z => [paulimer::core::z(target)].into(),
+        let result = self.m_single_impl(target, MeasurementBasis::Z);
+        if result == MeasurementResult::One {
+            self.state.pauli(&[paulimer::core::x(target)].into());
+        }
+        result
+    }
+
+    /// Measure a `Pauli \otimes Pauli` observable on the given targets `q1` and `q2`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `q1` and `q2` are the same qubit. Partial evaluation rejects that for static qubits,
+    /// but two dynamic qubits on the Adaptive profile can only be compared when the program runs.
+    fn m_joint_impl(
+        &mut self,
+        q1: QubitID,
+        q2: QubitID,
+        basis: JointMeasurementBasis,
+    ) -> MeasurementResult {
+        assert!(
+            q1 != q2,
+            "joint measurement requires two distinct qubits, but got qubit {q1} twice"
+        );
+        if self.loss[q1] {
+            self.loss[q1] = false;
+            return MeasurementResult::Loss;
+        }
+        if self.loss[q2] {
+            self.loss[q2] = false;
+            return MeasurementResult::Loss;
+        }
+        let observable = match basis {
+            JointMeasurementBasis::XX => [paulimer::core::x(q1), paulimer::core::x(q2)].into(),
+            JointMeasurementBasis::YY => [paulimer::core::y(q1), paulimer::core::y(q2)].into(),
+            JointMeasurementBasis::ZZ => [paulimer::core::z(q1), paulimer::core::z(q2)].into(),
+            JointMeasurementBasis::ZY => [paulimer::core::z(q1), paulimer::core::y(q2)].into(),
         };
-        let one_probability = self.state.outcome_probability(&observable, true);
+        self.measure_observable(&observable)
+    }
+
+    fn loss_impl(&mut self, target: QubitID) {
+        if !self.loss[target] {
+            self.mresetz_impl(target);
+            self.loss[target] = true;
+        }
+    }
+
+    fn measure_observable(&mut self, observable: &SparsePauli) -> MeasurementResult {
+        let one_probability = self.state.outcome_probability(observable, true);
         // Snap numerical residue so deterministic measurements do not consume randomness.
         let outcome = if one_probability.is_nearly_zero() {
             false
@@ -333,40 +409,19 @@ impl StabilizerSimulator {
                 .random_bool(one_probability.clamp(0.0, 1.0))
         };
         if outcome {
-            let probability = self.state.project(&observable, true);
+            let probability = self.state.project(observable, true);
             assert!(
                 !probability.is_nearly_zero(),
                 "sampled a zero-probability measurement outcome"
             );
             MeasurementResult::One
         } else {
-            let zero_probability = self.state.project(&observable, false);
+            let zero_probability = self.state.project(observable, false);
             assert!(
                 !zero_probability.is_nearly_zero(),
                 "sampled a zero-probability measurement outcome"
             );
             MeasurementResult::Zero
-        }
-    }
-
-    /// Measures a Z observable on the given `target` and reset the qubit to the zero state.
-    fn mresetz_impl(&mut self, target: QubitID) -> MeasurementResult {
-        if self.loss[target] {
-            self.loss[target] = false;
-            return MeasurementResult::Loss;
-        }
-
-        let result = self.m_pauli_impl(target, MeasurementBasis::Z);
-        if result == MeasurementResult::One {
-            self.state.pauli(&[paulimer::core::x(target)].into());
-        }
-        result
-    }
-
-    fn loss_impl(&mut self, target: QubitID) {
-        if !self.loss[target] {
-            self.mresetz_impl(target);
-            self.loss[target] = true;
         }
     }
 }
@@ -375,12 +430,11 @@ impl Simulator for StabilizerSimulator {
     type Noise = Arc<CumulativeNoiseConfig>;
     type StateDumpData = BranchingState;
 
-    fn new(num_qubits: usize, num_results: usize, seed: u32, noise_config: Self::Noise) -> Self {
-        let (rng, measurement_rng) = seeded_randomness(u64::from(seed));
+    fn new(num_qubits: usize, num_results: usize, seed: Seed, noise_config: Self::Noise) -> Self {
         Self {
             noise_config,
-            rng,
-            measurement_rng,
+            rng: seed.rng(RngRole::Noise),
+            measurement_rng: seed.rng(RngRole::Measurement),
             state: BranchingState::new(num_qubits),
             loss: vec![false; num_qubits],
             measurements: vec![MeasurementResult::Zero; num_results],
@@ -587,23 +641,23 @@ impl Simulator for StabilizerSimulator {
 
     fn mx(&mut self, target: QubitID, result_id: ResultID) {
         // The MX measurement currently use `mz` noise.
-        // TODO(pranavijain): Change noise type when noise for MX is configured
+        // TODO(pjain): Change noise type when noise for MX is configured
         self.apply_idle_noise(target);
-        self.record_m_pauli(target, result_id, MeasurementBasis::X);
+        self.record_m_single(target, result_id, MeasurementBasis::X);
         self.apply_noise(|config| &config.mz, &[target]);
     }
 
     fn my(&mut self, target: QubitID, result_id: ResultID) {
         // The MY measurement currently uses `mz` noise.
-        // TODO(pranavijain): Change noise type when noise for MY is configured.
+        // TODO(pjain): Change noise type when noise for MY is configured.
         self.apply_idle_noise(target);
-        self.record_m_pauli(target, result_id, MeasurementBasis::Y);
+        self.record_m_single(target, result_id, MeasurementBasis::Y);
         self.apply_noise(|config| &config.mz, &[target]);
     }
 
     fn mz(&mut self, target: QubitID, result_id: ResultID) {
         self.apply_idle_noise(target);
-        self.record_m_pauli(target, result_id, MeasurementBasis::Z);
+        self.record_m_single(target, result_id, MeasurementBasis::Z);
         self.apply_noise(|config| &config.mz, &[target]);
     }
 
@@ -611,6 +665,27 @@ impl Simulator for StabilizerSimulator {
         self.apply_idle_noise(target);
         self.record_mresetz(target, result_id);
         self.apply_noise(|config| &config.mresetz, &[target]);
+    }
+
+    // TODO(pjain): Apply noise to all joint measurements: `mxx`, `myy`, `mzz`, `mzy` when configured.
+    fn mxx(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
+        // This measurement is currently noiseless.
+        self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::XX);
+    }
+
+    fn myy(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
+        // This measurement is currently noiseless.
+        self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::YY);
+    }
+
+    fn mzz(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
+        // This measurement is currently noiseless.
+        self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::ZZ);
+    }
+
+    fn mzy(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID) {
+        // This measurement is currently noiseless.
+        self.record_m_joint(q1, q2, result_id, JointMeasurementBasis::ZY);
     }
 
     fn resetz(&mut self, target: QubitID) {
@@ -761,13 +836,14 @@ mod tests {
     use super::StabilizerSimulator;
     use crate::{
         MeasurementResult, Simulator, cpu_full_state_simulator::FullStateSimulator,
-        noise_config::CumulativeNoiseConfig,
+        noise_config::CumulativeNoiseConfig, seed::Seed,
     };
     use std::sync::Arc;
 
     fn sample_t_interference<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>>(
         seed: u32,
     ) -> MeasurementResult {
+        let seed = Seed::new(seed.into());
         let mut simulator = S::new(1, 1, seed, Arc::new(CumulativeNoiseConfig::default()));
         simulator.h(0);
         simulator.t(0);
@@ -803,6 +879,7 @@ mod tests {
     fn sample_entangled_t_circuit<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>>(
         seed: u32,
     ) -> usize {
+        let seed = Seed::new(seed.into());
         let mut simulator = S::new(2, 2, seed, Arc::new(CumulativeNoiseConfig::default()));
         simulator.h(0);
         simulator.cx(0, 1);

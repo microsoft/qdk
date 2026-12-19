@@ -8,6 +8,7 @@
 
 // @ts-check
 
+import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import fs, { readFileSync } from "node:fs";
 import path from "node:path";
@@ -181,7 +182,7 @@ function renderLocation(location) {
     const snippet = targetLine.trim();
 
     return {
-      title: `${location.file}:${location.line + 1}:${location.column + 1}\n${snippet.replace(/'/g, "\\'")}`,
+      title: `${location.file}:${location.line + 1}:${location.column + 1}\n${snippet}`,
       href: "#",
     };
   } catch {
@@ -189,6 +190,25 @@ function renderLocation(location) {
       title: `Error loading ${location.file}:${location.line + 1}`,
       href: "#",
     };
+  }
+}
+
+/**
+ * Export the drawn circuit and check that its labels became glyph outlines. A label may stay as
+ * text only when it has a character the KaTeX glyph outlines lack.
+ * @param {ReturnType<typeof draw>} renderer
+ */
+function assertSvgExportOutlinesLabels(renderer) {
+  const { svg, missingGlyphs } = renderer.exportSvg();
+  const exported = new JSDOM(svg, { contentType: "image/svg+xml" });
+  for (const text of exported.window.document.querySelectorAll("text")) {
+    const label = text.textContent ?? "";
+    assert.ok(
+      missingGlyphs.some((character) => label.includes(character)),
+      `The SVG export kept the label "${label}" as text although the KaTeX glyph outlines ` +
+        "have all its characters. Draw labels with the render target's drawLabel so that the " +
+        "export can outline them.",
+    );
   }
 }
 
@@ -204,13 +224,14 @@ test("circuit snapshot tests - .qsc files", async (t) => {
     await t.test(relName, async (tt) => {
       const circuit = loadCircuit(file);
       const container = createContainerElement(`circuit`);
-      draw(circuit, container, {
+      const renderer = draw(circuit, container, {
         editor: {
           editCallback: () => {},
         },
         renderLocations,
         renderDepth: 999999,
       });
+      assertSvgExportOutlinesLabels(renderer);
       await checkDocumentSnapshot(tt, tt.name);
     });
   }
@@ -283,6 +304,8 @@ async function generateAndDrawCircuit(
   title.innerHTML = `<h2>${id}</h2>`;
   document.body.appendChild(title);
   const container = createContainerElement(id);
+  /** @type {ReturnType<typeof draw> | undefined} */
+  let renderer;
   try {
     // Generate the circuit from Q#
     const circuit = await compiler.getCircuit(
@@ -301,7 +324,7 @@ async function generateAndDrawCircuit(
     );
 
     // Render the circuit
-    draw(circuit, container, {
+    renderer = draw(circuit, container, {
       renderDepth,
       renderLocations,
     });
@@ -310,4 +333,51 @@ async function generateAndDrawCircuit(
     pre.appendChild(document.createTextNode(`Error generating circuit: ${e}`));
     container.appendChild(pre);
   }
+  if (renderer !== undefined) {
+    assertSvgExportOutlinesLabels(renderer);
+  }
 }
+
+/**
+ * Generate a circuit for `source`, draw it, and return the rendered
+ * measurement-basis labels in document order.
+ * @param {string} source
+ */
+async function renderedMeasurementBases(source) {
+  const compiler = await getCompiler();
+  const circuit = await compiler.getCircuit(
+    { sources: [["test.qs", source]], languageFeatures: [] },
+    {
+      generationMethod: "classicalEval",
+      groupByScope: false,
+      maxOperations: 100,
+      sourceLocations: false,
+    },
+    undefined,
+  );
+  const container = createContainerElement("circuit");
+  draw(circuit, container);
+  return [...container.querySelectorAll("text.measurement-basis")].map(
+    (el) => el.textContent,
+  );
+}
+
+test("measurement basis labels for mixed bases", async () => {
+  const bases = await renderedMeasurementBases(`operation Main() : Result[] {
+    use qs = Qubit[3];
+    let rs = [MZ(qs[0]), MX(qs[1]), MY(qs[2])];
+    ResetAll(qs);
+    rs
+  }`);
+  assert.deepEqual(bases, ["Z", "X", "Y"]);
+});
+
+test("no measurement basis label when only Z measurements exist", async () => {
+  const bases = await renderedMeasurementBases(`operation Main() : Result[] {
+    use qs = Qubit[2];
+    let rs = [M(qs[0]), MZ(qs[1])];
+    ResetAll(qs);
+    rs
+  }`);
+  assert.deepEqual(bases, []);
+});

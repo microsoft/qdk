@@ -102,7 +102,7 @@ impl Tracer for CircuitTracer {
     fn measure(&mut self, stack: &[Frame], name: &str, q: usize, val: &val::Result) {
         let called_at = LogicalStack::from_evaluator_trace(stack);
         let r = match val {
-            val::Result::Id(id) => *id,
+            val::Result::Id(id) => *id as usize,
             val::Result::Loss | val::Result::Val(_) => {
                 let id = self.next_result_id;
                 self.next_result_id += 1;
@@ -121,9 +121,50 @@ impl Tracer for CircuitTracer {
                 called_at,
             );
         } else {
-            self.circuit_builder
-                .measurement(self.wire_map_builder.current(), "M", q, r, called_at);
+            self.circuit_builder.measurement(
+                self.wire_map_builder.current(),
+                name,
+                q,
+                r,
+                called_at,
+            );
         }
+    }
+
+    fn measure_joint(
+        &mut self,
+        stack: &[Frame],
+        name: &str,
+        q0: usize,
+        q1: usize,
+        val: &val::Result,
+    ) {
+        let called_at = LogicalStack::from_evaluator_trace(stack);
+        let r = match val {
+            val::Result::Id(id) => *id as usize,
+            val::Result::Loss | val::Result::Val(_) => {
+                let id = self.next_result_id;
+                self.next_result_id += 1;
+                id
+            }
+        };
+        // The result hangs off the lower wire. Compare wire positions, not qubit ids: they can
+        // differ once qubits are released and reused.
+        let wire_map = self.wire_map_builder.current();
+        let lower = if wire_map.qubit_wire(q1) > wire_map.qubit_wire(q0) {
+            q1
+        } else {
+            q0
+        };
+        self.wire_map_builder.link_result_to_qubit(lower, r);
+        self.circuit_builder.joint_measurement(
+            self.wire_map_builder.current(),
+            name,
+            q0,
+            q1,
+            r,
+            called_at,
+        );
     }
 
     fn reset(&mut self, stack: &[Frame], q: usize) {
@@ -234,11 +275,16 @@ impl CircuitTracer {
 
     #[must_use]
     pub fn snapshot(&self, source_lookup: &impl SourceLookup) -> Circuit {
-        self.finish_circuit(self.circuit_builder.operations(), source_lookup)
+        self.finish_circuit(
+            self.circuit_builder.operations(),
+            self.circuit_builder.has_non_z_measurements(),
+            source_lookup,
+        )
     }
 
     #[must_use]
     pub fn finish(mut self, source_lookup: &impl SourceLookup) -> Circuit {
+        let has_non_z_measurements = self.circuit_builder.has_non_z_measurements();
         let ops = replace(
             &mut self.circuit_builder,
             OperationListBuilder::new(
@@ -250,12 +296,13 @@ impl CircuitTracer {
         )
         .into_operations();
 
-        self.finish_circuit(&ops, source_lookup)
+        self.finish_circuit(&ops, has_non_z_measurements, source_lookup)
     }
 
     fn finish_circuit(
         &self,
         operations: &[OperationOrGroup],
+        has_non_z_measurements: bool,
         source_lookup: &impl SourceLookup,
     ) -> Circuit {
         let mut operations = operations.to_vec();
@@ -275,6 +322,7 @@ impl CircuitTracer {
             qubits,
             self.config.group_by_scope,
             self.config.max_loop_iterations,
+            has_non_z_measurements,
         )
     }
 
@@ -314,8 +362,8 @@ impl CircuitTracer {
     /// can be treated as the targets for custom gates.
     /// The classical arguments get formatted into a comma-separated list.
     fn split_qubit_args(&mut self, arg: Value) -> (Vec<usize>, String) {
-        let arg = if let Value::Tuple(vals, _) = arg {
-            vals
+        let arg = if let Value::Tuple(tuple) = arg {
+            Rc::unwrap_or_clone(tuple).values
         } else {
             // Single arguments are not passed as tuples, wrap in an array
             Rc::new([arg])
@@ -332,8 +380,8 @@ impl CircuitTracer {
             Value::Array(vals) => {
                 self.push_list::<'[', ']'>(vals, qubits, classical_args);
             }
-            Value::Tuple(vals, _) => {
-                self.push_list::<'(', ')'>(vals, qubits, classical_args);
+            Value::Tuple(tuple) => {
+                self.push_list::<'(', ')'>(&tuple.values, qubits, classical_args);
             }
             Value::Qubit(q) => {
                 qubits.push(q.deref().0);
@@ -522,6 +570,7 @@ pub(crate) fn finish_circuit(
     qubits: Vec<Qubit>,
     collapse_trivial_groups: bool,
     max_loop_iterations: Option<usize>,
+    has_non_z_measurements: bool,
 ) -> Circuit {
     if let Some(max_loop_iterations) = max_loop_iterations {
         truncate_loop_iterations(&mut operations, max_loop_iterations.max(2));
@@ -532,7 +581,7 @@ pub(crate) fn finish_circuit(
     let mut loop_id_cache = Default::default();
     let operations = operations
         .into_iter()
-        .map(|o| o.into_operation(source_lookup, &mut loop_id_cache))
+        .map(|o| o.into_operation(source_lookup, &mut loop_id_cache, has_non_z_measurements))
         .collect();
 
     let component_grid = operation_list_to_grid(operations, &qubits);
@@ -692,7 +741,7 @@ pub(crate) type LoopIdCache = FxHashMap<PackageOffset, (PackageId, ExprId)>;
 /// Resolves structs that use compilation-specific IDs (`PackageId`s, `ExprId`s etc.)
 /// to user legible names and source file locations.
 pub trait SourceLookup {
-    fn resolve_package_offset(&self, package_offset: &PackageOffset) -> SourceLocation;
+    fn resolve_package_offset(&self, package_offset: PackageOffset) -> SourceLocation;
     fn resolve_scope(&self, scope: &Scope, loop_id_cache: &mut LoopIdCache) -> LexicalScope;
     fn resolve_logical_stack_entry_location(
         &self,
@@ -710,7 +759,7 @@ pub trait SourceLookup {
 }
 
 impl SourceLookup for (&compile::PackageStore, &fir::PackageStore) {
-    fn resolve_package_offset(&self, package_offset: &PackageOffset) -> SourceLocation {
+    fn resolve_package_offset(&self, package_offset: PackageOffset) -> SourceLocation {
         let package = self
             .0
             .get(map_fir_package_to_hir(package_offset.package_id))
@@ -875,7 +924,7 @@ impl SourceLookup for (&compile::PackageStore, &fir::PackageStore) {
                 let found_loop_expr = if let Some(cached) = loop_id_cache.get(&package_offset) {
                     Some(*cached)
                 } else {
-                    let val = find_loop_by_source_offset(self.1, &package_offset);
+                    let val = find_loop_by_source_offset(self.1, package_offset);
                     if let Some(val) = val {
                         // cache the result
                         loop_id_cache.insert(package_offset, val);
@@ -1055,7 +1104,7 @@ fn find_loop(
             if let Some(cached) = loop_id_cache.get(package_offset) {
                 (Some(*cached), *package_offset)
             } else {
-                let val = find_loop_by_source_offset(fir_store, package_offset);
+                let val = find_loop_by_source_offset(fir_store, *package_offset);
                 if let Some(val) = val {
                     // cache the result
                     loop_id_cache.insert(*package_offset, val);
@@ -1068,7 +1117,7 @@ fn find_loop(
 
 fn find_loop_by_source_offset(
     fir_store: &fir::PackageStore,
-    package_offset: &PackageOffset,
+    package_offset: PackageOffset,
 ) -> Option<(PackageId, ExprId)> {
     fir_store
         .get(package_offset.package_id)
@@ -1158,7 +1207,7 @@ impl WireMap {
                 num_results: results.len(),
                 declarations: declarations
                     .iter()
-                    .map(|offset| source_lookup.resolve_package_offset(offset))
+                    .map(|offset| source_lookup.resolve_package_offset(*offset))
                     .collect(),
             });
         }
@@ -1329,6 +1378,34 @@ impl OperationOrGroup {
                 qubit: qubit.0,
                 result: None,
             }],
+            results: vec![Register {
+                qubit: result.0,
+                result: Some(result.1),
+            }],
+            metadata: None,
+        }))
+    }
+
+    fn new_joint_measurement(
+        label: &str,
+        qubit1: QubitWire,
+        qubit2: QubitWire,
+        result: ResultWire,
+    ) -> Self {
+        Self::new_single(Operation::Measurement(Measurement {
+            gate: label.to_string(),
+            args: vec![],
+            children: vec![],
+            qubits: vec![
+                Register {
+                    qubit: qubit1.0,
+                    result: None,
+                },
+                Register {
+                    qubit: qubit2.0,
+                    result: None,
+                },
+            ],
             results: vec![Register {
                 qubit: result.0,
                 result: Some(result.1),
@@ -1538,23 +1615,34 @@ impl OperationOrGroup {
         }
     }
 
+    /// Converts to a circuit operation. When `has_non_z_measurements` is set, `M` measurements
+    /// are relabeled `MZ` so the Z basis is explicit next to other measurement bases.
     fn into_operation(
         mut self,
         source_lookup: &impl SourceLookup,
         loop_id_cache: &mut LoopIdCache,
+        has_non_z_measurements: bool,
     ) -> Operation {
         if let Some(location) = self.location {
             let package_offset =
                 source_lookup.resolve_logical_stack_entry_location(location, loop_id_cache);
 
             if let Some(package_offset) = package_offset {
-                let location = source_lookup.resolve_package_offset(&package_offset);
+                let location = source_lookup.resolve_package_offset(package_offset);
                 self.op.source_location_mut().replace(location);
             }
         }
 
         match self.kind {
-            OperationOrGroupKind::Single => self.op,
+            OperationOrGroupKind::Single => {
+                if has_non_z_measurements
+                    && let Operation::Measurement(measurement) = &mut self.op
+                    && measurement.gate == "M"
+                {
+                    measurement.gate = "MZ".to_string();
+                }
+                self.op
+            }
             OperationOrGroupKind::Group {
                 scope_stack,
                 children,
@@ -1568,7 +1656,7 @@ impl OperationOrGroup {
                 u.is_adjoint = scope.is_adjoint;
                 let scope_location = scope
                     .location
-                    .map(|loc| source_lookup.resolve_package_offset(&loc));
+                    .map(|loc| source_lookup.resolve_package_offset(loc));
 
                 u.is_conditional = scope.is_classically_controlled;
 
@@ -1585,7 +1673,9 @@ impl OperationOrGroup {
                 u.children = vec![ComponentColumn {
                     components: children
                         .into_iter()
-                        .map(|o| o.into_operation(source_lookup, loop_id_cache))
+                        .map(|o| {
+                            o.into_operation(source_lookup, loop_id_cache, has_non_z_measurements)
+                        })
                         .collect(),
                 }];
                 self.op
@@ -1611,6 +1701,7 @@ pub(crate) struct OperationListBuilder {
     top: OperationOrGroup,
     user_package_ids: Vec<PackageId>,
     grouping_config: GroupingConfig,
+    has_non_z_measurements: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1635,6 +1726,7 @@ impl OperationListBuilder {
                 group_by_scope,
             },
             user_package_ids,
+            has_non_z_measurements: false,
         }
     }
 
@@ -1679,6 +1771,11 @@ impl OperationListBuilder {
         self.top.children().expect("container should be a group")
     }
 
+    /// Returns whether any measurement other than `M` or `MResetZ` was recorded.
+    pub(crate) fn has_non_z_measurements(&self) -> bool {
+        self.has_non_z_measurements
+    }
+
     pub(crate) fn into_operations(self) -> Vec<OperationOrGroup> {
         let OperationOrGroupKind::Group { children, .. } = self.top.kind else {
             panic!("container should be a group");
@@ -1716,6 +1813,16 @@ pub(crate) trait OperationReceiver {
         wire_map: &WireMap,
         name: &str,
         qubit: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    );
+
+    fn joint_measurement(
+        &mut self,
+        wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
         result: usize,
         call_stack: LogicalStack,
     );
@@ -1784,6 +1891,29 @@ impl OperationReceiver for OperationListBuilder {
                 wire_map,
             );
         }
+        if name != "M" && name != "MResetZ" {
+            self.has_non_z_measurements = true;
+        }
+    }
+
+    fn joint_measurement(
+        &mut self,
+        wire_map: &WireMap,
+        name: &str,
+        qubit1: usize,
+        qubit2: usize,
+        result: usize,
+        call_stack: LogicalStack,
+    ) {
+        let qubit1 = wire_map.qubit_wire(qubit1);
+        let qubit2 = wire_map.qubit_wire(qubit2);
+        let result = wire_map.result_wire(result);
+        self.push_op(
+            OperationOrGroup::new_joint_measurement(name, qubit1, qubit2, result),
+            call_stack.clone(),
+            wire_map,
+        );
+        self.has_non_z_measurements = true;
     }
 
     fn reset(&mut self, wire_map: &WireMap, qubit: usize, call_stack: LogicalStack) {
@@ -2221,7 +2351,7 @@ impl<S: SourceLookup> Display for LogicalStackWithSourceLookup<'_, S> {
                 .source_lookup
                 .resolve_logical_stack_entry_location(frame.location, &mut loop_id_cache);
             if let Some(package_offset) = package_offset {
-                let l = self.source_lookup.resolve_package_offset(&package_offset);
+                let l = self.source_lookup.resolve_package_offset(package_offset);
                 write!(f, "@{}:{}:{}", l.file, l.line, l.column)?;
             }
             if let LogicalStackEntryLocation::LoopIteration(_, iteration) = frame.location {

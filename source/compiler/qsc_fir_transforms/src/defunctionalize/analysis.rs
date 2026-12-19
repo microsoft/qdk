@@ -43,7 +43,7 @@ use qsc_fir::fir::{
     PackageId, PackageLookup, PackageStore, Pat, PatId, PatKind, Res, SpecImpl, Stmt, StmtId,
     StmtKind, StoreExprId, StoreItemId, StringComponent, UnOp,
 };
-use qsc_fir::ty::Ty;
+use qsc_fir::ty::{Prim, Ty};
 use qsc_fir::visit::{self, Visitor};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::rc::Rc;
@@ -1613,6 +1613,11 @@ fn resolve_callee(
                 }
                 _ => CalleeLattice::Dynamic,
             }
+        }
+        // A slice is a sub-array, so the elements of the sliced array are not
+        // its candidates: the range decides which of them remain, if any.
+        ExprKind::Index(_, index_expr_id) if index_selects_slice(pkg, *index_expr_id) => {
+            CalleeLattice::Dynamic
         }
         ExprKind::Index(array_expr_id, index_expr_id) => {
             if let Some(elem_expr_id) = resolve_indexed_array_element(
@@ -3310,6 +3315,15 @@ fn is_type_constructor(pkg: &Package, store: &PackageStore, expr_id: ExprId) -> 
     matches!(
         store.get(item_id.package).get_item(item_id.item).kind,
         ItemKind::Ty(..)
+    )
+}
+
+/// Returns whether an index expression is a range, which makes the enclosing
+/// `Index(array, index)` a slice of the array rather than one of its elements.
+fn index_selects_slice(pkg: &Package, index_expr_id: ExprId) -> bool {
+    matches!(
+        pkg.get_expr(index_expr_id).ty,
+        Ty::Prim(Prim::Range | Prim::RangeFrom | Prim::RangeTo | Prim::RangeFull)
     )
 }
 

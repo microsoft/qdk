@@ -237,6 +237,25 @@ def test_loss_after_t_collapses_entangled_state(sim_type):
     assert counts["L1"] > 400
 
 
+# H loses the qubit. Reset must reload it in |0>, as a measurement would, so the
+# X that follows is applied and the result is One. A qubit that stayed lost would
+# skip the X and read Loss.
+RESET_LOST_QUBIT_QIR = """
+entry:
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__reset__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+"""
+
+
+@pytest.mark.parametrize("sim_type", SIM_TYPES)
+def test_reset_reloads_lost_qubit(sim_type):
+    noise = NoiseConfig()
+    noise.h.loss = 1.0
+    check_result(RESET_LOST_QUBIT_QIR, "1", noise=noise, sim_type=sim_type)
+
+
 @pytest.mark.parametrize("sim_type", SIM_TYPES)
 def test_probabilistic_x_noise(sim_type):
     noise = NoiseConfig()

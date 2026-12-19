@@ -8,16 +8,23 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     rir::{BlockId, CallableId, Instruction, Program, VariableId},
-    utils::{get_block_successors, map_variable_use_in_block},
+    utils::{get_block_successors, get_variable_assignments, map_variable_use_in_block},
 };
 
-pub fn prune_unneeded_stores(program: &mut Program) {
+pub(crate) fn prune_unneeded_stores(program: &mut Program) {
+    // Get the next available variable ID for use in newly generated copies.
+    let mut next_var_id = get_variable_assignments(program)
+        .iter()
+        .next_back()
+        .map(|(var_id, _)| var_id.successor())
+        .unwrap_or_default();
+
     for callable_id in program.all_callable_ids() {
-        process_callable(program, callable_id);
+        process_callable(program, callable_id, &mut next_var_id);
     }
 }
 
-fn process_callable(program: &mut Program, callable_id: CallableId) {
+fn process_callable(program: &mut Program, callable_id: CallableId, next_var_id: &mut VariableId) {
     let callable = program.get_callable(callable_id);
 
     let Some(entry_block_id) = callable.body else {
@@ -30,15 +37,25 @@ fn process_callable(program: &mut Program, callable_id: CallableId) {
     let mut cross_block_used_vars = FxHashSet::default();
     let mut visited_blocks = FxHashSet::default();
     let mut blocks_to_visit = vec![entry_block_id];
+    let mut blocks_to_visit_set = FxHashSet::default();
+    blocks_to_visit_set.insert(entry_block_id);
     while let Some(block_id) = blocks_to_visit.pop() {
-        visited_blocks.insert(block_id);
-        let mut used_vars_in_block = FxHashSet::default();
+        blocks_to_visit_set.remove(&block_id);
+        if !visited_blocks.insert(block_id) {
+            continue;
+        }
+        // Preallocate the per-block usage sets to avoid repeated allocations, using the number of instructions as an approximation
+        // for the number of variables used in the block.
+        let block_size = program.get_block(block_id).0.len();
+        let mut used_vars_in_block =
+            FxHashSet::with_capacity_and_hasher(block_size, Default::default());
+
         let mut must_keep_vars_in_block = FxHashSet::default();
-        let stored_vars_before_block = stored_vars.clone();
+        let mut stored_vars_in_block = FxHashSet::default();
         check_var_usage(
             program,
             block_id,
-            &mut stored_vars,
+            &mut stored_vars_in_block,
             &mut used_vars_in_block,
             &mut must_keep_vars_in_block,
         );
@@ -48,7 +65,7 @@ fn process_callable(program: &mut Program, callable_id: CallableId) {
             .filter(|var| !callable.input_vars.contains(var))
         {
             if !used_vars.insert(var)
-                || stored_vars_before_block.contains(&var)
+                || stored_vars.contains(&var)
                 || must_keep_vars_in_block.contains(&var)
             {
                 // This variable was already marked as used, which means it is used cross-block.
@@ -57,9 +74,10 @@ fn process_callable(program: &mut Program, callable_id: CallableId) {
                 cross_block_used_vars.insert(var);
             }
         }
+        stored_vars.extend(stored_vars_in_block);
 
         for successor_id in get_block_successors(program.get_block(block_id)) {
-            if !visited_blocks.contains(&successor_id) {
+            if !visited_blocks.contains(&successor_id) && blocks_to_visit_set.insert(successor_id) {
                 blocks_to_visit.push(successor_id);
             }
         }
@@ -68,8 +86,11 @@ fn process_callable(program: &mut Program, callable_id: CallableId) {
     // Perform a intra-block-only version of the SSA transform to eliminate stores to variables that
     // are only used within a single block.
     visited_blocks.clear();
+    blocks_to_visit_set.clear();
     blocks_to_visit.push(entry_block_id);
+    blocks_to_visit_set.insert(entry_block_id);
     while let Some(block_id) = blocks_to_visit.pop() {
+        blocks_to_visit_set.remove(&block_id);
         if !visited_blocks.insert(block_id) {
             continue;
         }
@@ -79,29 +100,11 @@ fn process_callable(program: &mut Program, callable_id: CallableId) {
             &mut FxHashMap::default(),
             &cross_block_used_vars,
             Some(&used_vars),
+            next_var_id,
         );
 
         for successor_id in get_block_successors(program.get_block(block_id)) {
-            if !visited_blocks.contains(&successor_id) {
-                blocks_to_visit.push(successor_id);
-            }
-        }
-    }
-
-    // Now that we know which variables are used, we can remove the stores to unused variables.
-    // Filtered stored_vars to only those that are used, then revisit the blocks to remove stores to unused variables.
-    stored_vars.retain(|var| used_vars.contains(var));
-    visited_blocks.clear();
-    blocks_to_visit.push(entry_block_id);
-    while let Some(block_id) = blocks_to_visit.pop() {
-        visited_blocks.insert(block_id);
-        let block = program.get_block_mut(block_id);
-        block.0.retain(|instr| match instr {
-            Instruction::Store(_, variable) => stored_vars.contains(&variable.variable_id),
-            _ => true,
-        });
-        for successor_id in get_block_successors(program.get_block(block_id)) {
-            if !visited_blocks.contains(&successor_id) {
+            if !visited_blocks.contains(&successor_id) && blocks_to_visit_set.insert(successor_id) {
                 blocks_to_visit.push(successor_id);
             }
         }
@@ -134,12 +137,7 @@ fn check_var_usage(
                 stored_vars.insert(variable.variable_id);
             }
 
-            Instruction::Call(_, operands, variable, _) => {
-                if let Some(var) = variable
-                    && stored_vars.contains(&var.variable_id)
-                {
-                    panic!("calls should not use stored variables for capturing return values");
-                }
+            Instruction::Call(_, operands, _, _) => {
                 for operand in operands {
                     if let crate::rir::Operand::Variable(var) = operand {
                         used_vars.insert(var.variable_id);
@@ -173,10 +171,6 @@ fn check_var_usage(
                         used_vars.insert(var.variable_id);
                     }
                 }
-                assert!(
-                    !stored_vars.contains(&variable.variable_id),
-                    "arithmetic instructions should not use stored variables for capturing return values"
-                );
                 used_vars.insert(variable.variable_id);
             }
             Instruction::LogicalNot(operand, variable)
@@ -185,10 +179,6 @@ fn check_var_usage(
                 if let crate::rir::Operand::Variable(var) = operand {
                     used_vars.insert(var.variable_id);
                 }
-                assert!(
-                    !stored_vars.contains(&variable.variable_id),
-                    "not instructions should not use stored variables for capturing return values"
-                );
                 used_vars.insert(variable.variable_id);
             }
             Instruction::Index(index_operand, operand, variable2) => {
@@ -199,10 +189,6 @@ fn check_var_usage(
                     used_vars.insert(var.variable_id);
                     must_keep_vars.insert(var.variable_id);
                 }
-                assert!(
-                    !stored_vars.contains(&variable2.variable_id),
-                    "index instructions should not use stored variables for capturing return values"
-                );
                 used_vars.insert(variable2.variable_id);
             }
 

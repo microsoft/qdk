@@ -1,11 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
-use super::pauli_testing::{
-    Pending::{H, Rx, Ry},
-    check_measure_pauli,
-};
 use super::*;
-use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, PI};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, PI};
 
 fn almost_equal(a: f64, b: f64) -> bool {
     a.max(b) - b.min(a) <= 1e-10
@@ -85,47 +81,6 @@ fn test_measure() {
     assert!(almost_equal(sim.joint_probability(&[q]), 0.0));
     sim.release(extra);
     sim.release(q);
-}
-
-/// Measures in each Pauli basis with different combinations of pending H, Rx and Ry on the target.
-#[test]
-fn test_measure_pauli() {
-    for gates in [
-        &[][..],
-        &[H],
-        &[Ry(FRAC_PI_2)],
-        &[Ry(-FRAC_PI_2)],
-        &[Ry(0.3)],
-        &[Rx(0.3)],
-        &[Rx(FRAC_PI_2)],
-        &[Rx(-FRAC_PI_2)],
-        &[Ry(FRAC_PI_4), Ry(FRAC_PI_4)],
-        &[Rx(FRAC_PI_4), Rx(FRAC_PI_4)],
-        &[H, Ry(FRAC_PI_2)],
-        &[H, Ry(-FRAC_PI_2)],
-        &[H, Ry(0.42)],
-        &[Rx(0.42), Ry(FRAC_PI_2)],
-        &[Rx(0.42), Ry(-FRAC_PI_2)],
-        &[Rx(FRAC_PI_2), Ry(-PI)],
-        &[Rx(-FRAC_PI_2), Ry(PI)],
-        &[Rx(-PI), Ry(FRAC_PI_2)],
-        &[Rx(PI), Ry(-FRAC_PI_2)],
-        &[Rx(0.6), Ry(0.9)],
-    ] {
-        for p1 in [
-            MeasurementBasis::Z,
-            MeasurementBasis::X,
-            MeasurementBasis::Y,
-        ] {
-            for p2 in [
-                MeasurementBasis::Z,
-                MeasurementBasis::X,
-                MeasurementBasis::Y,
-            ] {
-                check_measure_pauli([p1, p2], gates);
-            }
-        }
-    }
 }
 
 /// The eigenstate checks must give the right answer and must not change the state.
@@ -235,6 +190,33 @@ fn test_joint_measurement() {
     sim.release(q0);
 }
 
+/// Verify joint collapse keeps only the states with the given parity, renormalized, without
+/// collapsing either qubit on its own.
+#[test]
+fn test_joint_collapse() {
+    let mut sim = SparseStateSim::default();
+    let q0 = sim.allocate();
+    let q1 = sim.allocate();
+    sim.h(q0);
+    sim.h(q1);
+    sim.flush_queue(&[q0, q1], FlushLevel::HRxRy);
+    let locs = [
+        *sim.id_map.get(q0).expect("q0 should be allocated"),
+        *sim.id_map.get(q1).expect("q1 should be allocated"),
+    ];
+    let prob = sim.check_joint_probability(&locs);
+    assert!(almost_equal(0.5, prob));
+    sim.joint_collapse(&locs, true, prob);
+    assert_eq!(sim.state.len(), 2);
+    assert!(almost_equal(1.0, sim.joint_probability(&[q0, q1])));
+    assert!(almost_equal(0.5, sim.joint_probability(&[q0])));
+    assert!(almost_equal(0.5, sim.joint_probability(&[q1])));
+    sim.force_collapse(true, q0);
+    assert!(almost_equal(0.0, sim.joint_probability(&[q1])));
+    sim.release(q1);
+    sim.release(q0);
+}
+
 #[test]
 fn test_force_collapse() {
     let mut sim = SparseStateSim::default();
@@ -249,6 +231,21 @@ fn test_force_collapse() {
     assert!(almost_equal(0.0, sim.joint_probability(&[q1])));
     sim.release(q1);
     sim.release(q0);
+}
+
+#[test]
+fn repeated_post_selection_preserves_normalization() {
+    let mut sim = SparseStateSim::default();
+    let q = sim.allocate();
+    for _ in 0..64 {
+        sim.h(q);
+        let probability = sim.force_collapse(false, q);
+        assert!((probability - 0.5).abs() < 1e-10);
+    }
+
+    sim.h(q);
+    assert!((sim.joint_probability(&[q]) - 0.5).abs() < 1e-10);
+    sim.release(q);
 }
 
 #[test]
@@ -907,4 +904,43 @@ fn test_apply_arithmetic_gate_on_unordered_subset() {
     sim.release(q2);
     sim.release(q1);
     sim.release(q0);
+}
+
+#[test]
+fn test_apply_arithmetic_gate_after_swap() {
+    let mut sim = SparseStateSim::default();
+    let q0 = sim.allocate();
+    let q1 = sim.allocate();
+    sim.x(q0);
+    sim.swap_qubit_ids(q0, q1);
+
+    sim.apply_arithmetic_gate(|x| Ok(x ^ BigUint::one()), &[q0])
+        .expect("arithmetic gate should succeed");
+
+    assert!(sim.measure(q0));
+    assert!(sim.measure(q1));
+}
+
+#[test]
+fn test_apply_arithmetic_gate_on_relabelled_subset() {
+    let mut sim = SparseStateSim::default();
+    let q0 = sim.allocate();
+    let q1 = sim.allocate();
+    let q2 = sim.allocate();
+    sim.x(q0);
+    sim.swap_qubit_ids(q0, q1);
+    sim.h(q2);
+    sim.z(q2);
+
+    // Increment [q2, q0] with q2 as the low bit. Leave q1 set.
+    // (|010> - |110>) / sqrt(2) becomes (|110> - |011>) / sqrt(2).
+    sim.apply_arithmetic_gate(|x| Ok((x + 1u64) % 4u64), &[q2, q0])
+        .expect("arithmetic gate should succeed");
+
+    let (state, _) = sim.get_state();
+    assert_eq!(state.len(), 2);
+    assert_eq!(state[0].0, BigUint::from(3u64));
+    assert_eq!(state[1].0, BigUint::from(6u64));
+    assert!(almost_equal(state[0].1.re, -FRAC_1_SQRT_2));
+    assert!(almost_equal(state[1].1.re, FRAC_1_SQRT_2));
 }

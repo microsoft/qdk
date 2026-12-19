@@ -6,6 +6,7 @@ pub mod cpu_full_state_simulator;
 #[cfg(feature = "gpu")]
 mod gpu_full_state_simulator;
 pub mod noise_config;
+pub mod seed;
 pub mod sparse_state_simulator;
 pub mod stabilizer_simulator;
 
@@ -42,8 +43,9 @@ pub trait Simulator {
     type Noise: Default;
     type StateDumpData;
 
-    /// Creates a new simulator.
-    fn new(num_qubits: usize, num_results: usize, seed: u32, noise: Self::Noise) -> Self;
+    /// Creates a new simulator. It creates its random number generators from `seed` with
+    /// [`seed::Seed::rng`].
+    fn new(num_qubits: usize, num_results: usize, seed: seed::Seed, noise: Self::Noise) -> Self;
 
     /// Single qubit X gate.
     fn x(&mut self, target: QubitID);
@@ -117,6 +119,26 @@ pub trait Simulator {
     /// `MResetZ` operation.
     fn mresetz(&mut self, target: QubitID, result_id: ResultID);
 
+    /// Measures the X⊗X observable on two qubits.
+    ///
+    /// This operation panics if `q1` and `q2` are the same qubit.
+    fn mxx(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID);
+
+    /// Measures the Y⊗Y observable on two qubits.
+    ///
+    /// This operation panics if `q1` and `q2` are the same qubit.
+    fn myy(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID);
+
+    /// Measures the Z⊗Z observable on two qubits.
+    ///
+    /// This operation panics if `q1` and `q2` are the same qubit.
+    fn mzz(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID);
+
+    /// Measures the Z⊗Y observable on qubits |q1⟩⊗|q2⟩.
+    ///
+    /// This operation panics if `q1` and `q2` are the same qubit.
+    fn mzy(&mut self, q1: QubitID, q2: QubitID, result_id: ResultID);
+
     /// `ResetZ` operation.
     fn resetz(&mut self, target: QubitID);
 
@@ -151,5 +173,7 @@ pub trait Simulator {
     fn write_result(&mut self, value: bool, result_id: ResultID);
 }
 
+#[cfg(test)]
+mod measurement_tests;
 #[cfg(test)]
 mod tests;

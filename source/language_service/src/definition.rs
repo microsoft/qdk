@@ -63,7 +63,7 @@ impl<'a> Handler<'a> for DefinitionFinder<'a> {
         &mut self,
         _: &'a ast::Path,
         _: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         decl: &'a hir::CallableDecl,
     ) {
         self.definition = Some(self.location(decl.name.span, item_id.package));
@@ -110,7 +110,7 @@ impl<'a> Handler<'a> for DefinitionFinder<'a> {
         &mut self,
         _: &'a ast::Path,
         _: Option<&'a ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         type_name: &'a hir::Ident,
         _: &'a hir::ty::Udt,
     ) {
@@ -124,7 +124,7 @@ impl<'a> Handler<'a> for DefinitionFinder<'a> {
     fn at_field_ref(
         &mut self,
         _: &ast::Ident,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         field_def: &'a hir::ty::UdtField,
     ) {
         let span = field_def

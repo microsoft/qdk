@@ -53,7 +53,8 @@ fn no_memory_needed_when_capacity_exceeds_qubits() {
 #[test]
 fn no_memory_needed_when_capacity_equals_qubits() {
     let mut trace = Trace::new(3);
-    trace.add_operation(H, vec![0], vec![]);
+    trace.add_operation(CX, vec![0, 1], vec![]);
+    trace.add_operation(CX, vec![1, 2], vec![]);
 
     let transform = DynamicMemoryCompute::new(3);
     let result = transform
@@ -62,6 +63,7 @@ fn no_memory_needed_when_capacity_equals_qubits() {
 
     assert_eq!(result.compute_qubits(), 3);
     assert!(!result.has_memory_qubits());
+    assert_eq!(collect_gates(&result), collect_gates(&trace));
 }
 
 #[test]
@@ -206,24 +208,68 @@ fn empty_trace() {
 }
 
 #[test]
+fn reload_with_one_compute_slot_needs_two_memory_slots() {
+    let mut trace = Trace::new(2);
+    for q in [0, 1, 0] {
+        trace.add_operation(H, vec![q], vec![]);
+    }
+
+    let result = DynamicMemoryCompute::new(1)
+        .transform(&trace)
+        .expect("transform should succeed");
+
+    assert_eq!(result.memory_qubits(), Some(2));
+    let gates = collect_gates(&result);
+    assert_eq!(count_instruction(&gates, WRITE_TO_MEMORY), 2);
+    assert_eq!(count_instruction(&gates, READ_FROM_MEMORY), 1);
+}
+
+#[test]
+fn all_eviction_strategies_keep_addresses_within_allocation() {
+    let mut trace = Trace::new(3);
+    for q in [0, 1, 0, 2, 1, 0] {
+        trace.add_operation(H, vec![q], vec![]);
+    }
+
+    for strategy in [
+        EvictionStrategy::FirstAvailable,
+        EvictionStrategy::LeastRecentlyUsed,
+        EvictionStrategy::LeastFrequentlyUsed,
+    ] {
+        let result = DynamicMemoryCompute::new(2)
+            .with_strategy(strategy)
+            .transform(&trace)
+            .expect("transform should succeed");
+
+        for (gate, _) in result.deep_iter() {
+            for &address in &gate.qubits {
+                assert!(
+                    address < result.total_qubits(),
+                    "{strategy:?} used address {address} with only {} slots",
+                    result.total_qubits()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn memory_slot_reuse() {
-    // q0 and q1 fill compute lazily, q2 evicts q0, then q0 must be read back.
-    let mut trace = Trace::new(4);
-    trace.add_operation(H, vec![0], vec![]);
-    trace.add_operation(H, vec![1], vec![]);
-    trace.add_operation(H, vec![2], vec![]);
-    trace.add_operation(H, vec![0], vec![]); // q0 was evicted, needs read
+    let mut trace = Trace::new(3);
+    for q in [0, 1, 2, 0, 1, 2] {
+        trace.add_operation(H, vec![q], vec![]);
+    }
 
     let transform = DynamicMemoryCompute::new(2);
     let result = transform
         .transform(&trace)
         .expect("transform should succeed");
 
-    assert!(result.has_memory_qubits());
+    assert_eq!(result.memory_qubits(), Some(2));
     let gates = collect_gates(&result);
-    assert_eq!(gates.iter().filter(|(id, _, _)| *id == H).count(), 4);
-    assert_eq!(count_instruction(&gates, WRITE_TO_MEMORY), 2);
-    assert_eq!(count_instruction(&gates, READ_FROM_MEMORY), 1);
+    assert_eq!(count_instruction(&gates, H), 6);
+    assert_eq!(count_instruction(&gates, WRITE_TO_MEMORY), 4);
+    assert_eq!(count_instruction(&gates, READ_FROM_MEMORY), 3);
 }
 
 #[test]
@@ -260,7 +306,8 @@ fn evict_and_reload_round_trip() {
     let gates = collect_gates(&result);
     assert_eq!(count_instruction(&gates, WRITE_TO_MEMORY), 2);
     assert_eq!(count_instruction(&gates, READ_FROM_MEMORY), 1);
-    assert_eq!(result.memory_qubits(), Some(1));
+    // The outgoing and incoming qubits use different addresses until the read.
+    assert_eq!(result.memory_qubits(), Some(2));
 }
 
 // ---------- Block tests ----------

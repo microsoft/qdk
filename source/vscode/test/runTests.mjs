@@ -47,6 +47,15 @@ if (waitForDebugger && !selectedSuite) {
   process.exit(1);
 }
 
+// Make every non-local hostname fail to resolve inside Chromium (web runs) and
+// Electron (desktop runs). This stops background requests from the VS Code
+// workbench (experiments, marketplace, Copilot, etc.) and from the browser
+// itself, which the tests don't need and which isolated environments disallow.
+// Web runs serve webviews from <uuid>.localhost, and the language-service
+// suite's fake GitHub server listens on 127.0.0.1.
+const hostResolverRules =
+  "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1";
+
 const thisDir = dirname(fileURLToPath(import.meta.url));
 // The folder containing the Extension Manifest package.json
 const extensionDevelopmentPath = join(thisDir, "..");
@@ -98,6 +107,7 @@ async function runSuite(name) {
     await runTestsWeb({
       headless: true, // pass false to see VS Code UI
       browserType: "chromium",
+      browserOptions: [hostResolverRules],
       extensionDevelopmentPath,
       extensionTestsPath: join(
         thisDir,
@@ -120,7 +130,19 @@ async function runSuite(name) {
       await runTestsElectron({
         extensionDevelopmentPath,
         extensionTestsPath: join(thisDir, "out", "node", name, "index.node.js"),
-        launchArgs: [workspacePath, "--log=info", "--disable-extensions"],
+        launchArgs: [
+          workspacePath,
+          "--log=info",
+          "--disable-extensions",
+          // Match the flags VS Code's own integration tests use to suppress
+          // background network traffic (scripts/test-integration.sh).
+          "--disable-telemetry",
+          "--disable-experiments",
+          "--disable-updates",
+          "--skip-welcome",
+          "--skip-release-notes",
+          hostResolverRules,
+        ],
       });
     }
   } finally {
@@ -153,6 +175,55 @@ function interceptConsoleWithStackMapping() {
   };
 
   /**
+   * Parses a single stack trace frame line in linear time, e.g.
+   * "  at functionName (/path/to/file.js:123:45)" or "  at /path/to/file.js:123:45".
+   * @param {string} lineStr
+   */
+  function parseStackTraceLine(lineStr) {
+    // Capture leading indentation (`ws`) and the frame body (`rest`) after `at `:
+    //   1. `(\s*)`: leading indentation before `at`
+    //   2. `(\S.*)` with `/s`: non-whitespace start + remainder of line (including any `\r`),
+    //      keeping group 2 disjoint from `\s+` so `split("\n")` lines with `\r` cannot backtrack.
+    // Example: `"  at fn (/a.js:1:2)"` -> `ws = "  "`, `rest = "fn (/a.js:1:2)"`.
+    const header = /^(\s*)at\s+(\S.*)$/s.exec(lineStr);
+    if (!header) return undefined;
+
+    let [, ws, rest] = header;
+    const hasParen = rest.endsWith(")");
+    if (hasParen) rest = rest.slice(0, -1);
+
+    const lastColon = rest.lastIndexOf(":");
+    const prevColon = lastColon > 0 ? rest.lastIndexOf(":", lastColon - 1) : -1;
+    if (prevColon <= 0) return undefined;
+
+    const lineNumStr = rest.slice(prevColon + 1, lastColon);
+    const colStr = rest.slice(lastColon + 1);
+    if (!/^\d+$/.test(lineNumStr) || !/^\d+$/.test(colStr)) {
+      return undefined;
+    }
+
+    const beforeLoc = rest.slice(0, prevColon);
+    let functionName;
+    let file = beforeLoc;
+    if (hasParen) {
+      const sepIdx = beforeLoc.indexOf(" (");
+      if (sepIdx !== -1) {
+        functionName = beforeLoc.slice(0, sepIdx).trimEnd();
+        file = beforeLoc.slice(sepIdx + 2);
+      }
+    }
+    if (!file) return undefined;
+
+    return {
+      ws,
+      functionName: functionName || undefined,
+      file,
+      line: +lineNumStr,
+      column: +colStr,
+    };
+  }
+
+  /**
    * Maps locations in the bundled .js to original .ts source file locations.
    */
   function mapSourcesIfStackTrace(stackStr) {
@@ -163,11 +234,10 @@ function interceptConsoleWithStackMapping() {
     const lines = stackStr.split("\n");
     for (let i = 0; i < lines.length; i++) {
       // e.g. "  at functionName (/path/to/file.js:123:45)"
-      const linePat = /^(\s*)at\s+(?:(.*?)\s+\()?(.+?):(\d+):(\d+)\)?$/;
-      const m = linePat.exec(lines[i]);
-      if (m) {
-        const [, ws, functionName, file, line, column] = m;
-        const pos = mapSourceLine(file, +line, +column);
+      const parsed = parseStackTraceLine(lines[i]);
+      if (parsed) {
+        const { ws, functionName, file, line, column } = parsed;
+        const pos = mapSourceLine(file, line, column);
         if (pos) {
           const mapped = `${ws}at ${functionName || "<anonymous>"} (${pos.file}:${pos.line}:${pos.column})`;
           lines[i] = mapped;

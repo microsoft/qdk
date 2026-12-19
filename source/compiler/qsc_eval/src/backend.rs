@@ -9,15 +9,17 @@ use ndarray::Array2;
 use num_bigint::{BigInt, BigUint};
 use num_complex::Complex;
 use num_traits::Zero;
+pub use qdk_simulators::seed::{RngRole, Seed};
 use qdk_simulators::{
-    MeasurementResult, Simulator as _, SparseStateSim,
+    MeasurementResult, NearlyZero, Simulator as _, SparseStateSim,
     noise_config::{CumulativeNoiseConfig, CumulativeNoiseTable, FaultTerm},
     stabilizer_simulator::StabilizerSimulator,
 };
-use qsc_data_structures::{index_map::IndexMap, measurement::MeasurementBasis};
+use qsc_data_structures::{
+    index_map::IndexMap, measurement::JointMeasurementBasis, measurement::MeasurementBasis,
+};
 use qsc_fir::fir::PackageStoreLookup;
-use rand::{Rng, RngExt};
-use rand::{SeedableRng, rngs::StdRng};
+use rand::{RngExt, rngs::StdRng};
 
 #[cfg(test)]
 mod noise_tests;
@@ -53,6 +55,18 @@ pub trait Backend {
     }
     fn mresetz(&mut self, _q: usize) -> Result<val::Result, String> {
         Err("mresetz operation not implemented".to_string())
+    }
+    fn mxx(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("mxx operation not implemented".to_string())
+    }
+    fn myy(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("myy operation not implemented".to_string())
+    }
+    fn mzz(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("mzz operation not implemented".to_string())
+    }
+    fn mzy(&mut self, _q0: usize, _q1: usize) -> Result<val::Result, String> {
+        Err("mzy operation not implemented".to_string())
     }
     fn reset(&mut self, _q: usize) -> Result<(), String> {
         Err("reset gate not implemented".to_string())
@@ -132,7 +146,7 @@ pub trait Backend {
     ) -> Option<Result<Value, String>> {
         None
     }
-    fn set_seed(&mut self, _seed: Option<u64>) {}
+    fn set_seed(&mut self, _seed: Seed) {}
 }
 
 /// Trait receiving trace events for quantum execution. Each method records
@@ -153,6 +167,7 @@ pub trait Tracer {
         theta: Option<f64>,
     );
     fn measure(&mut self, stack: &[Frame], name: &str, q: usize, r: &val::Result);
+    fn measure_joint(&mut self, stack: &[Frame], name: &str, q0: usize, q1: usize, r: &val::Result);
     fn reset(&mut self, stack: &[Frame], q: usize);
     fn custom_intrinsic(&mut self, stack: &[Frame], name: &str, arg: Value);
     fn is_stack_tracing_enabled(&self) -> bool;
@@ -294,6 +309,50 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
         };
         if let Some(tracer) = &mut self.tracer {
             tracer.measure(stack, "MResetZ", q, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn mxx(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.mxx(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MXX", q0, q1, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn myy(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.myy(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MYY", q0, q1, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn mzz(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.mzz(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MZZ", q0, q1, &r);
+        }
+        Ok(r)
+    }
+
+    pub fn mzy(&mut self, q0: usize, q1: usize, stack: &[Frame]) -> Result<val::Result, String> {
+        let r = match &mut self.backend {
+            OptionalBackend::Some(backend) => backend.mzy(q0, q1)?,
+            OptionalBackend::None(fallback) => fallback.result_allocate(),
+        };
+        if let Some(tracer) = &mut self.tracer {
+            tracer.measure_joint(stack, "MZY", q0, q1, &r);
         }
         Ok(r)
     }
@@ -528,7 +587,7 @@ impl<'a, B: Backend> TracingBackend<'a, B> {
         }
     }
 
-    pub fn set_seed(&mut self, seed: Option<u64>) {
+    pub fn set_seed(&mut self, seed: Seed) {
         if let OptionalBackend::Some(backend) = &mut self.backend {
             backend.set_seed(seed);
         }
@@ -583,9 +642,8 @@ pub struct SparseSim {
     pub loss: f64,
     /// A bit vector that tracks which qubits were lost.
     pub lost_qubits: BigUint,
-    /// Random number generator to sample any noise.
-    /// Noise is not applied when rng is None.
-    pub rng: Option<StdRng>,
+    /// Noise RNG, retained while noise is disabled so runtime noise configuration keeps its seed.
+    rng: StdRng,
 }
 
 impl Default for SparseSim {
@@ -597,13 +655,14 @@ impl Default for SparseSim {
 impl SparseSim {
     #[must_use]
     pub fn new() -> Self {
+        let seed = Seed::system();
         Self {
-            sim: SparseStateSim::new(None),
+            sim: SparseStateSim::new(Some(seed.rng(RngRole::Measurement))),
             noise_config: None,
             noise: PauliNoise::default(),
             loss: f64::zero(),
             lost_qubits: BigUint::zero(),
-            rng: None,
+            rng: seed.rng(RngRole::Noise),
         }
     }
 
@@ -617,36 +676,22 @@ impl SparseSim {
     #[must_use]
     pub fn new_with_noise_config(noise_config: CumulativeNoiseConfig) -> Self {
         Self {
-            sim: SparseStateSim::new(None),
             noise_config: Some(noise_config),
-            noise: PauliNoise::default(),
-            loss: f64::zero(),
-            lost_qubits: BigUint::zero(),
-            rng: Some(StdRng::from_rng(&mut rand::rng())),
+            ..Self::new()
         }
     }
 
     fn set_noise(&mut self, noise: &PauliNoise) {
         self.noise = *noise;
-        if noise.is_noiseless() && self.loss.is_zero() {
-            self.rng = None;
-        } else {
-            self.rng = Some(StdRng::from_rng(&mut rand::rng()));
-        }
     }
 
     pub fn set_loss(&mut self, loss: f64) {
         self.loss = loss;
-        if loss.is_zero() && self.noise.is_noiseless() {
-            self.rng = None;
-        } else {
-            self.rng = Some(StdRng::from_rng(&mut rand::rng()));
-        }
     }
 
     #[must_use]
     fn is_noiseless(&self) -> bool {
-        self.rng.is_none()
+        self.noise_config.is_none() && self.noise.is_noiseless() && self.loss.is_zero()
     }
 
     fn apply_faults(
@@ -654,7 +699,7 @@ impl SparseSim {
         get_table: impl Fn(&CumulativeNoiseConfig) -> &CumulativeNoiseTable,
         qs: &[usize],
     ) {
-        if self.rng.is_none() {
+        if self.is_noiseless() {
             return;
         }
         if !self.noise.is_noiseless() || !self.loss.is_zero() {
@@ -670,9 +715,7 @@ impl SparseSim {
             .take()
             .expect("noise config should always be present");
 
-        let fault = get_table(&noise_config)
-            .sampler
-            .sample(self.rng.as_mut().expect("RNG should be present"));
+        let fault = get_table(&noise_config).sampler.sample(&mut self.rng);
 
         if let Some(fault) = fault {
             assert_eq!(fault.0.len(), qs.len());
@@ -706,39 +749,36 @@ impl SparseSim {
     }
 
     fn apply_noise(&mut self, q: usize) {
-        if self.is_qubit_lost(q) {
+        if self.is_noiseless() || self.is_qubit_lost(q) {
             // If the qubit is already lost, we don't apply noise.
             return;
         }
-        if let Some(rng) = &mut self.rng {
-            // First, check for loss.
-            let p = rng.random_range(0.0..1.0);
-            if p < self.loss {
-                // The qubit is lost, so we reset it.
-                // It is not safe to release the qubit here, as that may
-                // interfere with later operations (gates or measurements)
-                // or even normal qubit release at end of scope.
-                if self.sim.measure(q) {
-                    self.sim.x(q);
-                }
-                // Mark the qubit as lost.
-                self.lost_qubits.set_bit(q as u64, true);
-                return;
-            }
-
-            // Apply noise with a probability distribution defined in `self.noise`.
-            let p = rng.random_range(0.0..1.0);
-            if p >= self.noise.distribution[2] {
-                // In the most common case we don't apply noise
-            } else if p < self.noise.distribution[0] {
+        // First, check for loss.
+        let p = self.rng.random_range(0.0..1.0);
+        if p < self.loss {
+            // The qubit is lost, so we reset it.
+            // It is not safe to release the qubit here, as that may
+            // interfere with later operations (gates or measurements)
+            // or even normal qubit release at end of scope.
+            if self.sim.measure(q) {
                 self.sim.x(q);
-            } else if p < self.noise.distribution[1] {
-                self.sim.y(q);
-            } else {
-                self.sim.z(q);
             }
+            // Mark the qubit as lost.
+            self.lost_qubits.set_bit(q as u64, true);
+            return;
         }
-        // No noise applied if rng is None.
+
+        // Apply noise with a probability distribution defined in `self.noise`.
+        let p = self.rng.random_range(0.0..1.0);
+        if p >= self.noise.distribution[2] {
+            // In the most common case we don't apply noise
+        } else if p < self.noise.distribution[0] {
+            self.sim.x(q);
+        } else if p < self.noise.distribution[1] {
+            self.sim.y(q);
+        } else {
+            self.sim.z(q);
+        }
     }
 
     /// Checks if the qubit is lost.
@@ -760,7 +800,8 @@ impl SparseSim {
             .collect::<Vec<_>>();
 
         let func = |x| {
-            let result = function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x)))?;
+            let result =
+                function_evaluator.evaluate(globals, Value::BigInt(BigInt::from(x).into()))?;
             let Value::BigInt(output) = result else {
                 return Err("classical arithmetic function must return a BigInt".to_string());
             };
@@ -840,7 +881,7 @@ impl Backend for SparseSim {
             self.lost_qubits.set_bit(q as u64, false);
             return Ok(val::Result::Loss);
         }
-        let res = self.sim.measure_single_pauli(q, MeasurementBasis::X);
+        let res = self.sim.measure_single_qubit(q, MeasurementBasis::X);
         Ok(val::Result::Val(res))
     }
 
@@ -850,7 +891,7 @@ impl Backend for SparseSim {
             self.lost_qubits.set_bit(q as u64, false);
             return Ok(val::Result::Loss);
         }
-        let res = self.sim.measure_single_pauli(q, MeasurementBasis::Y);
+        let res = self.sim.measure_single_qubit(q, MeasurementBasis::Y);
         Ok(val::Result::Val(res))
     }
 
@@ -880,6 +921,39 @@ impl Backend for SparseSim {
         if res {
             self.sim.x(q);
         }
+        Ok(val::Result::Val(res))
+    }
+
+    // TODO(pjain): Apply noise and check qubit loss for all mxx, myy, mzz, mzy joint measurements.
+    fn mxx(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::XX);
+        Ok(val::Result::Val(res))
+    }
+
+    fn myy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::YY);
+        Ok(val::Result::Val(res))
+    }
+
+    fn mzz(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::ZZ);
+        Ok(val::Result::Val(res))
+    }
+
+    fn mzy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        // This measurement is currently noiseless.
+        let res = self
+            .sim
+            .measure_joint_qubits(q0, q1, JointMeasurementBasis::ZY);
         Ok(val::Result::Val(res))
     }
 
@@ -1217,7 +1291,7 @@ impl Backend for SparseSim {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
                 let prob = self.sim.force_collapse(val, id);
-                if prob.is_zero() {
+                if prob.is_nearly_zero() {
                     return Some(Err(
                         "post-selection condition has zero probability".to_string()
                     ));
@@ -1229,18 +1303,9 @@ impl Backend for SparseSim {
         }
     }
 
-    fn set_seed(&mut self, seed: Option<u64>) {
-        if let Some(seed) = seed {
-            if !self.is_noiseless() {
-                self.rng = Some(StdRng::seed_from_u64(seed));
-            }
-            self.sim.set_rng_seed(seed);
-        } else {
-            if !self.is_noiseless() {
-                self.rng = Some(StdRng::from_rng(&mut rand::rng()));
-            }
-            self.sim.set_rng_seed(rand::rng().next_u64());
-        }
+    fn set_seed(&mut self, seed: Seed) {
+        self.rng = seed.rng(RngRole::Noise);
+        self.sim.set_rng(seed.rng(RngRole::Measurement));
     }
 }
 
@@ -1255,12 +1320,11 @@ pub struct CliffordSim {
 impl CliffordSim {
     #[must_use]
     pub fn new(num_qubits: usize) -> Self {
-        let seed = rand::rng().next_u32();
         Self {
             sim: StabilizerSimulator::new(
                 num_qubits,
                 1,
-                seed,
+                Seed::system(),
                 CumulativeNoiseConfig::default().into(),
             ),
             num_qubits,
@@ -1271,9 +1335,8 @@ impl CliffordSim {
 
     #[must_use]
     pub fn new_with_noise_config(num_qubits: usize, noise_config: CumulativeNoiseConfig) -> Self {
-        let seed = rand::rng().next_u32();
         Self {
-            sim: StabilizerSimulator::new(num_qubits, 1, seed, noise_config.into()),
+            sim: StabilizerSimulator::new(num_qubits, 1, Seed::system(), noise_config.into()),
             num_qubits,
             qubit_id_map: IndexMap::new(),
             is_noisy: true,
@@ -1354,6 +1417,66 @@ impl Backend for CliffordSim {
     fn mresetz(&mut self, q: usize) -> Result<val::Result, String> {
         let q_id = self.qubit_id_map[q];
         self.sim.mresetz(q_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn mxx(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.mxx(q0_id, q1_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn myy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.myy(q0_id, q1_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn mzz(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.mzz(q0_id, q1_id, 0);
+        let res = self
+            .sim
+            .measurements()
+            .last()
+            .expect("simulation should have one measurement");
+        match res {
+            MeasurementResult::Zero => Ok(val::Result::Val(false)),
+            MeasurementResult::One => Ok(val::Result::Val(true)),
+            MeasurementResult::Loss => Ok(val::Result::Loss),
+        }
+    }
+
+    fn mzy(&mut self, q0: usize, q1: usize) -> Result<val::Result, String> {
+        let (q0_id, q1_id) = (self.qubit_id_map[q0], self.qubit_id_map[q1]);
+        self.sim.mzy(q0_id, q1_id, 0);
         let res = self
             .sim
             .measurements()
@@ -1474,10 +1597,11 @@ impl Backend for CliffordSim {
     }
 
     fn qubit_release(&mut self, q: usize) -> Result<bool, String> {
-        let is_zero = self.mresetz(q).expect("mresetz should not fail");
+        // A sampled zero doesn't prove the qubit was in the zero state.
+        let valid = self.is_noisy || self.sim.qubit_is_zero(self.qubit_id_map[q]);
+        self.mresetz(q)?;
         self.qubit_id_map.remove(q);
-        // We return true for released qubits if simulation is noisy or if the qubit is known to be in the zero state.
-        Ok(self.is_noisy || !matches!(is_zero, val::Result::Val(true)))
+        Ok(valid)
     }
 
     fn qubit_swap_id(&mut self, q0: usize, q1: usize) -> Result<(), String> {
@@ -1508,6 +1632,7 @@ impl Backend for CliffordSim {
     ) -> Option<Result<Value, String>> {
         match name {
             "BeginEstimateCaching" => Some(Ok(Value::Bool(true))),
+            "IsResourceEstimating" => Some(Ok(Value::Bool(false))),
             "GlobalPhase"
             | "EndEstimateCaching"
             | "AccountForEstimatesInternal"
@@ -1537,18 +1662,15 @@ impl Backend for CliffordSim {
                 let Value::Result(val::Result::Val(val)) = result else {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
-                Some(self.sim.post_select_z(val, id).map(|()| Value::unit()))
+                let q_id = self.qubit_id_map[id];
+                Some(self.sim.post_select_z(val, q_id).map(|()| Value::unit()))
             }
             _ => None,
         }
     }
 
-    fn set_seed(&mut self, seed: Option<u64>) {
-        if let Some(seed) = seed {
-            self.sim.set_seed(seed);
-        } else {
-            self.sim.set_seed(rand::rng().next_u64());
-        }
+    fn set_seed(&mut self, seed: Seed) {
+        self.sim.set_seed(seed);
     }
 }
 

@@ -22,6 +22,13 @@ stim = pytest.importorskip("stim")
 SAMPLE = Path(__file__).resolve().parents[5] / "samples/notebooks/qdk_ec"
 
 
+@pytest.fixture
+def deq_installed():
+    """Skip tests that decode with deq when its optional packages are missing."""
+    pytest.importorskip("deq")
+    pytest.importorskip("deq_runtime")
+
+
 @pytest.fixture(scope="module")
 def walkthrough():
     notebook = json.loads(
@@ -71,6 +78,7 @@ def spam_programs(benchmark_programs):
     return {basis: benchmark_programs[f"SPAM {basis.upper()}"] for basis in ("x", "z")}
 
 
+@pytest.mark.usefixtures("deq_installed")
 @pytest.mark.parametrize("basis", ["X", "Z"])
 @pytest.mark.parametrize("experiment", ["SPAM", "cx_all", "syndrome"])
 def test_walkthrough_experiments_call_only_c4_instructions(
@@ -124,6 +132,7 @@ def test_walkthrough_experiments_call_only_c4_instructions(
     assert results == [([Result.Zero] * blocks, [Result.Zero] * (2 * blocks))] * 4
 
 
+@pytest.mark.usefixtures("deq_installed")
 def test_walkthrough_sweep_cells_run_without_editing_the_protocol(
     walkthrough, simulation, benchmark_programs, monkeypatch
 ):
@@ -180,6 +189,7 @@ def test_walkthrough_sweep_cells_run_without_editing_the_protocol(
     assert not ec.audit(protocol).diagnostics
 
 
+@pytest.mark.usefixtures("deq_installed")
 def test_walkthrough_serial_example_calls_run_qir_and_matches_the_helper(
     walkthrough, simulation, benchmark_programs, monkeypatch
 ):
@@ -242,12 +252,11 @@ def test_walkthrough_serial_example_calls_run_qir_and_matches_the_helper(
     assert protocol.dumps() == original
 
 
+@pytest.mark.usefixtures("deq_installed")
 @pytest.mark.parametrize("basis", ["x", "z"])
 def test_walkthrough_same_qir_uses_scores_without_adding_flags(
     walkthrough, simulation, spam_programs, monkeypatch, basis
 ):
-    pytest.importorskip("deq")
-    pytest.importorskip("deq_runtime")
     from qdk.simulation._qodec.native_batch import CircuitTrace
 
     protocol, _ = walkthrough
@@ -296,6 +305,7 @@ def test_walkthrough_same_qir_uses_scores_without_adding_flags(
     assert protocol.dumps() == original
 
 
+@pytest.mark.usefixtures("deq_installed")
 @pytest.mark.parametrize("threshold", [None, 0.01])
 def test_walkthrough_confidence_sweep_runs_in_workers(
     walkthrough, simulation, spam_programs, threshold

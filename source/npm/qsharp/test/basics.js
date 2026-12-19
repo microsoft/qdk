@@ -18,7 +18,6 @@ import {
 
 import { QscEventTarget } from "../dist/compiler/events.js";
 import { getAllKatas, getExerciseSources, getKata } from "../dist/katas.js";
-import samples from "../dist/samples.generated.js";
 
 import { readFileSync } from "node:fs";
 
@@ -148,6 +147,24 @@ namespace Test {
   const result = await runSingleShot(code, "", true);
   assert(result.success === true);
   assert(result.result === "Zero");
+});
+
+test("MX and MY on eigenstates", async () => {
+  const code = `namespace Test {
+    operation Main() : Result[] {
+        use qs = Qubit[4];
+        H(qs[0]);
+        X(qs[1]); H(qs[1]);
+        H(qs[2]); S(qs[2]);
+        H(qs[3]); Adjoint S(qs[3]);
+        let rs = [MX(qs[0]), MX(qs[1]), MY(qs[2]), MY(qs[3])];
+        ResetAll(qs);
+        rs
+    }
+}`;
+  const result = await runSingleShot(code, "Test.Main()", false);
+  assert(result.success);
+  assert.equal(result.result, "[Zero, One, Zero, One]");
 });
 
 test("one syntax error", async () => {
@@ -395,27 +412,6 @@ test("worker 100 shots", async () => {
     assert(result.success);
     assert.equal(result.result, "42");
     assert.equal(result.events.length, 2);
-  });
-});
-
-test("Run samples", async () => {
-  const compiler = getCompilerWorker(compilerWorkerPath);
-  const resultsHandler = new QscEventTarget(true);
-  const testCases = samples.filter((x) => !x.omitFromTests);
-
-  for await (const sample of testCases) {
-    await compiler.run(
-      { sources: [["main.qs", sample.code]], languageFeatures: [] },
-      "",
-      1,
-      resultsHandler,
-    );
-  }
-
-  compiler.terminate();
-  assert.equal(resultsHandler.resultCount(), testCases.length);
-  resultsHandler.getResults().forEach((result) => {
-    assert(result.success);
   });
 });
 

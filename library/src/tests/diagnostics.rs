@@ -150,7 +150,7 @@ fn check_start_stop_counting_operation_called_3_times() {
             op1(); op1(); op2();
             (StopCountingOperation(op1), StopCountingOperation(op2))
         }",
-        &Value::Tuple([Value::Int(3), Value::Int(1)].into(), None),
+        &Value::tuple([Value::Int(3), Value::Int(1)].into(), None),
     );
 }
 
@@ -167,7 +167,7 @@ fn check_start_stop_counting_operation_called_0_times() {
             StartCountingOperation(op2);
             (StopCountingOperation(op1), StopCountingOperation(op2))
         }",
-        &Value::Tuple([Value::Int(0), Value::Int(0)].into(), None),
+        &Value::tuple([Value::Int(0), Value::Int(0)].into(), None),
     );
 }
 
@@ -186,7 +186,7 @@ fn check_lambda_counted_separately_from_operation() {
             lambda();
             (StopCountingOperation(op1), StopCountingOperation(lambda))
         }",
-        &Value::Tuple([Value::Int(2), Value::Int(1)].into(), None),
+        &Value::tuple([Value::Int(2), Value::Int(1)].into(), None),
     );
 }
 
@@ -227,7 +227,7 @@ fn check_counting_operation_differentiates_between_body_adj_ctl() {
             Controlled Adjoint op1([], ()); Controlled Adjoint op1([], ());
             (StopCountingOperation(op1), StopCountingOperation(Adjoint op1), StopCountingOperation(Controlled op1), StopCountingOperation(Adjoint Controlled op1))
         }",
-        &Value::Tuple([Value::Int(1), Value::Int(2), Value::Int(3), Value::Int(4)].into(), None),
+        &Value::tuple([Value::Int(1), Value::Int(2), Value::Int(3), Value::Int(4)].into(), None),
     );
 }
 
@@ -245,7 +245,7 @@ fn check_start_stop_counting_function_called_3_times() {
             f1(); f1(); f2();
             (StopCountingFunction(f1), StopCountingFunction(f2))
         }",
-        &Value::Tuple([Value::Int(3), Value::Int(1)].into(), None),
+        &Value::tuple([Value::Int(3), Value::Int(1)].into(), None),
     );
 }
 
@@ -262,7 +262,7 @@ fn check_start_stop_counting_function_called_0_times() {
             StartCountingFunction(f2);
             (StopCountingFunction(f1), StopCountingFunction(f2))
         }",
-        &Value::Tuple([Value::Int(0), Value::Int(0)].into(), None),
+        &Value::tuple([Value::Int(0), Value::Int(0)].into(), None),
     );
 }
 
@@ -483,7 +483,7 @@ fn check_dump_operation_for_r1_of_pi_with_two_controls() {
 fn check_bit_flip_noise_values() {
     test_expression(
         "Std.Diagnostics.BitFlipNoise(0.3)",
-        &Value::Tuple(
+        &Value::tuple(
             [Value::Double(0.3), Value::Double(0.0), Value::Double(0.0)].into(),
             None,
         ),
@@ -494,7 +494,7 @@ fn check_bit_flip_noise_values() {
 fn check_phase_flip_noise_values() {
     test_expression(
         "Std.Diagnostics.PhaseFlipNoise(0.3)",
-        &Value::Tuple(
+        &Value::tuple(
             [Value::Double(0.0), Value::Double(0.0), Value::Double(0.3)].into(),
             None,
         ),
@@ -505,7 +505,7 @@ fn check_phase_flip_noise_values() {
 fn check_depolarizing_noise_values() {
     test_expression(
         "Std.Diagnostics.DepolarizingNoise(0.3)",
-        &Value::Tuple(
+        &Value::tuple(
             [Value::Double(0.1), Value::Double(0.1), Value::Double(0.1)].into(),
             None,
         ),
@@ -516,7 +516,7 @@ fn check_depolarizing_noise_values() {
 fn check_no_noise_values() {
     test_expression(
         "Std.Diagnostics.NoNoise()",
-        &Value::Tuple(
+        &Value::tuple(
             [Value::Double(0.0), Value::Double(0.0), Value::Double(0.0)].into(),
             None,
         ),
@@ -605,6 +605,60 @@ fn check_post_select_fails_with_non_existent_state() {
         "intrinsic callable `PostSelectZ` failed: post-selection condition has zero probability"
     ]
     .assert_eq(&err);
+}
+
+#[test]
+fn check_post_select_fails_with_nearly_zero_probability_of_one() {
+    let err = test_expression_fails(
+        "{
+            import Std.Diagnostics.PostSelectZ;
+            use q = Qubit();
+            Ry(2.0e-6, q);
+            PostSelectZ(One, q);
+            MResetZ(q)
+        }",
+    );
+    expect![
+        "intrinsic callable `PostSelectZ` failed: post-selection condition has zero probability"
+    ]
+    .assert_eq(&err);
+}
+
+#[test]
+fn check_post_select_fails_with_nearly_zero_probability_of_zero() {
+    let err = test_expression_fails(
+        "{
+            import Std.Diagnostics.PostSelectZ;
+            use q = Qubit();
+            Ry(2.0e-6, q);
+            X(q);
+            PostSelectZ(Zero, q);
+            MResetZ(q)
+        }",
+    );
+    expect![
+        "intrinsic callable `PostSelectZ` failed: post-selection condition has zero probability"
+    ]
+    .assert_eq(&err);
+}
+
+#[test]
+fn check_post_select_collapses_with_small_probability() {
+    test_expression(
+        "{
+            import Std.Diagnostics.*;
+            use q = Qubit();
+            for result in [Zero, One] {
+                Ry(2.1e-5, q);
+                if result == Zero {
+                    X(q);
+                }
+                PostSelectZ(result, q);
+                Fact(MResetZ(q) == result, \"Unexpected post-selection result\");
+            }
+        }",
+        &Value::unit(),
+    );
 }
 
 #[test]

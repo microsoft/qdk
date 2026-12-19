@@ -13,10 +13,10 @@ use qdk_simulators::{
     bytecode::{self, runtime::run_shot as adaptive_run_shot},
     cpu_full_state_simulator::FullStateSimulator,
     noise_config::{self, CumulativeNoiseConfig},
+    seed::Seed,
     stabilizer_simulator::StabilizerSimulator,
 };
-use rand::{RngExt, SeedableRng, rngs::StdRng};
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use std::sync::Arc;
 
 /// Map a raw [`MeasurementResult`] to its Python `Result` enum counterpart.
@@ -122,7 +122,7 @@ fn py_run<'py, SimulatorBuilder, Noise, S>(
     make_simulator: SimulatorBuilder,
 ) -> PyResult<Py<PyAny>>
 where
-    SimulatorBuilder: Fn(u32, u32, u32, Arc<Noise>) -> S,
+    SimulatorBuilder: Fn(u32, u32, Seed, Arc<Noise>) -> S,
     SimulatorBuilder: Send + Sync,
     Noise: From<qdk_simulators::noise_config::NoiseConfig<f64, f64>> + Send + Sync,
     S: Simulator,
@@ -169,7 +169,7 @@ fn run<SimulatorBuilder, Noise, S>(
     make_simulator: SimulatorBuilder,
 ) -> Vec<Vec<OutputRecord>>
 where
-    SimulatorBuilder: Fn(u32, u32, u32, Arc<Noise>) -> S,
+    SimulatorBuilder: Fn(u32, u32, Seed, Arc<Noise>) -> S,
     SimulatorBuilder: Send + Sync,
     Noise: From<noise_config::NoiseConfig<f64, f64>> + Send + Sync,
     S: Simulator,
@@ -184,20 +184,16 @@ where
         .iter()
         .any(|inst| matches!(inst, QirInstruction::OutputRecording(..)));
 
-    // Create a random number generator to generate the seed for each individual shot.
-    let mut rng = if let Some(seed) = seed {
-        StdRng::seed_from_u64(seed.into())
-    } else {
-        StdRng::from_rng(&mut rand::rng())
-    };
-
-    // run the shots
+    let seed = seed.map_or_else(Seed::system, |seed| Seed::new(seed.into()));
     (0..shots)
-        .map(|_| rng.random())
-        .collect::<Vec<u32>>()
-        .par_iter()
-        .map(|shot_seed| {
-            let mut simulator = make_simulator(num_qubits, num_results, *shot_seed, noise.clone());
+        .into_par_iter()
+        .map(|shot| {
+            let mut simulator = make_simulator(
+                num_qubits,
+                num_results,
+                seed.shot(shot.into()),
+                noise.clone(),
+            );
             let records = run_shot(instructions, &mut simulator);
             if has_output_recording {
                 records
@@ -278,9 +274,13 @@ fn run_shot<S: Simulator>(instructions: &[QirInstruction], sim: &mut S) -> Vec<O
                     records.push(OutputRecord::Result(measurement));
                 }
             }
-            QirInstruction::ThreeQubitGate(..) => {
-                panic!("unsupported instruction: {qir_inst:?}")
-            }
+            QirInstruction::ThreeQubitGate(id, q1, q2, q3) => match id {
+                QirInstructionId::MXX => sim.mxx(*q1 as usize, *q2 as usize, *q3 as usize),
+                QirInstructionId::MYY => sim.myy(*q1 as usize, *q2 as usize, *q3 as usize),
+                QirInstructionId::MZZ => sim.mzz(*q1 as usize, *q2 as usize, *q3 as usize),
+                QirInstructionId::MZY => sim.mzy(*q1 as usize, *q2 as usize, *q3 as usize),
+                _ => panic!("unsupported three-qubit gate: {id:?}"),
+            },
             QirInstruction::ReadoutNoise(_id, p_zero_as_one, p_one_as_zero, result_id) => {
                 sim.apply_readout_noise(*p_zero_as_one, *p_one_as_zero, *result_id as usize);
             }
@@ -352,7 +352,7 @@ fn run_adaptive<SimulatorBuilder, Noise, S>(
     make_simulator: SimulatorBuilder,
 ) -> Vec<Vec<OutputRecord>>
 where
-    SimulatorBuilder: Fn(usize, usize, u32, Arc<Noise>) -> S + Send + Sync,
+    SimulatorBuilder: Fn(usize, usize, Seed, Arc<Noise>) -> S + Send + Sync,
     Noise: From<noise_config::NoiseConfig<f64, f64>> + Send + Sync,
     S: Simulator,
 {
@@ -372,18 +372,16 @@ where
         .iter()
         .any(|inst| inst.primary_opcode() == OP_RECORD_OUTPUT);
 
-    let mut rng = if let Some(seed) = seed {
-        StdRng::seed_from_u64(seed.into())
-    } else {
-        StdRng::from_rng(&mut rand::rng())
-    };
-
+    let seed = seed.map_or_else(Seed::system, |seed| Seed::new(seed.into()));
     (0..shots)
-        .map(|_| rng.random())
-        .collect::<Vec<u32>>()
-        .par_iter()
-        .map(|shot_seed| {
-            let mut simulator = make_simulator(num_qubits, num_results, *shot_seed, noise.clone());
+        .into_par_iter()
+        .map(|shot| {
+            let mut simulator = make_simulator(
+                num_qubits,
+                num_results,
+                seed.shot(shot.into()),
+                noise.clone(),
+            );
             let records = adaptive_run_shot(program, &mut simulator);
             if has_output_recording {
                 records

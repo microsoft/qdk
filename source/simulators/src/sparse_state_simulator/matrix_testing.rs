@@ -432,6 +432,45 @@ fn test_swap() {
 }
 
 #[test]
+fn apply_after_releasing_swap_partner() {
+    let mut sim = SparseStateSim::default();
+    let q = sim.allocate();
+    let tmp = sim.allocate();
+    sim.swap_qubit_ids(q, tmp);
+    sim.release(tmp);
+
+    sim.apply(&x(), &[q], None);
+    let fresh = sim.allocate();
+    assert!(sim.qubit_is_zero(fresh));
+    assert!(sim.measure(q));
+}
+
+#[test]
+fn controlled_apply_after_release_preserves_other_qubits() {
+    for enabled in [false, true] {
+        let mut sim = SparseStateSim::default();
+        let target = sim.allocate();
+        let spectator = sim.allocate();
+        let control = sim.allocate();
+        let tmp = sim.allocate();
+        sim.swap_qubit_ids(target, tmp);
+        sim.release(tmp);
+
+        // Packing the target fills a gap; packing the control moves the spectator.
+        sim.x(target);
+        sim.h(spectator);
+        if enabled {
+            sim.x(control);
+        }
+        sim.apply(&x(), &[target], Some(&[control]));
+
+        assert_eq!(sim.measure(target), !enabled);
+        assert_eq!(sim.measure(control), enabled);
+        assert!(sim.qubit_is_plus(spectator));
+    }
+}
+
+#[test]
 fn test_rz() {
     assert_operation_equal_referenced(
         |sim, qs| {
