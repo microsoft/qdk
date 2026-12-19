@@ -244,9 +244,9 @@ impl TraceTransform for DynamicMemoryCompute {
             capacity,
         )?;
 
-        let num_known = state.known_qubits.len() as u64;
-        if num_known > capacity {
-            transformed.set_memory_qubits(num_known - capacity);
+        let memory_qubits = state.next_memory_id - capacity;
+        if memory_qubits > 0 {
+            transformed.set_memory_qubits(memory_qubits);
         }
 
         Ok(transformed)
