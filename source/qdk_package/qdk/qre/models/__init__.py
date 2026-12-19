@@ -12,6 +12,7 @@ from .qec import (
     SurfaceCode,
     SurfaceCodeLowMove,
     ThreeAux,
+    OneCatLine,
     OneDimensionalYokedSurfaceCode,
     TwoDimensionalYokedSurfaceCode,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "SurfaceCode",
     "SurfaceCodeLowMove",
     "ThreeAux",
+    "OneCatLine",
     "OneDimensionalYokedSurfaceCode",
     "TwoDimensionalYokedSurfaceCode",
 ]
