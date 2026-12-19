@@ -13,7 +13,7 @@ from ..._instruction import ISATransform, LOGICAL
 from ...instruction_ids import T
 
 
-@dataclass
+@dataclass(frozen=True)
 class BlackBoxFactory(ISATransform):
     """A T-state factory with user-supplied physical qubits, time (ns), and error rate.
 
