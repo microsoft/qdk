@@ -32,10 +32,10 @@ use qsc::openqasm::{OperationSignature, QubitSemantics};
 use qsc::parse::Keyword;
 use qsc::project::ProjectType;
 use qsc::target::Profile;
-use qsc::{Backend, CliffordSim, PackageType, PauliNoise, SparseSim};
 use qsc::{
     LanguageFeatures, SourceMap, ast::Package, error::WithSource, interpret, project::FileSystem,
 };
+use qsc::{PackageType, PauliNoise};
 
 use resource_estimator as re;
 
@@ -137,7 +137,6 @@ pub(crate) fn run_qasm_program(
             Err(error_message) => return Err(PyException::new_err(error_message)),
         },
     };
-    let loss = qubit_loss.unwrap_or(0.0);
     // Convert NoiseConfig to a rust NoiseConfig.
     let noise_config: Option<qdk_simulators::noise_config::NoiseConfig<f64, f64>> =
         noise_config.map(|noise_config| unbind_noise_config(py, noise_config));
@@ -148,7 +147,7 @@ pub(crate) fn run_qasm_program(
         seed,
         noise_config.as_ref(),
         noise,
-        loss,
+        qubit_loss,
         sim_type,
     );
     match result {
@@ -172,49 +171,23 @@ pub(crate) fn run_ast(
     seed: Option<u64>,
     noise_config: Option<&qdk_simulators::noise_config::NoiseConfig<f64, f64>>,
     noise: Option<PauliNoise>,
-    loss: f64,
+    qubit_loss: Option<f64>,
     sim_type: SimType,
 ) -> Result<Vec<qsc::interpret::Value>, Vec<interpret::Error>> {
-    let mut results = Vec::with_capacity(shots);
-    for i in 0..shots {
-        let result = match sim_type {
-            SimType::Sparse => {
-                let mut sim = if let Some(noise) = noise {
-                    SparseSim::new_with_noise(&noise)
-                } else {
-                    match noise_config {
-                        Some(noise_config) => {
-                            SparseSim::new_with_noise_config(noise_config.clone().into())
-                        }
-                        None => SparseSim::new(),
-                    }
-                };
-                if loss > 0.0 {
-                    sim.set_loss(loss);
-                }
-                // If seed is provided, we want to use a different seed for each shot
-                // so that the results are different for each shot, but still deterministic
-                sim.set_seed(seed.map(|s| s + i as u64));
-                interpreter.run_with_sim(&mut sim, receiver, None, None)?
-            }
-            SimType::Clifford(num_qubits) => {
-                let mut sim = match noise_config {
-                    None => CliffordSim::new(num_qubits),
-                    Some(noise_config) => {
-                        CliffordSim::new_with_noise_config(num_qubits, noise_config.clone().into())
-                    }
-                };
-                // If seed is provided, we want to use a different seed for each shot
-                // so that the results are different for each shot, but still deterministic
-                sim.set_seed(seed.map(|s| s + i as u64));
-                interpreter.run_with_sim(&mut sim, receiver, None, None)?
-            }
-        };
-
-        results.push(result);
-    }
-
-    Ok(results)
+    (0..shots as u64)
+        .map(|shot| {
+            interpreter.run(
+                receiver,
+                None,
+                noise,
+                qubit_loss,
+                noise_config.cloned(),
+                seed,
+                shot,
+                sim_type,
+            )
+        })
+        .collect()
 }
 
 /// Estimates the resource requirements for executing OpenQASM source code.

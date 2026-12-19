@@ -8,7 +8,7 @@ mod memory_compute;
 
 use num_bigint::BigUint;
 use num_complex::Complex;
-use qsc::{Backend, BackendResult, interpret::Value};
+use qsc::{Backend, BackendResult, RngRole, Seed, interpret::Value};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use rustc_hash::FxHashMap;
 use std::{array, cell::RefCell, f64::consts::PI, fmt::Debug, iter::Sum};
@@ -823,6 +823,10 @@ impl Backend for LogicalCounter {
             "IsResourceEstimating" => Some(Ok(Value::Bool(true))),
             _ => None,
         }
+    }
+
+    fn set_seed(&mut self, seed: Seed) {
+        self.rnd = RefCell::new(seed.rng(RngRole::Measurement));
     }
 }
 
