@@ -68,7 +68,7 @@ class OneCatLine(ISATransform):
         def error_rate(arity: int) -> float:
             # logical error rate on a single surface code patch
             p = lattice_surgery.expect_error_rate(1)
-            return 2 * arity * p
+            return 3 * 2 * arity * p
 
         error_rate_fn = generic_function(error_rate)
 
