@@ -461,6 +461,29 @@ fn combine_faults_per_qubit(faults: &[semantic::Fault]) -> Vec<semantic::Fault> 
         .collect()
 }
 
+/// Rounding can push the outcomes of a correlated error chain that adds up to 1 slightly
+/// past it: after `E(0.1) X0`, `ELSE_CORRELATED_ERROR(1) Z0` stores `Z0` as
+/// `0.9000000000000000222`. The simulators add up a table's probabilities in UQ1.63 fixed
+/// point, truncating each one (see `uq1_63::from_prob` in `qdk_simulators`), and reject a
+/// total above 1, so measure the excess the same way and take it off the largest outcome.
+fn clamp_total_probability(probabilities: &mut [f64]) {
+    const ONE: u64 = 1 << 63;
+    let to_fixed_point = |p: f64| (p * ONE as f64) as u64;
+
+    let total: u64 = probabilities.iter().map(|&p| to_fixed_point(p)).sum();
+    if total <= ONE {
+        return;
+    }
+    let largest = probabilities
+        .iter_mut()
+        .max_by(|a, b| a.total_cmp(b))
+        .expect("a total above 1 needs at least one probability");
+    let target = to_fixed_point(*largest) - (total - ONE);
+    while to_fixed_point(*largest) > target {
+        *largest = largest.next_down();
+    }
+}
+
 struct NoiseAccumulator<'noise> {
     config: &'noise mut NoiseConfig<f64, f64>,
     intrinsic_ids: FxHashMap<NoiseKey, u32>,
@@ -558,6 +581,7 @@ impl<'noise> NoiseAccumulator<'noise> {
             probabilities[index] += remaining_probability * row.probability;
             remaining_probability *= 1.0 - row.probability;
         }
+        clamp_total_probability(&mut probabilities);
         let noise_table =
             self.build_noise_table(pauli_string_width as u32, pauli_strings, probabilities);
         Ok((noise_table, qubits))

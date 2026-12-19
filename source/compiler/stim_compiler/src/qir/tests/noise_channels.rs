@@ -4,6 +4,7 @@
 use super::check;
 use expect_test::expect;
 use indoc::indoc;
+use qdk_simulators::noise_config::{NoiseConfig, Sampler};
 
 #[test]
 fn correlated_error_yields_expected_qir() {
@@ -268,6 +269,53 @@ fn correlated_error_chain_with_input_probabilities_summing_above_one_is_valid() 
                     Y: 0.25
                     Z: 0.125"#]],
     );
+}
+
+#[test]
+fn correlated_error_chain_summing_to_one_does_not_exceed_one() {
+    let source = indoc! {"
+        CORRELATED_ERROR(0.1) X0
+        ELSE_CORRELATED_ERROR(1) Z0
+    "};
+    check(
+        source,
+        &expect![[r#"
+        [entry_point]
+            call void @noise_intrinsic_0(ptr inttoptr (i64 0 to ptr))
+
+        [declarations]
+          declare void @noise_intrinsic_0(ptr) #2
+
+        [metadata]
+          required_num_qubits = 1
+          required_num_results = 0
+          uses_noise = true
+
+        NoiseConfig:
+        intrinsics:
+            0: NoiseTable:
+                qubits: 1
+                X: 0.1
+                Z: 0.8999999999999999"#]],
+    );
+}
+
+#[test]
+fn correlated_error_chain_summing_to_one_can_be_sampled() {
+    let sources = [
+        "E(0.1) X0\nELSE_CORRELATED_ERROR(1) Z0",
+        "E(0.2) X0\nELSE_CORRELATED_ERROR(1) Z0",
+        "E(0.1) X0 Y1\nELSE_CORRELATED_ERROR(1) Z0 X1",
+        "E(0.1) X0\nELSE_CORRELATED_ERROR(0.5) Z0\nELSE_CORRELATED_ERROR(1) X0",
+    ];
+    for source in sources {
+        let mut noise = NoiseConfig::NOISELESS;
+        crate::compile(source, &mut noise).expect("source should compile");
+        for table in noise.intrinsics.into_values() {
+            // Building the sampler panics if the probabilities add up to more than 1.
+            let _: Sampler = table.into();
+        }
+    }
 }
 
 #[test]
