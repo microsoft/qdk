@@ -20,6 +20,14 @@ fn count_instruction(gates: &[(u64, Vec<u64>, Vec<f64>)], instr: u64) -> usize {
     gates.iter().filter(|(id, _, _)| *id == instr).count()
 }
 
+fn count_executed(trace: &Trace, instruction: u64) -> u64 {
+    trace
+        .deep_iter()
+        .filter(|(gate, _)| gate.id == instruction)
+        .map(|(_, repetitions)| repetitions)
+        .sum()
+}
+
 /// Return references to top-level `BlockOperation`s in a block.
 fn child_blocks(block: &Block) -> Vec<&Block> {
     block
@@ -338,14 +346,14 @@ fn block_with_single_repetition_no_restore() {
 }
 
 #[test]
-fn repeated_block_adds_restore_ops() {
+fn repeated_block_reads_qubit_after_first_iteration() {
     // Capacity 2, 3 qubits.  A repeated block evicts a qubit, so restore
     // operations must be appended to bring the compute area back to the
     // entry state.
     let mut trace = Trace::new(3);
     trace.add_operation(H, vec![0], vec![]); // lazy place q0
     trace.add_operation(H, vec![1], vec![]); // lazy place q1
-    let block = trace.add_block(5);
+    let block = trace.add_block(20);
     block.add_operation(H, vec![2], vec![]); // evicts q0, lazy places q2
 
     let transform = DynamicMemoryCompute::new(2);
@@ -353,27 +361,15 @@ fn repeated_block_adds_restore_ops() {
         .transform(&trace)
         .expect("transform should succeed");
 
-    assert!(result.has_memory_qubits());
-
-    // Block structure preserved: root has one child block with reps=5.
     let blocks = child_blocks(&result.block);
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(blocks[0].repetitions, 5);
-    // The block body contains the eviction, the H, and the restore ops.
-    assert!(blocks[0].operations.len() >= 3);
-
-    // collect_gates via deep_iter yields each gate position once (ignoring
-    // the repetition multiplier).
-    let gates = collect_gates(&result);
-
-    // Outside: H(q0), H(q1) = 2 positions.
-    // Block body: WRITE(evict q0), H(q2), WRITE(restore q2), READ(restore q0) = 4 positions.
-    // Total unique gate positions: 6.
-    let total_h = gates.iter().filter(|(id, _, _)| *id == H).count();
-    assert_eq!(total_h, 3); // 2 outside + 1 inside
-
-    assert_eq!(count_instruction(&gates, WRITE_TO_MEMORY), 2); // 1 evict + 1 restore
-    assert_eq!(count_instruction(&gates, READ_FROM_MEMORY), 1); // 1 restore
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0].repetitions, 1);
+    assert_eq!(blocks[1].repetitions, 19);
+    assert_eq!(count_executed(&result, H), 22);
+    assert_eq!(count_executed(&result, WRITE_TO_MEMORY), 40);
+    // Restore q0 every time and load q2 on all but the first iteration.
+    assert_eq!(count_executed(&result, READ_FROM_MEMORY), 39);
+    assert_eq!(result.memory_qubits(), Some(2));
 }
 
 #[test]
@@ -420,24 +416,20 @@ fn repeated_block_state_restored_for_subsequent_ops() {
         .transform(&trace)
         .expect("transform should succeed");
 
-    // Block structure preserved with reps=3.
-    let blocks = child_blocks(&result.block);
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(blocks[0].repetitions, 3);
-
     let gates = collect_gates(&result);
-    let h_gates = gates.iter().filter(|(id, _, _)| *id == H).count();
-    assert_eq!(h_gates, 4);
+    assert_eq!(
+        &gates[gates.len() - 2..],
+        &[(READ_FROM_MEMORY, vec![2, 0], vec![]), (H, vec![0], vec![]),]
+    );
 }
 
 #[test]
 fn nested_repeated_blocks() {
-    // A repeated block inside another repeated block.  The inner block
-    // restores its own state, so the outer block sees no change.
+    // The first use of q2 is lazy only once across both loops.
     let mut trace = Trace::new(3);
     trace.add_operation(H, vec![0], vec![]);
     trace.add_operation(H, vec![1], vec![]);
-    let outer = trace.add_block(2);
+    let outer = trace.add_block(4);
     let inner = outer.add_block(3);
     inner.add_operation(H, vec![2], vec![]); // evicts q0
 
@@ -446,32 +438,18 @@ fn nested_repeated_blocks() {
         .transform(&trace)
         .expect("transform should succeed");
 
-    assert!(result.has_memory_qubits());
-
-    // Outer block (reps=2) preserved in root.
     let outer_blocks = child_blocks(&result.block);
-    assert_eq!(outer_blocks.len(), 1);
-    assert_eq!(outer_blocks[0].repetitions, 2);
-
-    // Inner block (reps=3) preserved inside outer.
-    let inner_blocks = child_blocks(outer_blocks[0]);
-    assert_eq!(inner_blocks.len(), 1);
-    assert_eq!(inner_blocks[0].repetitions, 3);
-
-    let gates = collect_gates(&result);
-    let h_count = gates.iter().filter(|(id, _, _)| *id == H).count();
-    assert_eq!(h_count, 3);
+    assert_eq!(outer_blocks.len(), 2);
+    assert_eq!(outer_blocks[0].repetitions, 1);
+    assert_eq!(outer_blocks[1].repetitions, 3);
+    assert_eq!(child_blocks(outer_blocks[1])[0].repetitions, 3);
+    assert_eq!(count_executed(&result, H), 14);
+    assert_eq!(count_executed(&result, WRITE_TO_MEMORY), 24);
+    assert_eq!(count_executed(&result, READ_FROM_MEMORY), 23);
 }
 
 #[test]
-fn restore_does_not_clobber_memory() {
-    // Regression test: restore Phase 1 writes must not overwrite memory
-    // locations needed by Phase 2 reads.
-    //
-    // Entry: slot[0]=q0, slot[1]=q1, memory: {q2: M}
-    // Body: read q2 from M (frees M), evict q1 to M (reuses freed M),
-    //       now slot[0]=q0, slot[1]=q2, memory: {q1: M}
-    // Restore must write q2 out and read q1 back without clobbering.
+fn loop_restores_entry_memory_address() {
     let mut trace = Trace::new(4);
     trace.add_operation(H, vec![0], vec![]);
     trace.add_operation(H, vec![1], vec![]);
@@ -480,7 +458,7 @@ fn restore_does_not_clobber_memory() {
 
     let block = trace.add_block(2);
     block.add_operation(H, vec![0], vec![]);
-    block.add_operation(CX, vec![0, 1], vec![]); // uses q2 and q1 (both in compute)
+    block.add_operation(CX, vec![0, 1], vec![]);
 
     let transform = DynamicMemoryCompute::new(2);
     let result = transform
@@ -492,9 +470,44 @@ fn restore_does_not_clobber_memory() {
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0].repetitions, 2);
 
-    // Verify it produces a valid trace with operations.
     let gates = collect_gates(&result);
-    assert_ne!(gates.len(), 0);
+    let transfers: Vec<_> = gates
+        .iter()
+        .filter(|(id, _, _)| *id == READ_FROM_MEMORY || *id == WRITE_TO_MEMORY)
+        .map(|(id, qubits, _)| (*id, qubits.as_slice()))
+        .collect();
+    assert_eq!(
+        transfers,
+        [
+            (WRITE_TO_MEMORY, &[0, 2][..]), // q0 starts in memory
+            (WRITE_TO_MEMORY, &[1, 3]),     // spill q1
+            (READ_FROM_MEMORY, &[2, 1]),    // load q0
+            (WRITE_TO_MEMORY, &[0, 4]),     // spill q2 without reusing q0's address
+            (READ_FROM_MEMORY, &[3, 0]),    // load q1
+            (WRITE_TO_MEMORY, &[0, 3]),     // move q1 back to its original slot
+            (WRITE_TO_MEMORY, &[1, 2]),     // restore q0 to its original address
+            (READ_FROM_MEMORY, &[4, 0]),    // restore q2
+            (READ_FROM_MEMORY, &[3, 1]),    // restore q1
+        ],
+    );
+}
+
+#[test]
+fn zero_repetitions_do_not_place_qubits() {
+    let mut trace = Trace::new(2);
+    let outer = trace.add_block(2);
+    outer.add_block(0).add_operation(H, vec![0], vec![]);
+    outer.add_operation(H, vec![1], vec![]);
+
+    let result = DynamicMemoryCompute::new(1)
+        .transform(&trace)
+        .expect("transform should succeed");
+
+    assert_eq!(count_executed(&result, H), 2);
+    assert_eq!(count_executed(&result, WRITE_TO_MEMORY), 2);
+    assert_eq!(count_executed(&result, READ_FROM_MEMORY), 1);
+    // A restore can use memory even if all encountered qubits fit in compute.
+    assert_eq!(result.memory_qubits(), Some(1));
 }
 
 // ---------- Percentage-based capacity tests ----------

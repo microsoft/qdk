@@ -37,14 +37,14 @@ class Hyperedge:
         (0, 1, 2)
     """
 
-    def __init__(self, vertices: list[int]) -> None:
+    def __init__(self, vertices: list[int], mark: Optional[int] = None) -> None:
         """Initialize a hyperedge with the given vertices.
 
         Args:
             vertices: List of vertex indices. Will be sorted internally.
         """
         self.vertices: tuple[int, ...] = tuple(sorted(set(vertices)))
-        self.mark: Optional[int] = None
+        self.mark: Optional[int] = mark
 
     def __str__(self) -> str:
         return str(self.vertices)
