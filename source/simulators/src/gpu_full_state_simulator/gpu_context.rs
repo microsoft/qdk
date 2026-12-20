@@ -902,6 +902,7 @@ impl GpuContext {
             // 3.2 Wait until the batch is finished.
             //     We try to resume the computation `ROUNDS_PER_BATCH` times.
             let kernels = self.resources.get_kernels()?;
+            let mut finished = false;
             for _ in 0..MAX_ROUNDS_PER_BATCH {
                 let mut encoder = self.resources.get_encoder("Adaptive Batch Encoder")?;
 
@@ -942,10 +943,23 @@ impl GpuContext {
                 // Check for termination.
                 let terminated = self.resources.download_termination_count().await?;
                 if terminated >= shots_this_batch {
+                    finished = true;
                     break;
                 }
 
                 self.resources.submit_command_buffer(encoder.finish())?;
+            }
+
+            // The last round was submitted after the last check, so check once more.
+            // Unfinished shots have no error code and must not be returned as results.
+            if !finished {
+                let terminated = self.resources.download_termination_count().await?;
+                if terminated < shots_this_batch {
+                    return Err(format!(
+                        "Adaptive program did not finish within {MAX_ROUNDS_PER_BATCH} GPU rounds \
+                         ({terminated} of {shots_this_batch} shots completed)"
+                    ));
+                }
             }
 
             // 3.3 Aggregate results.

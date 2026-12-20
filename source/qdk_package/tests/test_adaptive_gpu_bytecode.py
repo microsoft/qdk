@@ -2718,3 +2718,36 @@ def test_classical_record_outputs_in_array():
         assert shot == [7, -5, False]
     for shot in run_qir(CLASSICAL_RECORDS_ARRAY_QIR, SHOTS, seed=42, type="gpu"):
         assert shot == [7, -5, False]
+
+
+# =========================================================================
+# Round cap — shots that do not finish must not be reported as complete
+# =========================================================================
+
+
+def _x_loop_qir(gates: int) -> str:
+    """Applies X *gates* times in a loop (one GPU round each), then measures."""
+    return format_qir(f"""\
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  %next = add i64 %i, 1
+  %more = icmp slt i64 %next, {gates}
+  br i1 %more, label %loop, label %end
+end:
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+""")
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_long_program_within_round_cap_finishes():
+    results = run_qir(_x_loop_qir(99_001), 2, seed=42, type="gpu")
+    assert [map_result_list_to_str(r) for r in results] == ["1", "1"]
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_program_exceeding_round_cap_raises():
+    with pytest.raises(RuntimeError, match="did not finish"):
+        run_qir(_x_loop_qir(100_001), 2, seed=42, type="gpu")
