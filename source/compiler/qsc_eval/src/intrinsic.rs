@@ -325,6 +325,14 @@ pub(crate) fn call<B: Backend>(
             if qubits.len() != qubits_len {
                 return Err(Error::QubitUsedAfterRelease(arg_span));
             }
+            // These act on all of their qubits at once, so a repeated qubit is an
+            // error in the program, as it is for `CNOT(q, q)`, rather than something
+            // for the simulator to catch.
+            if matches!(name, "Apply" | "ApplyClassicalFunctionInternal")
+                && qubits.len() != qubits.iter().collect::<FxHashSet<_>>().len()
+            {
+                return Err(Error::QubitUniqueness(arg_span));
+            }
             if let Some(result) = sim.custom_intrinsic(name, arg, call_stack, globals) {
                 match result {
                     Ok(value) => Ok(value),
