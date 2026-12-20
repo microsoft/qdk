@@ -17,7 +17,7 @@ if QISKIT_AVAILABLE:
     from qiskit.qasm3 import loads as from_qasm3
     from qiskit.providers import JobStatus
     from qiskit import ClassicalRegister
-    from qdk.qiskit import QSharpBackend
+    from qdk.qiskit import NeutralAtomBackend, QSharpBackend
     from .test_circuits import (
         generate_repro_information,
     )
@@ -41,6 +41,40 @@ def test_run_smoke() -> None:
     backend = QSharpBackend()
     res = backend.run(circuit, shots=1).result()
     assert res is not None
+
+
+@pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("backend_name", ["QSharpBackend", "NeutralAtomBackend"])
+def test_run_swap_at_default_optimization_level(backend_name) -> None:
+    circuit = QuantumCircuit(2, 2)
+    circuit.x(0)
+    circuit.swap(0, 1)
+    circuit.measure([0, 1], [0, 1])
+    backend = {
+        "QSharpBackend": QSharpBackend,
+        "NeutralAtomBackend": NeutralAtomBackend,
+    }[backend_name]()
+
+    assert "$" not in backend._qasm(circuit)
+    result = backend.run(circuit, shots=4).result()
+    assert result.get_counts() == {"10": 4}
+
+
+@pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("backend_name", ["QSharpBackend", "NeutralAtomBackend"])
+def test_run_swap_keeps_clbit_order(backend_name) -> None:
+    circuit = QuantumCircuit(3, 2)
+    circuit.x(0)
+    circuit.swap(0, 2)
+    circuit.measure(2, 0)
+    circuit.measure(0, 1)
+    backend = {
+        "QSharpBackend": QSharpBackend,
+        "NeutralAtomBackend": NeutralAtomBackend,
+    }[backend_name]()
+
+    result = backend.run(circuit, shots=4).result()
+    assert result.get_counts() == {"01": 4}
 
 
 @pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
