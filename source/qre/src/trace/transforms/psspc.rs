@@ -73,6 +73,10 @@ impl PSSPC {
         let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
 
         for (Gate { id, qubits, params }, mult) in trace.deep_iter() {
+            // Even a zero-cost gate can synchronize rotation depths if processed.
+            if mult == 0 {
+                continue;
+            }
             if instruction_ids::is_pauli_measurement(*id) {
                 counter.measurements += mult;
             } else if instruction_ids::is_t_like(*id) {
