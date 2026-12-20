@@ -271,7 +271,12 @@ impl LogicalCounter {
     }
 
     pub fn begin_repeat(&mut self, count: i64) -> Result<(), String> {
-        let start_depth = self.global_barrier();
+        // A single execution needs a matching stack entry but no scheduling barrier.
+        let start_depth = if count == 1 {
+            self.layers.len()
+        } else {
+            self.global_barrier()
+        };
 
         self.repeats.push(RepeatEntry {
             count: count
@@ -296,7 +301,7 @@ impl LogicalCounter {
             rfm_count,
         }) = self.repeats.pop()
         {
-            if count == 0 {
+            if count <= 1 {
                 return;
             }
 
