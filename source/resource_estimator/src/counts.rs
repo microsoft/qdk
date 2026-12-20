@@ -301,6 +301,9 @@ impl LogicalCounter {
             rfm_count,
         }) = self.repeats.pop()
         {
+            // The body has already executed once. Only account for
+            // additional iterations when count > 1. For count == 0,
+            // preserve the existing behavior without undoing the body.
             if count <= 1 {
                 return;
             }
@@ -310,8 +313,6 @@ impl LogicalCounter {
             let range = &self.layers[start_depth..end_depth];
             let sum: LayerInfo = range.iter().sum();
 
-            // We skip one iteration, which was already done explicitly between
-            // begin_repeat and end_repeat
             let r_depth = range.iter().filter(|l| l.r != 0).count();
             let combined_r_depth = r_depth * (count - 1);
             let combined_t_count = sum.t * (count - 1);
