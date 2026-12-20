@@ -16,13 +16,13 @@ mod bench {
     };
     use std::{hint::black_box, sync::Arc};
 
-    const SEED: u32 = 1000;
+    const SEED: u64 = 1000;
 
     fn setup(gates: Vec<Operation>) -> (StabilizerSimulator, Vec<Operation>) {
         const NUM_QUBITS: usize = 1224;
         const NUM_RESULTS: usize = NUM_QUBITS;
         let noise: Arc<CumulativeNoiseConfig> = Arc::new(<NoiseConfig<f64, f64>>::NOISELESS.into());
-        let simulator = StabilizerSimulator::new(NUM_QUBITS, NUM_RESULTS, SEED, noise);
+        let simulator = StabilizerSimulator::new(NUM_QUBITS, NUM_RESULTS, SEED.into(), noise);
         (simulator, gates)
     }
 

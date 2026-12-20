@@ -1,6 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use std::f64::consts::FRAC_PI_4;
+
 use crate::property_keys::NUM_TS_PER_ROTATION;
 use crate::trace::{Gate, TraceTransform};
 use crate::{Error, Property, Trace, instruction_ids};
@@ -70,7 +72,7 @@ impl PSSPC {
 
         let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
 
-        for (Gate { id, qubits, .. }, mult) in trace.deep_iter() {
+        for (Gate { id, qubits, params }, mult) in trace.deep_iter() {
             if instruction_ids::is_pauli_measurement(*id) {
                 counter.measurements += mult;
             } else if instruction_ids::is_t_like(*id) {
@@ -78,7 +80,17 @@ impl PSSPC {
             } else if instruction_ids::is_ccx_like(*id) {
                 counter.ccx_like += mult;
             } else if instruction_ids::is_rotation_like(*id) {
-                counter.rotation_like += mult;
+                let mut rotation_count = mult;
+                if let Some(&theta) = params.first() {
+                    let multiple = (theta / FRAC_PI_4).round();
+                    if (multiple * FRAC_PI_4 - theta).abs() <= f64::EPSILON {
+                        if multiple as i64 % 2 != 0 {
+                            counter.t_like += mult;
+                        }
+                        rotation_count = 0;
+                    }
+                }
+                counter.rotation_like += rotation_count;
 
                 // Track rotation depth
                 let mut current_depth = 0;
@@ -87,7 +99,7 @@ impl PSSPC {
                         current_depth = max_rotation_depth[*q as usize];
                     }
                 }
-                let new_depth = current_depth + mult;
+                let new_depth = current_depth + rotation_count;
                 for q in qubits {
                     max_rotation_depth[*q as usize] = new_depth;
                 }
