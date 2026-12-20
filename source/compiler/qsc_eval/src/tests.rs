@@ -1934,6 +1934,117 @@ fn array_index_expr() {
     check_expr("", "[1, 2, 3][1]", &expect!["2"]);
 }
 
+fn check_local_index(expr: &str, expected: &str) {
+    for mode in [ExecGraphConfig::Debug, ExecGraphConfig::NoDebug] {
+        let result = eval_expr("", expr, mode).expect("index expression should succeed");
+        assert_eq!(result.to_string(), expected);
+    }
+}
+
+#[test]
+fn local_index_chain_with_mutation_and_fallback() {
+    check_local_index(
+        indoc! {"{
+            mutable a = [[10, 11], [20, 21]];
+            mutable i = 0;
+            let j = 1;
+            let end = -1;
+            let range = 0..1;
+            let old = a[i];
+            set a w/= i <- [30, 31];
+            let before = a[i][j];
+            set i = 1;
+            (old[j], before, a[i][j], a[i][end], a[i][range], a[i][j] + a[j][i])
+        }"},
+        "(11, 31, 21, 21, [20, 21], 42)",
+    );
+}
+
+#[test]
+fn local_index_chain_stops_before_computed_index() {
+    check_local_index(
+        indoc! {"{
+            let a = [[1, 2], [3, 4]];
+            let i = 0;
+            mutable j = 0;
+            let value = a[i][{ set j += 1; j }];
+            (value, j, a[j][i + 1], a[j - 1][i])
+        }"},
+        "(2, 1, 4, 1)",
+    );
+}
+
+#[test]
+fn local_index_chain_preserves_stack_and_loop_bindings() {
+    check_local_index(
+        indoc! {"{
+            let a = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];
+            mutable sum = 0;
+            for i in 0..1 {
+                for j in 0..1 {
+                    set sum += 10 * a[i][j][i] + a[j][i][j];
+                }
+            }
+            sum
+        }"},
+        "198",
+    );
+}
+
+#[test]
+fn local_index_chain_returns_callable_with_capture() {
+    check_local_index(
+        indoc! {"{
+            let offset = 7;
+            let fs = [[x -> x + offset]];
+            let i = 0;
+            fs[i][i](3)
+        }"},
+        "10",
+    );
+}
+
+#[test]
+fn local_index_chain_preserves_qubit_identity() {
+    check_local_index(
+        indoc! {"{
+            use qs = Qubit[2];
+            let rows = [qs];
+            let i = 0;
+            let j = 1;
+            X(rows[i][j]);
+            (MResetZ(qs[i]), MResetZ(qs[j]))
+        }"},
+        "(Zero, One)",
+    );
+}
+
+fn check_local_index_error(expr: &str, index: i64) {
+    for mode in [ExecGraphConfig::Debug, ExecGraphConfig::NoDebug] {
+        let (err, _) = eval_expr("", expr, mode).expect_err("index should be out of bounds");
+        let Error::IndexOutOfRange(actual, span) = err else {
+            panic!("unexpected error: {err:?}");
+        };
+        assert_eq!(actual, index);
+        assert_eq!(&expr[span.span.lo as usize..span.span.hi as usize], "bad");
+        assert_eq!(
+            span.span.lo as usize,
+            expr.rfind("bad").expect("index in expression")
+        );
+    }
+}
+
+#[test]
+fn local_index_chain_reports_first_invalid_index() {
+    check_local_index_error("{ let a = [[1]]; let bad = 1; let j = 2; a[bad][j] }", 1);
+    check_local_index_error("{ let a = [[1]]; let i = 0; let bad = 1; a[i][bad] }", 1);
+    check_local_index_error(
+        "{ let a = [[1], []]; let i = 1; let bad = 0; a[i][bad] }",
+        0,
+    );
+    check_local_index_error("{ let a = [[1]]; let i = 0; let bad = -2; a[i][bad] }", -2);
+}
+
 #[test]
 fn array_slice_start_end_expr() {
     check_expr("", "[1, 2, 3, 4, 5][0..2]", &expect!["[1, 2, 3]"]);
