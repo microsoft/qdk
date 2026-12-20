@@ -5130,6 +5130,43 @@ mod given_interpreter {
         }
 
         #[test]
+        fn noiseless_noise_config_keeps_released_qubit_check() {
+            use crate::interpret::SimType;
+            use qdk_simulators::noise_config::NoiseConfig;
+
+            let mut interpreter = get_interpreter();
+            let (result, output) = line(
+                &mut interpreter,
+                "operation ReleaseOne() : Unit { use q = Qubit(); X(q); }",
+            );
+            is_only_value(&result, &output, &Value::unit());
+            // An all-zero noise config is as noiseless as no config, so releasing a
+            // qubit in |1> is still reported on both simulators.
+            for sim_type in [SimType::Sparse, SimType::Clifford(1)] {
+                let mut cursor = Cursor::new(Vec::<u8>::new());
+                let mut receiver = CursorReceiver::new(&mut cursor);
+                let result = interpreter.run(
+                    &mut receiver,
+                    Some("ReleaseOne()"),
+                    None,
+                    None,
+                    Some(NoiseConfig::NOISELESS),
+                    Some(1),
+                    0,
+                    sim_type,
+                );
+                is_only_error(
+                    &result,
+                    &receiver.dump(),
+                    &expect![[r#"
+                        runtime error: Qubit0 released while not in |0⟩ state
+                          Qubit0 [line_0] [use q = Qubit();]
+                    "#]],
+                );
+            }
+        }
+
+        #[test]
         fn runtime_error_in_guarded_statement_points_at_user_statement() {
             let mut interpreter = get_interpreter();
             let (result, output) = line(
