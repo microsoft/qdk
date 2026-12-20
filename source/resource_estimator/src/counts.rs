@@ -40,8 +40,8 @@ pub struct LogicalCounter {
     /// Global allocation barrier (when calling global barrier this is advanced
     /// to allocate new qubits after the barrier)
     allocation_barrier: usize,
-    /// Caching stack
-    caching_stack: Vec<String>,
+    /// None marks a bypassed scope that still needs a matching end.
+    caching_stack: Vec<Option<String>>,
     /// Caching
     caching_layers: FxHashMap<String, LayerCache>,
     /// Repeating
@@ -181,6 +181,11 @@ impl LogicalCounter {
     }
 
     fn begin_caching(&mut self, name: &str, variant: i64) -> bool {
+        // Transfer deltas cannot reproduce the placement state after a cache hit.
+        if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
+            self.caching_stack.push(None);
+            return true;
+        }
         let label = format!("{name}-{variant}");
 
         if let Some(LayerCache::End {
@@ -198,16 +203,9 @@ impl LogicalCounter {
             self.r_count += combined_layer.r;
             self.ccz_count += combined_layer.ccz;
             self.m_count += *m_count;
-            match &mut self.memory_compute {
-                MemoryCompute::Auto(memory_compute) => {
-                    memory_compute.increase_write_to_memory_count(*wtm_count);
-                    memory_compute.increase_read_from_memory_count(*rfm_count);
-                }
-                MemoryCompute::Manual(memory_compute) => {
-                    memory_compute.writes_count += wtm_count;
-                    memory_compute.reads_count += rfm_count;
-                }
-                MemoryCompute::None => (),
+            if let MemoryCompute::Manual(memory_compute) = &mut self.memory_compute {
+                memory_compute.writes_count += wtm_count;
+                memory_compute.reads_count += rfm_count;
             }
 
             false
@@ -223,7 +221,7 @@ impl LogicalCounter {
                     rfm_count: self.rfm_count(),
                 },
             );
-            self.caching_stack.push(label);
+            self.caching_stack.push(Some(label));
 
             true
         }
@@ -232,6 +230,9 @@ impl LogicalCounter {
     fn end_caching(&mut self) -> Result<(), String> {
         let Some(label) = self.caching_stack.pop() else {
             return Err("cannot end caching before beginning caching".to_string());
+        };
+        let Some(label) = label else {
+            return Ok(());
         };
 
         let entry = self

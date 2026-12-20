@@ -141,6 +141,132 @@ fn gates_are_counted() {
 }
 
 #[test]
+fn lookup_caching_respects_table_contents_under_placement() {
+    let counts = run_logical_counts(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+            @EntryPoint()
+            operation Main() : Unit {
+                EnableMemoryComputeArchitecture(2, LeastRecentlyUsed());
+                use qs = Qubit[3];
+                Controlled Std.TableLookup.Select([qs[0]], ([[false]], [], [qs[1]]));
+                Controlled Std.TableLookup.Select([qs[0]], ([[true]], [], [qs[1]]));
+                T(qs[2]);
+            }
+        }
+    "#});
+    assert_eq!(counts.read_from_memory_count, Some(3));
+    assert_eq!(counts.write_to_memory_count, Some(1));
+}
+
+#[test]
+fn automatic_placement_matches_explicit_accesses_after_cached_region() {
+    for strategy in [0, 1] {
+        let run = |caching: bool| {
+            let mut counter = LogicalCounter::default();
+            counter.enable_memory_compute(2, strategy);
+            for _ in 0..2 {
+                if !caching || counter.begin_caching("pair", 0) {
+                    counter.assert_compute_qubits([0, 1]).expect("pair fits");
+                    if caching {
+                        counter.end_caching().expect("matching pair scope");
+                    }
+                }
+                counter.assert_compute_qubits([2]).expect("singleton fits");
+            }
+            (counter.rfm_count(), counter.wtm_count())
+        };
+        assert_eq!(run(true), run(false));
+    }
+}
+
+#[test]
+fn automatic_placement_bypasses_existing_entries_and_balances_nested_scopes() {
+    let mut counter = LogicalCounter::default();
+    assert!(counter.begin_caching("cached", 0));
+    counter.end_caching().expect("initial cache entry");
+    assert!(!counter.begin_caching("cached", 0));
+    assert!(counter.begin_caching("outer", 0));
+    counter.enable_memory_compute(2, 0);
+    assert!(counter.begin_caching("cached", 0));
+    assert!(counter.begin_caching("cached", 0));
+    for _ in 0..3 {
+        counter.end_caching().expect("matching nested scope");
+    }
+    assert!(counter.end_caching().is_err());
+}
+
+#[test]
+fn nested_caching_with_reused_qubits_matches_explicit_execution() {
+    let source = indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+            @EntryPoint()
+            operation Main() : Unit {
+                EnableMemoryComputeArchitecture(2, LeastRecentlyUsed());
+                use qs = Qubit[3];
+                for i in 0..5 {
+                    if BeginEstimateCaching("outer", 0) {
+                        use aux = Qubit();
+                        if BeginEstimateCaching("inner", 0) {
+                            CNOT(qs[i % 3], aux);
+                            Rz(0.3, aux);
+                            EndEstimateCaching();
+                        }
+                        EndEstimateCaching();
+                    }
+                    H(qs[(i + 1) % 3]);
+                }
+                T(qs[0]);
+            }
+        }
+    "#};
+    let explicit = source
+        .replace("BeginEstimateCaching(\"outer\", 0)", "true")
+        .replace("BeginEstimateCaching(\"inner\", 0)", "true")
+        .replace("EndEstimateCaching();", "");
+    let actual = run_logical_counts(source);
+    let expected = run_logical_counts(&explicit);
+    assert_eq!(actual.num_qubits, 4);
+    assert_eq!(actual.rotation_count, 6);
+    assert_eq!(actual.rotation_depth, expected.rotation_depth);
+    assert_eq!(
+        actual.read_from_memory_count,
+        expected.read_from_memory_count
+    );
+    assert_eq!(actual.write_to_memory_count, expected.write_to_memory_count);
+}
+
+#[test]
+fn manual_memory_preserves_cache_hits_and_balanced_transfers() {
+    let counts = run_logical_counts(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+            @EntryPoint()
+            operation Main() : Unit {
+                EnableManualMemoryComputeArchitecture();
+                use q = Qubit();
+                mutable executions = 0;
+                for _ in 1..5 {
+                    if BeginEstimateCaching("round trip", 0) {
+                        Std.Memory.Store(q);
+                        Std.Memory.Load(q);
+                        set executions += 1;
+                        EndEstimateCaching();
+                    }
+                }
+                for _ in 1..executions {
+                    T(q);
+                }
+            }
+        }
+    "#});
+    assert_eq!(counts.t_count, 1);
+    assert_eq!(counts.read_from_memory_count, Some(5));
+    assert_eq!(counts.write_to_memory_count, Some(5));
+}
+
+#[test]
 fn estimate_caching_works() {
     verify_logical_counts(
         indoc! {r#"
