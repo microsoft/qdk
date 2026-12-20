@@ -19,6 +19,7 @@ use crate::{
 };
 
 mod estimation;
+mod mapped_depth;
 pub use estimation::{estimate_parallel, estimate_with_graph};
 
 pub mod instruction_ids;
@@ -499,6 +500,50 @@ impl Default for Block {
 }
 
 impl Block {
+    fn executes_gates(&self) -> bool {
+        self.repetitions != 0
+            && self.operations.iter().any(|op| match op {
+                Operation::GateOperation(_) => true,
+                Operation::BlockOperation(b) => b.executes_gates(),
+            })
+    }
+
+    fn checked_gate_count(&self, width: u64) -> Result<u64, Error> {
+        if self.repetitions == 0 {
+            return Ok(0);
+        }
+        let mut count = 0_u64;
+        for op in &self.operations {
+            let gates = match op {
+                Operation::GateOperation(g) => {
+                    // Manual memory transfers can use logical IDs rather than physical slots.
+                    if !matches!(
+                        g.id,
+                        instruction_ids::READ_FROM_MEMORY | instruction_ids::WRITE_TO_MEMORY
+                    ) && let Some(&qubit) = g.qubits.iter().find(|&&q| q >= width)
+                    {
+                        return Err(Error::InvalidTraceQubit { qubit, width });
+                    }
+                    1
+                }
+                Operation::BlockOperation(b) => b.checked_gate_count(width)?,
+            };
+            count = count.checked_add(gates).ok_or(Error::TraceOverflow)?;
+        }
+        count
+            .checked_mul(self.repetitions)
+            .ok_or(Error::TraceOverflow)
+    }
+
+    fn has_repetitions(&self) -> bool {
+        self.operations.iter().any(|op| match op {
+            Operation::BlockOperation(b) => {
+                b.repetitions > 1 || (b.repetitions == 1 && b.has_repetitions())
+            }
+            Operation::GateOperation(_) => false,
+        })
+    }
+
     pub fn add_operation(&mut self, id: u64, qubits: Vec<u64>, params: Vec<f64>) {
         self.operations
             .push(Operation::gate_operation(id, qubits, params));
