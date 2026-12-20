@@ -156,6 +156,48 @@ fn test_depth_entangled() {
 }
 
 #[test]
+fn psspc_rejects_overflow() {
+    let mut nested = Trace::new(1);
+    nested
+        .add_block(1 << 32)
+        .add_block(1 << 32)
+        .add_operation(T, vec![0], vec![]);
+    let mut rotations = Trace::new(1);
+    rotations
+        .add_block(1 << 60)
+        .add_operation(RZ, vec![0], vec![0.25]);
+    let mut parallel = Trace::new(2);
+    let body = parallel.add_block(1 << 59);
+    for q in 0..2 {
+        body.add_operation(RZ, vec![q], vec![0.25]);
+    }
+    let mut inherited = Trace::new(1);
+    inherited.increment_resource_state(T, u64::MAX);
+    inherited.add_operation(T, vec![0], vec![]);
+    let mut siblings = Trace::new(1);
+    siblings
+        .add_block(u64::MAX)
+        .add_operation(T, vec![0], vec![]);
+    siblings.add_operation(T, vec![0], vec![]);
+    for trace in [nested, rotations, parallel, inherited, siblings] {
+        assert!(matches!(
+            PSSPC::new(16, false).transform(&trace),
+            Err(crate::Error::TraceOverflow)
+        ));
+    }
+}
+
+#[test]
+fn psspc_accepts_maximum_count_and_empty_nested_blocks() {
+    let mut trace = Trace::new(1);
+    trace.add_block(1 << 32).add_block(1 << 32);
+    trace.add_block(u64::MAX).add_operation(T, vec![0], vec![]);
+    let layout = apply_psspc(&trace);
+    assert_eq!(layout.get_resource_state_count(T), u64::MAX);
+    assert_eq!(layout.depth(), u64::MAX);
+}
+
+#[test]
 fn test_psspc_transform() {
     let mut trace = Trace::new(3);
 
