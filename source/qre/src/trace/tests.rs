@@ -75,6 +75,26 @@ fn test_walk_iter_nested_blocks() {
 }
 
 #[test]
+fn test_walk_iter_skips_zero_repetitions() {
+    let mut trace = Trace::new(1);
+    trace.add_block(0).add_operation(H, vec![0], vec![]);
+    let outer = trace.add_block(2);
+    outer.add_block(0);
+    outer
+        .add_block(0)
+        .add_block(3)
+        .add_operation(H, vec![0], vec![]);
+    outer.add_operation(T, vec![0], vec![]);
+    trace.add_operation(H, vec![0], vec![]);
+
+    let mut gates = trace.walk_iter().map(|g| g.id);
+    assert_eq!(gates.next(), Some(T));
+    assert_eq!(gates.next(), Some(T));
+    assert_eq!(gates.next(), Some(H));
+    assert_eq!(gates.next(), None);
+}
+
+#[test]
 fn test_walk_iter_count_matches_deep_iter() {
     let mut trace = Trace::new(3);
     trace.add_operation(1, vec![0], vec![]);
