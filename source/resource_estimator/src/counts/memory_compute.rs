@@ -40,9 +40,25 @@ impl MemoryComputeInfo {
         }
     }
 
-    pub fn assert_compute_qubits(&mut self, qubits: impl IntoIterator<Item = usize>) {
+    pub fn assert_compute_qubits(
+        &mut self,
+        qubits: impl IntoIterator<Item = usize> + Copy,
+        repeats: &mut [super::RepeatEntry],
+    ) {
         match &mut self.compute_qubits {
-            CachingStrategy::LeastRecentlyUsed(lru) => lru.insert_all(qubits),
+            CachingStrategy::LeastRecentlyUsed(lru) => {
+                for frame in repeats.iter_mut().rev() {
+                    if frame.count > 1 {
+                        let summary = frame.lru.get_or_insert_with(|| LruRepeat::new(lru));
+                        if summary.first.len() == lru.capacity {
+                            // Enclosing repeats have seen at least these same distinct keys.
+                            break;
+                        }
+                        summary.record(qubits);
+                    }
+                }
+                lru.insert_all(qubits);
+            }
             CachingStrategy::LeastFrequentlyUsed(lfu) => lfu.insert_all(qubits),
         }
     }
@@ -68,18 +84,76 @@ impl MemoryComputeInfo {
         }
     }
 
-    pub fn increase_read_from_memory_count(&mut self, count: usize) {
-        self.rfm_extra += count;
+    pub fn repeat_transfers(
+        &mut self,
+        summary: Option<LruRepeat>,
+        reads: usize,
+        writes: usize,
+        additional: usize,
+    ) {
+        let (reads, writes) = match (&self.compute_qubits, summary) {
+            (CachingStrategy::LeastRecentlyUsed(lru), Some(summary)) => {
+                let misses = summary.subsequent_misses(lru, reads);
+                // After one pass, every miss replaces a resident qubit.
+                (misses, misses)
+            }
+            _ => (reads, writes),
+        };
+        self.rfm_extra += reads * additional;
+        self.wtm_extra += writes * additional;
+    }
+}
+
+pub(super) struct LruRepeat {
+    entry: LeastRecentlyUsedPriorityQueue<usize>,
+    first: Vec<usize>,
+    seen: FxHashSet<usize>,
+}
+
+impl LruRepeat {
+    fn new(lru: &LeastRecentlyUsedPriorityQueue<usize>) -> Self {
+        Self {
+            entry: lru.clone(),
+            first: Vec::new(),
+            seen: FxHashSet::default(),
+        }
     }
 
-    pub fn increase_write_to_memory_count(&mut self, count: usize) {
-        self.wtm_extra += count;
+    fn record(&mut self, qubits: impl IntoIterator<Item = usize>) {
+        for q in qubits {
+            if self.seen.insert(q) {
+                self.first.push(q);
+                if self.first.len() == self.entry.capacity {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn subsequent_misses(
+        self,
+        exit: &LeastRecentlyUsedPriorityQueue<usize>,
+        reads: usize,
+    ) -> usize {
+        if self.first.len() < exit.capacity {
+            // The entire working set is still resident.
+            return 0;
+        }
+        // Only the first capacity distinct accesses can depend on entry residency.
+        // Re-accesses in that prefix hit and cannot evict an untouched key.
+        // Each subsequent pass starts in the same LRU order as the first pass ends.
+        let misses = |mut queue: LeastRecentlyUsedPriorityQueue<usize>| {
+            let before = queue.inserted_new_count();
+            queue.insert_all(self.first.iter().copied());
+            queue.inserted_new_count() - before
+        };
+        reads - misses(self.entry) + misses(exit.clone())
     }
 }
 
 /// LRU priority queue / set. Maintains up to `capacity` distinct keys; eviction
 /// removes the least recently used key.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct LeastRecentlyUsedPriorityQueue<K> {
     // Set of keys for O(1) membership testing.
     map: FxHashSet<K>,
