@@ -54,10 +54,10 @@ class QSharpApplication(Application[None]):
     def stream_psspc(
         self, *, compute_capacities: Sequence[int], policies: Sequence[PSSPC]
     ) -> list[list[Trace]]:
-        """Run Q# once for one or more positive, absolute compute capacities.
+        """Run Q# once for one or more compute capacities.
 
-        Return one list per capacity in input order, each in policy order.
-        Duplicates are preserved. All capacities share measurements and the
+        The native backend processes gates in chunks without retaining the
+        complete gate trace. All capacities share measurements and the
         input gate buffer, but each maintains independent LRU placement and
         rotation depth. A placement error fails the entire call.
 
@@ -67,6 +67,19 @@ class QSharpApplication(Application[None]):
         Use explicit iterations instead of ``RepeatEstimates`` and omit manual
         memory transfers. Logical counts cannot be streamed. The results are
         already synthesized; do not apply placement or PSSPC again.
+
+        Args:
+            compute_capacities: One or more positive integer counts of logical
+                qubits available for computation, specified before execution.
+                Percentages are not supported because the circuit's peak
+                logical width may not be known during streaming.
+            policies: One or more PSSPC synthesis policies to evaluate for
+                each capacity.
+
+        Returns:
+            A nested list of synthesized logical traces. ``layouts[i][j]``
+            corresponds to ``compute_capacities[i]`` and ``policies[j]``.
+            Both dimensions preserve input order and duplicates.
 
         Examples:
             ``(layouts,) = app.stream_psspc(compute_capacities=[8], policies=[PSSPC()])``
