@@ -69,29 +69,52 @@ class QSharpApplication(Application[None]):
         Example:
             ``app.stream_psspc(compute_capacity=32, policies=[PSSPC()])``
         """
+        return self.stream_psspc_many(
+            compute_capacities=[compute_capacity], policies=policies
+        )[0]
+
+    def stream_psspc_many(
+        self, *, compute_capacities: Sequence[int], policies: Sequence[PSSPC]
+    ) -> list[list[Trace]]:
+        """Run Q# once for multiple absolute compute capacities.
+
+        Return one list per capacity in input order, each in policy order.
+        All capacities share measurements and the input gate buffer, but each
+        maintains independent LRU placement and rotation depth. Duplicate
+        capacities are preserved. A placement error fails the entire call.
+        The same input restrictions apply as for ``stream_psspc``.
+
+        Example:
+            ``small, large = app.stream_psspc_many(compute_capacities=[8, 16], policies=[PSSPC()])``
+        """
         if isinstance(self.entry_expr, LogicalCounts):
             raise TypeError("Streaming requires a Q# expression or callable")
-        if isinstance(compute_capacity, bool) or not isinstance(compute_capacity, int):
-            raise TypeError("compute_capacity must be an integer")
-        if compute_capacity <= 0:
-            raise ValueError("compute_capacity must be positive")
+        capacities = list(compute_capacities)
+        if not capacities:
+            raise ValueError("At least one compute capacity is required")
+        for capacity in capacities:
+            if isinstance(capacity, bool) or not isinstance(capacity, int):
+                raise TypeError("compute_capacity must be an integer")
+            if capacity <= 0:
+                raise ValueError("compute_capacity must be positive")
         if not policies:
             raise ValueError("At least one PSSPC policy is required")
         if not all(isinstance(policy, PSSPC) for policy in policies):
             raise TypeError("Expected PSSPC policies")
         context = _get_context_or_default(self.entry_expr)
         start = time.time_ns()
-        layouts, width = context._interpreter.stream_psspc(
-            compute_capacity,
+        groups, width = context._interpreter.stream_psspc(
+            capacities,
             [policy._psspc for policy in policies],
             *_native_trace_args(self.entry_expr, self.args),
         )
         elapsed = time.time_ns() - start
-        for layout in layouts:
-            layout.set_property(property_keys.EVALUATION_TIME, elapsed)
-            layout.set_property(property_keys.ALGORITHM_COMPUTE_QUBITS, width)
-            layout.set_property(property_keys.ALGORITHM_MEMORY_QUBITS, 0)
-        return layouts
+        for layouts in groups:
+            for layout in layouts:
+                layout.set_property(property_keys.EVALUATION_TIME, elapsed)
+                layout.set_property(property_keys.ALGORITHM_COMPUTE_QUBITS, width)
+                layout.set_property(property_keys.ALGORITHM_MEMORY_QUBITS, 0)
+        return groups
 
     def get_trace(self, parameters: None = None) -> Trace:
         """Return the resource estimation trace for the Q# program.

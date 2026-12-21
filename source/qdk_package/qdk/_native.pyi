@@ -358,13 +358,13 @@ class Interpreter:
 
     def stream_psspc(
         self,
-        compute_capacity: int,
+        compute_capacities: List[int],
         policies: List[PSSPC],
         entry_expr: Optional[str] = None,
         callable: Optional[GlobalCallable | Closure] = None,
         args: Optional[Any] = None,
-    ) -> Tuple[List[Trace], int]:
-        """Return synthesized traces and peak algorithm width from one execution."""
+    ) -> Tuple[List[List[Trace]], int]:
+        """Return synthesized traces by capacity and peak width from one execution."""
         ...
 
     def trace(

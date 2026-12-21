@@ -29,7 +29,7 @@ pub use trace::{
 };
 mod trace_builder;
 pub use trace_builder::{
-    StreamError, TraceBuilder, TraceEntry, stream_psspc, trace_call, trace_expr,
+    StreamError, TraceBuilder, TraceEntry, stream_psspc, stream_psspc_many, trace_call, trace_expr,
 };
 mod utils;
 pub use utils::{binom_ppf, float_from_bits, float_to_bits};

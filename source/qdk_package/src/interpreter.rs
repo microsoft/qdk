@@ -1155,23 +1155,24 @@ impl Interpreter {
         }
     }
 
-    #[pyo3(signature=(compute_capacity, policies, entry_expr=None, callable=None, args=None))]
+    #[allow(clippy::needless_pass_by_value)] // PyO3 extracts Python integers into an owned Vec.
+    #[pyo3(signature=(compute_capacities, policies, entry_expr=None, callable=None, args=None))]
     fn stream_psspc(
         &mut self,
         py: Python,
-        compute_capacity: u64,
+        compute_capacities: Vec<u64>,
         policies: Vec<PyRef<'_, crate::qre::PSSPC>>,
         entry_expr: Option<&str>,
         callable: Option<Py<PyAny>>,
         args: Option<Py<PyAny>>,
-    ) -> PyResult<(Vec<crate::qre::Trace>, u64)> {
+    ) -> PyResult<(Vec<Vec<crate::qre::Trace>>, u64)> {
         let entry = self.trace_entry(py, entry_expr, callable, args)?;
         let policies: Vec<_> = policies
             .into_iter()
             .map(|policy| policy.0.clone())
             .collect();
         let (layouts, width) =
-            ::qre::stream_psspc(&mut self.interpreter, entry, compute_capacity, &policies)
+            ::qre::stream_psspc_many(&mut self.interpreter, entry, &compute_capacities, &policies)
                 .map_err(|error| match error {
                     ::qre::StreamError::Evaluation(errors) => {
                         QSharpError::new_err(format_errors(errors))
@@ -1181,7 +1182,12 @@ impl Interpreter {
         Ok((
             layouts
                 .into_iter()
-                .map(crate::qre::Trace::from_qre_trace)
+                .map(|group| {
+                    group
+                        .into_iter()
+                        .map(crate::qre::Trace::from_qre_trace)
+                        .collect()
+                })
                 .collect(),
             width,
         ))
