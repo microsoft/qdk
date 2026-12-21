@@ -28,7 +28,8 @@ pub enum ComputeCapacity {
 pub enum EvictionStrategy {
     /// Evict the first suitable qubit found (fast, but no optimization).
     FirstAvailable,
-    /// Evict the least recently used qubit.
+    /// Evict the least recently used qubit. If every repeated block fits
+    /// in compute, retain placement and recency across block boundaries.
     #[default]
     LeastRecentlyUsed,
     /// Evict the least frequently used qubit.
@@ -198,11 +199,12 @@ struct TransformState {
     next_memory_id: u64,
     /// Tracks qubit usage for eviction decisions.
     eviction_tracker: EvictionTracker,
+    keep_resident: bool,
 }
 
 impl TransformState {
     #[expect(clippy::cast_possible_truncation)]
-    fn new(capacity: u64, strategy: EvictionStrategy) -> Self {
+    fn new(capacity: u64, strategy: EvictionStrategy, block: &Block) -> Self {
         Self {
             slot_to_qubit: vec![None; capacity as usize],
             qubit_to_slot: FxHashMap::default(),
@@ -211,6 +213,10 @@ impl TransformState {
             free_memory_slots: Vec::new(),
             next_memory_id: capacity,
             eviction_tracker: EvictionTracker::new(strategy, capacity),
+            // Mixing policies can invalidate the slot layout assumed by an
+            // enclosing restore. Choose one policy for the entire trace.
+            keep_resident: matches!(strategy, EvictionStrategy::LeastRecentlyUsed)
+                && loops_fit(block, capacity),
         }
     }
 }
@@ -235,13 +241,14 @@ impl TraceTransform for DynamicMemoryCompute {
         }
 
         let mut transformed = trace.clone_empty(Some(capacity));
-        let mut state = TransformState::new(capacity, self.eviction_strategy);
+        let mut state = TransformState::new(capacity, self.eviction_strategy, &trace.block);
 
         process_block(
             &mut state,
             &trace.block,
             transformed.root_block_mut(),
             capacity,
+            None,
         )?;
 
         let memory_qubits = state.next_memory_id - capacity;
@@ -253,14 +260,35 @@ impl TraceTransform for DynamicMemoryCompute {
     }
 }
 
-/// Recursively process every operation in `input`, emitting transformed
-/// operations into `output`.
+fn loops_fit(block: &Block, capacity: u64) -> bool {
+    block.operations.iter().all(|op| match op {
+        Operation::GateOperation(_) => true,
+        Operation::BlockOperation(inner) if inner.repetitions == 1 => loops_fit(inner, capacity),
+        Operation::BlockOperation(inner) => {
+            fits_in_compute(inner, &mut FxHashSet::default(), capacity)
+        }
+    })
+}
+
+fn fits_in_compute(block: &Block, qubits: &mut FxHashSet<u64>, capacity: u64) -> bool {
+    block.repetitions == 0
+        || block.operations.iter().all(|op| match op {
+            Operation::GateOperation(gate) => {
+                qubits.extend(&gate.qubits);
+                qubits.len() as u64 <= capacity
+            }
+            Operation::BlockOperation(inner) => fits_in_compute(inner, qubits, capacity),
+        })
+}
+
+/// For a resident loop, send transfers from the entire subtree to `prologue`.
 #[expect(clippy::cast_possible_truncation)]
 fn process_block(
     state: &mut TransformState,
     input: &Block,
     output: &mut Block,
     capacity: u64,
+    mut prologue: Option<&mut Block>,
 ) -> Result<(), Error> {
     for op in &input.operations {
         match op {
@@ -276,6 +304,7 @@ fn process_block(
                 }
 
                 // Bring every qubit needed by this gate into the compute area.
+                let transfers = prologue.as_deref_mut().unwrap_or(output);
                 for &qubit in &gate.qubits {
                     // Skip qubits that are already in the compute area.
                     if state.qubit_to_slot.contains_key(&qubit) {
@@ -300,7 +329,7 @@ fn process_block(
                             &mut state.free_memory_slots,
                             &mut state.next_memory_id,
                         );
-                        output.add_operation(WRITE_TO_MEMORY, vec![evict_slot, mem], vec![]);
+                        transfers.add_operation(WRITE_TO_MEMORY, vec![evict_slot, mem], vec![]);
                         state.qubit_to_memory.insert(evicted, mem);
                         state.qubit_to_slot.remove(&evicted);
                         state.slot_to_qubit[evict_slot as usize] = None;
@@ -317,7 +346,7 @@ fn process_block(
                             .qubit_to_memory
                             .remove(&qubit)
                             .expect("qubit must be in memory");
-                        output.add_operation(READ_FROM_MEMORY, vec![mem_location, slot], vec![]);
+                        transfers.add_operation(READ_FROM_MEMORY, vec![mem_location, slot], vec![]);
                         state.free_memory_slots.push(mem_location);
                     }
 
@@ -340,84 +369,80 @@ fn process_block(
                 output.add_operation(gate.id, mapped_qubits, gate.params.clone());
             }
 
-            Operation::BlockOperation(inner) => {
-                // For blocks with repetitions > 1 we save the entry state,
-                // process the body once, then append restore operations so
-                // the compute/memory layout matches the entry state at the
-                // end of every iteration.
-                //
-                // NOTE: This approach uses lazy placement even inside
-                // repeated blocks, which means the first iteration may
-                // skip a READ_FROM_MEMORY that subsequent iterations would
-                // need.  This undercounts memory reads by roughly
-                // `repetitions - 1` per lazily-placed qubit.  Two
-                // alternative approaches could improve accuracy:
-                //
-                // 1. **Pre-scan**: Before processing the body, scan it to
-                //    discover which qubits will be encountered for the
-                //    first time.  Pre-allocate memory slots for them and
-                //    mark them as known so the body always emits a
-                //    READ_FROM_MEMORY.  Every iteration then executes
-                //    identical operations, producing exact counts.
-                //
-                // 2. **Prologue + steady-state split**: Emit two blocks —
-                //    a `repetitions = 1` prologue with lazy placement, and
-                //    a `repetitions = N - 1` steady-state block where all
-                //    qubits are read from memory.  This preserves the
-                //    compact block representation while producing accurate
-                //    per-iteration counts.
-                let entry = if inner.repetitions > 1 {
-                    Some(state.clone())
-                } else {
-                    None
-                };
-
-                let out_inner = output.add_block(inner.repetitions);
-                process_block(state, inner, out_inner, capacity)?;
-
-                if let Some(entry) = entry {
-                    // Append restore operations *inside* the repeated block so
-                    // they execute at the end of every iteration.
-                    emit_restore(state, &entry, out_inner, capacity);
-
-                    // Collect memory locations for qubits first encountered
-                    // inside this block (they were written to memory during
-                    // restore).
-                    let new_qubit_memory: Vec<(u64, u64)> = state
-                        .known_qubits
-                        .iter()
-                        .filter(|q| !entry.known_qubits.contains(q))
-                        .filter_map(|q| state.qubit_to_memory.get(q).map(|m| (*q, *m)))
-                        .collect();
-
-                    let accumulated_known = state.known_qubits.clone();
-                    let high_water_id = state.next_memory_id;
-
-                    // Reset compute / memory layout to entry state.
-                    state.slot_to_qubit.clone_from(&entry.slot_to_qubit);
-                    state.qubit_to_slot.clone_from(&entry.qubit_to_slot);
-                    state.qubit_to_memory.clone_from(&entry.qubit_to_memory);
-                    state.eviction_tracker.clone_from(&entry.eviction_tracker);
-                    state.known_qubits = accumulated_known;
-                    state.next_memory_id = high_water_id;
-
-                    // Persist memory locations for newly introduced qubits so
-                    // they remain reachable after the block.
-                    for (q, mem) in &new_qubit_memory {
-                        state.qubit_to_memory.insert(*q, *mem);
-                    }
-
-                    // Rebuild free list to maintain the invariant that no
-                    // occupied memory location appears in the free pool.
-                    let occupied: FxHashSet<u64> =
-                        state.qubit_to_memory.values().copied().collect();
-                    state.free_memory_slots = (capacity..state.next_memory_id)
-                        .filter(|id| !occupied.contains(id))
-                        .collect();
-                }
+            Operation::BlockOperation(inner) if inner.repetitions == 0 => {}
+            Operation::BlockOperation(inner) if inner.repetitions == 1 || prologue.is_some() => {
+                process_block(
+                    state,
+                    inner,
+                    output.add_block(inner.repetitions),
+                    capacity,
+                    prologue.as_deref_mut(),
+                )?;
             }
+            Operation::BlockOperation(inner) => process_loop(state, inner, output, capacity)?,
         }
     }
+    Ok(())
+}
+
+fn process_loop(
+    state: &mut TransformState,
+    inner: &Block,
+    output: &mut Block,
+    capacity: u64,
+) -> Result<(), Error> {
+    if state.keep_resident {
+        // LRU cannot evict an operand already touched in this loop: an
+        // older, untouched victim exists for every miss. Transfers thus
+        // precede the first use of their slots and can run once outside
+        // the loop. One pass also gives the final last-use order.
+        let mut body = Block {
+            repetitions: inner.repetitions,
+            ..Block::default()
+        };
+        process_block(state, inner, &mut body, capacity, Some(output))?;
+        output.operations.push(Operation::BlockOperation(body));
+        return Ok(());
+    }
+    // Retain the existing restore policy for other strategies and
+    // oversized loops, where slot labels can change across iterations.
+    let entry = state.clone();
+
+    let out_inner = output.add_block(inner.repetitions);
+    process_block(state, inner, out_inner, capacity, None)?;
+
+    // Append restore operations *inside* the repeated block so
+    // they execute at the end of every iteration.
+    emit_restore(state, &entry, out_inner, capacity);
+
+    // Collect memory locations for qubits first encountered
+    // inside this block (they were written to memory during
+    // restore).
+    let new_qubit_memory: Vec<(u64, u64)> = state
+        .known_qubits
+        .iter()
+        .filter(|q| !entry.known_qubits.contains(q))
+        .filter_map(|q| state.qubit_to_memory.get(q).map(|m| (*q, *m)))
+        .collect();
+
+    // Reset compute / memory layout to entry state.
+    state.slot_to_qubit = entry.slot_to_qubit;
+    state.qubit_to_slot = entry.qubit_to_slot;
+    state.qubit_to_memory = entry.qubit_to_memory;
+    state.eviction_tracker = entry.eviction_tracker;
+
+    // Persist memory locations for newly introduced qubits so
+    // they remain reachable after the block.
+    for (q, mem) in &new_qubit_memory {
+        state.qubit_to_memory.insert(*q, *mem);
+    }
+
+    // Rebuild free list to maintain the invariant that no
+    // occupied memory location appears in the free pool.
+    let occupied: FxHashSet<u64> = state.qubit_to_memory.values().copied().collect();
+    state.free_memory_slots = (capacity..state.next_memory_id)
+        .filter(|id| !occupied.contains(id))
+        .collect();
     Ok(())
 }
 
