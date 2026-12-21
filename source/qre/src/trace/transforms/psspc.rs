@@ -69,20 +69,31 @@ impl PSSPC {
     #[allow(clippy::cast_possible_truncation)]
     fn psspc_counts(trace: &Trace) -> Result<PSSPCCounts, Error> {
         let mut counter = PSSPCCounts::default();
+        let width = trace.total_qubits();
+        let mut record = |gate: &Gate, mult| {
+            let cost = counter.record(gate, mult)?;
+            // Aggregate counts can use placeholder IDs. Only gates that
+            // synchronize depths need actual qubits, even at zero cost.
+            if cost.is_some()
+                && let Some(&qubit) = gate.qubits.iter().find(|&&q| q >= width)
+            {
+                return Err(Error::InvalidTraceQubit { qubit, width });
+            }
+            Ok(cost)
+        };
         if trace.block.has_repetitions() {
-            counter.rotation_depth = trace
-                .block
-                .mapped_depth(&mut |gate, mult| counter.record(gate, mult))?;
+            counter.rotation_depth = trace.block.mapped_depth(&mut record)?;
             return Ok(counter);
         }
 
-        let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
+        let mut max_rotation_depth = vec![0; width as usize];
+        let mut rotation_depth = 0;
 
         for (gate, mult) in trace.deep_iter() {
             if mult == 0 {
                 continue;
             }
-            if let Some(cost) = counter.record(gate, mult)? {
+            if let Some(cost) = record(gate, mult)? {
                 let depth = gate
                     .qubits
                     .iter()
@@ -93,9 +104,10 @@ impl PSSPC {
                 for &q in &gate.qubits {
                     max_rotation_depth[q as usize] = depth;
                 }
-                counter.rotation_depth = counter.rotation_depth.max(depth);
+                rotation_depth = rotation_depth.max(depth);
             }
         }
+        counter.rotation_depth = rotation_depth;
         Ok(counter)
     }
 }
@@ -260,11 +272,11 @@ impl PSSPC {
 
 impl TraceTransform for PSSPC {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
-        let width = trace
+        trace
             .compute_qubits
             .checked_add(trace.memory_qubits.unwrap_or(0))
             .ok_or(Error::TraceOverflow)?;
-        trace.block.checked_gate_count(width)?;
+        trace.block.checked_gate_count()?;
         self.get_trace(trace, &Self::psspc_counts(trace)?)
     }
 }

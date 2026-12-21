@@ -97,6 +97,15 @@ def test_zero_results_warning_reports_missing_instruction_ids():
     assert "trace transforms or ISA transforms" in warning
 
 
+def test_psspc_aggregate_ccz_uses_cost_only():
+    trace = QSharpApplication(LogicalCounts({"numQubits": 2, "cczCount": 1})).get_trace()
+    for use_ccx, state, count in [(False, T, 4), (True, CCX, 1)]:
+        layout = PSSPC(ccx_magic_states=use_ccx).transform(trace)
+        assert layout is not None
+        assert layout.depth == 3
+        assert layout.resource_states[state] == count
+
+
 def test_estimation_max_error():
     """Test that estimation results respect the max_error constraint."""
     app = QSharpApplication(LogicalCounts({"numQubits": 100, "measurementCount": 100}))

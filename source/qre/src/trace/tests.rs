@@ -373,17 +373,37 @@ fn psspc_skipped_dependency_does_not_synchronize_qubits() {
 #[test]
 fn psspc_checks_executed_operands_with_and_without_repetition() {
     for n in [1, 2] {
-        let mut trace = Trace::new(1);
-        trace.add_block(n).add_operation(RZ, vec![1], vec![0.3]);
-        assert!(matches!(
-            PSSPC::new(16, false).transform(&trace),
-            Err(crate::Error::InvalidTraceQubit { qubit: 1, width: 1 })
-        ));
+        for (id, qubits, params) in [
+            (RZ, vec![1], vec![0.3]),
+            (CX, vec![0, 1], vec![]),
+            (RZZ, vec![0, 1], vec![FRAC_PI_4]),
+        ] {
+            let mut trace = Trace::new(1);
+            trace.add_block(n).add_operation(id, qubits, params);
+            assert!(matches!(
+                PSSPC::new(16, false).transform(&trace),
+                Err(crate::Error::InvalidTraceQubit { qubit: 1, width: 1 })
+            ));
+        }
     }
     let mut trace = Trace::new(1);
     trace.add_block(0).add_operation(RZ, vec![1], vec![0.3]);
     trace.add_operation(T, vec![0], vec![]);
     assert_eq!(apply_psspc(&trace).depth(), 1);
+}
+
+#[test]
+fn psspc_cost_only_gates_ignore_placeholder_ids() {
+    for n in [1, 2] {
+        let mut trace = Trace::new(1);
+        let body = trace.add_block(n);
+        body.add_operation(CCX, vec![5, 6, 7], vec![]);
+        body.add_operation(T, vec![8], vec![]);
+        body.add_operation(MEAS_Z, vec![9], vec![]);
+        let layout = apply_psspc(&trace);
+        assert_eq!(layout.depth(), 5 * n);
+        assert_eq!(layout.get_resource_state_count(T), 5 * n);
+    }
 }
 
 #[test]
