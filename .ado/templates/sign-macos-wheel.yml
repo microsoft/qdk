@@ -1,5 +1,10 @@
 # Developer ID sign qdk/_native*.so inside the macOS QDK PyPI wheel and repack
 # so PEP 427 RECORD hashes stay valid.
+parameters:
+  - name: wheelPattern
+    type: string
+    default: "qdk-*.whl"
+
 steps:
   - bash: |
       set -euo pipefail
@@ -8,7 +13,7 @@ steps:
         echo "##vso[task.prependpath]/usr/local/share/dotnet"
       fi
       python -m pip install --quiet wheel
-      wheels=(target/wheels/qdk-*.whl)
+      wheels=(target/wheels/${{ parameters.wheelPattern }})
       [ "${#wheels[@]}" -eq 1 ] || { echo "Expected 1 QDK wheel, found ${#wheels[@]}" >&2; exit 1; }
       rm -rf target/wheel-sign target/mac-sign && mkdir -p target/mac-sign
       python -m wheel unpack "${wheels[0]}" --dest target/wheel-sign
@@ -60,7 +65,7 @@ steps:
       info="$(codesign --display --verbose=4 "${so[0]}" 2>&1)"
       echo "$info"
       echo "$info" | grep -q "Authority=Developer ID Application: Microsoft Corporation"
-      rm -f target/wheels/qdk-*.whl
+      rm -f target/wheels/${{ parameters.wheelPattern }}
       python -m wheel pack target/wheel-sign/qdk-* --dest-dir target/wheels
       rm -rf target/wheel-sign target/mac-sign
     displayName: Verify signature and repack macOS wheel

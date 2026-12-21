@@ -1,6 +1,7 @@
-# Release builds fetch Python 3.11 tool archives from Azure Artifacts instead of
+# Release builds fetch Python tool archives from Azure Artifacts instead of
 # github.com/actions/python-versions so UsePythonVersion@0 hits the local tool cache
 # without a GitHub PAT. Update packages per .ado/images/README.md#updating-artifacts.
+# Defaults retain the Python 3.11 mirrors; explicit packages also support macOS 3.15t.
 parameters:
   - name: os
     type: string
@@ -8,22 +9,30 @@ parameters:
   - name: arch
     type: string
     values: [x86_64, aarch64]
+  - name: packageName
+    type: string
+    default: ""
+  - name: packageVersion
+    type: string
+    default: "3.11.*"
 
 steps:
   - task: UniversalPackages@1
-    displayName: Download Python 3.11 archive from Azure Artifacts
+    displayName: Download Python ${{ parameters.packageVersion }} archive from Azure Artifacts
     inputs:
       command: download
       feed: "AzureQuantum/azure-quantum"
-      packageVersion: "3.11.*"
+      packageVersion: ${{ parameters.packageVersion }}
       directory: "$(Agent.TempDirectory)/python-tool-pkg"
-      ${{ if and(eq(parameters.os, 'linux'), eq(parameters.arch, 'x86_64')) }}:
+      ${{ if ne(parameters.packageName, '') }}:
+        packageName: ${{ parameters.packageName }}
+      ${{ elseif and(eq(parameters.os, 'linux'), eq(parameters.arch, 'x86_64')) }}:
         packageName: "python-tool-linux-2204-x64"
-      ${{ if and(eq(parameters.os, 'macOS'), eq(parameters.arch, 'aarch64')) }}:
+      ${{ elseif and(eq(parameters.os, 'macOS'), eq(parameters.arch, 'aarch64')) }}:
         packageName: "python-tool-darwin-arm64"
-      ${{ if and(eq(parameters.os, 'windows'), eq(parameters.arch, 'x86_64')) }}:
+      ${{ elseif and(eq(parameters.os, 'windows'), eq(parameters.arch, 'x86_64')) }}:
         packageName: "python-tool-win32-x64"
-      ${{ if and(eq(parameters.os, 'windows'), eq(parameters.arch, 'aarch64')) }}:
+      ${{ elseif and(eq(parameters.os, 'windows'), eq(parameters.arch, 'aarch64')) }}:
         packageName: "python-tool-win32-arm64"
 
   - ${{ if ne(parameters.os, 'windows') }}:
@@ -35,7 +44,7 @@ steps:
           rm -rf "$extract_dir" && mkdir -p "$extract_dir"
           tar -xzf "$pkg_dir"/*.tar.gz -C "$extract_dir"
           (cd "$extract_dir" && bash ./setup.sh)
-        displayName: Install Python 3.11 into tool cache
+        displayName: Install Python ${{ parameters.packageVersion }} into tool cache
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
           AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
@@ -52,7 +61,7 @@ steps:
           popd
           rmdir /s /q "%EXTRACT_DIR%" "%PKG_DIR%" 2>nul
           exit /b %RC%
-        displayName: Install Python 3.11 into tool cache
+        displayName: Install Python ${{ parameters.packageVersion }} into tool cache
         env:
           AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
           AGENT_TOOLSDIRECTORY: $(Agent.ToolsDirectory)
