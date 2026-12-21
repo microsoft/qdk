@@ -390,6 +390,19 @@ fn psspc_root_repetitions_match_child_blocks() {
 }
 
 #[test]
+fn psspc_rejects_unrepresentable_layout_width() {
+    for (compute, memory) in [(1 << 63, 0), (1, u64::MAX - 1)] {
+        let mut trace = Trace::new(compute);
+        trace.set_memory_qubits(memory);
+        trace.add_block(2).add_operation(T, vec![0], vec![]);
+        assert!(matches!(
+            PSSPC::new(16, false).transform(&trace),
+            Err(crate::Error::TraceOverflow)
+        ));
+    }
+}
+
+#[test]
 fn psspc_checks_executed_operands_with_and_without_repetition() {
     for n in [1, 2] {
         for (id, qubits, params) in [

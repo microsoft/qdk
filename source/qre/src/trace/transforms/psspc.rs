@@ -86,7 +86,12 @@ impl PSSPC {
             return Ok(counter);
         }
 
-        let mut max_rotation_depth = vec![0; width as usize];
+        let width = usize::try_from(width).map_err(|_| Error::TraceOverflow)?;
+        let mut max_rotation_depth = Vec::new();
+        max_rotation_depth
+            .try_reserve_exact(width)
+            .map_err(|_| Error::TraceOverflow)?;
+        max_rotation_depth.resize(width, 0);
         let mut rotation_depth = 0;
 
         for (gate, mult) in trace.deep_iter() {
@@ -156,10 +161,12 @@ impl PSSPCCounts {
 
 impl PSSPC {
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
-    fn get_trace(&self, trace: &Trace, counts: &PSSPCCounts) -> Result<Trace, Error> {
-        let num_qubits = trace.compute_qubits();
-        let logical_qubits = Self::logical_qubit_overhead(num_qubits);
-
+    fn get_trace(
+        &self,
+        trace: &Trace,
+        counts: &PSSPCCounts,
+        logical_qubits: u64,
+    ) -> Result<Trace, Error> {
         let mut transformed = trace.clone_empty(Some(logical_qubits));
 
         let logical_depth = self
@@ -179,12 +186,13 @@ impl PSSPC {
         transformed.increment_resource_state(instruction_ids::T, t_states);
         transformed.increment_resource_state(instruction_ids::CCX, ccx_states);
 
+        let mut operands = Vec::new();
+        operands
+            .try_reserve_exact(usize::try_from(logical_qubits).map_err(|_| Error::TraceOverflow)?)
+            .map_err(|_| Error::TraceOverflow)?;
+        operands.extend(0..logical_qubits);
         let block = transformed.add_block(logical_depth);
-        block.add_operation(
-            instruction_ids::MULTI_PAULI_MEAS,
-            (0..logical_qubits).collect(),
-            vec![],
-        );
+        block.add_operation(instruction_ids::MULTI_PAULI_MEAS, operands, vec![]);
 
         // Add error due to rotation synthesis
         transformed.increment_base_error(counts.rotation_like as f64 * self.synthesis_error());
@@ -201,14 +209,12 @@ impl PSSPC {
     /// Calculates the number of logical qubits required for the PSSPC layout
     /// according to Eq. (D1) in
     /// [arXiv:2211.07629](https://arxiv.org/pdf/2211.07629)
-    #[allow(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss
-    )]
-    fn logical_qubit_overhead(algorithm_qubits: u64) -> u64 {
-        let qubit_padding = ((8 * algorithm_qubits) as f64).sqrt().ceil() as u64 + 1;
-        2 * algorithm_qubits + qubit_padding
+    fn logical_qubit_overhead(algorithm_qubits: u64) -> Result<u64, Error> {
+        let n = u128::from(algorithm_qubits);
+        let square = 8 * n;
+        let root = square.isqrt();
+        let padding = root + u128::from(root * root < square) + 1;
+        u64::try_from(2 * n + padding).map_err(|_| Error::TraceOverflow)
     }
 
     /// Calculates the number of multi-qubit Pauli measurements executed in
@@ -272,12 +278,12 @@ impl PSSPC {
 
 impl TraceTransform for PSSPC {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
-        trace
-            .compute_qubits
+        let logical_qubits = Self::logical_qubit_overhead(trace.compute_qubits())?;
+        logical_qubits
             .checked_add(trace.memory_qubits.unwrap_or(0))
             .ok_or(Error::TraceOverflow)?;
         trace.block.checked_gate_count()?;
-        self.get_trace(trace, &Self::psspc_counts(trace)?)
+        self.get_trace(trace, &Self::psspc_counts(trace)?, logical_qubits)
     }
 }
 
