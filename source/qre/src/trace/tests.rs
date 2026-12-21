@@ -248,6 +248,26 @@ fn psspc_near_pi_over_four_still_requires_synthesis() {
 }
 
 #[test]
+fn psspc_skipped_blocks_do_not_synchronize_rotations() {
+    for (repetitions, nested, expected_depth) in [(0, false, 18), (0, true, 18), (1, false, 34)] {
+        let mut trace = Trace::new(2);
+        trace.add_operation(RZ, vec![0], vec![0.3]);
+        let block = trace.add_block(repetitions);
+        if nested {
+            block.add_block(3).add_operation(RZZ, vec![0, 1], vec![0.2]);
+        } else {
+            block.add_operation(CX, vec![0, 1], vec![]);
+        }
+        trace.add_operation(RZ, vec![1], vec![0.3]);
+
+        let result = apply_psspc(&trace);
+        assert_eq!(result.get_resource_state_count(T), 32);
+        // Only an executed CNOT forces the rotations into separate layers.
+        assert_eq!(result.depth(), expected_depth);
+    }
+}
+
+#[test]
 fn psspc_repeated_pi_over_four_counts_one_t_per_iteration() {
     let mut trace = Trace::new(2);
     trace
