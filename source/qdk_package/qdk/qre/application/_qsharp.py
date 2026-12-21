@@ -54,7 +54,9 @@ class QSharpApplication(Application[None]):
     def stream_psspc(
         self, *, compute_capacities: Sequence[int], policies: Sequence[PSSPC]
     ) -> list[list[Trace]]:
-        """Run Q# once for one or more compute capacities.
+        """EXPERIMENTAL: Run Q# once for one or more compute capacities.
+
+        This API may change or be removed in a future release.
 
         The native backend processes gates in chunks without retaining the
         complete gate trace. All capacities share measurements and the
@@ -63,6 +65,10 @@ class QSharpApplication(Application[None]):
 
         This method bypasses the file cache and logical counter, regardless of
         ``use_cache`` and ``use_trace_backend``. It does not change ``get_trace``.
+
+        Each layout's ``EVALUATION_TIME`` records the elapsed time for the
+        shared native call, including placement and PSSPC synthesis. Do not sum it
+        across layouts or compare it directly with ``get_trace()`` timing.
 
         Use explicit iterations instead of ``RepeatEstimates`` and omit manual
         memory transfers. Logical counts cannot be streamed. The results are

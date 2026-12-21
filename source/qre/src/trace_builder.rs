@@ -400,6 +400,8 @@ pub fn trace_expr(
 }
 
 /// Entry point for a single native Q# execution.
+///
+/// **Experimental:** This type may change or be removed in a future release.
 pub enum TraceEntry<'a> {
     Expression(&'a str),
     Callable(Value, Value),
@@ -408,6 +410,8 @@ pub enum TraceEntry<'a> {
 /// Run Q# once, returning layouts in capacity order and then policy order.
 /// The returned width is the peak before placement.
 /// Every placement sees the same gates, including measurement-dependent corrections.
+///
+/// **Experimental:** This function may change or be removed in a future release.
 pub fn stream_psspc(
     interpreter: &mut Interpreter,
     entry: TraceEntry<'_>,
@@ -456,6 +460,7 @@ pub fn stream_psspc(
     Ok((groups, builder.max_live_qubits as u64))
 }
 
+/// **Experimental:** This streaming error type may change or be removed in a future release.
 #[derive(Debug, thiserror::Error)]
 pub enum StreamError {
     #[error("Q# evaluation failed")]
