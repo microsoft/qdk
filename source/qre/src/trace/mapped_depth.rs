@@ -181,6 +181,32 @@ impl Block {
         root: bool,
         cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
     ) -> Result<(), Error> {
+        match self.repetitions {
+            0 => Ok(()),
+            1 => self.advance_body(rows, mult, root, cost),
+            n => {
+                if !self.executes_gates() || (root && self.try_uniform_shift(rows, cost)?) {
+                    return Ok(());
+                }
+                let mut step = Rows::default();
+                self.advance_body(
+                    &mut step,
+                    mult.checked_mul(n).ok_or(Error::TraceOverflow)?,
+                    false,
+                    cost,
+                )?;
+                repeat(rows, step, n, root)
+            }
+        }
+    }
+
+    fn advance_body(
+        &self,
+        rows: &mut Rows,
+        mult: u64,
+        root: bool,
+        cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+    ) -> Result<(), Error> {
         for op in &self.operations {
             match op {
                 Operation::GateOperation(g) => {
@@ -195,28 +221,7 @@ impl Block {
                         rows.entry(q).or_default().clone_from(&row);
                     }
                 }
-                Operation::BlockOperation(b) => {
-                    if !b.executes_gates() {
-                        continue;
-                    }
-                    match b.repetitions {
-                        0 => (),
-                        1 => b.advance(rows, mult, root, cost)?,
-                        n => {
-                            if root && b.try_uniform_shift(rows, cost)? {
-                                continue;
-                            }
-                            let mut step = Rows::default();
-                            b.advance(
-                                &mut step,
-                                mult.checked_mul(n).ok_or(Error::TraceOverflow)?,
-                                false,
-                                cost,
-                            )?;
-                            repeat(rows, step, n, root)?;
-                        }
-                    }
-                }
+                Operation::BlockOperation(b) => b.advance(rows, mult, root, cost)?,
             }
         }
         Ok(())

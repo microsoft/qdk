@@ -81,7 +81,7 @@ impl PSSPC {
             }
             Ok(cost)
         };
-        if trace.block.has_repetitions() {
+        if trace.block.repetitions != 1 || trace.block.has_repetitions() {
             counter.rotation_depth = trace.block.mapped_depth(&mut record)?;
             return Ok(counter);
         }

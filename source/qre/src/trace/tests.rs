@@ -371,6 +371,25 @@ fn psspc_skipped_dependency_does_not_synchronize_qubits() {
 }
 
 #[test]
+fn psspc_root_repetitions_match_child_blocks() {
+    for n in [0, 1, 2, 7] {
+        let mut root = Trace::new(2);
+        root.root_block_mut().repetitions = n;
+        let mut child = Trace::new(2);
+        for body in [root.root_block_mut(), child.add_block(n)] {
+            body.add_operation(T, vec![0], vec![]);
+            body.add_operation(RZ, vec![0], vec![0.3]);
+            body.add_operation(CX, vec![0, 1], vec![]);
+            body.add_operation(RZ, vec![1], vec![0.3]);
+        }
+        let layout = apply_psspc(&root);
+        let expected = apply_psspc(&child);
+        assert_eq!(layout.get_resource_state_count(T), 33 * n);
+        assert_eq!(layout.depth(), expected.depth());
+    }
+}
+
+#[test]
 fn psspc_checks_executed_operands_with_and_without_repetition() {
     for n in [1, 2] {
         for (id, qubits, params) in [
