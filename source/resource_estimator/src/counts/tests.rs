@@ -317,6 +317,33 @@ fn estimate_caching_works() {
 }
 
 #[test]
+fn single_repeat_matches_direct_execution() -> Result<(), String> {
+    use qsc::Backend;
+
+    let run = |repeat: bool| -> Result<_, String> {
+        let mut counter = LogicalCounter::default();
+        let a = counter.qubit_allocate()?;
+        let b = counter.qubit_allocate()?;
+        let c = counter.qubit_allocate()?;
+        counter.rz(0.3, a)?;
+        if repeat {
+            counter.begin_repeat(1)?;
+        }
+        counter.rz(0.3, b)?;
+        if repeat {
+            counter.end_repeat();
+        }
+        counter.rz(0.3, c)?;
+        let counts = counter.logical_resources();
+        Ok((counts.rotation_count, counts.rotation_depth))
+    };
+
+    assert_eq!(run(false)?, (3, 1));
+    assert_eq!(run(true)?, run(false)?);
+    Ok(())
+}
+
+#[test]
 fn estimate_repeat_works() {
     verify_logical_counts(
         indoc! {r#"

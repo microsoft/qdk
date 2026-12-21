@@ -272,7 +272,12 @@ impl LogicalCounter {
     }
 
     pub fn begin_repeat(&mut self, count: i64) -> Result<(), String> {
-        let start_depth = self.global_barrier();
+        // A single execution needs a matching stack entry but no scheduling barrier.
+        let start_depth = if count == 1 {
+            self.layers.len()
+        } else {
+            self.global_barrier()
+        };
 
         self.repeats.push(RepeatEntry {
             count: count
@@ -297,7 +302,10 @@ impl LogicalCounter {
             rfm_count,
         }) = self.repeats.pop()
         {
-            if count == 0 {
+            // The body has already executed once. Only account for
+            // additional iterations when count > 1. For count == 0,
+            // preserve the existing behavior without undoing the body.
+            if count <= 1 {
                 return;
             }
 
@@ -306,8 +314,6 @@ impl LogicalCounter {
             let range = &self.layers[start_depth..end_depth];
             let sum: LayerInfo = range.iter().sum();
 
-            // We skip one iteration, which was already done explicitly between
-            // begin_repeat and end_repeat
             let r_depth = range.iter().filter(|l| l.r != 0).count();
             let combined_r_depth = r_depth * (count - 1);
             let combined_t_count = sum.t * (count - 1);
