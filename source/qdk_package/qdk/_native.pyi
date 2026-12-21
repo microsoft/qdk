@@ -18,6 +18,7 @@ from typing import (
 )
 
 from .qre import Trace
+from .qre._qre import PSSPC
 
 # pylint: disable=unused-argument
 # E302 is fighting with the formatter for number of blank lines
@@ -353,6 +354,17 @@ class Interpreter:
 
         :returns resources: The logical resources.
         """
+        ...
+
+    def stream_psspc(
+        self,
+        compute_capacity: int,
+        policies: List[PSSPC],
+        entry_expr: Optional[str] = None,
+        callable: Optional[GlobalCallable | Closure] = None,
+        args: Optional[Any] = None,
+    ) -> Tuple[List[Trace], int]:
+        """Return synthesized traces and peak algorithm width from one execution."""
         ...
 
     def trace(

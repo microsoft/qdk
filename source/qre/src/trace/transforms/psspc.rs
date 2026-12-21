@@ -71,7 +71,16 @@ impl PSSPC {
         let mut counter = PSSPCCounts::default();
 
         let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
+        Self::accumulate(trace, &mut counter, &mut max_rotation_depth)?;
+        Ok(counter)
+    }
 
+    #[allow(clippy::cast_possible_truncation)]
+    pub(super) fn accumulate(
+        trace: &Trace,
+        counter: &mut PSSPCCounts,
+        max_rotation_depth: &mut [u64],
+    ) -> Result<(), Error> {
         for (Gate { id, qubits, params }, mult) in trace.deep_iter() {
             // Even a zero-cost gate can synchronize rotation depths if processed.
             if mult == 0 {
@@ -136,11 +145,11 @@ impl PSSPC {
             }
         }
 
-        Ok(counter)
+        Ok(())
     }
 
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
-    fn get_trace(&self, trace: &Trace, counts: &PSSPCCounts) -> Trace {
+    pub(super) fn get_trace(&self, trace: &Trace, counts: &PSSPCCounts) -> Trace {
         let num_qubits = trace.compute_qubits();
         let logical_qubits = Self::logical_qubit_overhead(num_qubits);
 
@@ -230,12 +239,12 @@ impl TraceTransform for PSSPC {
 }
 
 #[derive(Default)]
-struct PSSPCCounts {
+pub(super) struct PSSPCCounts {
     measurements: u64,
     t_like: u64,
     ccx_like: u64,
     rotation_like: u64,
-    write_to_memory: u64,
-    read_from_memory: u64,
+    pub(super) write_to_memory: u64,
+    pub(super) read_from_memory: u64,
     rotation_depth: u64,
 }

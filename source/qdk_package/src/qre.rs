@@ -1549,7 +1549,7 @@ impl Block {
 
 #[allow(clippy::upper_case_acronyms)]
 #[pyclass]
-pub struct PSSPC(qre::PSSPC);
+pub struct PSSPC(pub(crate) qre::PSSPC);
 
 #[pymethods]
 impl PSSPC {

@@ -221,6 +221,65 @@ impl TransformState {
     }
 }
 
+/// Flat traces only. Placement and rotation dependencies span chunk boundaries.
+pub(crate) struct Stream {
+    state: TransformState,
+    depths: Vec<u64>,
+    counts: super::psspc::PSSPCCounts,
+    capacity: u64,
+}
+
+impl Stream {
+    pub(crate) fn new(capacity: u64) -> Self {
+        // Allocate slots only as the circuit grows, not for an arbitrary upper bound.
+        let mut state =
+            TransformState::new(0, EvictionStrategy::LeastRecentlyUsed, &Block::default());
+        state.next_memory_id = capacity;
+        Self {
+            state,
+            depths: Vec::new(),
+            counts: Default::default(),
+            capacity,
+        }
+    }
+
+    pub(crate) fn drain_if_full(&mut self, input: &mut Trace) -> Result<(), Error> {
+        const CHUNK_SIZE: usize = 8192;
+        if input.block.operations.len() >= CHUNK_SIZE {
+            self.drain(input)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn drain(&mut self, input: &mut Trace) -> Result<(), Error> {
+        let width = self.capacity.min(input.compute_qubits());
+        let slots = usize::try_from(width).expect("live qubit count fits usize");
+        self.state.slot_to_qubit.resize(slots, None);
+        self.depths.resize(slots, 0);
+        let mut output = Trace::new(width);
+        process_block(
+            &mut self.state,
+            &input.block,
+            &mut output.block,
+            self.capacity,
+            None,
+        )?;
+        input.block.operations.clear();
+        super::PSSPC::accumulate(&output, &mut self.counts, &mut self.depths)
+    }
+
+    pub(crate) fn finish(self, policies: &[super::PSSPC]) -> Vec<Trace> {
+        let mut input = Trace::new(self.depths.len() as u64);
+        if self.state.next_memory_id > self.capacity {
+            input.set_memory_qubits(self.state.next_memory_id - self.capacity);
+        }
+        policies
+            .iter()
+            .map(|p| p.get_trace(&input, &self.counts))
+            .collect()
+    }
+}
+
 impl TraceTransform for DynamicMemoryCompute {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
         if trace.has_memory_qubits() {

@@ -328,8 +328,8 @@ fn load_and_store_emit_memory_gates() {
     let mut builder = TraceBuilder::default();
     let q = builder.qubit_allocate().expect("allocate should succeed");
 
-    builder.load(q);
-    builder.store(q);
+    builder.load(q).expect("load should succeed");
+    builder.store(q).expect("store should succeed");
 
     let trace = builder.into_trace();
     let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
