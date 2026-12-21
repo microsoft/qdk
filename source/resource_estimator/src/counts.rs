@@ -40,8 +40,8 @@ pub struct LogicalCounter {
     /// Global allocation barrier (when calling global barrier this is advanced
     /// to allocate new qubits after the barrier)
     allocation_barrier: usize,
-    /// Caching stack
-    caching_stack: Vec<String>,
+    /// None marks a bypassed scope that still needs a matching end.
+    caching_stack: Vec<Option<String>>,
     /// Caching
     caching_layers: FxHashMap<String, LayerCache>,
     /// Repeating
@@ -181,6 +181,11 @@ impl LogicalCounter {
     }
 
     fn begin_caching(&mut self, name: &str, variant: i64) -> bool {
+        // Transfer deltas cannot reproduce the placement state after a cache hit.
+        if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
+            self.caching_stack.push(None);
+            return true;
+        }
         let label = format!("{name}-{variant}");
 
         if let Some(LayerCache::End {
@@ -198,16 +203,9 @@ impl LogicalCounter {
             self.r_count += combined_layer.r;
             self.ccz_count += combined_layer.ccz;
             self.m_count += *m_count;
-            match &mut self.memory_compute {
-                MemoryCompute::Auto(memory_compute) => {
-                    memory_compute.increase_write_to_memory_count(*wtm_count);
-                    memory_compute.increase_read_from_memory_count(*rfm_count);
-                }
-                MemoryCompute::Manual(memory_compute) => {
-                    memory_compute.writes_count += wtm_count;
-                    memory_compute.reads_count += rfm_count;
-                }
-                MemoryCompute::None => (),
+            if let MemoryCompute::Manual(memory_compute) = &mut self.memory_compute {
+                memory_compute.writes_count += wtm_count;
+                memory_compute.reads_count += rfm_count;
             }
 
             false
@@ -223,7 +221,7 @@ impl LogicalCounter {
                     rfm_count: self.rfm_count(),
                 },
             );
-            self.caching_stack.push(label);
+            self.caching_stack.push(Some(label));
 
             true
         }
@@ -232,6 +230,9 @@ impl LogicalCounter {
     fn end_caching(&mut self) -> Result<(), String> {
         let Some(label) = self.caching_stack.pop() else {
             return Err("cannot end caching before beginning caching".to_string());
+        };
+        let Some(label) = label else {
+            return Ok(());
         };
 
         let entry = self
@@ -271,7 +272,12 @@ impl LogicalCounter {
     }
 
     pub fn begin_repeat(&mut self, count: i64) -> Result<(), String> {
-        let start_depth = self.global_barrier();
+        // A single execution needs a matching stack entry but no scheduling barrier.
+        let start_depth = if count == 1 {
+            self.layers.len()
+        } else {
+            self.global_barrier()
+        };
 
         self.repeats.push(RepeatEntry {
             count: count
@@ -296,7 +302,10 @@ impl LogicalCounter {
             rfm_count,
         }) = self.repeats.pop()
         {
-            if count == 0 {
+            // The body has already executed once. Only account for
+            // additional iterations when count > 1. For count == 0,
+            // preserve the existing behavior without undoing the body.
+            if count <= 1 {
                 return;
             }
 
@@ -305,8 +314,6 @@ impl LogicalCounter {
             let range = &self.layers[start_depth..end_depth];
             let sum: LayerInfo = range.iter().sum();
 
-            // We skip one iteration, which was already done explicitly between
-            // begin_repeat and end_repeat
             let r_depth = range.iter().filter(|l| l.r != 0).count();
             let combined_r_depth = r_depth * (count - 1);
             let combined_t_count = sum.t * (count - 1);

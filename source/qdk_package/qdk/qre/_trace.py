@@ -132,6 +132,18 @@ class DynamicMemoryCompute(TraceTransform):
     as needed so that at most a fraction of the original qubits reside
     in the compute area at any time.
 
+    When placement is needed, it skips blocks with zero repetitions.
+    With LRU eviction, each repeated block's first-use transfers run
+    once before the block if every active repeated block fits in compute.
+    Fit is based on distinct qubits used anywhere in the block, including
+    nested blocks, not the maximum number of operands in a single gate.
+
+    If even one repeated block exceeds capacity, or another eviction
+    strategy is selected, all repeated blocks use the original restore
+    policy. This can miscount transfers or reuse an occupied memory
+    address. Even when transfers match an unrolled trace, downstream
+    scheduling can give a different logical depth.
+
     Attributes:
         compute_capacity_percentage (float): Fraction (0.0–1.0) of the
             input trace's compute qubits to keep in the compute area.

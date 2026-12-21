@@ -71,12 +71,12 @@ impl PSSPC {
         multiplier: Option<u64>,
         visit: &mut impl FnMut(&Gate, u64) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        // Even a zero-cost gate can synchronize rotation depths if processed.
+        if block.repetitions == 0 {
+            return Ok(());
+        }
         // An overflowing repetition product matters only if a gate executes.
-        let mult = if block.repetitions == 0 {
-            Some(0)
-        } else {
-            multiplier.and_then(|m| m.checked_mul(block.repetitions))
-        };
+        let mult = multiplier.and_then(|m| m.checked_mul(block.repetitions));
         for op in &block.operations {
             match op {
                 Operation::GateOperation(g) => visit(g, mult.ok_or(Error::TraceOverflow)?)?,

@@ -75,6 +75,26 @@ fn test_walk_iter_nested_blocks() {
 }
 
 #[test]
+fn test_walk_iter_skips_zero_repetitions() {
+    let mut trace = Trace::new(1);
+    trace.add_block(0).add_operation(H, vec![0], vec![]);
+    let outer = trace.add_block(2);
+    outer.add_block(0);
+    outer
+        .add_block(0)
+        .add_block(3)
+        .add_operation(H, vec![0], vec![]);
+    outer.add_operation(T, vec![0], vec![]);
+    trace.add_operation(H, vec![0], vec![]);
+
+    let mut gates = trace.walk_iter().map(|g| g.id);
+    assert_eq!(gates.next(), Some(T));
+    assert_eq!(gates.next(), Some(T));
+    assert_eq!(gates.next(), Some(H));
+    assert_eq!(gates.next(), None);
+}
+
+#[test]
 fn test_walk_iter_count_matches_deep_iter() {
     let mut trace = Trace::new(3);
     trace.add_operation(1, vec![0], vec![]);
@@ -286,6 +306,26 @@ fn psspc_near_pi_over_four_still_requires_synthesis() {
         let result = apply_psspc(&trace);
         assert_eq!(result.get_resource_state_count(T), 16);
         assert!(result.base_error() > 0.0);
+    }
+}
+
+#[test]
+fn psspc_skipped_blocks_do_not_synchronize_rotations() {
+    for (repetitions, nested, expected_depth) in [(0, false, 18), (0, true, 18), (1, false, 34)] {
+        let mut trace = Trace::new(2);
+        trace.add_operation(RZ, vec![0], vec![0.3]);
+        let block = trace.add_block(repetitions);
+        if nested {
+            block.add_block(3).add_operation(RZZ, vec![0, 1], vec![0.2]);
+        } else {
+            block.add_operation(CX, vec![0, 1], vec![]);
+        }
+        trace.add_operation(RZ, vec![1], vec![0.3]);
+
+        let result = apply_psspc(&trace);
+        assert_eq!(result.get_resource_state_count(T), 32);
+        // Only an executed CNOT forces the rotations into separate layers.
+        assert_eq!(result.depth(), expected_depth);
     }
 }
 
