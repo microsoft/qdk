@@ -1172,7 +1172,7 @@ impl Interpreter {
             .map(|policy| policy.0.clone())
             .collect();
         let (layouts, width) =
-            ::qre::stream_psspc_many(&mut self.interpreter, entry, &compute_capacities, &policies)
+            ::qre::stream_psspc(&mut self.interpreter, entry, &compute_capacities, &policies)
                 .map_err(|error| match error {
                     ::qre::StreamError::Evaluation(errors) => {
                         QSharpError::new_err(format_errors(errors))

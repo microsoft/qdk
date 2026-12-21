@@ -395,7 +395,7 @@ fn end_repeat_without_begin_fails() {
 
 #[test]
 fn streaming_is_independent_of_capacity_order_and_duplicates() {
-    use crate::{PSSPC, StreamError, TraceEntry, stream_psspc, stream_psspc_many};
+    use crate::{PSSPC, StreamError, TraceEntry, stream_psspc};
 
     let mut interpreter = build_interpreter(indoc! {
         "
@@ -415,18 +415,22 @@ fn streaming_is_independent_of_capacity_order_and_duplicates() {
     let entry = || TraceEntry::Expression("Test.Main()");
     let policies = [PSSPC::new(12, false), PSSPC::new(20, true)];
     assert!(matches!(
-        stream_psspc_many(&mut interpreter, entry(), &[], &policies),
+        stream_psspc(&mut interpreter, entry(), &[], &policies),
         Err(StreamError::NoCapacities)
     ));
     let capacities = [3, 1, 5, 3];
-    let (groups, width) = stream_psspc_many(&mut interpreter, entry(), &capacities, &policies)
-        .expect("valid placements");
+    let (groups, width) =
+        stream_psspc(&mut interpreter, entry(), &capacities, &policies).expect("valid placements");
     assert_eq!(width, 5);
     assert_eq!(groups.len(), capacities.len());
     for (group, capacity) in groups.iter().zip(capacities) {
-        let (single, single_width) = stream_psspc(&mut interpreter, entry(), capacity, &policies)
-            .expect("valid single placement");
+        let (single, single_width) =
+            stream_psspc(&mut interpreter, entry(), &[capacity], &policies)
+                .expect("valid single placement");
         assert_eq!(width, single_width);
+        let [single] = single.as_slice() else {
+            panic!("expected one layout group");
+        };
         assert_eq!(group.len(), policies.len());
         assert_eq!(single.len(), policies.len());
         for (actual, expected) in group.iter().zip(single) {

@@ -52,13 +52,15 @@ class QSharpApplication(Application[None]):
         telemetry_events.on_qre_application_created("QSharpApplication")
 
     def stream_psspc(
-        self, *, compute_capacity: int, policies: Sequence[PSSPC]
-    ) -> list[Trace]:
-        """Run Q# once and return LRU-placed PSSPC layouts in policy order.
+        self, *, compute_capacities: Sequence[int], policies: Sequence[PSSPC]
+    ) -> list[list[Trace]]:
+        """Run Q# once for one or more positive, absolute compute capacities.
 
-        ``compute_capacity`` is a positive absolute number of compute qubits.
-        The native backend processes gates in chunks without retaining the full
-        gate trace. All policies share the same measurements and placement.
+        Return one list per capacity in input order, each in policy order.
+        Duplicates are preserved. All capacities share measurements and the
+        input gate buffer, but each maintains independent LRU placement and
+        rotation depth. A placement error fails the entire call.
+
         This method bypasses the file cache and logical counter, regardless of
         ``use_cache`` and ``use_trace_backend``. It does not change ``get_trace``.
 
@@ -66,26 +68,10 @@ class QSharpApplication(Application[None]):
         memory transfers. Logical counts cannot be streamed. The results are
         already synthesized; do not apply placement or PSSPC again.
 
-        Example:
-            ``app.stream_psspc(compute_capacity=32, policies=[PSSPC()])``
-        """
-        return self.stream_psspc_many(
-            compute_capacities=[compute_capacity], policies=policies
-        )[0]
+        Examples:
+            ``(layouts,) = app.stream_psspc(compute_capacities=[8], policies=[PSSPC()])``
 
-    def stream_psspc_many(
-        self, *, compute_capacities: Sequence[int], policies: Sequence[PSSPC]
-    ) -> list[list[Trace]]:
-        """Run Q# once for multiple absolute compute capacities.
-
-        Return one list per capacity in input order, each in policy order.
-        All capacities share measurements and the input gate buffer, but each
-        maintains independent LRU placement and rotation depth. Duplicate
-        capacities are preserved. A placement error fails the entire call.
-        The same input restrictions apply as for ``stream_psspc``.
-
-        Example:
-            ``small, large = app.stream_psspc_many(compute_capacities=[8, 16], policies=[PSSPC()])``
+            ``small, large = app.stream_psspc(compute_capacities=[8, 16], policies=[PSSPC()])``
         """
         if isinstance(self.entry_expr, LogicalCounts):
             raise TypeError("Streaming requires a Q# expression or callable")
@@ -94,9 +80,9 @@ class QSharpApplication(Application[None]):
             raise ValueError("At least one compute capacity is required")
         for capacity in capacities:
             if isinstance(capacity, bool) or not isinstance(capacity, int):
-                raise TypeError("compute_capacity must be an integer")
+                raise TypeError("Each compute capacity must be an integer")
             if capacity <= 0:
-                raise ValueError("compute_capacity must be positive")
+                raise ValueError("Each compute capacity must be positive")
         if not policies:
             raise ValueError("At least one PSSPC policy is required")
         if not all(isinstance(policy, PSSPC) for policy in policies):

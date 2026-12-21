@@ -405,21 +405,10 @@ pub enum TraceEntry<'a> {
     Callable(Value, Value),
 }
 
-/// Stream a flat Q# execution through LRU placement and all requested PSSPC layouts.
-/// The returned width is the peak before placement.
-pub fn stream_psspc(
-    interpreter: &mut Interpreter,
-    entry: TraceEntry<'_>,
-    capacity: u64,
-    policies: &[crate::PSSPC],
-) -> Result<(Vec<Trace>, u64), StreamError> {
-    let (mut groups, width) = stream_psspc_many(interpreter, entry, &[capacity], policies)?;
-    Ok((groups.pop().expect("one capacity"), width))
-}
-
 /// Run Q# once, returning layouts in capacity order and then policy order.
+/// The returned width is the peak before placement.
 /// Every placement sees the same gates, including measurement-dependent corrections.
-pub fn stream_psspc_many(
+pub fn stream_psspc(
     interpreter: &mut Interpreter,
     entry: TraceEntry<'_>,
     capacities: &[u64],
