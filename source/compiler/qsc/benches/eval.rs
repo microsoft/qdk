@@ -239,8 +239,48 @@ pub fn large_nested_iteration(c: &mut Criterion) {
     });
 }
 
+pub fn nested_array_read(c: &mut Criterion) {
+    c.bench_function("Nested array read", |b| {
+        let sources = SourceMap::new(
+            [("none".into(), "".into())],
+            Some(
+                indoc! {"{
+                    let a = [[1, size = 64], size = 64];
+                    mutable sum = 0;
+                    for i in 0..63 {
+                        for j in 0..63 {
+                            set sum += a[i][j];
+                        }
+                    }
+                    sum
+                }"}
+                .into(),
+            ),
+        );
+        let (std_id, store) = qsc::compile::package_store_with_stdlib(TargetCapabilityFlags::all());
+        let mut evaluator = Interpreter::new(
+            sources,
+            PackageType::Exe,
+            TargetCapabilityFlags::all(),
+            LanguageFeatures::default(),
+            store,
+            &[(std_id, None)],
+            Default::default(),
+        )
+        .expect("code should compile");
+        let mut out = Vec::new();
+        let mut rec = GenericReceiver::new(&mut out);
+        b.iter(|| {
+            evaluator
+                .eval_entry(&mut rec)
+                .expect("evaluation should succeed")
+        });
+    });
+}
+
 criterion_group!(
     benches,
+    nested_array_read,
     teleport,
     deutsch_jozsa,
     large_file,
