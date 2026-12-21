@@ -299,6 +299,8 @@ pub mod ops {
                 | RX
                 | RY
                 | RZ
+                | MX
+                | MY
                 | MZ
                 | MRESETZ
                 | MATRIX
@@ -309,7 +311,10 @@ pub mod ops {
 
     #[must_use]
     pub fn is_2q_op(op_id: u32) -> bool {
-        matches!(op_id, CX | CY | CZ | RXX | RYY | RZZ | SWAP | MATRIX_2Q)
+        matches!(
+            op_id,
+            CX | CY | CZ | RXX | RYY | RZZ | SWAP | MATRIX_2Q | MXX | MYY | MZZ | MZY
+        )
     }
 }
 

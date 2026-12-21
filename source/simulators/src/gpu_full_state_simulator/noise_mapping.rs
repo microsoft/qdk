@@ -89,8 +89,14 @@ fn noise_table_for<'a>(
         ops::RZZ => &noise_config.rzz,
         ops::SWAP => &noise_config.swap,
         ops::MOVE => &noise_config.mov,
+        ops::MX => &noise_config.mx,
+        ops::MY => &noise_config.my,
         ops::MZ => &noise_config.mz,
         ops::MRESETZ | ops::RESETZ => &noise_config.mresetz,
+        ops::MXX => &noise_config.mxx,
+        ops::MYY => &noise_config.myy,
+        ops::MZZ => &noise_config.mzz,
+        ops::MZY => &noise_config.mzy,
         _ => return None,
     };
     Some(noise_table)

@@ -334,6 +334,7 @@ impl GpuContext {
                         | ops::CX..=ops::RZZ
                         | ops::CY
                         | ops::SWAP
+                        | ops::MATRIX_2Q    // Used to send a two-qubit identity gate for noise on joint measurements
                         | ops::CORRELATED_NOISE
                         | ops::LOSS_NOISE
                         | ops::READOUT_NOISE => {
@@ -1036,37 +1037,7 @@ fn add_noise_config_to_ops(ops: &[Op], noise: &NoiseConfig<f32, f64>) -> Vec<Op>
     let mut noisy_ops: Vec<Op> = Vec::with_capacity(ops.len() + 1);
 
     for op in ops {
-        // Stamp the configured loss policy onto the gate op so the shader can
-        // decide how to handle the gate when one of its operands is lost.
-        let mut gate_op = *op;
-        if let Some(policy) = loss_policy_u32(op, noise) {
-            gate_op.policy = policy;
-        }
-        let mut add_ops: Vec<Op> = vec![gate_op];
-        // If there's a NoiseConfig, and we get noise for this op, append it
-        // The base path dispatches ops linearly, so it needs explicit
-        // loss-commit ops to perform any deferred qubit loss.
-        if let Some(noise_ops) = get_noise_ops(op, noise, true) {
-            add_ops.extend(noise_ops);
-        }
-        // If it's an MResetZ, MZ, or ResetZ with noise, change to an Id with noise, followed by the original op
-        // (This is just simpler to implement than doing noise inline with measure/reset for now)
-        if (op.id == ops::MRESETZ || op.id == ops::MZ || op.id == ops::RESETZ) && add_ops.len() > 1
-        {
-            let mz_copy = add_ops[0];
-            add_ops[0] = Op::new_id_gate(op.q1);
-            add_ops.push(mz_copy);
-        }
-        // Convert 'mov' ops to identity, and don't add the ops if it's just a
-        // single identity (but do add if it has noise)
-        if add_ops[0].id == ops::MOVE {
-            add_ops[0].id = ops::ID;
-        }
-        if add_ops.len() == 1 && add_ops[0].id == ops::ID {
-            // skip lone identity gates
-        } else {
-            noisy_ops.extend(add_ops);
-        }
+        noisy_ops.extend(add_noise_ops(noise, op));
     }
 
     noisy_ops
@@ -1075,10 +1046,10 @@ fn add_noise_config_to_ops(ops: &[Op], noise: &NoiseConfig<f32, f64>) -> Vec<Op>
 /// Expand the adaptive quantum op pool with noise ops.
 ///
 /// For each original op, this emits the op itself and then the Pauli/loss
-/// sampler op from the `NoiseConfig`.  Unlike `add_noise_config_to_ops` used
-/// by the non-adaptive path, this does *not* reorder measure/reset ops or
-/// drop identity gates, because the adaptive bytecode interpreter references
-/// each op by index and handles measure/reset at the instruction level.
+/// sampler op from the `NoiseConfig`. Like `add_noise_config_to_ops` used
+/// by the non-adaptive path, this reorders measure/reset ops using Identity
+/// gates, so that noise can be applied before the measurement operation (same
+/// as sparse simulator).
 ///
 /// It also does *not* emit loss-commit ops: the adaptive interpreter commits
 /// any sampled qubit loss by draining `pending_loss_mask` in its run loop, so
@@ -1100,21 +1071,70 @@ fn add_noise_to_adaptive_ops(
         let new_idx = noisy_ops.len() as u32;
         index_map.push(new_idx);
 
-        // Stamp the configured loss policy onto the gate op so the shader can
-        // decide how to handle the gate when one of its operands is lost.
-        let mut gate_op = *op;
-        if let Some(policy) = loss_policy_u32(op, noise) {
-            gate_op.policy = policy;
-        }
-        noisy_ops.push(gate_op);
-
-        // Append the Pauli/loss sampler op (no loss-commit ops; see above).
-        if let Some(noise_ops) = get_noise_ops(op, noise, false) {
-            noisy_ops.extend(noise_ops);
-        }
+        noisy_ops.extend(add_noise_ops(noise, op));
     }
 
     (noisy_ops, index_map)
+}
+
+/// This function matches the pattern of applying noise before measurements, just like a sparse simulator.
+fn add_noise_ops(noise: &NoiseConfig<f32, f64>, op: &Op) -> Vec<Op> {
+    // Stamp the configured loss policy onto the gate op so the shader can
+    // decide how to handle the gate when one of its operands is lost.
+    let mut gate_op = *op;
+    if let Some(policy) = loss_policy_u32(op, noise) {
+        gate_op.policy = policy;
+    }
+    let mut add_ops: Vec<Op> = vec![gate_op];
+
+    // If there's a NoiseConfig, and we get noise for this op, append it
+    // The base path dispatches ops linearly, so it needs explicit
+    // loss-commit ops to perform any deferred qubit loss.
+    if let Some(noise_ops) = get_noise_ops(op, noise, true) {
+        add_ops.extend(noise_ops);
+    }
+
+    let mut is_identity = false;
+    // If it's a single-qubit measurement (MResetZ, MZ, ResetZ, MX, or MY) with noise, change to an
+    // Identity with noise, followed by the original op.
+    // (This is just simpler to implement than doing noise inline with measure/reset for now)
+    if (op.id == ops::MRESETZ
+        || op.id == ops::MZ
+        || op.id == ops::RESETZ
+        || op.id == ops::MX
+        || op.id == ops::MY)
+        && add_ops.len() > 1
+    {
+        let m_copy = add_ops[0];
+        add_ops[0] = Op::new_id_gate(op.q1);
+        is_identity = true;
+        add_ops.push(m_copy);
+    }
+    // If it's a two-qubit measurement with noise, change to an Id \otimes Id with noise, followed
+    // by the original op
+    // (This will most likely never hit since Base profile does not support noise on joint measurements)
+    if (op.id >= ops::MXX && op.id <= ops::MZY) && add_ops.len() > 1 {
+        let mm_copy = add_ops[0];
+        add_ops[0] = Op::new_matrix_2q_gate(
+            op.q1,
+            op.q2,
+            [(1., 0.), (0., 0.), (0., 0.), (0., 0.)],
+            [(0., 0.), (1., 0.), (0., 0.), (0., 0.)],
+            [(0., 0.), (0., 0.), (1., 0.), (0., 0.)],
+            [(0., 0.), (0., 0.), (0., 0.), (1., 0.)],
+        );
+        is_identity = true;
+        add_ops.push(mm_copy);
+    }
+    // Don't add the ops if it's just a single identity (but do add if it has noise)
+    // 'mov' ops convert to identity (`new_move_gate`), so removed here to reduce dispatches
+    if add_ops[0].id == ops::MOVE {
+        add_ops[0].id = ops::ID;
+    }
+    if add_ops.len() == 1 && (is_identity || add_ops[0].id == ops::ID) {
+        return vec![];
+    }
+    add_ops
 }
 
 /// Number of `prepare_op` + `execute_op` rounds the base path dispatches for an op.

@@ -1180,13 +1180,15 @@ fn prep_decomposed_measure(shot_idx: u32, op_idx: u32, op_id: u32, q1: u32, q2: 
             shot.op_type = OPID_ID;
             return false;
         }
-        // As for MZ, a lost operand gives a `Loss` result and is reloaded. For joint measurements only the first lost operand is reloaded.
+        // TODO(pjain): To be revisited when `LossPolicy` for joint measurements is detailed.
         let q1_lost = shot.qubit_state[q1].heat == -1.0;
         let q2_lost = joint && shot.qubit_state[q2].heat == -1.0;
         if q1_lost || q2_lost {
-            // TODO(pjain): To be revisited when `LossPolicy` for joint measurements is detailed.
             atomicStore(&results[(shot_idx * RESULT_COUNT) + result_id], 2u);
-            shot.qubit_state[select(q2, q1, q1_lost)].heat = 0.0;
+            if !joint {
+                // Reload qubit in case of single-qubit measurements (MX or MY)
+                shot.qubit_state[q1].heat = 0.0;
+            }
             shot.interp.measure_skip = 1u;
             shot.op_type = OPID_ID;
             return false;
@@ -2576,6 +2578,7 @@ fn prepare_op_base_impl(shot_idx: u32) {
         let result_id = select(op.q2, op.q3, is_two_qubit_measure(op.id));
         if (prep_decomposed_measure(shot_idx, op_idx, op.id, op.q1, op.q2, result_id)) {
             shot.next_op_idx = op_idx + 1u;
+            return;
         }
         return;
     }
@@ -3823,17 +3826,6 @@ fn prepare_op_adaptive_impl(shot_idx: u32) {
             finalize_gate_op(shot_idx, op_idx, q1, q2);
         }
         case 1u { // Measure
-            if is_non_mz_measure(op.id) {
-                // Non-MZ measurements take three rounds. Until the last one, leave the shot
-                // QUANTUM_PENDING; `interpret_classical` waits while `measure_step` is non-zero.
-                let result_id = select(q2, resolve_q3(shot_idx), is_two_qubit_measure(op.id));
-                if !prep_decomposed_measure(shot_idx, op_idx, op.id, q1, q2, result_id) {
-                    return;
-                }
-                shots[shot_idx].interp.status = STATUS_RUNNING;
-                return;
-            }
-
             // Check for noise ops before the measure op
             // (noise is applied as Id+noise, then original measure, matching non-adaptive pattern)
             let pauli_op_idx = get_pauli_noise_idx(op_idx);
@@ -3846,6 +3838,18 @@ fn prepare_op_adaptive_impl(shot_idx: u32) {
                     apply_1q_pauli_noise(shot_idx, op_idx, pauli_op_idx, q1);
                 } else {
                     apply_2q_pauli_noise(shot_idx, op_idx, pauli_op_idx, q1, q2);
+                }
+                shots[shot_idx].interp.status = STATUS_RUNNING;
+                return;
+            }
+
+            // No noise - check if this is a non-MZ measurement
+            if is_non_mz_measure(op.id) {
+                // Non-MZ measurements take three rounds. Until the last one, leave the shot
+                // QUANTUM_PENDING; `interpret_classical` waits while `measure_step` is non-zero.
+                let result_id = select(q2, resolve_q3(shot_idx), is_two_qubit_measure(op.id));
+                if !prep_decomposed_measure(shot_idx, op_idx, op.id, q1, q2, result_id) {
+                    return;
                 }
                 shots[shot_idx].interp.status = STATUS_RUNNING;
                 return;
