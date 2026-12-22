@@ -121,6 +121,15 @@ impl PSSPC {
                     // Choosing a CCX factory instead of the four T states in
                     // Eq. (D4) changes state demand, not rotation dependencies.
                     counter.ccx_like += mult;
+                    // LogicalCounts emits CCX [0, 1, 2] even for narrower
+                    // estimates. Charge that placeholder without inventing wires.
+                    let width = trace.total_qubits();
+                    if width < 3 && *id == instruction_ids::CCX && qubits.as_slice() == [0, 1, 2] {
+                        continue;
+                    }
+                    if let Some(&qubit) = qubits.iter().find(|&&q| q >= width) {
+                        return Err(Error::InvalidTraceQubit { qubit, width });
+                    }
                 } else if !instruction_ids::is_clifford(*id) {
                     // Unsupported non-Clifford gate
                     return Err(Error::UnsupportedInstruction {

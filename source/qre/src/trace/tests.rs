@@ -231,6 +231,23 @@ fn psspc_ccx_propagates_rotation_depth_with_either_factory_policy() {
     }
 }
 
+/// Preserve cost-only logical counts without accepting arbitrary out-of-range operands.
+#[test]
+fn psspc_narrow_ccx_placeholder_is_cost_only() {
+    for n in [1, 2] {
+        let mut trace = Trace::new(2);
+        trace.add_operation(RX, vec![0], vec![0.3]);
+        trace.add_block(n).add_operation(CCX, vec![0, 1, 2], vec![]);
+        trace.add_operation(RY, vec![1], vec![0.2]);
+        assert_eq!(apply_psspc(&trace).depth(), 18 + 3 * n);
+        trace.add_operation(CCX, vec![0, 1, 3], vec![]);
+        assert!(matches!(
+            PSSPC::new(16, false).transform(&trace),
+            Err(crate::Error::InvalidTraceQubit { qubit: 3, width: 2 })
+        ));
+    }
+}
+
 /// Only executed gates on the dependency path separate rotation layers.
 #[test]
 fn psspc_ccx_like_dependencies_are_local_to_executed_operands() {
