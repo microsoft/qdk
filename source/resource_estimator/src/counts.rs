@@ -274,7 +274,7 @@ impl LogicalCounter {
         let range = &self.layers[start_depth..end_depth];
         let sum: LayerInfo = range.iter().sum();
         let aux_qubits = self.scope_peak - entry_qubits;
-        self.scope_peak = outer_peak.max(self.scope_peak);
+        self.scope_peak = self.scope_peak.max(outer_peak);
 
         self.caching_layers.insert(
             label,
