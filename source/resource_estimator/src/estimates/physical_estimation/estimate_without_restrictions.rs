@@ -59,7 +59,7 @@ impl<
                         .ftp
                         .logical_error_rate(&self.qubit, &code_parameter)
                         .map_err(Error::LogicalErrorRateComputationFailed)?
-                        * (self.volume(num_cycles)? as f64);
+                        * self.volume(num_cycles)?;
                     let diff = error_budget.logical() - new_logical;
                     error_budget.set_logical(new_logical);
                     let new_magic_states = error_budget.magic_states() + diff;

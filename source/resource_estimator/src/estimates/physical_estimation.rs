@@ -534,12 +534,14 @@ impl<
         Ok(num_logical_patches * patch.physical_qubits())
     }
 
-    fn volume(&self, num_cycles: u64) -> Result<u64, Error> {
+    /// Computes the logical volume in floating-point arithmetic, because the
+    /// product can exceed the range of `u64` for large algorithms
+    fn volume(&self, num_cycles: u64) -> Result<f64, Error> {
         Ok(self
             .layout_overhead
             .logical_qubits()
-            .map_err(Error::AlgorithmicLogicalQubitsComputationFailed)?
-            * num_cycles)
+            .map_err(Error::AlgorithmicLogicalQubitsComputationFailed)? as f64
+            * num_cycles as f64)
     }
 
     /// Computes required logical error rate for a logical operation one one
@@ -553,7 +555,7 @@ impl<
         logical_error_budget: f64,
         num_cycles: u64,
     ) -> Result<f64, Error> {
-        Ok(logical_error_budget / self.volume(num_cycles)? as f64)
+        Ok(logical_error_budget / self.volume(num_cycles)?)
     }
 
     /// Computes the code parameter for the required logical error rate
