@@ -1221,6 +1221,7 @@ impl Backend for SparseSim {
             "IsResourceEstimating" => Some(Ok(Value::Bool(false))),
             "EndEstimateCaching"
             | "EstimateCachingArgumentsInternal"
+            | "EstimateCachingWriteInternal"
             | "AccountForEstimatesInternal"
             | "BeginRepeatEstimatesInternal"
             | "EndRepeatEstimatesInternal"
@@ -1637,6 +1638,7 @@ impl Backend for CliffordSim {
             "GlobalPhase"
             | "EndEstimateCaching"
             | "EstimateCachingArgumentsInternal"
+            | "EstimateCachingWriteInternal"
             | "AccountForEstimatesInternal"
             | "BeginRepeatEstimatesInternal"
             | "EndRepeatEstimatesInternal"

@@ -36,16 +36,26 @@ function SingleVariant() : Int {
 /// With automatic LRU or LFU memory placement, the estimator must track each qubit access.
 /// This function then returns `true` unless the fragment acts only on qubits that it allocates.
 /// Running the fragment on every call can increase estimation time.
-/// Use `BeginEstimateCachingWithArguments` for a fragment that acts on other qubits.
 /// With manual memory placement or no memory placement, the estimator can reuse cached estimates for the same name and variant.
+/// These do not depend on the qubits that the fragment acts on and can differ from the estimates of running it, for example in rotation depth.
+/// Use `BeginEstimateCachingWithArguments` for a fragment that acts on other qubits than those it allocates.
+/// Inside such a fragment, this function returns `true` and the code is estimated as part of that fragment.
 function BeginEstimateCaching(name : String, variant : Int) : Bool {
     body intrinsic;
 }
 
 /// # Summary
 /// Same as `BeginEstimateCaching`, for a code fragment that acts on `arguments`.
-/// With automatic LRU or LFU memory placement, the estimator skips the fragment by
-/// applying the gates of an earlier run to `arguments`, which tracks each qubit access.
+/// With automatic LRU or LFU memory placement or no memory placement, the estimator
+/// skips the fragment by applying the gates of an earlier run to `arguments`, which
+/// gives the same estimates as running the fragment.
+///
+/// # Description
+/// If the code fragment measures at most one qubit itself, outside of nested cached
+/// code fragments, the estimator reuses a run with the same measurement result and
+/// runs the fragment again if there is none. Otherwise it reuses the gates of one
+/// run, including those that the measurement results of that run selected, also in
+/// nested cached code fragments for which it has no run with the same result.
 ///
 /// # Input
 /// ## name
@@ -53,14 +63,19 @@ function BeginEstimateCaching(name : String, variant : Int) : Bool {
 /// ## variant
 /// Specific variant of the execution.
 /// ## table
-/// Data that, in addition to `variant`, selects the qubits that the code fragment
-/// acts on, such as the data of a table lookup. Unlike `variant`, it is only taken
-/// into account with automatic memory placement. Together with `variant` and the
-/// measurement results obtained in the code fragment, it must determine which gates
-/// the code fragment applies to which of the `arguments` and of the qubits it allocates.
+/// Data that the code fragment looks up with `Std.TableLookup.Select`, or an empty array.
+/// The gates of the code fragment must depend on `table` only through its dimensions and
+/// through table lookups, which must receive its rows in order, each row once. The
+/// estimator then reuses the gates for any table of the same dimensions. Together with
+/// `name`, `variant` and the measurement results obtained in the code fragment, the
+/// dimensions must determine which other gates the code fragment applies to which of
+/// the `arguments` and of the qubits it allocates.
 /// ## arguments
 /// Distinct qubits. The code fragment must not act on other qubits, except for qubits
 /// that it allocates.
+///
+/// # Remarks
+/// With manual memory placement, `table` and `arguments` are not taken into account.
 ///
 /// # Output
 /// Returns `true` if the code fragment should run.
@@ -72,6 +87,13 @@ function BeginEstimateCachingWithArguments(name : String, variant : Int, table :
 }
 
 internal function EstimateCachingArgumentsInternal(table : Bool[][], arguments : Qubit[]) : Unit {
+    body intrinsic;
+}
+
+// Tells the estimator that the gates just applied are X on the qubits of `target` that
+// `row` selects, controlled on `control`, and that `row` is the next row of the table of
+// the code fragment.
+internal function EstimateCachingWriteInternal(control : Qubit, row : Bool[], target : Qubit[]) : Unit {
     body intrinsic;
 }
 

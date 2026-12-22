@@ -801,9 +801,9 @@ fn analysis_apply_operation_power_ca_consumer() {
         adaptive_qirgen_capabilities(),
         &expect![[r#"
             callable_params: 3
+              param: callable_id=<item 1066 in package 1>, path=[1], ty=((Qubit)[] => Unit is Adj + Ctl)
               param: callable_id=<item 4 in package 2>, path=[0], ty=((Qubit)[] => Unit is Adj + Ctl)
               param: callable_id=<item 5 in package 2>, path=[0], ty=((Int, (Qubit)[]) => Unit is Adj + Ctl)
-              param: callable_id=<item 1064 in package 1>, path=[1], ty=((Qubit)[] => Unit is Adj + Ctl)
             call_sites: 5
               site: hof=ApplyOperationPowerCA<(Qubit)[], AdjCtl>, arg=Dynamic
               site: hof=ApplyOperationPowerCA<(Qubit)[], AdjCtl>, arg=Dynamic
@@ -928,18 +928,18 @@ fn analysis_apply_operation_power_ca_consumer() {
             operation ApplyOperationPowerCA__Qubit_____AdjCtl__U_(power : Int, target : Qubit[]) : Unit is Adj + Ctl {
                 body ... {
                     {
-                        let _range_id_49073 : Range = 1..AbsI(power);
-                        mutable _index_id_49076 : Int = _range_id_49073.Start;
-                        let _step_id_49081 : Int = _range_id_49073.Step;
-                        let _end_id_49086 : Int = _range_id_49073.End;
-                        while ((_step_id_49081 > 0) and (_index_id_49076 <= _end_id_49086)) or ((_step_id_49081 < 0) and (_index_id_49076 >= _end_id_49086)) {
-                            let _ : Int = _index_id_49076;
+                        let _range_id_49092 : Range = 1..AbsI(power);
+                        mutable _index_id_49095 : Int = _range_id_49092.Start;
+                        let _step_id_49100 : Int = _range_id_49092.Step;
+                        let _end_id_49105 : Int = _range_id_49092.End;
+                        while ((_step_id_49100 > 0) and (_index_id_49095 <= _end_id_49105)) or ((_step_id_49100 < 0) and (_index_id_49095 >= _end_id_49105)) {
+                            let _ : Int = _index_id_49095;
                             if power >= 0 {
                                 U(target)
                             } else {
                                 Adjoint U(target)
                             };
-                            _index_id_49076 += _step_id_49081;
+                            _index_id_49095 += _step_id_49100;
                         }
 
                     }
@@ -949,18 +949,18 @@ fn analysis_apply_operation_power_ca_consumer() {
                     {
                         let _range : Range = 1..AbsI(power);
                         {
-                            let _range_id_49116 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                            mutable _index_id_49119 : Int = _range_id_49116.Start;
-                            let _step_id_49124 : Int = _range_id_49116.Step;
-                            let _end_id_49129 : Int = _range_id_49116.End;
-                            while ((_step_id_49124 > 0) and (_index_id_49119 <= _end_id_49129)) or ((_step_id_49124 < 0) and (_index_id_49119 >= _end_id_49129)) {
-                                let _ : Int = _index_id_49119;
+                            let _range_id_49135 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                            mutable _index_id_49138 : Int = _range_id_49135.Start;
+                            let _step_id_49143 : Int = _range_id_49135.Step;
+                            let _end_id_49148 : Int = _range_id_49135.End;
+                            while ((_step_id_49143 > 0) and (_index_id_49138 <= _end_id_49148)) or ((_step_id_49143 < 0) and (_index_id_49138 >= _end_id_49148)) {
+                                let _ : Int = _index_id_49138;
                                 if power >= 0 {
                                     Adjoint U(target)
                                 } else {
                                     U(target)
                                 };
-                                _index_id_49119 += _step_id_49124;
+                                _index_id_49138 += _step_id_49143;
                             }
 
                         }
@@ -970,18 +970,18 @@ fn analysis_apply_operation_power_ca_consumer() {
                 }
                 controlled (ctls, ...) {
                     {
-                        let _range_id_49159 : Range = 1..AbsI(power);
-                        mutable _index_id_49162 : Int = _range_id_49159.Start;
-                        let _step_id_49167 : Int = _range_id_49159.Step;
-                        let _end_id_49172 : Int = _range_id_49159.End;
-                        while ((_step_id_49167 > 0) and (_index_id_49162 <= _end_id_49172)) or ((_step_id_49167 < 0) and (_index_id_49162 >= _end_id_49172)) {
-                            let _ : Int = _index_id_49162;
+                        let _range_id_49178 : Range = 1..AbsI(power);
+                        mutable _index_id_49181 : Int = _range_id_49178.Start;
+                        let _step_id_49186 : Int = _range_id_49178.Step;
+                        let _end_id_49191 : Int = _range_id_49178.End;
+                        while ((_step_id_49186 > 0) and (_index_id_49181 <= _end_id_49191)) or ((_step_id_49186 < 0) and (_index_id_49181 >= _end_id_49191)) {
+                            let _ : Int = _index_id_49181;
                             if power >= 0 {
                                 Controlled U(ctls, target)
                             } else {
                                 Controlled Adjoint U(ctls, target)
                             };
-                            _index_id_49162 += _step_id_49167;
+                            _index_id_49181 += _step_id_49186;
                         }
 
                     }
@@ -991,18 +991,18 @@ fn analysis_apply_operation_power_ca_consumer() {
                     {
                         let _range : Range = 1..AbsI(power);
                         {
-                            let _range_id_49202 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                            mutable _index_id_49205 : Int = _range_id_49202.Start;
-                            let _step_id_49210 : Int = _range_id_49202.Step;
-                            let _end_id_49215 : Int = _range_id_49202.End;
-                            while ((_step_id_49210 > 0) and (_index_id_49205 <= _end_id_49215)) or ((_step_id_49210 < 0) and (_index_id_49205 >= _end_id_49215)) {
-                                let _ : Int = _index_id_49205;
+                            let _range_id_49221 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                            mutable _index_id_49224 : Int = _range_id_49221.Start;
+                            let _step_id_49229 : Int = _range_id_49221.Step;
+                            let _end_id_49234 : Int = _range_id_49221.End;
+                            while ((_step_id_49229 > 0) and (_index_id_49224 <= _end_id_49234)) or ((_step_id_49229 < 0) and (_index_id_49224 >= _end_id_49234)) {
+                                let _ : Int = _index_id_49224;
                                 if power >= 0 {
                                     Controlled Adjoint U(ctls, target)
                                 } else {
                                     Controlled U(ctls, target)
                                 };
-                                _index_id_49205 += _step_id_49210;
+                                _index_id_49224 += _step_id_49229;
                             }
 
                         }
@@ -1070,7 +1070,7 @@ fn analysis_bernstein_vazirani_sample_shape() {
         adaptive_qirgen_capabilities(),
         &expect![[r#"
             callable_params: 2
-              param: callable_id=<item 1064 in package 1>, path=[0], ty=(Qubit => Unit is Adj + Ctl)
+              param: callable_id=<item 1066 in package 1>, path=[0], ty=(Qubit => Unit is Adj + Ctl)
               param: callable_id=<item 6 in package 2>, path=[0], ty=(((Qubit)[], Qubit) => Unit)
             call_sites: 3
               site: hof=BernsteinVazirani<Empty>, arg=Closure(target=5, Body)
@@ -1323,13 +1323,13 @@ fn analysis_bernstein_vazirani_sample_shape() {
             operation ApplyToEachA_Qubit__AdjCtl__H_(register : Qubit[]) : Unit is Adj {
                 body ... {
                     {
-                        let _array_id_47290 : Qubit[] = register;
-                        let _len_id_47294 : Int = Length(_array_id_47290);
-                        mutable _index_id_47299 : Int = 0;
-                        while _index_id_47299 < _len_id_47294 {
-                            let item : Qubit = _array_id_47290[_index_id_47299];
+                        let _array_id_47309 : Qubit[] = register;
+                        let _len_id_47313 : Int = Length(_array_id_47309);
+                        mutable _index_id_47318 : Int = 0;
+                        while _index_id_47318 < _len_id_47313 {
+                            let item : Qubit = _array_id_47309[_index_id_47318];
                             H(item);
-                            _index_id_47299 += 1;
+                            _index_id_47318 += 1;
                         }
 
                     }
@@ -1339,15 +1339,15 @@ fn analysis_bernstein_vazirani_sample_shape() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47318 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47321 : Int = _range_id_47318.Start;
-                            let _step_id_47326 : Int = _range_id_47318.Step;
-                            let _end_id_47331 : Int = _range_id_47318.End;
-                            while ((_step_id_47326 > 0) and (_index_id_47321 <= _end_id_47331)) or ((_step_id_47326 < 0) and (_index_id_47321 >= _end_id_47331)) {
-                                let _index : Int = _index_id_47321;
+                            let _range_id_47337 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47340 : Int = _range_id_47337.Start;
+                            let _step_id_47345 : Int = _range_id_47337.Step;
+                            let _end_id_47350 : Int = _range_id_47337.End;
+                            while ((_step_id_47345 > 0) and (_index_id_47340 <= _end_id_47350)) or ((_step_id_47345 < 0) and (_index_id_47340 >= _end_id_47350)) {
+                                let _index : Int = _index_id_47340;
                                 let item : Qubit = _array[_index];
                                 Adjoint H(item);
-                                _index_id_47321 += _step_id_47326;
+                                _index_id_47340 += _step_id_47345;
                             }
 
                         }
@@ -1359,13 +1359,13 @@ fn analysis_bernstein_vazirani_sample_shape() {
             operation ApplyToEachA_Qubit__AdjCtl__H_(register : Qubit[]) : Unit is Adj {
                 body ... {
                     {
-                        let _array_id_47290 : Qubit[] = register;
-                        let _len_id_47294 : Int = Length(_array_id_47290);
-                        mutable _index_id_47299 : Int = 0;
-                        while _index_id_47299 < _len_id_47294 {
-                            let item : Qubit = _array_id_47290[_index_id_47299];
+                        let _array_id_47309 : Qubit[] = register;
+                        let _len_id_47313 : Int = Length(_array_id_47309);
+                        mutable _index_id_47318 : Int = 0;
+                        while _index_id_47318 < _len_id_47313 {
+                            let item : Qubit = _array_id_47309[_index_id_47318];
                             H(item);
-                            _index_id_47299 += 1;
+                            _index_id_47318 += 1;
                         }
 
                     }
@@ -1375,15 +1375,15 @@ fn analysis_bernstein_vazirani_sample_shape() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47318 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47321 : Int = _range_id_47318.Start;
-                            let _step_id_47326 : Int = _range_id_47318.Step;
-                            let _end_id_47331 : Int = _range_id_47318.End;
-                            while ((_step_id_47326 > 0) and (_index_id_47321 <= _end_id_47331)) or ((_step_id_47326 < 0) and (_index_id_47321 >= _end_id_47331)) {
-                                let _index : Int = _index_id_47321;
+                            let _range_id_47337 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47340 : Int = _range_id_47337.Start;
+                            let _step_id_47345 : Int = _range_id_47337.Step;
+                            let _end_id_47350 : Int = _range_id_47337.End;
+                            while ((_step_id_47345 > 0) and (_index_id_47340 <= _end_id_47350)) or ((_step_id_47345 < 0) and (_index_id_47340 >= _end_id_47350)) {
+                                let _index : Int = _index_id_47340;
                                 let item : Qubit = _array[_index];
                                 Adjoint H(item);
-                                _index_id_47321 += _step_id_47326;
+                                _index_id_47340 += _step_id_47345;
                             }
 
                         }
@@ -1459,7 +1459,7 @@ fn analysis_deutsch_jozsa_sample_shape() {
         adaptive_qirgen_capabilities(),
         &expect![[r#"
             callable_params: 2
-              param: callable_id=<item 1064 in package 1>, path=[1], ty=(Qubit => Unit is Adj + Ctl)
+              param: callable_id=<item 1066 in package 1>, path=[1], ty=(Qubit => Unit is Adj + Ctl)
               param: callable_id=<item 7 in package 2>, path=[0], ty=(((Qubit)[], Qubit) => Unit)
             call_sites: 6
               site: hof=ApplyControlledOnInt<Qubit, AdjCtl>, arg=Global(X, Body)
@@ -2262,13 +2262,13 @@ fn full_pipeline_handles_stdlib_apply_to_each() {
             }
             operation ApplyToEach_Qubit__AdjCtl__H_(register : Qubit[]) : Unit {
                 {
-                    let _array_id_47252 : Qubit[] = register;
-                    let _len_id_47256 : Int = Length(_array_id_47252);
-                    mutable _index_id_47261 : Int = 0;
-                    while _index_id_47261 < _len_id_47256 {
-                        let item : Qubit = _array_id_47252[_index_id_47261];
+                    let _array_id_47271 : Qubit[] = register;
+                    let _len_id_47275 : Int = Length(_array_id_47271);
+                    mutable _index_id_47280 : Int = 0;
+                    while _index_id_47280 < _len_id_47275 {
+                        let item : Qubit = _array_id_47271[_index_id_47280];
                         H(item);
-                        _index_id_47261 += 1;
+                        _index_id_47280 += 1;
                     }
 
                 }
@@ -2310,13 +2310,13 @@ fn full_pipeline_handles_stdlib_apply_to_each_with_custom_intrinsic() {
             }
             operation ApplyToEach_Qubit__AdjCtl__SX_(register : Qubit[]) : Unit {
                 {
-                    let _array_id_47252 : Qubit[] = register;
-                    let _len_id_47256 : Int = Length(_array_id_47252);
-                    mutable _index_id_47261 : Int = 0;
-                    while _index_id_47261 < _len_id_47256 {
-                        let item : Qubit = _array_id_47252[_index_id_47261];
+                    let _array_id_47271 : Qubit[] = register;
+                    let _len_id_47275 : Int = Length(_array_id_47271);
+                    mutable _index_id_47280 : Int = 0;
+                    while _index_id_47280 < _len_id_47275 {
+                        let item : Qubit = _array_id_47271[_index_id_47280];
                         SX(item);
-                        _index_id_47261 += 1;
+                        _index_id_47280 += 1;
                     }
 
                 }
@@ -2358,13 +2358,13 @@ fn apply_to_each_body_callable_defunctionalizes() {
             }
             operation ApplyToEach_Qubit__AdjCtl__H_(register : Qubit[]) : Unit {
                 {
-                    let _array_id_47252 : Qubit[] = register;
-                    let _len_id_47256 : Int = Length(_array_id_47252);
-                    mutable _index_id_47261 : Int = 0;
-                    while _index_id_47261 < _len_id_47256 {
-                        let item : Qubit = _array_id_47252[_index_id_47261];
+                    let _array_id_47271 : Qubit[] = register;
+                    let _len_id_47275 : Int = Length(_array_id_47271);
+                    mutable _index_id_47280 : Int = 0;
+                    while _index_id_47280 < _len_id_47275 {
+                        let item : Qubit = _array_id_47271[_index_id_47280];
                         H(item);
-                        _index_id_47261 += 1;
+                        _index_id_47280 += 1;
                     }
 
                 }
@@ -2410,13 +2410,13 @@ fn apply_to_each_a_adjoint_callable_defunctionalizes() {
             operation ApplyToEachA_Qubit__AdjCtl__S_(register : Qubit[]) : Unit is Adj {
                 body ... {
                     {
-                        let _array_id_47280 : Qubit[] = register;
-                        let _len_id_47284 : Int = Length(_array_id_47280);
-                        mutable _index_id_47289 : Int = 0;
-                        while _index_id_47289 < _len_id_47284 {
-                            let item : Qubit = _array_id_47280[_index_id_47289];
+                        let _array_id_47299 : Qubit[] = register;
+                        let _len_id_47303 : Int = Length(_array_id_47299);
+                        mutable _index_id_47308 : Int = 0;
+                        while _index_id_47308 < _len_id_47303 {
+                            let item : Qubit = _array_id_47299[_index_id_47308];
                             S(item);
-                            _index_id_47289 += 1;
+                            _index_id_47308 += 1;
                         }
 
                     }
@@ -2426,15 +2426,15 @@ fn apply_to_each_a_adjoint_callable_defunctionalizes() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47308 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47311 : Int = _range_id_47308.Start;
-                            let _step_id_47316 : Int = _range_id_47308.Step;
-                            let _end_id_47321 : Int = _range_id_47308.End;
-                            while ((_step_id_47316 > 0) and (_index_id_47311 <= _end_id_47321)) or ((_step_id_47316 < 0) and (_index_id_47311 >= _end_id_47321)) {
-                                let _index : Int = _index_id_47311;
+                            let _range_id_47327 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47330 : Int = _range_id_47327.Start;
+                            let _step_id_47335 : Int = _range_id_47327.Step;
+                            let _end_id_47340 : Int = _range_id_47327.End;
+                            while ((_step_id_47335 > 0) and (_index_id_47330 <= _end_id_47340)) or ((_step_id_47335 < 0) and (_index_id_47330 >= _end_id_47340)) {
+                                let _index : Int = _index_id_47330;
                                 let item : Qubit = _array[_index];
                                 Adjoint S(item);
-                                _index_id_47311 += _step_id_47316;
+                                _index_id_47330 += _step_id_47335;
                             }
 
                         }
@@ -2486,13 +2486,13 @@ fn apply_to_each_c_controlled_callable_defunctionalizes() {
             operation ApplyToEachC_Qubit__AdjCtl__X_(register : Qubit[]) : Unit is Ctl {
                 body ... {
                     {
-                        let _array_id_47351 : Qubit[] = register;
-                        let _len_id_47355 : Int = Length(_array_id_47351);
-                        mutable _index_id_47360 : Int = 0;
-                        while _index_id_47360 < _len_id_47355 {
-                            let item : Qubit = _array_id_47351[_index_id_47360];
+                        let _array_id_47370 : Qubit[] = register;
+                        let _len_id_47374 : Int = Length(_array_id_47370);
+                        mutable _index_id_47379 : Int = 0;
+                        while _index_id_47379 < _len_id_47374 {
+                            let item : Qubit = _array_id_47370[_index_id_47379];
                             X(item);
-                            _index_id_47360 += 1;
+                            _index_id_47379 += 1;
                         }
 
                     }
@@ -2500,13 +2500,13 @@ fn apply_to_each_c_controlled_callable_defunctionalizes() {
                 }
                 controlled (ctls, ...) {
                     {
-                        let _array_id_47379 : Qubit[] = register;
-                        let _len_id_47383 : Int = Length(_array_id_47379);
-                        mutable _index_id_47388 : Int = 0;
-                        while _index_id_47388 < _len_id_47383 {
-                            let item : Qubit = _array_id_47379[_index_id_47388];
+                        let _array_id_47398 : Qubit[] = register;
+                        let _len_id_47402 : Int = Length(_array_id_47398);
+                        mutable _index_id_47407 : Int = 0;
+                        while _index_id_47407 < _len_id_47402 {
+                            let item : Qubit = _array_id_47398[_index_id_47407];
                             Controlled X(ctls, item);
-                            _index_id_47388 += 1;
+                            _index_id_47407 += 1;
                         }
 
                     }
@@ -2550,13 +2550,13 @@ fn apply_to_each_ca_callable_defunctionalizes() {
             operation ApplyToEachCA_Qubit__AdjCtl__S_(register : Qubit[]) : Unit is Adj + Ctl {
                 body ... {
                     {
-                        let _array_id_47407 : Qubit[] = register;
-                        let _len_id_47411 : Int = Length(_array_id_47407);
-                        mutable _index_id_47416 : Int = 0;
-                        while _index_id_47416 < _len_id_47411 {
-                            let item : Qubit = _array_id_47407[_index_id_47416];
+                        let _array_id_47426 : Qubit[] = register;
+                        let _len_id_47430 : Int = Length(_array_id_47426);
+                        mutable _index_id_47435 : Int = 0;
+                        while _index_id_47435 < _len_id_47430 {
+                            let item : Qubit = _array_id_47426[_index_id_47435];
                             S(item);
-                            _index_id_47416 += 1;
+                            _index_id_47435 += 1;
                         }
 
                     }
@@ -2566,15 +2566,15 @@ fn apply_to_each_ca_callable_defunctionalizes() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47435 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47438 : Int = _range_id_47435.Start;
-                            let _step_id_47443 : Int = _range_id_47435.Step;
-                            let _end_id_47448 : Int = _range_id_47435.End;
-                            while ((_step_id_47443 > 0) and (_index_id_47438 <= _end_id_47448)) or ((_step_id_47443 < 0) and (_index_id_47438 >= _end_id_47448)) {
-                                let _index : Int = _index_id_47438;
+                            let _range_id_47454 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47457 : Int = _range_id_47454.Start;
+                            let _step_id_47462 : Int = _range_id_47454.Step;
+                            let _end_id_47467 : Int = _range_id_47454.End;
+                            while ((_step_id_47462 > 0) and (_index_id_47457 <= _end_id_47467)) or ((_step_id_47462 < 0) and (_index_id_47457 >= _end_id_47467)) {
+                                let _index : Int = _index_id_47457;
                                 let item : Qubit = _array[_index];
                                 Adjoint S(item);
-                                _index_id_47438 += _step_id_47443;
+                                _index_id_47457 += _step_id_47462;
                             }
 
                         }
@@ -2584,13 +2584,13 @@ fn apply_to_each_ca_callable_defunctionalizes() {
                 }
                 controlled (ctls, ...) {
                     {
-                        let _array_id_47478 : Qubit[] = register;
-                        let _len_id_47482 : Int = Length(_array_id_47478);
-                        mutable _index_id_47487 : Int = 0;
-                        while _index_id_47487 < _len_id_47482 {
-                            let item : Qubit = _array_id_47478[_index_id_47487];
+                        let _array_id_47497 : Qubit[] = register;
+                        let _len_id_47501 : Int = Length(_array_id_47497);
+                        mutable _index_id_47506 : Int = 0;
+                        while _index_id_47506 < _len_id_47501 {
+                            let item : Qubit = _array_id_47497[_index_id_47506];
                             Controlled S(ctls, item);
-                            _index_id_47487 += 1;
+                            _index_id_47506 += 1;
                         }
 
                     }
@@ -2600,15 +2600,15 @@ fn apply_to_each_ca_callable_defunctionalizes() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47506 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47509 : Int = _range_id_47506.Start;
-                            let _step_id_47514 : Int = _range_id_47506.Step;
-                            let _end_id_47519 : Int = _range_id_47506.End;
-                            while ((_step_id_47514 > 0) and (_index_id_47509 <= _end_id_47519)) or ((_step_id_47514 < 0) and (_index_id_47509 >= _end_id_47519)) {
-                                let _index : Int = _index_id_47509;
+                            let _range_id_47525 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47528 : Int = _range_id_47525.Start;
+                            let _step_id_47533 : Int = _range_id_47525.Step;
+                            let _end_id_47538 : Int = _range_id_47525.End;
+                            while ((_step_id_47533 > 0) and (_index_id_47528 <= _end_id_47538)) or ((_step_id_47533 < 0) and (_index_id_47528 >= _end_id_47538)) {
+                                let _index : Int = _index_id_47528;
                                 let item : Qubit = _array[_index];
                                 Controlled Adjoint S(ctls, item);
-                                _index_id_47509 += _step_id_47514;
+                                _index_id_47528 += _step_id_47533;
                             }
 
                         }
@@ -2662,13 +2662,13 @@ fn cross_package_apply_to_each_closure_arg_defunctionalizes() {
             }
             operation ApplyToEach_Qubit__Empty__closure_(register : Qubit[], __capture_0 : Double) : Unit {
                 {
-                    let _array_id_47252 : Qubit[] = register;
-                    let _len_id_47256 : Int = Length(_array_id_47252);
-                    mutable _index_id_47261 : Int = 0;
-                    while _index_id_47261 < _len_id_47256 {
-                        let item : Qubit = _array_id_47252[_index_id_47261];
+                    let _array_id_47271 : Qubit[] = register;
+                    let _len_id_47275 : Int = Length(_array_id_47271);
+                    mutable _index_id_47280 : Int = 0;
+                    while _index_id_47280 < _len_id_47275 {
+                        let item : Qubit = _array_id_47271[_index_id_47280];
                         _lambda_2(__capture_0, item);
-                        _index_id_47261 += 1;
+                        _index_id_47280 += 1;
                     }
 
                 }
@@ -2710,13 +2710,13 @@ fn cross_package_apply_to_each_adjoint_arg_defunctionalizes() {
             }
             operation ApplyToEach_Qubit__AdjCtl__Adj_S_(register : Qubit[]) : Unit {
                 {
-                    let _array_id_47252 : Qubit[] = register;
-                    let _len_id_47256 : Int = Length(_array_id_47252);
-                    mutable _index_id_47261 : Int = 0;
-                    while _index_id_47261 < _len_id_47256 {
-                        let item : Qubit = _array_id_47252[_index_id_47261];
+                    let _array_id_47271 : Qubit[] = register;
+                    let _len_id_47275 : Int = Length(_array_id_47271);
+                    mutable _index_id_47280 : Int = 0;
+                    while _index_id_47280 < _len_id_47275 {
+                        let item : Qubit = _array_id_47271[_index_id_47280];
                         Adjoint S(item);
-                        _index_id_47261 += 1;
+                        _index_id_47280 += 1;
                     }
 
                 }
@@ -2759,13 +2759,13 @@ fn adjoint_cross_package_apply_to_each_ca_defunctionalizes() {
             operation ApplyToEachCA_Qubit__AdjCtl__S_(register : Qubit[]) : Unit is Adj + Ctl {
                 body ... {
                     {
-                        let _array_id_47407 : Qubit[] = register;
-                        let _len_id_47411 : Int = Length(_array_id_47407);
-                        mutable _index_id_47416 : Int = 0;
-                        while _index_id_47416 < _len_id_47411 {
-                            let item : Qubit = _array_id_47407[_index_id_47416];
+                        let _array_id_47426 : Qubit[] = register;
+                        let _len_id_47430 : Int = Length(_array_id_47426);
+                        mutable _index_id_47435 : Int = 0;
+                        while _index_id_47435 < _len_id_47430 {
+                            let item : Qubit = _array_id_47426[_index_id_47435];
                             S(item);
-                            _index_id_47416 += 1;
+                            _index_id_47435 += 1;
                         }
 
                     }
@@ -2775,15 +2775,15 @@ fn adjoint_cross_package_apply_to_each_ca_defunctionalizes() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47435 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47438 : Int = _range_id_47435.Start;
-                            let _step_id_47443 : Int = _range_id_47435.Step;
-                            let _end_id_47448 : Int = _range_id_47435.End;
-                            while ((_step_id_47443 > 0) and (_index_id_47438 <= _end_id_47448)) or ((_step_id_47443 < 0) and (_index_id_47438 >= _end_id_47448)) {
-                                let _index : Int = _index_id_47438;
+                            let _range_id_47454 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47457 : Int = _range_id_47454.Start;
+                            let _step_id_47462 : Int = _range_id_47454.Step;
+                            let _end_id_47467 : Int = _range_id_47454.End;
+                            while ((_step_id_47462 > 0) and (_index_id_47457 <= _end_id_47467)) or ((_step_id_47462 < 0) and (_index_id_47457 >= _end_id_47467)) {
+                                let _index : Int = _index_id_47457;
                                 let item : Qubit = _array[_index];
                                 Adjoint S(item);
-                                _index_id_47438 += _step_id_47443;
+                                _index_id_47457 += _step_id_47462;
                             }
 
                         }
@@ -2793,13 +2793,13 @@ fn adjoint_cross_package_apply_to_each_ca_defunctionalizes() {
                 }
                 controlled (ctls, ...) {
                     {
-                        let _array_id_47478 : Qubit[] = register;
-                        let _len_id_47482 : Int = Length(_array_id_47478);
-                        mutable _index_id_47487 : Int = 0;
-                        while _index_id_47487 < _len_id_47482 {
-                            let item : Qubit = _array_id_47478[_index_id_47487];
+                        let _array_id_47497 : Qubit[] = register;
+                        let _len_id_47501 : Int = Length(_array_id_47497);
+                        mutable _index_id_47506 : Int = 0;
+                        while _index_id_47506 < _len_id_47501 {
+                            let item : Qubit = _array_id_47497[_index_id_47506];
                             Controlled S(ctls, item);
-                            _index_id_47487 += 1;
+                            _index_id_47506 += 1;
                         }
 
                     }
@@ -2809,15 +2809,15 @@ fn adjoint_cross_package_apply_to_each_ca_defunctionalizes() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47506 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47509 : Int = _range_id_47506.Start;
-                            let _step_id_47514 : Int = _range_id_47506.Step;
-                            let _end_id_47519 : Int = _range_id_47506.End;
-                            while ((_step_id_47514 > 0) and (_index_id_47509 <= _end_id_47519)) or ((_step_id_47514 < 0) and (_index_id_47509 >= _end_id_47519)) {
-                                let _index : Int = _index_id_47509;
+                            let _range_id_47525 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47528 : Int = _range_id_47525.Start;
+                            let _step_id_47533 : Int = _range_id_47525.Step;
+                            let _end_id_47538 : Int = _range_id_47525.End;
+                            while ((_step_id_47533 > 0) and (_index_id_47528 <= _end_id_47538)) or ((_step_id_47533 < 0) and (_index_id_47528 >= _end_id_47538)) {
+                                let _index : Int = _index_id_47528;
                                 let item : Qubit = _array[_index];
                                 Controlled Adjoint S(ctls, item);
-                                _index_id_47509 += _step_id_47514;
+                                _index_id_47528 += _step_id_47533;
                             }
 
                         }
@@ -2935,13 +2935,13 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
             operation ApplyToEachCA_Qubit__AdjCtl__X_(register : Qubit[]) : Unit is Adj + Ctl {
                 body ... {
                     {
-                        let _array_id_47407 : Qubit[] = register;
-                        let _len_id_47411 : Int = Length(_array_id_47407);
-                        mutable _index_id_47416 : Int = 0;
-                        while _index_id_47416 < _len_id_47411 {
-                            let item : Qubit = _array_id_47407[_index_id_47416];
+                        let _array_id_47426 : Qubit[] = register;
+                        let _len_id_47430 : Int = Length(_array_id_47426);
+                        mutable _index_id_47435 : Int = 0;
+                        while _index_id_47435 < _len_id_47430 {
+                            let item : Qubit = _array_id_47426[_index_id_47435];
                             X(item);
-                            _index_id_47416 += 1;
+                            _index_id_47435 += 1;
                         }
 
                     }
@@ -2951,15 +2951,15 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47435 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47438 : Int = _range_id_47435.Start;
-                            let _step_id_47443 : Int = _range_id_47435.Step;
-                            let _end_id_47448 : Int = _range_id_47435.End;
-                            while ((_step_id_47443 > 0) and (_index_id_47438 <= _end_id_47448)) or ((_step_id_47443 < 0) and (_index_id_47438 >= _end_id_47448)) {
-                                let _index : Int = _index_id_47438;
+                            let _range_id_47454 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47457 : Int = _range_id_47454.Start;
+                            let _step_id_47462 : Int = _range_id_47454.Step;
+                            let _end_id_47467 : Int = _range_id_47454.End;
+                            while ((_step_id_47462 > 0) and (_index_id_47457 <= _end_id_47467)) or ((_step_id_47462 < 0) and (_index_id_47457 >= _end_id_47467)) {
+                                let _index : Int = _index_id_47457;
                                 let item : Qubit = _array[_index];
                                 Adjoint X(item);
-                                _index_id_47438 += _step_id_47443;
+                                _index_id_47457 += _step_id_47462;
                             }
 
                         }
@@ -2969,13 +2969,13 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
                 }
                 controlled (ctls, ...) {
                     {
-                        let _array_id_47478 : Qubit[] = register;
-                        let _len_id_47482 : Int = Length(_array_id_47478);
-                        mutable _index_id_47487 : Int = 0;
-                        while _index_id_47487 < _len_id_47482 {
-                            let item : Qubit = _array_id_47478[_index_id_47487];
+                        let _array_id_47497 : Qubit[] = register;
+                        let _len_id_47501 : Int = Length(_array_id_47497);
+                        mutable _index_id_47506 : Int = 0;
+                        while _index_id_47506 < _len_id_47501 {
+                            let item : Qubit = _array_id_47497[_index_id_47506];
                             Controlled X(ctls, item);
-                            _index_id_47487 += 1;
+                            _index_id_47506 += 1;
                         }
 
                     }
@@ -2985,15 +2985,15 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47506 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47509 : Int = _range_id_47506.Start;
-                            let _step_id_47514 : Int = _range_id_47506.Step;
-                            let _end_id_47519 : Int = _range_id_47506.End;
-                            while ((_step_id_47514 > 0) and (_index_id_47509 <= _end_id_47519)) or ((_step_id_47514 < 0) and (_index_id_47509 >= _end_id_47519)) {
-                                let _index : Int = _index_id_47509;
+                            let _range_id_47525 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47528 : Int = _range_id_47525.Start;
+                            let _step_id_47533 : Int = _range_id_47525.Step;
+                            let _end_id_47538 : Int = _range_id_47525.End;
+                            while ((_step_id_47533 > 0) and (_index_id_47528 <= _end_id_47538)) or ((_step_id_47533 < 0) and (_index_id_47528 >= _end_id_47538)) {
+                                let _index : Int = _index_id_47528;
                                 let item : Qubit = _array[_index];
                                 Controlled Adjoint X(ctls, item);
-                                _index_id_47509 += _step_id_47514;
+                                _index_id_47528 += _step_id_47533;
                             }
 
                         }
@@ -3005,13 +3005,13 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
             operation ApplyToEachCA_Qubit__AdjCtl__H_(register : Qubit[]) : Unit is Adj + Ctl {
                 body ... {
                     {
-                        let _array_id_47407 : Qubit[] = register;
-                        let _len_id_47411 : Int = Length(_array_id_47407);
-                        mutable _index_id_47416 : Int = 0;
-                        while _index_id_47416 < _len_id_47411 {
-                            let item : Qubit = _array_id_47407[_index_id_47416];
+                        let _array_id_47426 : Qubit[] = register;
+                        let _len_id_47430 : Int = Length(_array_id_47426);
+                        mutable _index_id_47435 : Int = 0;
+                        while _index_id_47435 < _len_id_47430 {
+                            let item : Qubit = _array_id_47426[_index_id_47435];
                             H(item);
-                            _index_id_47416 += 1;
+                            _index_id_47435 += 1;
                         }
 
                     }
@@ -3021,15 +3021,15 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47435 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47438 : Int = _range_id_47435.Start;
-                            let _step_id_47443 : Int = _range_id_47435.Step;
-                            let _end_id_47448 : Int = _range_id_47435.End;
-                            while ((_step_id_47443 > 0) and (_index_id_47438 <= _end_id_47448)) or ((_step_id_47443 < 0) and (_index_id_47438 >= _end_id_47448)) {
-                                let _index : Int = _index_id_47438;
+                            let _range_id_47454 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47457 : Int = _range_id_47454.Start;
+                            let _step_id_47462 : Int = _range_id_47454.Step;
+                            let _end_id_47467 : Int = _range_id_47454.End;
+                            while ((_step_id_47462 > 0) and (_index_id_47457 <= _end_id_47467)) or ((_step_id_47462 < 0) and (_index_id_47457 >= _end_id_47467)) {
+                                let _index : Int = _index_id_47457;
                                 let item : Qubit = _array[_index];
                                 Adjoint H(item);
-                                _index_id_47438 += _step_id_47443;
+                                _index_id_47457 += _step_id_47462;
                             }
 
                         }
@@ -3039,13 +3039,13 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
                 }
                 controlled (ctls, ...) {
                     {
-                        let _array_id_47478 : Qubit[] = register;
-                        let _len_id_47482 : Int = Length(_array_id_47478);
-                        mutable _index_id_47487 : Int = 0;
-                        while _index_id_47487 < _len_id_47482 {
-                            let item : Qubit = _array_id_47478[_index_id_47487];
+                        let _array_id_47497 : Qubit[] = register;
+                        let _len_id_47501 : Int = Length(_array_id_47497);
+                        mutable _index_id_47506 : Int = 0;
+                        while _index_id_47506 < _len_id_47501 {
+                            let item : Qubit = _array_id_47497[_index_id_47506];
                             Controlled H(ctls, item);
-                            _index_id_47487 += 1;
+                            _index_id_47506 += 1;
                         }
 
                     }
@@ -3055,15 +3055,15 @@ fn controlled_apply_to_each_ca_keeps_body_callable_static() {
                     {
                         let _array : Qubit[] = register;
                         {
-                            let _range_id_47506 : Range = Length(_array) - 1..-1..0;
-                            mutable _index_id_47509 : Int = _range_id_47506.Start;
-                            let _step_id_47514 : Int = _range_id_47506.Step;
-                            let _end_id_47519 : Int = _range_id_47506.End;
-                            while ((_step_id_47514 > 0) and (_index_id_47509 <= _end_id_47519)) or ((_step_id_47514 < 0) and (_index_id_47509 >= _end_id_47519)) {
-                                let _index : Int = _index_id_47509;
+                            let _range_id_47525 : Range = Length(_array) - 1..-1..0;
+                            mutable _index_id_47528 : Int = _range_id_47525.Start;
+                            let _step_id_47533 : Int = _range_id_47525.Step;
+                            let _end_id_47538 : Int = _range_id_47525.End;
+                            while ((_step_id_47533 > 0) and (_index_id_47528 <= _end_id_47538)) or ((_step_id_47533 < 0) and (_index_id_47528 >= _end_id_47538)) {
+                                let _index : Int = _index_id_47528;
                                 let item : Qubit = _array[_index];
                                 Controlled Adjoint H(ctls, item);
-                                _index_id_47509 += _step_id_47514;
+                                _index_id_47528 += _step_id_47533;
                             }
 
                         }
@@ -3115,13 +3115,13 @@ fn cross_package_mapped_defunctionalizes() {
             function Mapped_Int__Int__Double_(array : Int[]) : Int[] {
                 mutable mapped : Int[] = [];
                 {
-                    let _array_id_46766 : Int[] = array;
-                    let _len_id_46770 : Int = Length(_array_id_46766);
-                    mutable _index_id_46775 : Int = 0;
-                    while _index_id_46775 < _len_id_46770 {
-                        let element : Int = _array_id_46766[_index_id_46775];
+                    let _array_id_46785 : Int[] = array;
+                    let _len_id_46789 : Int = Length(_array_id_46785);
+                    mutable _index_id_46794 : Int = 0;
+                    while _index_id_46794 < _len_id_46789 {
+                        let element : Int = _array_id_46785[_index_id_46794];
                         mapped += [Double(element)];
-                        _index_id_46775 += 1;
+                        _index_id_46794 += 1;
                     }
 
                 }
@@ -3165,13 +3165,13 @@ fn cross_package_for_each_defunctionalizes() {
             operation ForEach_Qubit__Unit__AdjCtl__H_(array : Qubit[]) : Unit[] {
                 mutable output : Unit[] = [];
                 {
-                    let _array_id_46538 : Qubit[] = array;
-                    let _len_id_46542 : Int = Length(_array_id_46538);
-                    mutable _index_id_46547 : Int = 0;
-                    while _index_id_46547 < _len_id_46542 {
-                        let element : Qubit = _array_id_46538[_index_id_46547];
+                    let _array_id_46557 : Qubit[] = array;
+                    let _len_id_46561 : Int = Length(_array_id_46557);
+                    mutable _index_id_46566 : Int = 0;
+                    while _index_id_46566 < _len_id_46561 {
+                        let element : Qubit = _array_id_46557[_index_id_46566];
                         output += [H(element)];
-                        _index_id_46547 += 1;
+                        _index_id_46566 += 1;
                     }
 
                 }
@@ -3226,13 +3226,13 @@ fn stdlib_hof_specialized_with_concrete_callable() {
             function Mapped_Int__Int__closure_(array : Int[]) : Int[] {
                 mutable mapped : Int[] = [];
                 {
-                    let _array_id_46766 : Int[] = array;
-                    let _len_id_46770 : Int = Length(_array_id_46766);
-                    mutable _index_id_46775 : Int = 0;
-                    while _index_id_46775 < _len_id_46770 {
-                        let element : Int = _array_id_46766[_index_id_46775];
+                    let _array_id_46785 : Int[] = array;
+                    let _len_id_46789 : Int = Length(_array_id_46785);
+                    mutable _index_id_46794 : Int = 0;
+                    while _index_id_46794 < _len_id_46789 {
+                        let element : Int = _array_id_46785[_index_id_46794];
                         mapped += [_lambda_2(element, )];
-                        _index_id_46775 += 1;
+                        _index_id_46794 += 1;
                     }
 
                 }
@@ -3310,13 +3310,13 @@ fn lambda_expression_sample_shape_has_no_defunctionalization_errors() {
             function Fold_Int__Int__closure_(state : Int, array : Int[]) : Int {
                 mutable current : Int = state;
                 {
-                    let _array_id_46510 : Int[] = array;
-                    let _len_id_46514 : Int = Length(_array_id_46510);
-                    mutable _index_id_46519 : Int = 0;
-                    while _index_id_46519 < _len_id_46514 {
-                        let element : Int = _array_id_46510[_index_id_46519];
+                    let _array_id_46529 : Int[] = array;
+                    let _len_id_46533 : Int = Length(_array_id_46529);
+                    mutable _index_id_46538 : Int = 0;
+                    while _index_id_46538 < _len_id_46533 {
+                        let element : Int = _array_id_46529[_index_id_46538];
                         current = _lambda_2((current, element), );
-                        _index_id_46519 += 1;
+                        _index_id_46538 += 1;
                     }
 
                 }
@@ -3326,13 +3326,13 @@ fn lambda_expression_sample_shape_has_no_defunctionalization_errors() {
             function Mapped_Int__Int__closure_(array : Int[]) : Int[] {
                 mutable mapped : Int[] = [];
                 {
-                    let _array_id_46766 : Int[] = array;
-                    let _len_id_46770 : Int = Length(_array_id_46766);
-                    mutable _index_id_46775 : Int = 0;
-                    while _index_id_46775 < _len_id_46770 {
-                        let element : Int = _array_id_46766[_index_id_46775];
+                    let _array_id_46785 : Int[] = array;
+                    let _len_id_46789 : Int = Length(_array_id_46785);
+                    mutable _index_id_46794 : Int = 0;
+                    while _index_id_46794 < _len_id_46789 {
+                        let element : Int = _array_id_46785[_index_id_46794];
                         mapped += [_lambda_4(element, )];
-                        _index_id_46775 += 1;
+                        _index_id_46794 += 1;
                     }
 
                 }
@@ -3448,13 +3448,13 @@ fn partial_application_sample_shape_has_no_defunctionalization_errors() {
             function Mapped_Int__Int__closure_(array : Int[], __capture_0 : Int) : Int[] {
                 mutable mapped : Int[] = [];
                 {
-                    let _array_id_46766 : Int[] = array;
-                    let _len_id_46770 : Int = Length(_array_id_46766);
-                    mutable _index_id_46775 : Int = 0;
-                    while _index_id_46775 < _len_id_46770 {
-                        let element : Int = _array_id_46766[_index_id_46775];
+                    let _array_id_46785 : Int[] = array;
+                    let _len_id_46789 : Int = Length(_array_id_46785);
+                    mutable _index_id_46794 : Int = 0;
+                    while _index_id_46794 < _len_id_46789 {
+                        let element : Int = _array_id_46785[_index_id_46794];
                         mapped += [_lambda_8(__capture_0, element)];
-                        _index_id_46775 += 1;
+                        _index_id_46794 += 1;
                     }
 
                 }

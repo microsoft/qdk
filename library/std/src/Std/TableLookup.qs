@@ -9,6 +9,7 @@ import Std.Math.*;
 import Std.Logical.Xor;
 import Std.ResourceEstimation.BeginEstimateCachingWithArguments;
 import Std.ResourceEstimation.EndEstimateCaching;
+import Std.ResourceEstimation.EstimateCachingWriteInternal;
 
 /// # Summary
 /// Performs table lookup using a SELECT network
@@ -112,6 +113,7 @@ operation SinglyControlledSelect(
         if N == 1 {
             // base case
             Controlled WriteMemoryContents([ctl], (Head(data), target));
+            EstimateCachingWriteInternal(ctl, Head(data), target);
         } else {
             use helper = Qubit();
 

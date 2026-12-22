@@ -176,8 +176,11 @@ impl Tracer for CircuitTracer {
     }
 
     fn custom_intrinsic(&mut self, stack: &[Frame], name: &str, arg: Value) {
-        // Describes a code fragment to the resource estimator without acting on its qubits.
-        if name == "EstimateCachingArgumentsInternal" {
+        // Describe a code fragment to the resource estimator without acting on its qubits.
+        if matches!(
+            name,
+            "EstimateCachingArgumentsInternal" | "EstimateCachingWriteInternal"
+        ) {
             return;
         }
 

@@ -729,7 +729,7 @@ fn estimate_caching_matches_execution_with_automatic_memory() {
 }
 
 #[test]
-fn estimate_caching_follows_measurement_results_with_automatic_memory() {
+fn estimate_caching_follows_measurement_results() {
     // `Uncompute` acts on its arguments depending on a measurement result, like
     // `Adjoint AND`, and is nested in the cached `Chain`. The layer of each rotation depends
     // on the gates before it. The T count reports how often the body of `Chain` was executed.
@@ -766,8 +766,10 @@ fn estimate_caching_follows_measurement_results_with_automatic_memory() {
                 return 0;
             }
 
-            operation Chains(cache : Bool, calls : Int) : Unit {
-                EnableMemoryComputeArchitecture(3, LeastRecentlyUsed());
+            operation Chains(cache : Bool, placement : Bool, calls : Int) : Unit {
+                if placement {
+                    EnableMemoryComputeArchitecture(3, LeastRecentlyUsed());
+                }
                 use qs = Qubit[6];
                 mutable executions = 0;
                 for call in 0..calls - 1 {
@@ -778,24 +780,26 @@ fn estimate_caching_follows_measurement_results_with_automatic_memory() {
         }
     "#});
 
-    let mut reused = false;
-    for calls in 1..=12 {
-        let [explicit, cached] = [false, true].map(|cache| {
-            let counts =
-                logical_counts_expr(&mut interpreter, &format!("Test.Chains({cache}, {calls})"))
+    for placement in [false, true] {
+        let mut reused = false;
+        for calls in 1..=12 {
+            let [explicit, cached] = [false, true].map(|cache| {
+                let expr = format!("Test.Chains({cache}, {placement}, {calls})");
+                let counts = logical_counts_expr(&mut interpreter, &expr)
                     .expect("logical counting should succeed");
-            let executions = counts.t_count;
-            let counts = LogicalResourceCounts {
-                t_count: 0,
-                ..counts
-            };
-            (executions, format!("{counts:?}"))
-        });
-        assert_eq!(explicit.0, calls);
-        reused |= cached.0 < calls;
-        assert_eq!(cached.1, explicit.1, "{calls} calls");
+                let executions = counts.t_count;
+                let counts = LogicalResourceCounts {
+                    t_count: 0,
+                    ..counts
+                };
+                (executions, format!("{counts:?}"))
+            });
+            assert_eq!(explicit.0, calls);
+            reused |= cached.0 < calls;
+            assert_eq!(cached.1, explicit.1, "{calls} calls, placement {placement}");
+        }
+        assert!(reused, "cached operations should be reused");
     }
-    assert!(reused, "cached operations should be reused");
 }
 
 #[test]
@@ -815,6 +819,239 @@ fn lookup_caching_keeps_rotation_depth_with_automatic_memory() {
         }
     "#});
     assert_eq!((counts.rotation_count, counts.rotation_depth), (2, 1));
+}
+
+#[test]
+fn lookup_caching_keeps_rotation_depth_without_memory_placement() {
+    // The one-row lookup is `CNOT(ctl, t)`, on qubits that the rotations do not act on.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            operation Lookup(staggered : Bool, useLookup : Bool) : Unit {
+                use (a, b, ctl, t) = (Qubit(), Qubit(), Qubit(), Qubit());
+                if staggered { T(a); } else { Rz(0.3, a); }
+                if useLookup {
+                    Controlled Std.TableLookup.Select([ctl], ([[true]], [], [t]));
+                } else {
+                    CNOT(ctl, t);
+                }
+                if staggered { Rz(0.3, a); }
+                Rz(0.3, b);
+            }
+        }
+    "#});
+    for (staggered, depth) in [(false, 1), (true, 2)] {
+        let [gate, lookup] = [false, true].map(|use_lookup| {
+            let expr = format!("Test.Lookup({staggered}, {use_lookup})");
+            logical_counts_expr(&mut interpreter, &expr).expect("logical counting should succeed")
+        });
+        assert_eq!(gate.rotation_depth, depth);
+        assert_eq!(format!("{lookup:?}"), format!("{gate:?}"));
+    }
+}
+
+#[test]
+fn lookup_caching_respects_table_contents_without_memory_placement() {
+    // The second lookup is replayed. Only if its row is true does it act on `t`, which
+    // then puts the rotation on `t` after the one on `ctl`.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            operation Lookups(first : Bool, second : Bool) : Unit {
+                use (ctl, t) = (Qubit(), Qubit());
+                Controlled Std.TableLookup.Select([ctl], ([[first]], [], [t]));
+                Rz(0.3, ctl);
+                Controlled Std.TableLookup.Select([ctl], ([[second]], [], [t]));
+                Rz(0.3, t);
+            }
+        }
+    "#});
+    for (first, second, depth) in [(false, true, 2), (true, false, 1)] {
+        let expr = format!("Test.Lookups({first}, {second})");
+        let counts =
+            logical_counts_expr(&mut interpreter, &expr).expect("logical counting should succeed");
+        assert_eq!(counts.rotation_depth, depth, "{expr}");
+    }
+}
+
+#[test]
+fn cached_fragment_names_and_signed_variants_are_distinct() {
+    let mut counter = LogicalCounter::default();
+    counter.enable_memory_compute(2, 0);
+    for (name, variant) in [("A-", 1), ("A", -1)] {
+        assert!(counter.begin_caching(name, variant));
+        counter.end_caching().expect("matching cache scope");
+    }
+}
+
+#[test]
+fn lookups_are_replayed_for_other_tables_of_the_same_dimensions() {
+    // `Lookup` passes its table on to a lookup (kind 0), looks up the same data on every
+    // call without declaring a table (kind 1), or passes the rows on in reverse order, so
+    // that only the nested lookups can be replayed (kind 2). The T count reports how often
+    // its body was executed.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            import Std.Arrays.Reversed;
+            import Std.ResourceEstimation.*;
+
+            // Four rows for even `salt` and two for odd.
+            function Table(salt : Int) : Bool[][] {
+                mutable rows = [];
+                for i in 0..3 - 2 * (salt % 2) {
+                    rows += [[(i + salt) % 3 == 0, (i * salt) % 2 == 1]];
+                }
+                rows
+            }
+
+            operation Lookup(cache : Bool, kind : Int, data : Bool[][], qs : Qubit[]) : Int {
+                if not cache or BeginEstimateCachingWithArguments("Lookup", kind, kind == 1 ? [] | data, qs) {
+                    Std.TableLookup.Select(kind == 2 ? Reversed(data) | data, qs[0..1], qs[2..3]);
+                    if cache {
+                        EndEstimateCaching();
+                    }
+                    return 1;
+                }
+                return 0;
+            }
+
+            operation Lookups(cache : Bool, kind : Int, placement : Bool, calls : Int) : Unit {
+                if placement {
+                    EnableMemoryComputeArchitecture(4, LeastRecentlyUsed());
+                }
+                use qs = Qubit[5];
+                mutable executions = 0;
+                for call in 1..calls {
+                    let data = Table(kind == 1 ? 1 | call);
+                    executions += Lookup(cache, kind, data, qs[call % 2..call % 2 + 3]);
+                    Rz(0.3, qs[call % 5]);
+                }
+                AccountForEstimates([TCount(executions)], PSSPCLayout(), []);
+            }
+        }
+    "#});
+
+    for (kind, placement) in [
+        (0, false),
+        (0, true),
+        (1, false),
+        (1, true),
+        (2, false),
+        (2, true),
+    ] {
+        let mut reused = false;
+        for calls in 1..=8 {
+            let [explicit, cached] = [false, true].map(|cache| {
+                let expr = format!("Test.Lookups({cache}, {kind}, {placement}, {calls})");
+                let counts = logical_counts_expr(&mut interpreter, &expr)
+                    .expect("logical counting should succeed");
+                let executions = counts.t_count;
+                let counts = LogicalResourceCounts {
+                    t_count: 0,
+                    ..counts
+                };
+                (executions, format!("{counts:?}"))
+            });
+            reused |= cached.0 < calls;
+            assert_eq!(
+                cached.1, explicit.1,
+                "{calls} calls, kind {kind}, placement {placement}"
+            );
+        }
+        assert_eq!(reused, kind != 2, "kind {kind}, placement {placement}");
+    }
+}
+
+#[test]
+fn fragment_with_several_measurements_is_replayed_for_other_results() {
+    // The correction after each measurement is a Clifford gate. The T count reports how
+    // often the body of `Corrections` was executed.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+
+            operation Corrections(cache : Bool, qs : Qubit[]) : Int {
+                if not cache or BeginEstimateCachingWithArguments("Corrections", SingleVariant(), [], qs) {
+                    for i in 0..1 {
+                        use helper = Qubit();
+                        CCNOT(qs[i], qs[i + 1], helper);
+                        H(helper);
+                        if MResetZ(helper) == One {
+                            CZ(qs[i], qs[i + 1]);
+                        }
+                    }
+                    if cache {
+                        EndEstimateCaching();
+                    }
+                    return 1;
+                }
+                return 0;
+            }
+
+            operation Calls(cache : Bool) : Unit {
+                use qs = Qubit[3];
+                mutable executions = 0;
+                for _ in 1..12 {
+                    executions += Corrections(cache, qs);
+                }
+                AccountForEstimates([TCount(executions)], PSSPCLayout(), []);
+            }
+        }
+    "#});
+    let [explicit, cached] = [false, true].map(|cache| {
+        logical_counts_expr(&mut interpreter, &format!("Test.Calls({cache})"))
+            .expect("logical counting should succeed")
+    });
+    assert_eq!((explicit.t_count, cached.t_count), (12, 1));
+    assert_eq!(
+        (
+            cached.num_qubits,
+            cached.ccz_count,
+            cached.measurement_count
+        ),
+        (
+            explicit.num_qubits,
+            explicit.ccz_count,
+            explicit.measurement_count
+        )
+    );
+}
+
+#[test]
+fn cached_estimates_in_a_fragment_are_part_of_it() {
+    // Without the qubit that `inner` acts on, its gates are those of `outer`.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+
+            operation Calls(cache : Bool) : Unit {
+                use q = Qubit();
+                mutable executions = 0;
+                for _ in 1..3 {
+                    if not cache or BeginEstimateCachingWithArguments("outer", SingleVariant(), [], [q]) {
+                        if not cache or BeginEstimateCaching("inner", SingleVariant()) {
+                            Rz(0.3, q);
+                            if cache {
+                                EndEstimateCaching();
+                            }
+                        }
+                        executions += 1;
+                        if cache {
+                            EndEstimateCaching();
+                        }
+                    }
+                }
+                AccountForEstimates([TCount(executions)], PSSPCLayout(), []);
+            }
+        }
+    "#});
+    let [explicit, cached] = [false, true].map(|cache| {
+        logical_counts_expr(&mut interpreter, &format!("Test.Calls({cache})"))
+            .expect("logical counting should succeed")
+    });
+    assert_eq!((explicit.t_count, cached.t_count), (3, 1));
+    assert_eq!(
+        (cached.rotation_count, cached.rotation_depth),
+        (explicit.rotation_count, explicit.rotation_depth)
+    );
 }
 
 #[test]

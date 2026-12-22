@@ -12,14 +12,7 @@ use qsc::{Backend, BackendResult, RngRole, Seed, interpret::Value};
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 use rustc_hash::FxHashMap;
 use std::{
-    array,
-    cell::RefCell,
-    collections::{VecDeque, hash_map::DefaultHasher},
-    f64::consts::PI,
-    fmt::Debug,
-    hash::Hasher,
-    iter::Sum,
-    rc::Rc,
+    array, cell::RefCell, collections::VecDeque, f64::consts::PI, fmt::Debug, iter::Sum, rc::Rc,
 };
 
 use crate::{counts::memory_compute::CachingStrategy, system::LogicalResourceCounts};
@@ -53,8 +46,8 @@ pub struct LogicalCounter {
     caching_stack: Vec<CachingScope>,
     /// Caching
     caching_layers: FxHashMap<String, LayerCache>,
-    /// Code fragments cached with automatic memory/compute placement, by label.
-    fragment_ids: FxHashMap<String, usize>,
+    /// Code fragments whose operations are replayed on a cache hit.
+    fragment_ids: FxHashMap<FragmentKey, usize>,
     /// Operations of these code fragments. `None` if they cannot be replayed.
     fragments: Vec<Option<OperationNode>>,
     /// Cached code fragment that ended before releasing qubits it allocated.
@@ -209,10 +202,24 @@ impl LogicalCounter {
     }
 
     fn begin_caching(&mut self, name: &str, variant: i64) -> bool {
-        // Transfer deltas cannot reproduce the placement state after a cache hit, so the
-        // operations of the code fragment are replayed instead.
-        if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
-            return self.begin_fragment(name, variant);
+        let arguments = self.caching_arguments.take();
+        // Cached estimates reproduce neither the placement state nor the layers of the
+        // qubits after a cache hit, so the operations of the code fragment are replayed
+        // instead. Without placement this needs the qubits that the fragment acts on.
+        let replay = match self.memory_compute {
+            MemoryCompute::Auto(_) => true,
+            MemoryCompute::None => arguments.is_some(),
+            MemoryCompute::Manual(_) => false,
+        };
+        if arguments.is_none() && self.recording().is_some() {
+            // Without the qubits that it acts on, the code is executed on every call, as
+            // part of the enclosing fragment.
+            self.caching_stack.push(CachingScope::Inline);
+            return true;
+        }
+        if replay {
+            let (table, arguments) = arguments.unwrap_or_default();
+            return self.begin_fragment(name, variant, table, &arguments);
         }
         let label = format!("{name}-{variant}");
 
@@ -263,9 +270,10 @@ impl LogicalCounter {
         let label = match scope {
             CachingScope::Estimate(label) => label,
             CachingScope::Fragment(frame) => {
-                self.end_fragment(frame);
+                self.end_fragment(*frame);
                 return Ok(());
             }
+            CachingScope::Inline => return Ok(()),
         };
 
         let entry = self
@@ -304,22 +312,31 @@ impl LogicalCounter {
         Ok(())
     }
 
-    /// Begins a cached code fragment with automatic memory/compute placement. Returns false
-    /// if the operations of an earlier execution were replayed instead.
-    fn begin_fragment(&mut self, name: &str, variant: i64) -> bool {
+    /// Begins a cached code fragment whose operations are replayed on a cache hit. Returns
+    /// false if the operations of an earlier execution were replayed instead.
+    fn begin_fragment(
+        &mut self,
+        name: &str,
+        variant: i64,
+        table: Rc<Vec<Value>>,
+        arguments: &[usize],
+    ) -> bool {
         self.settle_unreleased();
 
-        let (table, arguments) = self.caching_arguments.take().unwrap_or_default();
-        // The operations also depend on the data that selects the qubits acted on.
-        let label = format!(
-            "{name}-{variant}-{}-{:x}",
+        // The rows of the table are applied when the operations are replayed, so that the
+        // operations only depend on its dimensions.
+        let row_length = row_length(&table);
+        let key = (
+            name.to_owned(),
+            variant,
             arguments.len(),
-            table_key(&table)
+            table.len(),
+            row_length,
         );
-        let id = self.fragment_ids.get(&label).copied();
+        let id = self.fragment_ids.get(&key).copied();
         let outer_arguments = self
             .recording()
-            .and_then(|recording| recording.qubits(&arguments));
+            .and_then(|recording| recording.qubits(arguments));
 
         if let Some(id) = id
             && self.can_replay(id)
@@ -327,33 +344,35 @@ impl LogicalCounter {
             // The enclosing fragment records a call instead of the replayed operations.
             let enclosing = self.frame().and_then(|frame| frame.recording.take());
             let fragments = std::mem::take(&mut self.fragments);
-            self.replay(&fragments, id, &arguments);
+            self.replay(&fragments, id, arguments, &mut table.iter(), false);
             self.fragments = fragments;
             if let Some(frame) = self.frame() {
                 frame.recording = enclosing;
             }
-            self.record_call(Some(id), outer_arguments);
+            self.record_call(Some(id), outer_arguments, &table);
 
             false
         } else {
-            let recording = if id.is_none_or(|id| self.fragments[id].is_some()) {
-                Recording::new(&arguments)
-            } else {
-                None
-            };
+            let recording =
+                if row_length.is_some() && id.is_none_or(|id| self.fragments[id].is_some()) {
+                    Recording::new(arguments, table.clone())
+                } else {
+                    None
+                };
             self.caching_stack
-                .push(CachingScope::Fragment(FragmentFrame {
-                    label,
+                .push(CachingScope::Fragment(Box::new(FragmentFrame {
+                    key,
+                    table,
                     recording,
                     outer_arguments,
-                }));
+                })));
 
             true
         }
     }
 
     fn end_fragment(&mut self, frame: FragmentFrame) {
-        let (id, recording) = if let Some(&id) = self.fragment_ids.get(&frame.label) {
+        let (id, recording) = if let Some(&id) = self.fragment_ids.get(&frame.key) {
             // The fragment was executed again because its operations were not yet recorded
             // for the measurement results of this execution.
             let replayable = self.fragments[id].is_some();
@@ -361,20 +380,28 @@ impl LogicalCounter {
         } else {
             self.fragments.push(None);
             let id = self.fragments.len() - 1;
-            self.fragment_ids.insert(frame.label, id);
+            self.fragment_ids.insert(frame.key, id);
             (id, frame.recording)
         };
+        // Rows that the fragment did not write may have selected its operations instead.
+        let recording = recording.filter(|recording| recording.written == frame.table.len());
 
         match recording {
             Some(recording) if recording.live_locals > 0 => {
                 self.unreleased = Some(UnreleasedFragment {
                     id,
+                    table: frame.table,
                     recording,
                     outer_arguments: frame.outer_arguments,
                 });
             }
             recording => {
-                self.finish_fragment(id, recording.map(Recording::finish), frame.outer_arguments);
+                self.finish_fragment(
+                    id,
+                    recording.map(Recording::finish),
+                    frame.outer_arguments,
+                    &frame.table,
+                );
             }
         }
     }
@@ -386,6 +413,7 @@ impl LogicalCounter {
         id: usize,
         operations: Option<Vec<(OperationSegment, Option<bool>)>>,
         outer_arguments: Option<Vec<FragmentQubit>>,
+        table: &Rc<Vec<Value>>,
     ) {
         let fragment = &mut self.fragments[id];
         let replayable =
@@ -393,7 +421,7 @@ impl LogicalCounter {
         if !replayable {
             *fragment = None;
         }
-        self.record_call(replayable.then_some(id), outer_arguments);
+        self.record_call(replayable.then_some(id), outer_arguments, table);
     }
 
     /// Stops waiting for a cached fragment to release the qubits it allocated. Unless the
@@ -401,16 +429,13 @@ impl LogicalCounter {
     /// be replayed.
     fn settle_unreleased(&mut self) {
         if let Some(fragment) = self.unreleased.take() {
-            self.finish_fragment(fragment.id, None, fragment.outer_arguments);
+            self.finish_fragment(fragment.id, None, fragment.outer_arguments, &fragment.table);
         }
     }
 
-    /// The innermost caching scope, if it is a code fragment with automatic placement.
+    /// The innermost caching scope, if it is a code fragment whose operations are replayed.
     fn frame(&mut self) -> Option<&mut FragmentFrame> {
-        match self.caching_stack.last_mut()? {
-            CachingScope::Fragment(frame) => Some(frame),
-            CachingScope::Estimate(_) => None,
-        }
+        innermost_frame(&mut self.caching_stack)
     }
 
     /// Operations being recorded for the innermost cached fragment in execution.
@@ -436,14 +461,37 @@ impl LogicalCounter {
         }
     }
 
+    /// Records that the gates just applied wrote a row of the table of the fragment in
+    /// execution, which cannot be replayed if they did not.
+    fn record_write(&mut self, control: usize, row: &Value, targets: &[usize]) {
+        self.settle_unreleased();
+        if let Some(frame) = self.frame()
+            && let Some(recording) = &mut frame.recording
+            && !recording.write(control, row, targets)
+        {
+            frame.recording = None;
+        }
+    }
+
     /// Adds a nested cached fragment to the operations of the enclosing one, which cannot be
-    /// replayed if the nested fragment cannot.
-    fn record_call(&mut self, id: Option<usize>, arguments: Option<Vec<FragmentQubit>>) {
-        if let Some(frame) = self.frame() {
-            match (&mut frame.recording, id, arguments) {
-                (Some(recording), Some(id), Some(arguments)) => recording.call(id, &arguments),
-                _ => frame.recording = None,
-            }
+    /// replayed if the nested fragment cannot, or if `table` is neither made of the next
+    /// rows of its own table nor data of a fragment without a table.
+    fn record_call(
+        &mut self,
+        id: Option<usize>,
+        arguments: Option<Vec<FragmentQubit>>,
+        table: &Rc<Vec<Value>>,
+    ) {
+        let Some(frame) = self.frame() else {
+            return;
+        };
+        if let (Some(recording), Some(id), Some(arguments)) = (&mut frame.recording, id, arguments)
+            && (recording.rows(table) || recording.table.is_empty())
+        {
+            let own_rows = recording.table.is_empty() && !table.is_empty();
+            recording.call(id, &arguments, own_rows.then(|| table.clone()));
+        } else {
+            frame.recording = None;
         }
     }
 
@@ -462,13 +510,14 @@ impl LogicalCounter {
             ..
         } = self;
         let mut position = 0;
-        operations_recorded(fragments, id, &mut || {
+        let mut results = || {
             if position == upcoming_results.len() {
                 upcoming_results.push_back(rnd.get_mut().random_bool(0.5));
             }
             position += 1;
             upcoming_results[position - 1]
-        })
+        };
+        operations_recorded(fragments, id, &mut results, false)
     }
 
     fn random_result(&mut self) -> bool {
@@ -478,13 +527,22 @@ impl LogicalCounter {
     }
 
     /// Applies the operations of a cached fragment to `arguments`, as executing the fragment
-    /// would.
-    fn replay(&mut self, fragments: &[Option<OperationNode>], id: usize, arguments: &[usize]) {
+    /// with the next `rows` as its table would. With `sampled`, the operations recorded for
+    /// another measurement result are applied where there are none for the result obtained.
+    fn replay(
+        &mut self,
+        fragments: &[Option<OperationNode>],
+        id: usize,
+        arguments: &[usize],
+        rows: &mut std::slice::Iter<Value>,
+        sampled: bool,
+    ) {
         let mut locals = Vec::new();
         let mut used = Vec::new();
         let mut node = fragments[id]
             .as_ref()
             .expect("operations should be recorded");
+        let sampled = sampled || node.sampled();
         loop {
             let mut qubits = node.segment.qubits.iter();
             let mut calls = node.segment.calls.iter();
@@ -524,13 +582,41 @@ impl LogicalCounter {
                     }
                     Operation::Clifford => self.schedule_two_qubit_clifford(used[0], used[1]),
                     Operation::Call => {
-                        let (id, count) = calls.next().expect("call should be recorded");
+                        let call = calls.next().expect("call should be recorded");
                         let arguments: Vec<usize> = qubits
                             .by_ref()
-                            .take(*count)
+                            .take(call.arguments)
                             .map(|qubit| qubit.resolve(arguments, &locals))
                             .collect();
-                        self.replay(fragments, *id, &arguments);
+                        match &call.table {
+                            Some(table) => {
+                                self.replay(
+                                    fragments,
+                                    call.id,
+                                    &arguments,
+                                    &mut table.iter(),
+                                    sampled,
+                                );
+                            }
+                            None => self.replay(fragments, call.id, &arguments, rows, sampled),
+                        }
+                    }
+                    Operation::Write => {
+                        let Some(Value::Array(row)) = rows.next() else {
+                            panic!("row should be recorded");
+                        };
+                        let mut write = qubits
+                            .by_ref()
+                            .take(row.len() + 1)
+                            .map(|qubit| qubit.resolve(arguments, &locals));
+                        let control = write.next().expect("qubit should be recorded");
+                        for (target, bit) in write.zip(row.iter()) {
+                            if matches!(bit, Value::Bool(true)) {
+                                self.assert_compute_qubits([control, target])
+                                    .expect("automatic placement should succeed");
+                                self.schedule_two_qubit_clifford(control, target);
+                            }
+                        }
                     }
                 }
             }
@@ -538,8 +624,10 @@ impl LogicalCounter {
                 return;
             };
             self.m_count += 1;
-            node = next[usize::from(self.random_result())]
+            let result = usize::from(self.random_result());
+            node = next[result]
                 .as_ref()
+                .or(next[1 - result].as_ref().filter(|_| sampled))
                 .expect("operations should be recorded for the measurement result");
         }
     }
@@ -784,24 +872,20 @@ impl LogicalCounter {
         qubits: impl IntoIterator<Item = usize>,
     ) -> Result<(), String> {
         self.settle_unreleased();
-        match &mut self.memory_compute {
-            MemoryCompute::Auto(memory_compute) => {
-                if let Some(CachingScope::Fragment(frame)) = self.caching_stack.last_mut()
-                    && let Some(recording) = &mut frame.recording
-                {
-                    recording.used.clear();
-                    recording.used.extend(qubits);
-                    memory_compute.assert_compute_qubits(recording.used.iter().copied());
-                    if !recording.access() {
-                        frame.recording = None;
-                    }
-                } else {
-                    memory_compute.assert_compute_qubits(qubits);
-                }
-                Ok(())
+        if let Some(frame) = innermost_frame(&mut self.caching_stack)
+            && let Some(recording) = &mut frame.recording
+        {
+            recording.used.clear();
+            recording.used.extend(qubits);
+            let result = self
+                .memory_compute
+                .assert_compute_qubits(recording.used.iter().copied());
+            if !recording.access() {
+                frame.recording = None;
             }
-            MemoryCompute::Manual(memory_compute) => memory_compute.assert_compute_qubits(qubits),
-            MemoryCompute::None => Ok(()),
+            result
+        } else {
+            self.memory_compute.assert_compute_qubits(qubits)
         }
     }
 
@@ -1013,6 +1097,7 @@ impl Backend for LogicalCounter {
                     fragment.id,
                     Some(fragment.recording.finish()),
                     fragment.outer_arguments,
+                    &fragment.table,
                 );
             }
         } else {
@@ -1078,11 +1163,15 @@ impl Backend for LogicalCounter {
                 ))))
             }
             "EstimateCachingArgumentsInternal" => {
-                if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
-                    let values = arg.unwrap_tuple();
-                    let [table, arguments] = array::from_fn(|i| values[i].clone());
-                    self.caching_arguments = Some((table.unwrap_array(), qubit_ids(arguments)));
-                }
+                let values = arg.unwrap_tuple();
+                let [table, arguments] = array::from_fn(|i| values[i].clone());
+                self.caching_arguments = Some((table.unwrap_array(), qubit_ids(arguments)));
+                Some(Ok(Value::unit()))
+            }
+            "EstimateCachingWriteInternal" => {
+                let values = arg.unwrap_tuple();
+                let [control, row, target] = array::from_fn(|i| values[i].clone());
+                self.record_write(control.unwrap_qubit().deref().0, &row, &qubit_ids(target));
                 Some(Ok(Value::unit()))
             }
             "EndEstimateCaching" => Some(self.end_caching().map(|()| Value::unit())),
@@ -1228,12 +1317,30 @@ enum LayerCache {
 enum CachingScope {
     /// Estimates are collected under this label.
     Estimate(String),
-    /// A code fragment that is executed with automatic memory/compute placement.
-    Fragment(FragmentFrame),
+    /// A code fragment whose operations are recorded for replay.
+    Fragment(Box<FragmentFrame>),
+    /// Code that is executed as part of the enclosing fragment.
+    Inline,
 }
 
+fn innermost_frame(scopes: &mut [CachingScope]) -> Option<&mut FragmentFrame> {
+    let scope = scopes
+        .iter_mut()
+        .rev()
+        .find(|scope| !matches!(scope, CachingScope::Inline))?;
+    match scope {
+        CachingScope::Fragment(frame) => Some(frame),
+        _ => None,
+    }
+}
+
+/// Name, variant and number of arguments of a cached code fragment, and number and length
+/// of the rows of its table.
+type FragmentKey = (String, i64, usize, usize, Option<usize>);
+
 struct FragmentFrame {
-    label: String,
+    key: FragmentKey,
+    table: Rc<Vec<Value>>,
     /// Operations so far, as long as they can be replayed.
     recording: Option<Recording>,
     /// Arguments in terms of the enclosing fragment, if its operations are being recorded.
@@ -1244,6 +1351,7 @@ struct FragmentFrame {
 /// are complete once the enclosing block has released them.
 struct UnreleasedFragment {
     id: usize,
+    table: Rc<Vec<Value>>,
     recording: Recording,
     outer_arguments: Option<Vec<FragmentQubit>>,
 }
@@ -1285,16 +1393,30 @@ enum Operation {
     Clifford,
     /// Executes the next nested cached fragment of the segment.
     Call,
+    /// Applies X to those of the next qubits of the segment that the next row of the table
+    /// selects, controlled on the qubit before them.
+    Write,
 }
 
 /// Operations of a code fragment up to its end or its next measurement result.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq)]
 struct OperationSegment {
     operations: Vec<Operation>,
     /// Qubits of `operations`, in order.
     qubits: Vec<FragmentQubit>,
-    /// Cached fragment and number of arguments of each `Operation::Call`, in order.
-    calls: Vec<(usize, usize)>,
+    /// Nested cached fragment of each `Operation::Call`, in order.
+    calls: Vec<Call>,
+}
+
+/// A nested cached fragment in the operations of a fragment.
+#[derive(Debug, PartialEq)]
+struct Call {
+    id: usize,
+    /// Number of arguments.
+    arguments: usize,
+    /// Table of the nested fragment, unless that is made of the next rows of the table of
+    /// the enclosing fragment.
+    table: Option<Rc<Vec<Value>>>,
 }
 
 /// Operations of a code fragment, by measurement results.
@@ -1306,6 +1428,17 @@ struct OperationNode {
 }
 
 impl OperationNode {
+    /// Whether the fragment obtains more than one measurement result of its own. Its
+    /// operations are then recorded for the results of one execution only, instead of once
+    /// for each combination of results.
+    fn sampled(&self) -> bool {
+        let follows =
+            |node: &Option<OperationNode>| node.as_ref().is_some_and(|node| node.next.is_some());
+        self.next
+            .as_ref()
+            .is_some_and(|next| next.iter().any(follows))
+    }
+
     /// Adds the operations of one execution. Returns false if they contradict an earlier
     /// execution with the same measurement results.
     fn insert(
@@ -1339,6 +1472,9 @@ struct Recording {
     live_locals: usize,
     /// Qubits last brought into compute.
     used: Vec<usize>,
+    table: Rc<Vec<Value>>,
+    /// Number of rows of `table` that were written, by the fragment or nested ones.
+    written: usize,
     /// Finished segments with the measurement results that ended them.
     path: Vec<(OperationSegment, Option<bool>)>,
     segment: OperationSegment,
@@ -1346,7 +1482,7 @@ struct Recording {
 
 impl Recording {
     /// Returns `None` if `arguments` are not distinct qubits.
-    fn new(arguments: &[usize]) -> Option<Self> {
+    fn new(arguments: &[usize], table: Rc<Vec<Value>>) -> Option<Self> {
         let mut qubits = FxHashMap::default();
         for (index, q) in arguments.iter().enumerate() {
             let argument = FragmentQubit::Argument(u32::try_from(index).ok()?);
@@ -1359,6 +1495,8 @@ impl Recording {
             local_count: 0,
             live_locals: 0,
             used: vec![],
+            table,
+            written: 0,
             path: vec![],
             segment: OperationSegment::default(),
         })
@@ -1411,9 +1549,65 @@ impl Recording {
         true
     }
 
-    fn call(&mut self, id: usize, arguments: &[FragmentQubit]) {
+    /// Returns false if `rows` are not the next rows of the table to be written.
+    fn rows(&mut self, rows: &[Value]) -> bool {
+        let next = self.table.iter().skip(self.written);
+        if next.len() < rows.len() || !next.zip(rows).all(|(next, row)| same_row(next, row)) {
+            return false;
+        }
+        self.written += rows.len();
+        true
+    }
+
+    /// Replaces the gates that the fragment just applied by a write of the next row of the
+    /// table. Returns false if `row` is not that row, or if these gates are not X on the
+    /// `targets` that it selects, controlled on `control`.
+    fn write(&mut self, control: usize, row: &Value, targets: &[usize]) -> bool {
+        let Value::Array(bits) = row else {
+            return false;
+        };
+        let (Some(control), Some(targets)) = (self.qubits.get(&control), self.qubits(targets))
+        else {
+            return false;
+        };
+        let control = *control;
+        if bits.len() != targets.len() || !self.rows(std::slice::from_ref(row)) {
+            return false;
+        }
+        let selected = bits
+            .iter()
+            .zip(&targets)
+            .filter(|(bit, _)| matches!(bit, Value::Bool(true)));
+        let gates: Vec<FragmentQubit> = selected
+            .flat_map(|(_, target)| [control, *target])
+            .collect();
+        let OperationSegment {
+            operations, qubits, ..
+        } = &mut self.segment;
+        let applied = operations.len().checked_sub(gates.len());
+        if !applied.is_some_and(|applied| {
+            operations[applied..]
+                .chunks(2)
+                .all(|gate| gate == [Operation::Use(2), Operation::Clifford])
+        }) || !qubits.ends_with(&gates)
+        {
+            return false;
+        }
+        operations.truncate(operations.len() - gates.len());
+        qubits.truncate(qubits.len() - gates.len());
+        operations.push(Operation::Write);
+        qubits.push(control);
+        qubits.extend(targets);
+        true
+    }
+
+    fn call(&mut self, id: usize, arguments: &[FragmentQubit], table: Option<Rc<Vec<Value>>>) {
         self.segment.qubits.extend(arguments);
-        self.segment.calls.push((id, arguments.len()));
+        self.segment.calls.push(Call {
+            id,
+            arguments: arguments.len(),
+            table,
+        });
         self.segment.operations.push(Operation::Call);
     }
 
@@ -1437,48 +1631,52 @@ fn qubit_ids(qubits: Value) -> Vec<usize> {
 }
 
 /// Whether the operations of a cached fragment are recorded for the measurement results
-/// that `results` yields.
+/// that `results` yields, or for other results if the fragment is `sampled`.
 fn operations_recorded(
     fragments: &[Option<OperationNode>],
     id: usize,
     results: &mut dyn FnMut() -> bool,
+    sampled: bool,
 ) -> bool {
     let Some(mut node) = fragments[id].as_ref() else {
         return false;
     };
+    let sampled = sampled || node.sampled();
     loop {
-        for (id, _) in &node.segment.calls {
-            if !operations_recorded(fragments, *id, results) {
+        for call in &node.segment.calls {
+            if !operations_recorded(fragments, call.id, results, sampled) {
                 return false;
             }
         }
         let Some(next) = &node.next else {
             return true;
         };
-        let Some(next) = &next[usize::from(results())] else {
+        let result = usize::from(results());
+        let Some(next) = next[result]
+            .as_ref()
+            .or(next[1 - result].as_ref().filter(|_| sampled))
+        else {
             return false;
         };
         node = next;
     }
 }
 
-/// Identifies the contents of a table of bits.
-fn table_key(table: &[Value]) -> u128 {
-    // Two 64-bit hashes with different prefixes make an accidental collision negligible.
-    let mut hashers = [DefaultHasher::new(), DefaultHasher::new()];
-    hashers[1].write_u8(1);
-    for row in table {
-        let Value::Array(row) = row else {
-            panic!("table row should be an array");
-        };
-        for hasher in &mut hashers {
-            hasher.write_usize(row.len());
-            for bit in row.iter() {
-                hasher.write_u8(u8::from(matches!(bit, Value::Bool(true))));
-            }
-        }
+/// Length of the rows of a table. `None` if they are not arrays of the same length.
+fn row_length(table: &[Value]) -> Option<usize> {
+    let mut lengths = table.iter().map(|row| match row {
+        Value::Array(row) => Some(row.len()),
+        _ => None,
+    });
+    let length = lengths.next().unwrap_or(Some(0))?;
+    lengths.all(|other| other == Some(length)).then_some(length)
+}
+
+fn same_row(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Array(a), Value::Array(b)) => Rc::ptr_eq(a, b) || a == b,
+        _ => false,
     }
-    (u128::from(hashers[0].finish()) << 64) | u128::from(hashers[1].finish())
 }
 
 struct RepeatEntry {
