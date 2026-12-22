@@ -501,6 +501,7 @@ impl LogicalCounter {
         }
     }
 
+    /// Place the operands in compute automatically or check their manual placement.
     fn assert_compute_qubits(
         &mut self,
         qubits: impl IntoIterator<Item = usize> + Copy,
@@ -895,6 +896,7 @@ enum LayerCache {
 }
 
 struct RepeatEntry {
+    /// Capture the LRU state lazily so empty and single-pass blocks need no snapshot.
     lru: Option<memory_compute::LruRepeat>,
     count: usize,
     start_depth: usize,

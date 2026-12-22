@@ -40,6 +40,7 @@ impl MemoryComputeInfo {
         }
     }
 
+    /// Record first uses in active LRU repeats before updating compute residency.
     pub fn assert_compute_qubits(
         &mut self,
         qubits: impl IntoIterator<Item = usize> + Copy,
@@ -47,6 +48,9 @@ impl MemoryComputeInfo {
     ) {
         match &mut self.compute_qubits {
             CachingStrategy::LeastRecentlyUsed(lru) => {
+                // The inner body's accesses also belong to every enclosing repeat.
+                // Replaying it with the same IDs cannot add any new first uses,
+                // so the outer summaries need only see the pass we execute.
                 for frame in repeats.iter_mut().rev() {
                     if frame.count > 1 {
                         let summary = frame.lru.get_or_insert_with(|| LruRepeat::new(lru));
@@ -84,6 +88,11 @@ impl MemoryComputeInfo {
         }
     }
 
+    /// Charge only the additional passes; the queue already counted the first.
+    ///
+    /// The first LRU pass can fill empty slots without writing anything back.
+    /// Later passes either hit throughout or start with a full queue, so each
+    /// read then requires one write. LFU retains the first pass's transfer counts.
     pub fn repeat_transfers(
         &mut self,
         summary: Option<LruRepeat>,
@@ -104,9 +113,14 @@ impl MemoryComputeInfo {
     }
 }
 
+/// Information needed to count transfers when a block repeats the same qubit
+/// IDs in the same order, without storing the entire access sequence.
 pub(super) struct LruRepeat {
+    /// Residency and recency before the block's first access.
     entry: LeastRecentlyUsedPriorityQueue<usize>,
+    /// Distinct IDs in first-use order, up to compute capacity.
     first: Vec<usize>,
+    /// Membership index for `first`, so repeated touches do not extend the prefix.
     seen: FxHashSet<usize>,
 }
 
@@ -145,6 +159,10 @@ impl LruRepeat {
         // Only the first capacity distinct accesses can depend on entry residency.
         // Re-accesses in that prefix hit and cannot evict an untouched key.
         // Each subsequent pass starts in the same LRU order as the first pass ends.
+        // Once the block touches at least `capacity` distinct IDs, the last use
+        // of each ID in the block determines the entire exit queue. Repeating
+        // that order reproduces the same queue, regardless of the entry state.
+        // Keep the measured misses after the prefix and adjust only the prefix.
         reads - self.entry.distinct_prefix_misses(&self.first)
             + exit.distinct_prefix_misses(&self.first)
     }
