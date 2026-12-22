@@ -35,6 +35,10 @@ pub use utils::{binom_ppf, float_from_bits, float_to_bits};
 /// A resource estimation error.
 #[derive(Clone, Debug, Error, Diagnostic, PartialEq)]
 pub enum Error {
+    /// A trace count or layout requirement exceeds the supported range.
+    #[error("trace count or layout requirement exceeds the supported range")]
+    #[diagnostic(code("Qdk.Qre.TraceOverflow"))]
+    TraceOverflow,
     /// The resource estimation exceeded the maximum allowed error.
     #[error("resource estimation exceeded the maximum allowed error: {actual_error} > {max_error}")]
     #[diagnostic(code("Qdk.Qre.MaximumErrorExceeded"))]
