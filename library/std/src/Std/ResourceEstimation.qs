@@ -38,6 +38,8 @@ function SingleVariant() : Int {
 /// Running the fragment on every call can increase estimation time.
 /// With manual memory placement or no memory placement, the estimator can reuse cached estimates for the same name and variant.
 /// These do not depend on the qubits that the fragment acts on and can differ from the estimates of running it, for example in rotation depth.
+/// Without memory placement, a cache hit adds the fragment's peak temporary qubit requirement to the number of qubits
+/// live at that call when determining the overall peak. This assumes the same temporary requirement on each call.
 /// Use `BeginEstimateCachingWithArguments` for a fragment that acts on other qubits than those it allocates.
 /// Inside such a fragment, this function returns `true` and the code is estimated as part of that fragment.
 function BeginEstimateCaching(name : String, variant : Int) : Bool {
