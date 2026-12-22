@@ -191,8 +191,10 @@ impl LogicalCounter {
     }
 
     fn begin_caching(&mut self, name: &str, variant: i64) -> bool {
-        // Transfer deltas cannot reproduce the placement state after a cache hit.
-        if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
+        // Cached totals cannot update automatic placement or consume a forced measurement.
+        if matches!(self.memory_compute, MemoryCompute::Auto(_))
+            || !self.post_select_measurements.is_empty()
+        {
             self.caching_stack.push(None);
             return true;
         }
@@ -848,6 +850,11 @@ impl Backend for LogicalCounter {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
                 let qubit = qubit.unwrap_qubit().deref().0;
+                // Reusing any enclosing scope would skip this postselection, even if
+                // the forced result is consumed before the scope ends.
+                for label in self.caching_stack.iter_mut().filter_map(Option::take) {
+                    self.caching_layers.remove(&label);
+                }
                 self.post_select_measurements.insert(qubit, val);
 
                 Some(Ok(Value::unit()))

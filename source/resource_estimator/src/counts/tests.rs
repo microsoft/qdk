@@ -621,6 +621,48 @@ fn memory_annotations_work() {
 }
 
 #[test]
+fn pending_postselection_bypasses_a_warm_cache_until_consumed() {
+    use qsc::Backend;
+
+    let mut counter = LogicalCounter::default();
+    let q = counter.qubit_allocate().expect("allocate qubit");
+    assert!(counter.begin_caching("measure", 0));
+    counter.m(q).expect("initial measurement");
+    counter.end_caching().expect("cache measurement");
+
+    counter.post_select_measurements.insert(q, true);
+    assert!(counter.begin_caching("measure", 0));
+    counter.m(q).expect("consume postselection");
+    counter.end_caching().expect("end bypassed scope");
+    assert!(counter.post_select_measurements.is_empty());
+    assert!(!counter.begin_caching("measure", 0));
+    assert_eq!(counter.logical_resources().measurement_count, 3);
+}
+
+#[test]
+fn nested_postselection_affects_each_uncached_measurement() {
+    let counts = run_logical_counts(indoc! {r#"
+        import Std.Diagnostics.PostSelectZ;
+        import Std.ResourceEstimation.*;
+
+        operation Main() : Unit {
+            use q = Qubit();
+            for _ in 1..16 {
+                if BeginEstimateCaching("outer", 0) {
+                    if BeginEstimateCaching("inner", 0) {
+                        PostSelectZ(One, q);
+                        EndEstimateCaching();
+                    }
+                    EndEstimateCaching();
+                }
+                if MResetZ(q) == One { T(q); }
+            }
+        }
+    "#});
+    assert_eq!(counts.t_count, 16);
+}
+
+#[test]
 fn post_selection_to_zero_skips_one_branch() {
     // This shows no T gates are counted because the branch is not taken due
     // to the post-selection.
