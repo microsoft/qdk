@@ -256,7 +256,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                         } else {
                             let remainingControls : Qubit[] = ctls[1...];
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55099 : Unit = {
+                            let _generated_ident_55129 : Unit = {
                                 {
                                     CollectControls(remainingControls, aux, 0);
                                     AdjustForSingleControl(remainingControls, aux);
@@ -273,7 +273,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55099
+                            _generated_ident_55129
                         }
 
                     }
@@ -355,27 +355,27 @@ fn grover_sample_full_pipeline_reachable_items() {
         operation CollectControls(ctls : Qubit[], aux : Qubit[], adjustment : Int) : Unit is Adj {
             body ... {
                 {
-                    let _range_id_49940 : Range = 0..2..Length(ctls) - 2;
-                    mutable _index_id_49943 : Int = _range_id_49940.Start;
-                    let _step_id_49948 : Int = _range_id_49940.Step;
-                    let _end_id_49953 : Int = _range_id_49940.End;
-                    while ((_step_id_49948 > 0) and (_index_id_49943 <= _end_id_49953)) or ((_step_id_49948 < 0) and (_index_id_49943 >= _end_id_49953)) {
-                        let i : Int = _index_id_49943;
+                    let _range_id_49970 : Range = 0..2..Length(ctls) - 2;
+                    mutable _index_id_49973 : Int = _range_id_49970.Start;
+                    let _step_id_49978 : Int = _range_id_49970.Step;
+                    let _end_id_49983 : Int = _range_id_49970.End;
+                    while ((_step_id_49978 > 0) and (_index_id_49973 <= _end_id_49983)) or ((_step_id_49978 < 0) and (_index_id_49973 >= _end_id_49983)) {
+                        let i : Int = _index_id_49973;
                         CCNOT(ctls[i], ctls[i + 1], aux[i / 2]);
-                        _index_id_49943 += _step_id_49948;
+                        _index_id_49973 += _step_id_49978;
                     }
 
                 }
 
                 {
-                    let _range_id_49983 : Range = 0..((Length(ctls) / 2) - 2) - adjustment;
-                    mutable _index_id_49986 : Int = _range_id_49983.Start;
-                    let _step_id_49991 : Int = _range_id_49983.Step;
-                    let _end_id_49996 : Int = _range_id_49983.End;
-                    while ((_step_id_49991 > 0) and (_index_id_49986 <= _end_id_49996)) or ((_step_id_49991 < 0) and (_index_id_49986 >= _end_id_49996)) {
-                        let i_1 : Int = _index_id_49986;
+                    let _range_id_50013 : Range = 0..((Length(ctls) / 2) - 2) - adjustment;
+                    mutable _index_id_50016 : Int = _range_id_50013.Start;
+                    let _step_id_50021 : Int = _range_id_50013.Step;
+                    let _end_id_50026 : Int = _range_id_50013.End;
+                    while ((_step_id_50021 > 0) and (_index_id_50016 <= _end_id_50026)) or ((_step_id_50021 < 0) and (_index_id_50016 >= _end_id_50026)) {
+                        let i_1 : Int = _index_id_50016;
                         CCNOT(aux[i_1 * 2], aux[(i_1 * 2) + 1], aux[i_1 + (Length(ctls) / 2)]);
-                        _index_id_49986 += _step_id_49991;
+                        _index_id_50016 += _step_id_50021;
                     }
 
                 }
@@ -385,14 +385,14 @@ fn grover_sample_full_pipeline_reachable_items() {
                 {
                     let _range : Range = 0..((Length(ctls) / 2) - 2) - adjustment;
                     {
-                        let _range_id_50026 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                        mutable _index_id_50029 : Int = _range_id_50026.Start;
-                        let _step_id_50034 : Int = _range_id_50026.Step;
-                        let _end_id_50039 : Int = _range_id_50026.End;
-                        while ((_step_id_50034 > 0) and (_index_id_50029 <= _end_id_50039)) or ((_step_id_50034 < 0) and (_index_id_50029 >= _end_id_50039)) {
-                            let i : Int = _index_id_50029;
+                        let _range_id_50056 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                        mutable _index_id_50059 : Int = _range_id_50056.Start;
+                        let _step_id_50064 : Int = _range_id_50056.Step;
+                        let _end_id_50069 : Int = _range_id_50056.End;
+                        while ((_step_id_50064 > 0) and (_index_id_50059 <= _end_id_50069)) or ((_step_id_50064 < 0) and (_index_id_50059 >= _end_id_50069)) {
+                            let i : Int = _index_id_50059;
                             Adjoint CCNOT(aux[i * 2], aux[(i * 2) + 1], aux[i + (Length(ctls) / 2)]);
-                            _index_id_50029 += _step_id_50034;
+                            _index_id_50059 += _step_id_50064;
                         }
 
                     }
@@ -402,14 +402,14 @@ fn grover_sample_full_pipeline_reachable_items() {
                 {
                     let _range_1 : Range = 0..2..Length(ctls) - 2;
                     {
-                        let _range_id_50069 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
-                        mutable _index_id_50072 : Int = _range_id_50069.Start;
-                        let _step_id_50077 : Int = _range_id_50069.Step;
-                        let _end_id_50082 : Int = _range_id_50069.End;
-                        while ((_step_id_50077 > 0) and (_index_id_50072 <= _end_id_50082)) or ((_step_id_50077 < 0) and (_index_id_50072 >= _end_id_50082)) {
-                            let i_1 : Int = _index_id_50072;
+                        let _range_id_50099 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
+                        mutable _index_id_50102 : Int = _range_id_50099.Start;
+                        let _step_id_50107 : Int = _range_id_50099.Step;
+                        let _end_id_50112 : Int = _range_id_50099.End;
+                        while ((_step_id_50107 > 0) and (_index_id_50102 <= _end_id_50112)) or ((_step_id_50107 < 0) and (_index_id_50102 >= _end_id_50112)) {
+                            let i_1 : Int = _index_id_50102;
                             Adjoint CCNOT(ctls[i_1], ctls[i_1 + 1], aux[i_1 / 2]);
-                            _index_id_50072 += _step_id_50077;
+                            _index_id_50102 += _step_id_50107;
                         }
 
                     }
@@ -522,7 +522,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             CCH(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray((Length(ctls) - 1) - (Length(ctls) % 2));
-                            let _generated_ident_55113 : Unit = {
+                            let _generated_ident_55143 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 0);
                                 }
@@ -543,7 +543,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55113
+                            _generated_ident_55143
                         }
 
                     }
@@ -568,7 +568,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             CCH(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray((Length(ctls) - 1) - (Length(ctls) % 2));
-                            let _generated_ident_55127 : Unit = {
+                            let _generated_ident_55157 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 0);
                                 }
@@ -589,7 +589,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55127
+                            _generated_ident_55157
                         }
 
                     }
@@ -616,7 +616,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                         CRz(ctls[0], theta, qubit);
                     } else {
                         let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 1);
-                        let _generated_ident_55183 : Unit = {
+                        let _generated_ident_55213 : Unit = {
                             {
                                 CollectControls(ctls, aux, 0);
                                 AdjustForSingleControl(ctls, aux);
@@ -633,7 +633,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             _apply_res
                         };
                         ReleaseQubitArray(aux);
-                        _generated_ident_55183
+                        _generated_ident_55213
                     }
 
                 }
@@ -667,7 +667,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             Controlled CS([ctls[0]], (ctls[1], qubit));
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55211 : Unit = {
+                            let _generated_ident_55241 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -688,7 +688,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55211
+                            _generated_ident_55241
                         }
 
                     }
@@ -713,7 +713,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             Controlled Adjoint CS([ctls[0]], (ctls[1], qubit));
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55225 : Unit = {
+                            let _generated_ident_55255 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -734,7 +734,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55225
+                            _generated_ident_55255
                         }
 
                     }
@@ -761,7 +761,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                         CT(ctls[0], qubit);
                     } else {
                         let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 1);
-                        let _generated_ident_55267 : Unit = {
+                        let _generated_ident_55297 : Unit = {
                             {
                                 CollectControls(ctls, aux, 0);
                                 AdjustForSingleControl(ctls, aux);
@@ -778,7 +778,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             _apply_res
                         };
                         ReleaseQubitArray(aux);
-                        _generated_ident_55267
+                        _generated_ident_55297
                     }
 
                 }
@@ -795,7 +795,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                         Adjoint CT(ctls[0], qubit);
                     } else {
                         let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 1);
-                        let _generated_ident_55281 : Unit = {
+                        let _generated_ident_55311 : Unit = {
                             {
                                 CollectControls(ctls, aux, 0);
                                 AdjustForSingleControl(ctls, aux);
@@ -812,7 +812,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             _apply_res
                         };
                         ReleaseQubitArray(aux);
-                        _generated_ident_55281
+                        _generated_ident_55311
                     }
 
                 }
@@ -843,7 +843,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             __quantum__qis__ccx__body(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55295 : Unit = {
+                            let _generated_ident_55325 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -864,7 +864,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55295
+                            _generated_ident_55325
                         }
 
                     }
@@ -889,7 +889,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             __quantum__qis__ccx__body(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55309 : Unit = {
+                            let _generated_ident_55339 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -910,7 +910,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55309
+                            _generated_ident_55339
                         }
 
                     }
@@ -943,7 +943,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             CCZ(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55351 : Unit = {
+                            let _generated_ident_55381 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -964,7 +964,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55351
+                            _generated_ident_55381
                         }
 
                     }
@@ -989,7 +989,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                             CCZ(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55365 : Unit = {
+                            let _generated_ident_55395 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -1010,7 +1010,7 @@ fn grover_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55365
+                            _generated_ident_55395
                         }
 
                     }
@@ -1059,13 +1059,13 @@ fn grover_sample_full_pipeline_reachable_items() {
         operation MResetEachZ(register : Qubit[]) : Result[] {
             mutable results : Result[] = [];
             {
-                let _array_id_50708 : Qubit[] = register;
-                let _len_id_50712 : Int = Length(_array_id_50708);
-                mutable _index_id_50717 : Int = 0;
-                while _index_id_50717 < _len_id_50712 {
-                    let qubit : Qubit = _array_id_50708[_index_id_50717];
+                let _array_id_50738 : Qubit[] = register;
+                let _len_id_50742 : Int = Length(_array_id_50738);
+                mutable _index_id_50747 : Int = 0;
+                while _index_id_50747 < _len_id_50742 {
+                    let qubit : Qubit = _array_id_50738[_index_id_50747];
                     results += [MResetZ(qubit)];
-                    _index_id_50717 += 1;
+                    _index_id_50747 += 1;
                 }
 
             }

@@ -52,8 +52,11 @@ pub struct LogicalCounter {
     fragments: Vec<Option<OperationNode>>,
     /// Cached code fragment that ended before releasing qubits it allocated.
     unreleased: Option<UnreleasedFragment>,
-    /// Table and qubits of the code fragment that is about to begin caching.
-    caching_arguments: Option<(Rc<Vec<Value>>, Vec<usize>)>,
+    /// Table and qubits of the code fragment that is about to begin caching, and whether
+    /// it may be replayed approximately.
+    caching_arguments: Option<(Rc<Vec<Value>>, Vec<usize>, bool)>,
+    /// Number of replays of a code fragment that measures more than one qubit itself.
+    approximate_replays: usize,
     /// Repeating
     repeats: Vec<RepeatEntry>,
     /// Memory/Compute architecture
@@ -85,6 +88,7 @@ impl Default for LogicalCounter {
             fragments: vec![],
             unreleased: None,
             caching_arguments: None,
+            approximate_replays: 0,
             repeats: vec![],
             memory_compute: MemoryCompute::None,
             rnd: RefCell::new(StdRng::seed_from_u64(0)),
@@ -127,6 +131,8 @@ impl LogicalCounter {
             num_compute_qubits,
             read_from_memory_count,
             write_to_memory_count,
+            approximate_replay_count: (self.approximate_replays > 0)
+                .then_some(self.approximate_replays as u64),
         }
     }
 
@@ -218,8 +224,8 @@ impl LogicalCounter {
             return true;
         }
         if replay {
-            let (table, arguments) = arguments.unwrap_or_default();
-            return self.begin_fragment(name, variant, table, &arguments);
+            let (table, arguments, approximate) = arguments.unwrap_or_default();
+            return self.begin_fragment(name, variant, table, &arguments, approximate);
         }
         let label = format!("{name}-{variant}");
 
@@ -320,9 +326,15 @@ impl LogicalCounter {
         variant: i64,
         table: Rc<Vec<Value>>,
         arguments: &[usize],
+        approximate: bool,
     ) -> bool {
         self.settle_unreleased();
 
+        // A fragment nested in an approximate one is replayed with it.
+        let approximate = approximate
+            || self
+                .recording()
+                .is_some_and(|recording| recording.approximate);
         // The rows of the table are applied when the operations are replayed, so that the
         // operations only depend on its dimensions.
         let row_length = row_length(&table);
@@ -332,6 +344,7 @@ impl LogicalCounter {
             arguments.len(),
             table.len(),
             row_length,
+            approximate,
         );
         let id = self.fragment_ids.get(&key).copied();
         let outer_arguments = self
@@ -355,7 +368,7 @@ impl LogicalCounter {
         } else {
             let recording =
                 if row_length.is_some() && id.is_none_or(|id| self.fragments[id].is_some()) {
-                    Recording::new(arguments, table.clone())
+                    Recording::new(arguments, table.clone(), approximate)
                 } else {
                     None
                 };
@@ -542,6 +555,9 @@ impl LogicalCounter {
         let mut node = fragments[id]
             .as_ref()
             .expect("operations should be recorded");
+        if node.sampled() {
+            self.approximate_replays += 1;
+        }
         let sampled = sampled || node.sampled();
         loop {
             let mut qubits = node.segment.qubits.iter();
@@ -951,7 +967,15 @@ impl Backend for LogicalCounter {
             Ok(val.into())
         } else {
             let val = self.random_result();
-            if let Some(recording) = self.recording() {
+            // Unless it may be replayed approximately, a fragment that measures a second
+            // qubit itself is executed every time: one run cannot stand in for the other
+            // results.
+            if self
+                .recording()
+                .is_some_and(|recording| !recording.approximate && !recording.path.is_empty())
+            {
+                self.stop_recording();
+            } else if let Some(recording) = self.recording() {
                 recording.measure(val);
             }
             Ok(val.into())
@@ -1164,8 +1188,12 @@ impl Backend for LogicalCounter {
             }
             "EstimateCachingArgumentsInternal" => {
                 let values = arg.unwrap_tuple();
-                let [table, arguments] = array::from_fn(|i| values[i].clone());
-                self.caching_arguments = Some((table.unwrap_array(), qubit_ids(arguments)));
+                let [table, arguments, approximate] = array::from_fn(|i| values[i].clone());
+                self.caching_arguments = Some((
+                    table.unwrap_array(),
+                    qubit_ids(arguments),
+                    approximate.unwrap_bool(),
+                ));
                 Some(Ok(Value::unit()))
             }
             "EstimateCachingWriteInternal" => {
@@ -1334,9 +1362,9 @@ fn innermost_frame(scopes: &mut [CachingScope]) -> Option<&mut FragmentFrame> {
     }
 }
 
-/// Name, variant and number of arguments of a cached code fragment, and number and length
-/// of the rows of its table.
-type FragmentKey = (String, i64, usize, usize, Option<usize>);
+/// Name, variant and number of arguments of a cached code fragment, number and length of
+/// the rows of its table, and whether it may be replayed approximately.
+type FragmentKey = (String, i64, usize, usize, Option<usize>, bool);
 
 struct FragmentFrame {
     key: FragmentKey,
@@ -1428,9 +1456,10 @@ struct OperationNode {
 }
 
 impl OperationNode {
-    /// Whether the fragment obtains more than one measurement result of its own. Its
-    /// operations are then recorded for the results of one execution only, instead of once
-    /// for each combination of results.
+    /// Whether the fragment obtains more than one measurement result of its own, which is
+    /// only recorded for a fragment that may be replayed approximately. Its operations are
+    /// then recorded for the results of one execution only, instead of once for each
+    /// combination of results.
     fn sampled(&self) -> bool {
         let follows =
             |node: &Option<OperationNode>| node.as_ref().is_some_and(|node| node.next.is_some());
@@ -1478,11 +1507,13 @@ struct Recording {
     /// Finished segments with the measurement results that ended them.
     path: Vec<(OperationSegment, Option<bool>)>,
     segment: OperationSegment,
+    /// Whether to record more than one measurement result.
+    approximate: bool,
 }
 
 impl Recording {
     /// Returns `None` if `arguments` are not distinct qubits.
-    fn new(arguments: &[usize], table: Rc<Vec<Value>>) -> Option<Self> {
+    fn new(arguments: &[usize], table: Rc<Vec<Value>>, approximate: bool) -> Option<Self> {
         let mut qubits = FxHashMap::default();
         for (index, q) in arguments.iter().enumerate() {
             let argument = FragmentQubit::Argument(u32::try_from(index).ok()?);
@@ -1499,6 +1530,7 @@ impl Recording {
             written: 0,
             path: vec![],
             segment: OperationSegment::default(),
+            approximate,
         })
     }
 

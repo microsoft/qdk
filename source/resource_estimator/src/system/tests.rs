@@ -40,6 +40,7 @@ fn estimate_single() {
         num_compute_qubits: None,
         read_from_memory_count: None,
         write_to_memory_count: None,
+        approximate_replay_count: None,
     };
 
     let params: &str = "[{}]";
@@ -69,6 +70,7 @@ fn estimate_frontier() {
         num_compute_qubits: None,
         read_from_memory_count: None,
         write_to_memory_count: None,
+        approximate_replay_count: None,
     };
 
     let params: &str = r#"[{
@@ -102,6 +104,7 @@ fn physical_estimates_crash() {
             num_compute_qubits: None,
             read_from_memory_count: None,
             write_to_memory_count: None,
+            approximate_replay_count: None,
         },
         r#"[{"qubitParams": {"name": "qubit_maj_ns_e6"},
             "qecScheme": {"name": "floquet_code"},
@@ -1020,6 +1023,7 @@ fn test_report() {
         num_compute_qubits: None,
         read_from_memory_count: None,
         write_to_memory_count: None,
+        approximate_replay_count: None,
     };
 
     let params: &str = "[{}]";

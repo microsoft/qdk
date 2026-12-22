@@ -135,6 +135,7 @@ fn gates_are_counted() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "]],
     );
@@ -311,6 +312,7 @@ fn estimate_caching_works() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "]],
     );
@@ -388,6 +390,7 @@ fn estimate_repeat_works() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "#]],
     );
@@ -430,6 +433,7 @@ fn account_for_estimates_works() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "]],
     );
@@ -484,6 +488,7 @@ fn logical_counts_call_counts_callable_with_udt_output() {
             num_compute_qubits: None,
             read_from_memory_count: None,
             write_to_memory_count: None,
+            approximate_replay_count: None,
         }
     "#]]
     .assert_debug_eq(&counts);
@@ -515,6 +520,7 @@ fn pauli_i_rotation_for_global_phase_is_noop() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "#]],
     );
@@ -568,6 +574,7 @@ fn memory_annotations_work() {
                 write_to_memory_count: Some(
                     18,
                 ),
+                approximate_replay_count: None,
             }
         "#]],
     );
@@ -961,15 +968,17 @@ fn lookups_are_replayed_for_other_tables_of_the_same_dimensions() {
 }
 
 #[test]
-fn fragment_with_several_measurements_is_replayed_for_other_results() {
+fn fragment_with_several_measurements_is_only_replayed_approximately() {
     // The correction after each measurement is a Clifford gate. The T count reports how
     // often the body of `Corrections` was executed.
     let mut interpreter = library_interpreter(indoc! {r#"
         namespace Test {
             import Std.ResourceEstimation.*;
 
-            operation Corrections(cache : Bool, qs : Qubit[]) : Int {
-                if not cache or BeginEstimateCachingWithArguments("Corrections", SingleVariant(), [], qs) {
+            operation Corrections(cache : Int, qs : Qubit[]) : Int {
+                if cache == 0
+                    or cache == 1 and BeginEstimateCachingWithArguments("Corrections", SingleVariant(), [], qs)
+                    or cache == 2 and BeginApproximateEstimateCachingWithArguments("Corrections", SingleVariant(), [], qs) {
                     for i in 0..1 {
                         use helper = Qubit();
                         CCNOT(qs[i], qs[i + 1], helper);
@@ -978,7 +987,7 @@ fn fragment_with_several_measurements_is_replayed_for_other_results() {
                             CZ(qs[i], qs[i + 1]);
                         }
                     }
-                    if cache {
+                    if cache != 0 {
                         EndEstimateCaching();
                     }
                     return 1;
@@ -986,7 +995,7 @@ fn fragment_with_several_measurements_is_replayed_for_other_results() {
                 return 0;
             }
 
-            operation Calls(cache : Bool) : Unit {
+            operation Calls(cache : Int) : Unit {
                 use qs = Qubit[3];
                 mutable executions = 0;
                 for _ in 1..12 {
@@ -996,16 +1005,18 @@ fn fragment_with_several_measurements_is_replayed_for_other_results() {
             }
         }
     "#});
-    let [explicit, cached] = [false, true].map(|cache| {
+    let [explicit, exact, approximate] = [0, 1, 2].map(|cache| {
         logical_counts_expr(&mut interpreter, &format!("Test.Calls({cache})"))
             .expect("logical counting should succeed")
     });
-    assert_eq!((explicit.t_count, cached.t_count), (12, 1));
+    assert_eq!(format!("{exact:?}"), format!("{explicit:?}"));
+    assert_eq!(approximate.t_count, 1);
+    assert_eq!(approximate.approximate_replay_count, Some(11));
     assert_eq!(
         (
-            cached.num_qubits,
-            cached.ccz_count,
-            cached.measurement_count
+            approximate.num_qubits,
+            approximate.ccz_count,
+            approximate.measurement_count
         ),
         (
             explicit.num_qubits,
@@ -1013,6 +1024,102 @@ fn fragment_with_several_measurements_is_replayed_for_other_results() {
             explicit.measurement_count
         )
     );
+}
+
+#[test]
+fn fragments_nested_in_an_approximate_fragment_are_replayed_with_it() {
+    // `Inner` measures two qubits, so on its own it is executed on every call. The T count
+    // reports how often the body of the outer fragment was executed.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+
+            operation Inner(a : Qubit, b : Qubit) : Unit {
+                if BeginEstimateCachingWithArguments("Inner", SingleVariant(), [], [a, b]) {
+                    for _ in 1..2 {
+                        use helper = Qubit();
+                        CCNOT(a, b, helper);
+                        H(helper);
+                        if MResetZ(helper) == One {
+                            CZ(a, b);
+                        }
+                    }
+                    EndEstimateCaching();
+                }
+            }
+
+            operation Calls() : Unit {
+                use qs = Qubit[2];
+                mutable executions = 0;
+                for _ in 1..6 {
+                    if BeginApproximateEstimateCachingWithArguments("Outer", SingleVariant(), [], qs) {
+                        Inner(qs[0], qs[1]);
+                        executions += 1;
+                        EndEstimateCaching();
+                    }
+                }
+                AccountForEstimates([TCount(executions)], PSSPCLayout(), []);
+            }
+        }
+    "#});
+    let counts = logical_counts_expr(&mut interpreter, "Test.Calls()")
+        .expect("logical counting should succeed");
+    assert_eq!(counts.t_count, 1);
+    assert_eq!((counts.ccz_count, counts.measurement_count), (12, 12));
+}
+
+#[test]
+fn gates_selected_by_measurements_are_counted_with_caching() {
+    // Each call measures twice, and the first result selects a T gate or a CNOT between
+    // two rotations. Reusing one run for other results would miss or repeat them.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+
+            operation Calls(cache : Bool, placement : Int, selectT : Bool) : Unit {
+                if placement >= 0 {
+                    EnableMemoryComputeArchitecture(3, placement);
+                }
+                use (q, a, b) = (Qubit(), Qubit(), Qubit());
+                for _ in 1..8 {
+                    if not cache or BeginEstimateCachingWithArguments("Draw", selectT ? 1 | 0, [], [q, a, b]) {
+                        Rz(0.3, a);
+                        H(q);
+                        if MResetZ(q) == One {
+                            if selectT {
+                                T(b);
+                            } else {
+                                CNOT(a, b);
+                            }
+                        }
+                        H(q);
+                        if MResetZ(q) == One {
+                            Z(b);
+                        }
+                        Rz(0.3, b);
+                        if cache {
+                            EndEstimateCaching();
+                        }
+                    }
+                }
+            }
+        }
+    "#});
+    for placement in [-1, 0, 1] {
+        for select_t in [false, true] {
+            let [explicit, cached] = [false, true].map(|cache| {
+                let expr = format!("Test.Calls({cache}, {placement}, {select_t})");
+                logical_counts_expr(&mut interpreter, &expr)
+                    .expect("logical counting should succeed")
+            });
+            assert!(!select_t || (1..8).contains(&explicit.t_count));
+            assert_eq!(
+                format!("{cached:?}"),
+                format!("{explicit:?}"),
+                "placement {placement}, T gate {select_t}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -1084,6 +1191,7 @@ fn post_selection_to_zero_skips_one_branch() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "#]],
     );
@@ -1119,6 +1227,7 @@ fn post_selection_to_one_takes_one_branch() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "#]],
     );
@@ -1153,6 +1262,7 @@ fn post_selection_can_take_impossible_branch() {
                 num_compute_qubits: None,
                 read_from_memory_count: None,
                 write_to_memory_count: None,
+                approximate_replay_count: None,
             }
         "#]],
     );

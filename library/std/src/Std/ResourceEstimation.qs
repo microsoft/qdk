@@ -53,9 +53,8 @@ function BeginEstimateCaching(name : String, variant : Int) : Bool {
 /// # Description
 /// If the code fragment measures at most one qubit itself, outside of nested cached
 /// code fragments, the estimator reuses a run with the same measurement result and
-/// runs the fragment again if there is none. Otherwise it reuses the gates of one
-/// run, including those that the measurement results of that run selected, also in
-/// nested cached code fragments for which it has no run with the same result.
+/// runs the fragment again if there is none. A code fragment that measures more than
+/// one qubit itself is run on every call.
 ///
 /// # Input
 /// ## name
@@ -82,11 +81,48 @@ function BeginEstimateCaching(name : String, variant : Int) : Bool {
 /// Returns `false` if the estimator has already included its costs and the fragment should be skipped.
 function BeginEstimateCachingWithArguments(name : String, variant : Int, table : Bool[][], arguments : Qubit[]) : Bool {
     // Passed separately, so that the result only depends on `name` and `variant`.
-    EstimateCachingArgumentsInternal(table, arguments);
+    EstimateCachingArgumentsInternal(table, arguments, false);
     BeginEstimateCaching(name, variant)
 }
 
-internal function EstimateCachingArgumentsInternal(table : Bool[][], arguments : Qubit[]) : Unit {
+/// # Summary
+/// Same as `BeginEstimateCachingWithArguments`, but the estimator also skips a code
+/// fragment that measures more than one qubit itself. The estimates are then approximate.
+///
+/// # Description
+/// The estimator skips such a code fragment by applying the gates of one earlier run,
+/// including those that the measurement results of that run selected, also in cached
+/// code fragments nested in it. It does not count the gates that other measurement
+/// results would select. If measurement results only select Clifford gates on
+/// `arguments` and on qubits that the code fragment has allocated, the gate, measurement
+/// and qubit counts are those of running the fragment, whereas rotation depth and
+/// memory transfers are those of the reused run.
+///
+/// The logical counts report the number of code fragments skipped in this way as
+/// `approximateReplayCount`.
+///
+/// # Input
+/// ## name
+/// The name of the code fragment.
+/// ## variant
+/// Specific variant of the execution.
+/// ## table
+/// Same as for `BeginEstimateCachingWithArguments`.
+/// ## arguments
+/// Same as for `BeginEstimateCachingWithArguments`.
+///
+/// # Remarks
+/// With manual memory placement, `table` and `arguments` are not taken into account.
+///
+/// # Output
+/// Returns `true` if the code fragment should run.
+/// Returns `false` if the estimator has already included its costs and the fragment should be skipped.
+function BeginApproximateEstimateCachingWithArguments(name : String, variant : Int, table : Bool[][], arguments : Qubit[]) : Bool {
+    EstimateCachingArgumentsInternal(table, arguments, true);
+    BeginEstimateCaching(name, variant)
+}
+
+internal function EstimateCachingArgumentsInternal(table : Bool[][], arguments : Qubit[], approximate : Bool) : Unit {
     body intrinsic;
 }
 
@@ -302,6 +338,7 @@ export
     SingleVariant,
     BeginEstimateCaching,
     BeginEstimateCachingWithArguments,
+    BeginApproximateEstimateCachingWithArguments,
     EndEstimateCaching,
     AuxQubitCount,
     TCount,
