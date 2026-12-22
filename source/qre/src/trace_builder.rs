@@ -171,6 +171,8 @@ impl Backend for TraceBuilder {
     }
 
     fn qubit_allocate(&mut self) -> Result<usize, String> {
+        // map_qubit defaults fresh IDs to their own address. A recycled ID must
+        // keep its address from Relabel, so do not insert an identity mapping.
         let q = self.free_list.pop().unwrap_or(self.next_free);
         self.on_allocate(q);
         Ok(q)
