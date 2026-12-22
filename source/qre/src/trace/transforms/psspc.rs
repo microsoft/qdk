@@ -117,7 +117,8 @@ impl PSSPC {
                 counter.write_to_memory += mult;
             } else {
                 if instruction_ids::is_ccx_like(*id) {
-                    // Eq. (D3) charges the CCX separately from rotation synthesis.
+                    // Beverland et al. (https://arxiv.org/abs/2211.07629, Appendix D)
+                    // charge the CCX separately from rotation synthesis in Eq. (D3).
                     // Choosing a CCX factory instead of the four T states in
                     // Eq. (D4) changes state demand, not rotation dependencies.
                     counter.ccx_like += mult;
