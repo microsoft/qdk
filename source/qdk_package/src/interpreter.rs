@@ -1155,6 +1155,38 @@ impl Interpreter {
         }
     }
 
+    #[pyo3(signature=(compute_capacity, policies, entry_expr=None, callable=None, args=None))]
+    fn stream_psspc(
+        &mut self,
+        py: Python,
+        compute_capacity: u64,
+        policies: Vec<PyRef<'_, crate::qre::PSSPC>>,
+        entry_expr: Option<&str>,
+        callable: Option<Py<PyAny>>,
+        args: Option<Py<PyAny>>,
+    ) -> PyResult<(Vec<crate::qre::Trace>, u64)> {
+        let entry = self.trace_entry(py, entry_expr, callable, args)?;
+        let policies: Vec<_> = policies
+            .into_iter()
+            .map(|policy| policy.0.clone())
+            .collect();
+        let (layouts, width) =
+            ::qre::stream_psspc(&mut self.interpreter, entry, compute_capacity, &policies)
+                .map_err(|error| match error {
+                    ::qre::StreamError::Evaluation(errors) => {
+                        QSharpError::new_err(format_errors(errors))
+                    }
+                    other => QSharpError::new_err(other.to_string()),
+                })?;
+        Ok((
+            layouts
+                .into_iter()
+                .map(crate::qre::Trace::from_qre_trace)
+                .collect(),
+            width,
+        ))
+    }
+
     #[pyo3(signature=(entry_expr=None, callable=None, args=None))]
     fn trace(
         &mut self,
@@ -1163,27 +1195,38 @@ impl Interpreter {
         callable: Option<Py<PyAny>>,
         args: Option<Py<PyAny>>,
     ) -> PyResult<crate::qre::Trace> {
-        let results = if let Some(entry_expr) = entry_expr {
-            ::qre::trace_expr(&mut self.interpreter, entry_expr)
-        } else {
-            let callable = callable.ok_or_else(|| {
-                QSharpError::new_err("either entry_expr or callable must be specified")
-            })?;
-            let callable = extract_callable_value(py, &callable, &self.callable_owner)?;
-            let args = prepare_callable_args(
-                &self.interpreter,
-                py,
-                &callable,
-                args,
-                &self.callable_owner,
-            )?;
-            ::qre::trace_call(&mut self.interpreter, callable, args)
+        let results = match self.trace_entry(py, entry_expr, callable, args)? {
+            ::qre::TraceEntry::Expression(expr) => ::qre::trace_expr(&mut self.interpreter, expr),
+            ::qre::TraceEntry::Callable(callable, args) => {
+                ::qre::trace_call(&mut self.interpreter, callable, args)
+            }
         };
 
         match results {
             Ok(trace) => Ok(crate::qre::Trace::from_qre_trace(trace)),
             Err(errors) => Err(QSharpError::new_err(format_errors(errors))),
         }
+    }
+}
+
+impl Interpreter {
+    fn trace_entry<'a>(
+        &self,
+        py: Python,
+        entry_expr: Option<&'a str>,
+        callable: Option<Py<PyAny>>,
+        args: Option<Py<PyAny>>,
+    ) -> PyResult<::qre::TraceEntry<'a>> {
+        if let Some(expr) = entry_expr {
+            return Ok(::qre::TraceEntry::Expression(expr));
+        }
+        let callable = callable.ok_or_else(|| {
+            QSharpError::new_err("either entry_expr or callable must be specified")
+        })?;
+        let callable = extract_callable_value(py, &callable, &self.callable_owner)?;
+        let args =
+            prepare_callable_args(&self.interpreter, py, &callable, args, &self.callable_owner)?;
+        Ok(::qre::TraceEntry::Callable(callable, args))
     }
 }
 

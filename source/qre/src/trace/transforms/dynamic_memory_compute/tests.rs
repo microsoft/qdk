@@ -7,6 +7,43 @@ use crate::trace::{
     transforms::{DynamicMemoryCompute, TraceTransform},
 };
 
+#[test]
+fn streaming_preserves_recency_and_rotation_depth_across_chunks() {
+    let mut input = Trace::new(6);
+    for q in 0..6 {
+        input.add_operation(crate::instruction_ids::RZ, vec![q], vec![0.13]);
+        input.add_operation(CX, vec![q, (q + 1) % 6], vec![]);
+    }
+    let placed = DynamicMemoryCompute::new(3)
+        .transform(&input)
+        .expect("valid placement");
+    let policy = crate::PSSPC::new(15, false);
+    let expected = policy.transform(&placed).expect("valid synthesis");
+    for size in 1..=12 {
+        let mut stream = super::Stream::new(3);
+        for chunk in input.block.operations.chunks(size) {
+            let mut part = Trace::new(6);
+            part.block.operations.extend_from_slice(chunk);
+            stream.drain(&mut part).expect("valid chunk");
+        }
+        assert_eq!(
+            stream.counts.read_from_memory,
+            placed.gate_counts()[&READ_FROM_MEMORY]
+        );
+        assert_eq!(
+            stream.counts.write_to_memory,
+            placed.gate_counts()[&WRITE_TO_MEMORY]
+        );
+        let layouts = stream.finish(std::slice::from_ref(&policy));
+        assert_eq!(layouts[0].depth(), expected.depth());
+        assert_eq!(layouts[0].memory_qubits(), expected.memory_qubits());
+        assert_eq!(
+            layouts[0].get_resource_states(),
+            expected.get_resource_states()
+        );
+    }
+}
+
 /// Collect all gates from a trace into a vec of (id, qubits, params).
 fn collect_gates(trace: &Trace) -> Vec<(u64, Vec<u64>, Vec<f64>)> {
     trace

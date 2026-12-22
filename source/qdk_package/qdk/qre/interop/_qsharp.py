@@ -3,9 +3,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import time
-from typing import Callable, Optional
+from pathlib import Path
+from typing import Any, Callable, Optional
 
 from ..._interpreter import (
     Closure,
@@ -15,11 +15,11 @@ from ..._interpreter import (
 )
 from ...estimator import LogicalCounts
 from .._qre import Trace
-from ..instruction_ids import CCX, MEAS_Z, RZ, T, READ_FROM_MEMORY, WRITE_TO_MEMORY
+from ..instruction_ids import CCX, MEAS_Z, READ_FROM_MEMORY, RZ, WRITE_TO_MEMORY, T
 from ..property_keys import (
-    EVALUATION_TIME,
     ALGORITHM_COMPUTE_QUBITS,
     ALGORITHM_MEMORY_QUBITS,
+    EVALUATION_TIME,
 )
 
 
@@ -121,25 +121,29 @@ def _trace_from_entry_expr_using_logical_counts(
     return trace
 
 
+def _native_trace_args(
+    entry_expr: str | Callable, args: tuple
+) -> tuple[str | None, GlobalCallable | Closure | None, Any]:
+    context = _get_context_or_default(entry_expr)
+    if isinstance(entry_expr, str):
+        return entry_expr, None, None
+    if isinstance(entry_expr, Callable) and hasattr(entry_expr, "__global_callable"):
+        context._check_same_context_callable(entry_expr)
+        operation = getattr(entry_expr, "__global_callable")
+    elif isinstance(entry_expr, (GlobalCallable, Closure)):
+        operation = entry_expr
+    else:
+        raise TypeError("Expected a Q# expression or callable")
+    return None, operation, context._python_args_to_interpreter_args(args)
+
+
 def _trace_from_entry_expr_using_trace_builder(
     entry_expr: str | Callable, args: tuple
 ) -> Trace:
     """Build a Trace directly from Q# execution via the native trace backend."""
     context = _get_context_or_default(entry_expr)
-
     start = time.time_ns()
-    if isinstance(entry_expr, Callable) and hasattr(entry_expr, "__global_callable"):
-        context._check_same_context_callable(entry_expr)
-        interpreter_args = context._python_args_to_interpreter_args(args)
-        trace = context._interpreter.trace(
-            callable=getattr(entry_expr, "__global_callable"), args=interpreter_args
-        )
-    elif isinstance(entry_expr, (GlobalCallable, Closure)):
-        interpreter_args = context._python_args_to_interpreter_args(args)
-        trace = context._interpreter.trace(callable=entry_expr, args=interpreter_args)
-    else:
-        assert isinstance(entry_expr, str)
-        trace = context._interpreter.trace(entry_expr=entry_expr)
+    trace = context._interpreter.trace(*_native_trace_args(entry_expr, args))
     evaluation_time = time.time_ns() - start
 
     trace.set_property(EVALUATION_TIME, evaluation_time)

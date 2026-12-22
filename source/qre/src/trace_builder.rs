@@ -15,6 +15,7 @@ use crate::{Trace, instruction_ids};
 
 #[derive(Default)]
 pub struct TraceBuilder {
+    stream: Option<Box<crate::trace::Stream>>,
     trace: Trace,
     qubit_id_map: FxHashMap<usize, usize>,
     post_select_measurements: FxHashMap<usize, bool>,
@@ -93,24 +94,30 @@ impl TraceBuilder {
         }
     }
 
-    fn push_gate(&mut self, id: u64, qubits: Vec<u64>, params: Vec<f64>) {
+    fn push_gate(&mut self, id: u64, qubits: Vec<u64>, params: Vec<f64>) -> Result<(), String> {
         self.push_operation(PendingOperation::Gate { id, qubits, params });
+        if let Some(stream) = self.stream.as_mut() {
+            stream
+                .drain_if_full(&mut self.trace)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
-    fn load(&mut self, q: usize) {
+    fn load(&mut self, q: usize) -> Result<(), String> {
         self.push_gate(
             instruction_ids::READ_FROM_MEMORY,
             vec![self.map_qubit(q), self.map_qubit(q)],
             vec![],
-        );
+        )
     }
 
-    fn store(&mut self, q: usize) {
+    fn store(&mut self, q: usize) -> Result<(), String> {
         self.push_gate(
             instruction_ids::WRITE_TO_MEMORY,
             vec![self.map_qubit(q), self.map_qubit(q)],
             vec![],
-        );
+        )
     }
 
     fn measurement_result(&mut self, q: usize) -> bool {
@@ -124,8 +131,7 @@ impl TraceBuilder {
 
 impl Backend for TraceBuilder {
     fn x(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::PAULI_X, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::PAULI_X, vec![self.map_qubit(q)], vec![])
     }
 
     fn cx(&mut self, ctl: usize, q: usize) -> Result<(), String> {
@@ -133,8 +139,7 @@ impl Backend for TraceBuilder {
             instruction_ids::CX,
             vec![self.map_qubit(ctl), self.map_qubit(q)],
             vec![],
-        );
-        Ok(())
+        )
     }
 
     fn ccx(&mut self, ctl0: usize, ctl1: usize, q: usize) -> Result<(), String> {
@@ -146,13 +151,12 @@ impl Backend for TraceBuilder {
                 self.map_qubit(q),
             ],
             vec![],
-        );
-        Ok(())
+        )
     }
 
     fn m(&mut self, q: usize) -> Result<BackendResult, String> {
         let val = self.measurement_result(q);
-        self.push_gate(instruction_ids::MEAS_Z, vec![self.map_qubit(q)], vec![]);
+        self.push_gate(instruction_ids::MEAS_Z, vec![self.map_qubit(q)], vec![])?;
         Ok(val.into())
     }
 
@@ -162,7 +166,7 @@ impl Backend for TraceBuilder {
             instruction_ids::MEAS_RESET_Z,
             vec![self.map_qubit(q)],
             vec![],
-        );
+        )?;
         Ok(val.into())
     }
 
@@ -185,8 +189,7 @@ impl Backend for TraceBuilder {
     }
 
     fn h(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::H, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::H, vec![self.map_qubit(q)], vec![])
     }
 
     fn cy(&mut self, ctl: usize, q: usize) -> Result<(), String> {
@@ -194,8 +197,7 @@ impl Backend for TraceBuilder {
             instruction_ids::CY,
             vec![self.map_qubit(ctl), self.map_qubit(q)],
             vec![],
-        );
-        Ok(())
+        )
     }
 
     fn cz(&mut self, ctl: usize, q: usize) -> Result<(), String> {
@@ -203,13 +205,11 @@ impl Backend for TraceBuilder {
             instruction_ids::CZ,
             vec![self.map_qubit(ctl), self.map_qubit(q)],
             vec![],
-        );
-        Ok(())
+        )
     }
 
     fn rx(&mut self, theta: f64, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::RX, vec![self.map_qubit(q)], vec![theta]);
-        Ok(())
+        self.push_gate(instruction_ids::RX, vec![self.map_qubit(q)], vec![theta])
     }
 
     fn rxx(&mut self, theta: f64, q0: usize, q1: usize) -> Result<(), String> {
@@ -217,13 +217,11 @@ impl Backend for TraceBuilder {
             instruction_ids::RXX,
             vec![self.map_qubit(q0), self.map_qubit(q1)],
             vec![theta],
-        );
-        Ok(())
+        )
     }
 
     fn ry(&mut self, theta: f64, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::RY, vec![self.map_qubit(q)], vec![theta]);
-        Ok(())
+        self.push_gate(instruction_ids::RY, vec![self.map_qubit(q)], vec![theta])
     }
 
     fn ryy(&mut self, theta: f64, q0: usize, q1: usize) -> Result<(), String> {
@@ -231,13 +229,11 @@ impl Backend for TraceBuilder {
             instruction_ids::RYY,
             vec![self.map_qubit(q0), self.map_qubit(q1)],
             vec![theta],
-        );
-        Ok(())
+        )
     }
 
     fn rz(&mut self, theta: f64, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::RZ, vec![self.map_qubit(q)], vec![theta]);
-        Ok(())
+        self.push_gate(instruction_ids::RZ, vec![self.map_qubit(q)], vec![theta])
     }
 
     fn rzz(&mut self, theta: f64, q0: usize, q1: usize) -> Result<(), String> {
@@ -245,23 +241,19 @@ impl Backend for TraceBuilder {
             instruction_ids::RZZ,
             vec![self.map_qubit(q0), self.map_qubit(q1)],
             vec![theta],
-        );
-        Ok(())
+        )
     }
 
     fn sadj(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::S_DAG, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::S_DAG, vec![self.map_qubit(q)], vec![])
     }
 
     fn s(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::S, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::S, vec![self.map_qubit(q)], vec![])
     }
 
     fn sx(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::SQRT_X, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::SQRT_X, vec![self.map_qubit(q)], vec![])
     }
 
     fn swap(&mut self, q0: usize, q1: usize) -> Result<(), String> {
@@ -269,28 +261,23 @@ impl Backend for TraceBuilder {
             instruction_ids::SWAP,
             vec![self.map_qubit(q0), self.map_qubit(q1)],
             vec![],
-        );
-        Ok(())
+        )
     }
 
     fn tadj(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::T_DAG, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::T_DAG, vec![self.map_qubit(q)], vec![])
     }
 
     fn t(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::T, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::T, vec![self.map_qubit(q)], vec![])
     }
 
     fn y(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::PAULI_Y, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::PAULI_Y, vec![self.map_qubit(q)], vec![])
     }
 
     fn z(&mut self, q: usize) -> Result<(), String> {
-        self.push_gate(instruction_ids::PAULI_Z, vec![self.map_qubit(q)], vec![]);
-        Ok(())
+        self.push_gate(instruction_ids::PAULI_Z, vec![self.map_qubit(q)], vec![])
     }
 
     fn qubit_swap_id(&mut self, q0: usize, q1: usize) -> Result<(), String> {
@@ -322,7 +309,16 @@ impl Backend for TraceBuilder {
         _globals: &impl qsc::fir::PackageStoreLookup,
     ) -> Option<Result<Value, String>> {
         match name {
+            "Load" | "Store" if self.stream.is_some() => Some(Err(
+                "explicit memory operations cannot be placed again".into(),
+            )),
             "BeginRepeatEstimatesInternal" => {
+                if self.stream.is_some() {
+                    return Some(Err(
+                        "streaming PSSPC requires explicit iterations instead of RepeatEstimates"
+                            .into(),
+                    ));
+                }
                 let count = arg.unwrap_int();
                 if count < 0 {
                     return Some(Err(format!("count must be non-negative, got {count}.")));
@@ -361,13 +357,11 @@ impl Backend for TraceBuilder {
             | "EnableMemoryComputeArchitecture" => Some(Ok(Value::unit())),
             "Load" => {
                 let q = arg.unwrap_qubit().deref().0;
-                self.load(q);
-                Some(Ok(Value::unit()))
+                Some(self.load(q).map(|()| Value::unit()))
             }
             "Store" => {
                 let q = arg.unwrap_qubit().deref().0;
-                self.store(q);
-                Some(Ok(Value::unit()))
+                Some(self.store(q).map(|()| Value::unit()))
             }
             "AccountForEstimatesInternal" => Some(Err(
                 "AccountForEstimatesInternal is not supported in trace builder".to_string(),
@@ -405,6 +399,69 @@ pub fn trace_expr(
         .map_err(|e| e.into_iter().collect::<Vec<_>>())?;
 
     Ok(builder.into_trace())
+}
+
+/// Entry point for a single native Q# execution.
+///
+/// **Experimental:** This type may change or be removed in a future release.
+pub enum TraceEntry<'a> {
+    Expression(&'a str),
+    Callable(Value, Value),
+}
+
+/// Stream a flat Q# execution through LRU placement and all requested PSSPC layouts.
+/// The returned width is the peak before placement.
+///
+/// **Experimental:** This function may change or be removed in a future release.
+pub fn stream_psspc(
+    interpreter: &mut Interpreter,
+    entry: TraceEntry<'_>,
+    capacity: u64,
+    policies: &[crate::PSSPC],
+) -> Result<(Vec<Trace>, u64), StreamError> {
+    if capacity == 0 {
+        return Err(StreamError::Placement(crate::Error::ZeroComputeCapacity));
+    }
+    if policies.is_empty() {
+        return Err(StreamError::NoPolicies);
+    }
+    let mut builder = TraceBuilder {
+        stream: Some(Box::new(crate::trace::Stream::new(capacity))),
+        ..Default::default()
+    };
+    let mut stdout = std::io::sink();
+    let mut out = GenericReceiver::new(&mut stdout);
+    match entry {
+        TraceEntry::Expression(expr) => {
+            interpreter
+                .run_with_sim(&mut builder, &mut out, Some(expr), None)
+                .map_err(|errors| StreamError::Evaluation(errors.into_iter().collect()))?;
+        }
+        TraceEntry::Callable(callable, args) => {
+            interpreter
+                .invoke_with_sim(&mut builder, &mut out, callable, args, None)
+                .map_err(|errors| StreamError::Evaluation(errors.into_iter().collect()))?;
+        }
+    }
+    if builder.live_qubits != 0 {
+        return Err(StreamError::LiveQubits);
+    }
+    let mut stream = builder.stream.expect("stream initialized before execution");
+    stream.drain(&mut builder.trace)?;
+    Ok((stream.finish(policies), builder.max_live_qubits as u64))
+}
+
+/// **Experimental:** This streaming error type may change or be removed in a future release.
+#[derive(Debug, thiserror::Error)]
+pub enum StreamError {
+    #[error("Q# evaluation failed")]
+    Evaluation(Vec<interpret::Error>),
+    #[error(transparent)]
+    Placement(#[from] crate::Error),
+    #[error("at least one PSSPC policy is required")]
+    NoPolicies,
+    #[error("Q# execution ended with live qubits")]
+    LiveQubits,
 }
 
 pub fn trace_call(

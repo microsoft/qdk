@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 mod dynamic_memory_compute;
+pub(crate) use dynamic_memory_compute::Stream;
 mod lattice_surgery;
 mod psspc;
 mod unmemory;
