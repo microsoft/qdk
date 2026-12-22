@@ -45,9 +45,9 @@ pub struct LogicalCounter {
     /// to allocate new qubits after the barrier)
     allocation_barrier: usize,
     /// None marks a bypassed scope that still needs a matching end.
-    caching_stack: Vec<Option<String>>,
+    caching_stack: Vec<Option<(String, i64)>>,
     /// Caching
-    caching_layers: FxHashMap<String, LayerCache>,
+    caching_layers: FxHashMap<(String, i64), LayerCache>,
     /// Repeating
     repeats: Vec<RepeatEntry>,
     /// Memory/Compute architecture
@@ -198,7 +198,7 @@ impl LogicalCounter {
             self.caching_stack.push(None);
             return true;
         }
-        let label = format!("{name}-{variant}");
+        let label = (name.to_owned(), variant);
 
         if let Some(LayerCache::End {
             start_depth,
