@@ -142,6 +142,12 @@ internal operation AccountForEstimatesInternal(estimates : (Int, Int)[], layout 
 /// A helper operation `RepeatEstimates` allows to call the two functions in a
 /// `within` block.
 ///
+/// With automatic LRU placement, the logical counter assumes that each
+/// repetition accesses the same qubit IDs in the same order. Allocating
+/// temporary qubits can change those IDs between iterations.
+/// With automatic LFU placement, it multiplies the first iteration's transfers,
+/// which may differ from explicit execution.
+///
 /// # Input
 /// ## count
 /// Assumed number of repetitions, factor to multiply the cost with
@@ -174,6 +180,7 @@ internal operation EndRepeatEstimatesInternal() : Unit {
 /// call of this operation until a call to `Adjoint RepeatEstimates` are
 /// accounted for `count` times, without the need to execute the code that many
 /// times.
+/// See `BeginRepeatEstimates` for the assumptions about automatic memory placement.
 ///
 /// # Input
 /// ## count

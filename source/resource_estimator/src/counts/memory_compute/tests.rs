@@ -1,6 +1,29 @@
 use super::{LeastFrequentlyUsedPriorityQueue, LeastRecentlyUsedPriorityQueue};
 
 // ---------------- LRU tests -----------------
+/// Check the read-only scan against actual LRU accesses, including cascading evictions.
+#[test]
+fn lru_distinct_prefix_misses_match_replay() {
+    for capacity in 0..=4 {
+        for occupied in 0..=capacity {
+            let mut lru = LeastRecentlyUsedPriorityQueue::new(capacity);
+            lru.insert_all(0..occupied);
+            // Touching 0 protects it, so a miss on 4 can evict 1 before its turn.
+            for order in [[0, 4, 1, 2], [4, 0, 1, 2], [3, 2, 1, 0]] {
+                let prefix = &order[..capacity];
+                let mut replay = lru.clone();
+                for &key in prefix {
+                    replay.insert_all([key]);
+                }
+                assert_eq!(
+                    lru.distinct_prefix_misses(prefix),
+                    replay.inserted_new_count() - lru.inserted_new_count()
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn lru_insert_all_all_existing() {
     let mut lru = LeastRecentlyUsedPriorityQueue::new(4);

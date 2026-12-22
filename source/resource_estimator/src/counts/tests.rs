@@ -401,6 +401,85 @@ fn single_repeat_matches_direct_execution() -> Result<(), String> {
     Ok(())
 }
 
+/// Compare compressed and explicit transfers both inside the block and after it.
+#[test]
+fn lru_repeated_accesses_match_explicit_execution() {
+    let run = |prefix: &[usize], body: &[usize], compact: bool| {
+        let mut counter = LogicalCounter::default();
+        counter.enable_memory_compute(2, 0);
+        let access = |counter: &mut LogicalCounter, qubits: &[usize]| {
+            for &q in qubits {
+                counter.assert_compute_qubits([q]).expect("one operand");
+            }
+        };
+        access(&mut counter, prefix);
+        if compact {
+            counter.begin_repeat(1000).expect("valid count");
+            access(&mut counter, body);
+            counter.end_repeat();
+        } else {
+            for _ in 0..1000 {
+                access(&mut counter, body);
+            }
+        }
+        let before_suffix = (counter.rfm_count(), counter.wtm_count());
+        // Probe the exit order: matching totals alone can hide a different
+        // eviction victim on the next miss.
+        access(&mut counter, &[2, 0, 1]);
+        (before_suffix, counter.rfm_count(), counter.wtm_count())
+    };
+    for (prefix, body) in [
+        // Cold start: the two IDs fit, so only the first pass needs reads.
+        (&[][..], &[0, 1][..]),
+        // Warm start: the first two accesses hit only on the first pass.
+        (&[0, 1], &[0, 1, 2]),
+        // A duplicate must not consume a prefix slot. Later accesses to 0
+        // and 2 still contribute to the measured body cost and exit order.
+        (&[0], &[1, 1, 2, 0, 2]),
+    ] {
+        assert_eq!(run(prefix, body, true), run(prefix, body, false));
+    }
+}
+
+/// Check that the outer repeat includes first uses from the inner repeat.
+/// This fixture reuses the auxiliary ID across iterations; it does not model
+/// an allocator that supplies a different ID on each pass.
+#[test]
+fn nested_lru_repeats_with_a_reused_qubit_id_match_explicit_execution() {
+    let source = indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+            @EntryPoint()
+            operation Main() : Unit {
+                EnableMemoryComputeArchitecture(3, LeastRecentlyUsed());
+                use qs = Qubit[3];
+                H(qs[0]);
+                within { RepeatEstimates(5); } apply {
+                    within { RepeatEstimates(3); } apply {
+                        use aux = Qubit();
+                        CNOT(qs[1], aux);
+                        T(aux);
+                    }
+                    CNOT(qs[2], qs[0]);
+                }
+                T(qs[1]);
+            }
+        }
+    "#};
+    let explicit = source
+        .replace("within { RepeatEstimates(5); } apply", "for _ in 1..5")
+        .replace("within { RepeatEstimates(3); } apply", "for _ in 1..3");
+    let actual = run_logical_counts(source);
+    let expected = run_logical_counts(&explicit);
+    assert_eq!(actual.t_count, expected.t_count);
+    assert_eq!(actual.num_qubits, expected.num_qubits);
+    assert_eq!(
+        actual.read_from_memory_count,
+        expected.read_from_memory_count
+    );
+    assert_eq!(actual.write_to_memory_count, expected.write_to_memory_count);
+}
+
 #[test]
 fn estimate_repeat_works() {
     verify_logical_counts(
