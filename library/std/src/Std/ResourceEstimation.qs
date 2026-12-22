@@ -33,6 +33,9 @@ function SingleVariant() : Int {
 /// Returns `false` if the estimator has already included the cached costs and the fragment should be skipped.
 ///
 /// # Remarks
+/// The estimator runs the fragment while a `PostSelectZ` result is pending and does not cache
+/// fragments that call `PostSelectZ`, including through nested calls.
+/// A cache hit reuses the recorded costs without sampling fresh measurement outcomes.
 /// With automatic LRU or LFU memory placement, this function always returns `true` because the estimator must track each qubit access.
 /// Running the fragment on every call can increase estimation time.
 /// With manual memory placement or no memory placement, the estimator can reuse cached estimates for the same name and variant.
@@ -139,6 +142,12 @@ internal operation AccountForEstimatesInternal(estimates : (Int, Int)[], layout 
 /// A helper operation `RepeatEstimates` allows to call the two functions in a
 /// `within` block.
 ///
+/// With automatic LRU placement, the logical counter assumes that each
+/// repetition accesses the same qubit IDs in the same order. Allocating
+/// temporary qubits can change those IDs between iterations.
+/// With automatic LFU placement, it multiplies the first iteration's transfers,
+/// which may differ from explicit execution.
+///
 /// # Input
 /// ## count
 /// Assumed number of repetitions, factor to multiply the cost with
@@ -171,6 +180,7 @@ internal operation EndRepeatEstimatesInternal() : Unit {
 /// call of this operation until a call to `Adjoint RepeatEstimates` are
 /// accounted for `count` times, without the need to execute the code that many
 /// times.
+/// See `BeginRepeatEstimates` for the assumptions about automatic memory placement.
 ///
 /// # Input
 /// ## count

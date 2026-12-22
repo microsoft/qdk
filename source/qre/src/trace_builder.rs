@@ -171,15 +171,17 @@ impl Backend for TraceBuilder {
     }
 
     fn qubit_allocate(&mut self) -> Result<usize, String> {
+        // map_qubit defaults fresh IDs to their own address. A recycled ID must
+        // keep its address from Relabel, so do not insert an identity mapping.
         let q = self.free_list.pop().unwrap_or(self.next_free);
         self.on_allocate(q);
-        self.qubit_id_map.insert(q, q);
         Ok(q)
     }
 
     fn qubit_release(&mut self, q: usize) -> Result<bool, String> {
         self.live_qubits = self.live_qubits.saturating_sub(1);
-        let q = self.qubit_id_map.remove(&q).unwrap_or(q);
+        // Recycle the evaluator ID without undoing its mapping. After Relabel,
+        // the original trace address may still belong to a live qubit.
         self.free_list.push(q);
         Ok(true)
     }

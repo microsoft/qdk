@@ -45,9 +45,9 @@ pub struct LogicalCounter {
     /// to allocate new qubits after the barrier)
     allocation_barrier: usize,
     /// None marks a bypassed scope that still needs a matching end.
-    caching_stack: Vec<Option<String>>,
+    caching_stack: Vec<Option<(String, i64)>>,
     /// Caching
-    caching_layers: FxHashMap<String, LayerCache>,
+    caching_layers: FxHashMap<(String, i64), LayerCache>,
     /// Repeating
     repeats: Vec<RepeatEntry>,
     /// Memory/Compute architecture
@@ -191,12 +191,14 @@ impl LogicalCounter {
     }
 
     fn begin_caching(&mut self, name: &str, variant: i64) -> bool {
-        // Transfer deltas cannot reproduce the placement state after a cache hit.
-        if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
+        // Cached totals cannot update automatic placement or consume a forced measurement.
+        if matches!(self.memory_compute, MemoryCompute::Auto(_))
+            || !self.post_select_measurements.is_empty()
+        {
             self.caching_stack.push(None);
             return true;
         }
-        let label = format!("{name}-{variant}");
+        let label = (name.to_owned(), variant);
 
         if let Some(LayerCache::End {
             start_depth,
@@ -302,6 +304,7 @@ impl LogicalCounter {
         };
 
         self.repeats.push(RepeatEntry {
+            lru: None,
             count: count
                 .try_into()
                 .map_err(|_| format!("Estimate count {count} is too large to fit in a usize."))?,
@@ -317,6 +320,7 @@ impl LogicalCounter {
     #[allow(clippy::similar_names)]
     pub fn end_repeat(&mut self) {
         if let Some(RepeatEntry {
+            lru,
             count,
             start_depth,
             m_count,
@@ -369,11 +373,11 @@ impl LogicalCounter {
 
             match &mut self.memory_compute {
                 MemoryCompute::Auto(memory_compute) => {
-                    memory_compute.increase_write_to_memory_count(
-                        (memory_compute.write_to_memory_count() - wtm_count) * (count - 1),
-                    );
-                    memory_compute.increase_read_from_memory_count(
-                        (memory_compute.read_from_memory_count() - rfm_count) * (count - 1),
+                    memory_compute.repeat_transfers(
+                        lru,
+                        memory_compute.read_from_memory_count() - rfm_count,
+                        memory_compute.write_to_memory_count() - wtm_count,
+                        count - 1,
                     );
                 }
                 MemoryCompute::Manual(memory_compute) => {
@@ -521,13 +525,14 @@ impl LogicalCounter {
         }
     }
 
+    /// Place the operands in compute automatically or check their manual placement.
     fn assert_compute_qubits(
         &mut self,
-        qubits: impl IntoIterator<Item = usize>,
+        qubits: impl IntoIterator<Item = usize> + Copy,
     ) -> Result<(), String> {
         match &mut self.memory_compute {
             MemoryCompute::Auto(memory_compute) => {
-                memory_compute.assert_compute_qubits(qubits);
+                memory_compute.assert_compute_qubits(qubits, &mut self.repeats);
                 Ok(())
             }
             MemoryCompute::Manual(memory_compute) => memory_compute.assert_compute_qubits(qubits),
@@ -848,6 +853,11 @@ impl Backend for LogicalCounter {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
                 let qubit = qubit.unwrap_qubit().deref().0;
+                // Reusing any enclosing scope would skip this postselection, even if
+                // the forced result is consumed before the scope ends.
+                for label in self.caching_stack.iter_mut().filter_map(Option::take) {
+                    self.caching_layers.remove(&label);
+                }
                 self.post_select_measurements.insert(qubit, val);
 
                 Some(Ok(Value::unit()))
@@ -921,6 +931,8 @@ enum LayerCache {
 }
 
 struct RepeatEntry {
+    /// Capture the LRU state lazily so empty and single-pass blocks need no snapshot.
+    lru: Option<memory_compute::LruRepeat>,
     count: usize,
     start_depth: usize,
     m_count: usize,
