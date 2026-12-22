@@ -86,10 +86,13 @@ impl PSSPC {
         Ok(())
     }
 
+    /// Collects gate costs and rotation depth before applying a synthesis or factory policy.
     #[allow(clippy::cast_possible_truncation)]
     fn psspc_counts(trace: &Trace) -> Result<PSSPCCounts, Error> {
         let mut counter = PSSPCCounts::default();
 
+        // Each wire records the last arbitrary rotation layer it depends on.
+        // Rotations on independent wires can share a synthesis layer.
         let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
 
         // Each category count and the rotation depth are bounded by the total.
@@ -103,8 +106,6 @@ impl PSSPC {
                     counter.measurements += mult;
                 } else if instruction_ids::is_t_like(*id) {
                     counter.t_like += mult;
-                } else if instruction_ids::is_ccx_like(*id) {
-                    counter.ccx_like += mult;
                 } else if instruction_ids::is_rotation_like(*id) {
                     let mut rotation_count = mult;
                     if let Some(&theta) = params.first() {
@@ -136,14 +137,37 @@ impl PSSPC {
                     counter.read_from_memory += mult;
                 } else if *id == instruction_ids::WRITE_TO_MEMORY {
                     counter.write_to_memory += mult;
-                } else if !instruction_ids::is_clifford(*id) {
-                    // Unsupported non-Clifford gate
-                    return Err(Error::UnsupportedInstruction {
-                        id: *id,
-                        name: "PSSPC",
-                    });
                 } else {
-                    // For Clifford gates, synchronize depths across qubits
+                    if instruction_ids::is_ccx_like(*id) {
+                        // Beverland et al. (https://arxiv.org/abs/2211.07629, Appendix D)
+                        // charge the CCX separately from rotation synthesis in Eq. (D3).
+                        // Choosing a CCX factory instead of the four T states in
+                        // Eq. (D4) changes state demand, not rotation dependencies.
+                        counter.ccx_like += mult;
+                        // LogicalCounts emits CCX [0, 1, 2] even for narrower
+                        // estimates. Charge that placeholder without inventing wires.
+                        let width = trace.total_qubits();
+                        if width < 3
+                            && *id == instruction_ids::CCX
+                            && qubits.as_slice() == [0, 1, 2]
+                        {
+                            return Ok(());
+                        }
+                        if let Some(&qubit) = qubits.iter().find(|&&q| q >= width) {
+                            return Err(Error::InvalidTraceQubit { qubit, width });
+                        }
+                    } else if !instruction_ids::is_clifford(*id) {
+                        // Unsupported non-Clifford gate
+                        return Err(Error::UnsupportedInstruction {
+                            id: *id,
+                            name: "PSSPC",
+                        });
+                    }
+
+                    // For Clifford gates, synchronize depths across qubits.
+                    // CCX-like gates need the same synchronization: an Rz on the
+                    // target before a CCX can constrain an Rx on either control
+                    // afterward. Propagate the latest layer without adding one.
                     if !qubits.is_empty() {
                         let mut max_depth = 0;
                         for q in qubits {
