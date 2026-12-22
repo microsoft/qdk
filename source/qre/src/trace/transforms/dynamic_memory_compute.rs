@@ -237,6 +237,8 @@ enum Location {
     Resident(usize),
 }
 
+// TODO(#4516): Share LRU policy with materialized placement during the streaming
+// refactor. Keep differential tests for operand protection and transfer order.
 /// Flat LRU placement for consumers that need compute addresses and transfer
 /// counts but not individual memory addresses. `TraceBuilder` emits dense IDs.
 ///
@@ -248,6 +250,8 @@ struct FlatLru {
     // Compute address i lives at index i + 1.
     slots: Vec<Slot>,
     // Reverse map from logical qubit ID to its current home.
+    // TODO(#4516): Evaluate paged storage for sparse traces. Each capacity
+    // currently reserves an entry for every qubit up to the peak width.
     locations: Vec<Location>,
     stored: u64,
     peak_memory: u64,
@@ -256,6 +260,8 @@ struct FlatLru {
     capacity: u64,
 }
 
+// TODO(#4516): Move this orchestration out of placement when the streaming
+// pipeline can feed independent reductions such as PSSPC.
 /// Placement and rotation dependencies span chunk boundaries.
 pub(crate) struct Stream {
     placement: FlatLru,
