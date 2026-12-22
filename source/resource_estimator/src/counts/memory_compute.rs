@@ -483,3 +483,20 @@ pub enum MemoryCompute {
     /// Gates/measurements on memory qubit result in error.
     Manual(ManualMemoryCompute),
 }
+
+impl MemoryCompute {
+    /// Called immediately before qubits are used in a gate or measurement.
+    pub fn assert_compute_qubits(
+        &mut self,
+        qubits: impl IntoIterator<Item = usize>,
+    ) -> Result<(), String> {
+        match self {
+            MemoryCompute::None => Ok(()),
+            MemoryCompute::Auto(memory_compute) => {
+                memory_compute.assert_compute_qubits(qubits);
+                Ok(())
+            }
+            MemoryCompute::Manual(memory_compute) => memory_compute.assert_compute_qubits(qubits),
+        }
+    }
+}

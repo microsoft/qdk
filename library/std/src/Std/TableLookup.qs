@@ -7,8 +7,9 @@ import Std.Convert.ResultArrayAsBoolArray;
 import Std.Diagnostics.Fact;
 import Std.Math.*;
 import Std.Logical.Xor;
-import Std.ResourceEstimation.BeginEstimateCaching;
+import Std.ResourceEstimation.BeginEstimateCachingWithArguments;
 import Std.ResourceEstimation.EndEstimateCaching;
+import Std.ResourceEstimation.EstimateCachingWriteInternal;
 
 /// # Summary
 /// Performs table lookup using a SELECT network
@@ -108,10 +109,11 @@ operation SinglyControlledSelect(
 ) : Unit {
     let (N, n) = DimensionsForSelect(data, address);
 
-    if BeginEstimateCaching("Std.TableLookup.SinglyControlledSelect", N) {
+    if BeginEstimateCachingWithArguments("Std.TableLookup.SinglyControlledSelect", N, data, [ctl] + address + target) {
         if N == 1 {
             // base case
             Controlled WriteMemoryContents([ctl], (Head(data), target));
+            EstimateCachingWriteInternal(ctl, Head(data), target);
         } else {
             use helper = Qubit();
 

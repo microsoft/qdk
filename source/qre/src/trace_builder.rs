@@ -354,6 +354,8 @@ impl Backend for TraceBuilder {
             }
             "BeginEstimateCaching" | "IsResourceEstimating" => Some(Ok(Value::Bool(true))),
             "EndEstimateCaching"
+            | "EstimateCachingArgumentsInternal"
+            | "EstimateCachingWriteInternal"
             | "GlobalPhase"
             | "ConfigurePauliNoise"
             | "ConfigureQubitLoss"

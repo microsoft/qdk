@@ -1376,6 +1376,27 @@ fn custom_intrinsic_no_qubit_args() {
 }
 
 #[test]
+fn estimate_caching_arguments_are_not_gates() {
+    let circ = circuit_without_groups(
+        r"
+    namespace Test {
+        @EntryPoint()
+        operation Main() : Unit {
+            use (address, target) = (Qubit(), Qubit());
+            Std.TableLookup.Select([[false], [true]], [address], [target]);
+        }
+    }",
+        CircuitEntryPoint::EntryPoint,
+    );
+
+    expect![[r#"
+        q_0@test.qs:4:37 ─ X@test.qs:5:12 ─── X@test.qs:5:12 ────────── ● ────────
+        q_1@test.qs:4:46 ─────────────────────────────────────── X@test.qs:5:12 ──
+    "#]]
+    .assert_eq(&circ);
+}
+
+#[test]
 fn custom_intrinsic_mixed_args_classical_eval() {
     let circ = circuit_with_options_success(
         r"

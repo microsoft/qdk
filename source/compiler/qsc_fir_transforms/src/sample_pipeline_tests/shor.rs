@@ -148,17 +148,17 @@ fn shor_sample_full_pipeline_reachable_items() {
                 Fact(value >= 0, $"`value` must be non-negative.");
                 mutable runningValue : Int = value;
                 {
-                    let _array_id_48712 : Qubit[] = target;
-                    let _len_id_48716 : Int = Length(_array_id_48712);
-                    mutable _index_id_48721 : Int = 0;
-                    while _index_id_48721 < _len_id_48716 {
-                        let q : Qubit = _array_id_48712[_index_id_48721];
+                    let _array_id_48802 : Qubit[] = target;
+                    let _len_id_48806 : Int = Length(_array_id_48802);
+                    mutable _index_id_48811 : Int = 0;
+                    while _index_id_48811 < _len_id_48806 {
+                        let q : Qubit = _array_id_48802[_index_id_48811];
                         if (runningValue &&& 1) != 0 {
                             X(q);
                         }
 
                         runningValue >>>= 1;
-                        _index_id_48721 += 1;
+                        _index_id_48811 += 1;
                     }
 
                 }
@@ -169,17 +169,17 @@ fn shor_sample_full_pipeline_reachable_items() {
                 Fact(value >= 0, $"`value` must be non-negative.");
                 mutable runningValue : Int = value;
                 {
-                    let _array_id_48740 : Qubit[] = target;
-                    let _len_id_48744 : Int = Length(_array_id_48740);
-                    mutable _index_id_48749 : Int = 0;
-                    while _index_id_48749 < _len_id_48744 {
-                        let q : Qubit = _array_id_48740[_index_id_48749];
+                    let _array_id_48830 : Qubit[] = target;
+                    let _len_id_48834 : Int = Length(_array_id_48830);
+                    mutable _index_id_48839 : Int = 0;
+                    while _index_id_48839 < _len_id_48834 {
+                        let q : Qubit = _array_id_48830[_index_id_48839];
                         if (runningValue &&& 1) != 0 {
                             X(q);
                         }
 
                         runningValue >>>= 1;
-                        _index_id_48749 += 1;
+                        _index_id_48839 += 1;
                     }
 
                 }
@@ -190,17 +190,17 @@ fn shor_sample_full_pipeline_reachable_items() {
                 Fact(value >= 0, $"`value` must be non-negative.");
                 mutable runningValue : Int = value;
                 {
-                    let _array_id_48768 : Qubit[] = target;
-                    let _len_id_48772 : Int = Length(_array_id_48768);
-                    mutable _index_id_48777 : Int = 0;
-                    while _index_id_48777 < _len_id_48772 {
-                        let q : Qubit = _array_id_48768[_index_id_48777];
+                    let _array_id_48858 : Qubit[] = target;
+                    let _len_id_48862 : Int = Length(_array_id_48858);
+                    mutable _index_id_48867 : Int = 0;
+                    while _index_id_48867 < _len_id_48862 {
+                        let q : Qubit = _array_id_48858[_index_id_48867];
                         if (runningValue &&& 1) != 0 {
                             Controlled X(ctls, q);
                         }
 
                         runningValue >>>= 1;
-                        _index_id_48777 += 1;
+                        _index_id_48867 += 1;
                     }
 
                 }
@@ -211,17 +211,17 @@ fn shor_sample_full_pipeline_reachable_items() {
                 Fact(value >= 0, $"`value` must be non-negative.");
                 mutable runningValue : Int = value;
                 {
-                    let _array_id_48796 : Qubit[] = target;
-                    let _len_id_48800 : Int = Length(_array_id_48796);
-                    mutable _index_id_48805 : Int = 0;
-                    while _index_id_48805 < _len_id_48800 {
-                        let q : Qubit = _array_id_48796[_index_id_48805];
+                    let _array_id_48886 : Qubit[] = target;
+                    let _len_id_48890 : Int = Length(_array_id_48886);
+                    mutable _index_id_48895 : Int = 0;
+                    while _index_id_48895 < _len_id_48890 {
+                        let q : Qubit = _array_id_48886[_index_id_48895];
                         if (runningValue &&& 1) != 0 {
                             Controlled X(ctls, q);
                         }
 
                         runningValue >>>= 1;
-                        _index_id_48805 += 1;
+                        _index_id_48895 += 1;
                     }
 
                 }
@@ -353,7 +353,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         } else {
                             let remainingControls : Qubit[] = ctls[1...];
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55039 : Unit = {
+                            let _generated_ident_55129 : Unit = {
                                 {
                                     CollectControls(remainingControls, aux, 0);
                                     AdjustForSingleControl(remainingControls, aux);
@@ -370,7 +370,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55039
+                            _generated_ident_55129
                         }
 
                     }
@@ -452,27 +452,27 @@ fn shor_sample_full_pipeline_reachable_items() {
         operation CollectControls(ctls : Qubit[], aux : Qubit[], adjustment : Int) : Unit is Adj {
             body ... {
                 {
-                    let _range_id_49880 : Range = 0..2..Length(ctls) - 2;
-                    mutable _index_id_49883 : Int = _range_id_49880.Start;
-                    let _step_id_49888 : Int = _range_id_49880.Step;
-                    let _end_id_49893 : Int = _range_id_49880.End;
-                    while ((_step_id_49888 > 0) and (_index_id_49883 <= _end_id_49893)) or ((_step_id_49888 < 0) and (_index_id_49883 >= _end_id_49893)) {
-                        let i : Int = _index_id_49883;
+                    let _range_id_49970 : Range = 0..2..Length(ctls) - 2;
+                    mutable _index_id_49973 : Int = _range_id_49970.Start;
+                    let _step_id_49978 : Int = _range_id_49970.Step;
+                    let _end_id_49983 : Int = _range_id_49970.End;
+                    while ((_step_id_49978 > 0) and (_index_id_49973 <= _end_id_49983)) or ((_step_id_49978 < 0) and (_index_id_49973 >= _end_id_49983)) {
+                        let i : Int = _index_id_49973;
                         CCNOT(ctls[i], ctls[i + 1], aux[i / 2]);
-                        _index_id_49883 += _step_id_49888;
+                        _index_id_49973 += _step_id_49978;
                     }
 
                 }
 
                 {
-                    let _range_id_49923 : Range = 0..((Length(ctls) / 2) - 2) - adjustment;
-                    mutable _index_id_49926 : Int = _range_id_49923.Start;
-                    let _step_id_49931 : Int = _range_id_49923.Step;
-                    let _end_id_49936 : Int = _range_id_49923.End;
-                    while ((_step_id_49931 > 0) and (_index_id_49926 <= _end_id_49936)) or ((_step_id_49931 < 0) and (_index_id_49926 >= _end_id_49936)) {
-                        let i_1 : Int = _index_id_49926;
+                    let _range_id_50013 : Range = 0..((Length(ctls) / 2) - 2) - adjustment;
+                    mutable _index_id_50016 : Int = _range_id_50013.Start;
+                    let _step_id_50021 : Int = _range_id_50013.Step;
+                    let _end_id_50026 : Int = _range_id_50013.End;
+                    while ((_step_id_50021 > 0) and (_index_id_50016 <= _end_id_50026)) or ((_step_id_50021 < 0) and (_index_id_50016 >= _end_id_50026)) {
+                        let i_1 : Int = _index_id_50016;
                         CCNOT(aux[i_1 * 2], aux[(i_1 * 2) + 1], aux[i_1 + (Length(ctls) / 2)]);
-                        _index_id_49926 += _step_id_49931;
+                        _index_id_50016 += _step_id_50021;
                     }
 
                 }
@@ -482,14 +482,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range : Range = 0..((Length(ctls) / 2) - 2) - adjustment;
                     {
-                        let _range_id_49966 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                        mutable _index_id_49969 : Int = _range_id_49966.Start;
-                        let _step_id_49974 : Int = _range_id_49966.Step;
-                        let _end_id_49979 : Int = _range_id_49966.End;
-                        while ((_step_id_49974 > 0) and (_index_id_49969 <= _end_id_49979)) or ((_step_id_49974 < 0) and (_index_id_49969 >= _end_id_49979)) {
-                            let i : Int = _index_id_49969;
+                        let _range_id_50056 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                        mutable _index_id_50059 : Int = _range_id_50056.Start;
+                        let _step_id_50064 : Int = _range_id_50056.Step;
+                        let _end_id_50069 : Int = _range_id_50056.End;
+                        while ((_step_id_50064 > 0) and (_index_id_50059 <= _end_id_50069)) or ((_step_id_50064 < 0) and (_index_id_50059 >= _end_id_50069)) {
+                            let i : Int = _index_id_50059;
                             Adjoint CCNOT(aux[i * 2], aux[(i * 2) + 1], aux[i + (Length(ctls) / 2)]);
-                            _index_id_49969 += _step_id_49974;
+                            _index_id_50059 += _step_id_50064;
                         }
 
                     }
@@ -499,14 +499,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range_1 : Range = 0..2..Length(ctls) - 2;
                     {
-                        let _range_id_50009 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
-                        mutable _index_id_50012 : Int = _range_id_50009.Start;
-                        let _step_id_50017 : Int = _range_id_50009.Step;
-                        let _end_id_50022 : Int = _range_id_50009.End;
-                        while ((_step_id_50017 > 0) and (_index_id_50012 <= _end_id_50022)) or ((_step_id_50017 < 0) and (_index_id_50012 >= _end_id_50022)) {
-                            let i_1 : Int = _index_id_50012;
+                        let _range_id_50099 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
+                        mutable _index_id_50102 : Int = _range_id_50099.Start;
+                        let _step_id_50107 : Int = _range_id_50099.Step;
+                        let _end_id_50112 : Int = _range_id_50099.End;
+                        while ((_step_id_50107 > 0) and (_index_id_50102 <= _end_id_50112)) or ((_step_id_50107 < 0) and (_index_id_50102 >= _end_id_50112)) {
+                            let i_1 : Int = _index_id_50102;
                             Adjoint CCNOT(ctls[i_1], ctls[i_1 + 1], aux[i_1 / 2]);
-                            _index_id_50012 += _step_id_50017;
+                            _index_id_50102 += _step_id_50107;
                         }
 
                     }
@@ -619,7 +619,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             CCH(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray((Length(ctls) - 1) - (Length(ctls) % 2));
-                            let _generated_ident_55053 : Unit = {
+                            let _generated_ident_55143 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 0);
                                 }
@@ -640,7 +640,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55053
+                            _generated_ident_55143
                         }
 
                     }
@@ -665,7 +665,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             CCH(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray((Length(ctls) - 1) - (Length(ctls) % 2));
-                            let _generated_ident_55067 : Unit = {
+                            let _generated_ident_55157 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 0);
                                 }
@@ -686,7 +686,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55067
+                            _generated_ident_55157
                         }
 
                     }
@@ -771,13 +771,13 @@ fn shor_sample_full_pipeline_reachable_items() {
         }
         operation ResetAll(qubits : Qubit[]) : Unit {
             {
-                let _array_id_50381 : Qubit[] = qubits;
-                let _len_id_50385 : Int = Length(_array_id_50381);
-                mutable _index_id_50390 : Int = 0;
-                while _index_id_50390 < _len_id_50385 {
-                    let q : Qubit = _array_id_50381[_index_id_50390];
+                let _array_id_50471 : Qubit[] = qubits;
+                let _len_id_50475 : Int = Length(_array_id_50471);
+                mutable _index_id_50480 : Int = 0;
+                while _index_id_50480 < _len_id_50475 {
+                    let q : Qubit = _array_id_50471[_index_id_50480];
                     Reset(q);
-                    _index_id_50390 += 1;
+                    _index_id_50480 += 1;
                 }
 
             }
@@ -887,7 +887,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         CRz(ctls[0], theta, qubit);
                     } else {
                         let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 1);
-                        let _generated_ident_55123 : Unit = {
+                        let _generated_ident_55213 : Unit = {
                             {
                                 CollectControls(ctls, aux, 0);
                                 AdjustForSingleControl(ctls, aux);
@@ -904,7 +904,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             _apply_res
                         };
                         ReleaseQubitArray(aux);
-                        _generated_ident_55123
+                        _generated_ident_55213
                     }
 
                 }
@@ -938,7 +938,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             Controlled CS([ctls[0]], (ctls[1], qubit));
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55151 : Unit = {
+                            let _generated_ident_55241 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -959,7 +959,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55151
+                            _generated_ident_55241
                         }
 
                     }
@@ -984,7 +984,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             Controlled Adjoint CS([ctls[0]], (ctls[1], qubit));
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55165 : Unit = {
+                            let _generated_ident_55255 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -1005,7 +1005,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55165
+                            _generated_ident_55255
                         }
 
                     }
@@ -1086,7 +1086,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         CT(ctls[0], qubit);
                     } else {
                         let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 1);
-                        let _generated_ident_55207 : Unit = {
+                        let _generated_ident_55297 : Unit = {
                             {
                                 CollectControls(ctls, aux, 0);
                                 AdjustForSingleControl(ctls, aux);
@@ -1103,7 +1103,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             _apply_res
                         };
                         ReleaseQubitArray(aux);
-                        _generated_ident_55207
+                        _generated_ident_55297
                     }
 
                 }
@@ -1120,7 +1120,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         Adjoint CT(ctls[0], qubit);
                     } else {
                         let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 1);
-                        let _generated_ident_55221 : Unit = {
+                        let _generated_ident_55311 : Unit = {
                             {
                                 CollectControls(ctls, aux, 0);
                                 AdjustForSingleControl(ctls, aux);
@@ -1137,7 +1137,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             _apply_res
                         };
                         ReleaseQubitArray(aux);
-                        _generated_ident_55221
+                        _generated_ident_55311
                     }
 
                 }
@@ -1168,7 +1168,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             __quantum__qis__ccx__body(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55235 : Unit = {
+                            let _generated_ident_55325 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -1189,7 +1189,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55235
+                            _generated_ident_55325
                         }
 
                     }
@@ -1214,7 +1214,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                             __quantum__qis__ccx__body(ctls[0], ctls[1], qubit);
                         } else {
                             let aux : Qubit[] = AllocateQubitArray(Length(ctls) - 2);
-                            let _generated_ident_55249 : Unit = {
+                            let _generated_ident_55339 : Unit = {
                                 {
                                     CollectControls(ctls, aux, 1 - (Length(ctls) % 2));
                                 }
@@ -1235,7 +1235,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                                 _apply_res
                             };
                             ReleaseQubitArray(aux);
-                            _generated_ident_55249
+                            _generated_ident_55339
                         }
 
                     }
@@ -1703,27 +1703,27 @@ fn shor_sample_full_pipeline_reachable_items() {
             body ... {
                 Fact(Length(xs) <= Length(ys), $"Input register ys must be at least as long as xs.");
                 {
-                    let _range_id_52237 : Range = 1..Length(xs) - 1;
-                    mutable _index_id_52240 : Int = _range_id_52237.Start;
-                    let _step_id_52245 : Int = _range_id_52237.Step;
-                    let _end_id_52250 : Int = _range_id_52237.End;
-                    while ((_step_id_52245 > 0) and (_index_id_52240 <= _end_id_52250)) or ((_step_id_52245 < 0) and (_index_id_52240 >= _end_id_52250)) {
-                        let i : Int = _index_id_52240;
+                    let _range_id_52327 : Range = 1..Length(xs) - 1;
+                    mutable _index_id_52330 : Int = _range_id_52327.Start;
+                    let _step_id_52335 : Int = _range_id_52327.Step;
+                    let _end_id_52340 : Int = _range_id_52327.End;
+                    while ((_step_id_52335 > 0) and (_index_id_52330 <= _end_id_52340)) or ((_step_id_52335 < 0) and (_index_id_52330 >= _end_id_52340)) {
+                        let i : Int = _index_id_52330;
                         CNOT(xs[i], ys[i]);
-                        _index_id_52240 += _step_id_52245;
+                        _index_id_52330 += _step_id_52335;
                     }
 
                 }
 
                 {
-                    let _range_id_52280 : Range = Length(xs) - 2..(-1)..1;
-                    mutable _index_id_52283 : Int = _range_id_52280.Start;
-                    let _step_id_52288 : Int = _range_id_52280.Step;
-                    let _end_id_52293 : Int = _range_id_52280.End;
-                    while ((_step_id_52288 > 0) and (_index_id_52283 <= _end_id_52293)) or ((_step_id_52288 < 0) and (_index_id_52283 >= _end_id_52293)) {
-                        let i_1 : Int = _index_id_52283;
+                    let _range_id_52370 : Range = Length(xs) - 2..(-1)..1;
+                    mutable _index_id_52373 : Int = _range_id_52370.Start;
+                    let _step_id_52378 : Int = _range_id_52370.Step;
+                    let _end_id_52383 : Int = _range_id_52370.End;
+                    while ((_step_id_52378 > 0) and (_index_id_52373 <= _end_id_52383)) or ((_step_id_52378 < 0) and (_index_id_52373 >= _end_id_52383)) {
+                        let i_1 : Int = _index_id_52373;
                         CNOT(xs[i_1], xs[i_1 + 1]);
-                        _index_id_52283 += _step_id_52288;
+                        _index_id_52373 += _step_id_52378;
                     }
 
                 }
@@ -1734,14 +1734,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range : Range = Length(xs) - 2..(-1)..1;
                     {
-                        let _range_id_52323 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                        mutable _index_id_52326 : Int = _range_id_52323.Start;
-                        let _step_id_52331 : Int = _range_id_52323.Step;
-                        let _end_id_52336 : Int = _range_id_52323.End;
-                        while ((_step_id_52331 > 0) and (_index_id_52326 <= _end_id_52336)) or ((_step_id_52331 < 0) and (_index_id_52326 >= _end_id_52336)) {
-                            let i : Int = _index_id_52326;
+                        let _range_id_52413 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                        mutable _index_id_52416 : Int = _range_id_52413.Start;
+                        let _step_id_52421 : Int = _range_id_52413.Step;
+                        let _end_id_52426 : Int = _range_id_52413.End;
+                        while ((_step_id_52421 > 0) and (_index_id_52416 <= _end_id_52426)) or ((_step_id_52421 < 0) and (_index_id_52416 >= _end_id_52426)) {
+                            let i : Int = _index_id_52416;
                             Adjoint CNOT(xs[i], xs[i + 1]);
-                            _index_id_52326 += _step_id_52331;
+                            _index_id_52416 += _step_id_52421;
                         }
 
                     }
@@ -1751,14 +1751,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range_1 : Range = 1..Length(xs) - 1;
                     {
-                        let _range_id_52366 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
-                        mutable _index_id_52369 : Int = _range_id_52366.Start;
-                        let _step_id_52374 : Int = _range_id_52366.Step;
-                        let _end_id_52379 : Int = _range_id_52366.End;
-                        while ((_step_id_52374 > 0) and (_index_id_52369 <= _end_id_52379)) or ((_step_id_52374 < 0) and (_index_id_52369 >= _end_id_52379)) {
-                            let i_1 : Int = _index_id_52369;
+                        let _range_id_52456 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
+                        mutable _index_id_52459 : Int = _range_id_52456.Start;
+                        let _step_id_52464 : Int = _range_id_52456.Step;
+                        let _end_id_52469 : Int = _range_id_52456.End;
+                        while ((_step_id_52464 > 0) and (_index_id_52459 <= _end_id_52469)) or ((_step_id_52464 < 0) and (_index_id_52459 >= _end_id_52469)) {
+                            let i_1 : Int = _index_id_52459;
                             Adjoint CNOT(xs[i_1], ys[i_1]);
-                            _index_id_52369 += _step_id_52374;
+                            _index_id_52459 += _step_id_52464;
                         }
 
                     }
@@ -1769,27 +1769,27 @@ fn shor_sample_full_pipeline_reachable_items() {
             controlled (ctls, ...) {
                 Fact(Length(xs) <= Length(ys), $"Input register ys must be at least as long as xs.");
                 {
-                    let _range_id_52409 : Range = 1..Length(xs) - 1;
-                    mutable _index_id_52412 : Int = _range_id_52409.Start;
-                    let _step_id_52417 : Int = _range_id_52409.Step;
-                    let _end_id_52422 : Int = _range_id_52409.End;
-                    while ((_step_id_52417 > 0) and (_index_id_52412 <= _end_id_52422)) or ((_step_id_52417 < 0) and (_index_id_52412 >= _end_id_52422)) {
-                        let i : Int = _index_id_52412;
+                    let _range_id_52499 : Range = 1..Length(xs) - 1;
+                    mutable _index_id_52502 : Int = _range_id_52499.Start;
+                    let _step_id_52507 : Int = _range_id_52499.Step;
+                    let _end_id_52512 : Int = _range_id_52499.End;
+                    while ((_step_id_52507 > 0) and (_index_id_52502 <= _end_id_52512)) or ((_step_id_52507 < 0) and (_index_id_52502 >= _end_id_52512)) {
+                        let i : Int = _index_id_52502;
                         Controlled CNOT(ctls, (xs[i], ys[i]));
-                        _index_id_52412 += _step_id_52417;
+                        _index_id_52502 += _step_id_52507;
                     }
 
                 }
 
                 {
-                    let _range_id_52452 : Range = Length(xs) - 2..(-1)..1;
-                    mutable _index_id_52455 : Int = _range_id_52452.Start;
-                    let _step_id_52460 : Int = _range_id_52452.Step;
-                    let _end_id_52465 : Int = _range_id_52452.End;
-                    while ((_step_id_52460 > 0) and (_index_id_52455 <= _end_id_52465)) or ((_step_id_52460 < 0) and (_index_id_52455 >= _end_id_52465)) {
-                        let i_1 : Int = _index_id_52455;
+                    let _range_id_52542 : Range = Length(xs) - 2..(-1)..1;
+                    mutable _index_id_52545 : Int = _range_id_52542.Start;
+                    let _step_id_52550 : Int = _range_id_52542.Step;
+                    let _end_id_52555 : Int = _range_id_52542.End;
+                    while ((_step_id_52550 > 0) and (_index_id_52545 <= _end_id_52555)) or ((_step_id_52550 < 0) and (_index_id_52545 >= _end_id_52555)) {
+                        let i_1 : Int = _index_id_52545;
                         Controlled CNOT(ctls, (xs[i_1], xs[i_1 + 1]));
-                        _index_id_52455 += _step_id_52460;
+                        _index_id_52545 += _step_id_52550;
                     }
 
                 }
@@ -1800,14 +1800,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range : Range = Length(xs) - 2..(-1)..1;
                     {
-                        let _range_id_52495 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                        mutable _index_id_52498 : Int = _range_id_52495.Start;
-                        let _step_id_52503 : Int = _range_id_52495.Step;
-                        let _end_id_52508 : Int = _range_id_52495.End;
-                        while ((_step_id_52503 > 0) and (_index_id_52498 <= _end_id_52508)) or ((_step_id_52503 < 0) and (_index_id_52498 >= _end_id_52508)) {
-                            let i : Int = _index_id_52498;
+                        let _range_id_52585 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                        mutable _index_id_52588 : Int = _range_id_52585.Start;
+                        let _step_id_52593 : Int = _range_id_52585.Step;
+                        let _end_id_52598 : Int = _range_id_52585.End;
+                        while ((_step_id_52593 > 0) and (_index_id_52588 <= _end_id_52598)) or ((_step_id_52593 < 0) and (_index_id_52588 >= _end_id_52598)) {
+                            let i : Int = _index_id_52588;
                             Controlled Adjoint CNOT(ctls, (xs[i], xs[i + 1]));
-                            _index_id_52498 += _step_id_52503;
+                            _index_id_52588 += _step_id_52593;
                         }
 
                     }
@@ -1817,14 +1817,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range_1 : Range = 1..Length(xs) - 1;
                     {
-                        let _range_id_52538 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
-                        mutable _index_id_52541 : Int = _range_id_52538.Start;
-                        let _step_id_52546 : Int = _range_id_52538.Step;
-                        let _end_id_52551 : Int = _range_id_52538.End;
-                        while ((_step_id_52546 > 0) and (_index_id_52541 <= _end_id_52551)) or ((_step_id_52546 < 0) and (_index_id_52541 >= _end_id_52551)) {
-                            let i_1 : Int = _index_id_52541;
+                        let _range_id_52628 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
+                        mutable _index_id_52631 : Int = _range_id_52628.Start;
+                        let _step_id_52636 : Int = _range_id_52628.Step;
+                        let _end_id_52641 : Int = _range_id_52628.End;
+                        while ((_step_id_52636 > 0) and (_index_id_52631 <= _end_id_52641)) or ((_step_id_52636 < 0) and (_index_id_52631 >= _end_id_52641)) {
+                            let i_1 : Int = _index_id_52631;
                             Controlled Adjoint CNOT(ctls, (xs[i_1], ys[i_1]));
-                            _index_id_52541 += _step_id_52546;
+                            _index_id_52631 += _step_id_52636;
                         }
 
                     }
@@ -1843,28 +1843,28 @@ fn shor_sample_full_pipeline_reachable_items() {
             controlled (controls, ...) {
                 Fact(Length(xs) == Length(ys), $"Input registers must have the same number of qubits.");
                 {
-                    let _range_id_52581 : Range = 0..Length(xs) - 2;
-                    mutable _index_id_52584 : Int = _range_id_52581.Start;
-                    let _step_id_52589 : Int = _range_id_52581.Step;
-                    let _end_id_52594 : Int = _range_id_52581.End;
-                    while ((_step_id_52589 > 0) and (_index_id_52584 <= _end_id_52594)) or ((_step_id_52589 < 0) and (_index_id_52584 >= _end_id_52594)) {
-                        let idx : Int = _index_id_52584;
+                    let _range_id_52671 : Range = 0..Length(xs) - 2;
+                    mutable _index_id_52674 : Int = _range_id_52671.Start;
+                    let _step_id_52679 : Int = _range_id_52671.Step;
+                    let _end_id_52684 : Int = _range_id_52671.End;
+                    while ((_step_id_52679 > 0) and (_index_id_52674 <= _end_id_52684)) or ((_step_id_52679 < 0) and (_index_id_52674 >= _end_id_52684)) {
+                        let idx : Int = _index_id_52674;
                         CCNOT(xs[idx], ys[idx], xs[idx + 1]);
-                        _index_id_52584 += _step_id_52589;
+                        _index_id_52674 += _step_id_52679;
                     }
 
                 }
 
                 {
-                    let _range_id_52624 : Range = Length(xs) - 1..(-1)..1;
-                    mutable _index_id_52627 : Int = _range_id_52624.Start;
-                    let _step_id_52632 : Int = _range_id_52624.Step;
-                    let _end_id_52637 : Int = _range_id_52624.End;
-                    while ((_step_id_52632 > 0) and (_index_id_52627 <= _end_id_52637)) or ((_step_id_52632 < 0) and (_index_id_52627 >= _end_id_52637)) {
-                        let idx_1 : Int = _index_id_52627;
+                    let _range_id_52714 : Range = Length(xs) - 1..(-1)..1;
+                    mutable _index_id_52717 : Int = _range_id_52714.Start;
+                    let _step_id_52722 : Int = _range_id_52714.Step;
+                    let _end_id_52727 : Int = _range_id_52714.End;
+                    while ((_step_id_52722 > 0) and (_index_id_52717 <= _end_id_52727)) or ((_step_id_52722 < 0) and (_index_id_52717 >= _end_id_52727)) {
+                        let idx_1 : Int = _index_id_52717;
                         Controlled CNOT(controls, (xs[idx_1], ys[idx_1]));
                         CCNOT(xs[idx_1 - 1], ys[idx_1 - 1], xs[idx_1]);
-                        _index_id_52627 += _step_id_52632;
+                        _index_id_52717 += _step_id_52722;
                     }
 
                 }
@@ -1875,15 +1875,15 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range : Range = Length(xs) - 1..(-1)..1;
                     {
-                        let _range_id_52667 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                        mutable _index_id_52670 : Int = _range_id_52667.Start;
-                        let _step_id_52675 : Int = _range_id_52667.Step;
-                        let _end_id_52680 : Int = _range_id_52667.End;
-                        while ((_step_id_52675 > 0) and (_index_id_52670 <= _end_id_52680)) or ((_step_id_52675 < 0) and (_index_id_52670 >= _end_id_52680)) {
-                            let idx : Int = _index_id_52670;
+                        let _range_id_52757 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                        mutable _index_id_52760 : Int = _range_id_52757.Start;
+                        let _step_id_52765 : Int = _range_id_52757.Step;
+                        let _end_id_52770 : Int = _range_id_52757.End;
+                        while ((_step_id_52765 > 0) and (_index_id_52760 <= _end_id_52770)) or ((_step_id_52765 < 0) and (_index_id_52760 >= _end_id_52770)) {
+                            let idx : Int = _index_id_52760;
                             Adjoint CCNOT(xs[idx - 1], ys[idx - 1], xs[idx]);
                             Adjoint Controlled CNOT(controls, (xs[idx], ys[idx]));
-                            _index_id_52670 += _step_id_52675;
+                            _index_id_52760 += _step_id_52765;
                         }
 
                     }
@@ -1893,14 +1893,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range_1 : Range = 0..Length(xs) - 2;
                     {
-                        let _range_id_52710 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
-                        mutable _index_id_52713 : Int = _range_id_52710.Start;
-                        let _step_id_52718 : Int = _range_id_52710.Step;
-                        let _end_id_52723 : Int = _range_id_52710.End;
-                        while ((_step_id_52718 > 0) and (_index_id_52713 <= _end_id_52723)) or ((_step_id_52718 < 0) and (_index_id_52713 >= _end_id_52723)) {
-                            let idx_1 : Int = _index_id_52713;
+                        let _range_id_52800 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
+                        mutable _index_id_52803 : Int = _range_id_52800.Start;
+                        let _step_id_52808 : Int = _range_id_52800.Step;
+                        let _end_id_52813 : Int = _range_id_52800.End;
+                        while ((_step_id_52808 > 0) and (_index_id_52803 <= _end_id_52813)) or ((_step_id_52808 < 0) and (_index_id_52803 >= _end_id_52813)) {
+                            let idx_1 : Int = _index_id_52803;
                             Adjoint CCNOT(xs[idx_1], ys[idx_1], xs[idx_1 + 1]);
-                            _index_id_52713 += _step_id_52718;
+                            _index_id_52803 += _step_id_52808;
                         }
 
                     }
@@ -1921,29 +1921,29 @@ fn shor_sample_full_pipeline_reachable_items() {
                 Fact(Length(xs) > 0, $"Array should not be empty.");
                 let nQubits : Int = Length(xs);
                 {
-                    let _range_id_52753 : Range = 0..nQubits - 2;
-                    mutable _index_id_52756 : Int = _range_id_52753.Start;
-                    let _step_id_52761 : Int = _range_id_52753.Step;
-                    let _end_id_52766 : Int = _range_id_52753.End;
-                    while ((_step_id_52761 > 0) and (_index_id_52756 <= _end_id_52766)) or ((_step_id_52761 < 0) and (_index_id_52756 >= _end_id_52766)) {
-                        let idx : Int = _index_id_52756;
+                    let _range_id_52843 : Range = 0..nQubits - 2;
+                    mutable _index_id_52846 : Int = _range_id_52843.Start;
+                    let _step_id_52851 : Int = _range_id_52843.Step;
+                    let _end_id_52856 : Int = _range_id_52843.End;
+                    while ((_step_id_52851 > 0) and (_index_id_52846 <= _end_id_52856)) or ((_step_id_52851 < 0) and (_index_id_52846 >= _end_id_52856)) {
+                        let idx : Int = _index_id_52846;
                         CCNOT(xs[idx], ys[idx], xs[idx + 1]);
-                        _index_id_52756 += _step_id_52761;
+                        _index_id_52846 += _step_id_52851;
                     }
 
                 }
 
                 Controlled CCNOT(controls, (xs[nQubits - 1], ys[nQubits - 1], ys[nQubits]));
                 {
-                    let _range_id_52796 : Range = nQubits - 1..(-1)..1;
-                    mutable _index_id_52799 : Int = _range_id_52796.Start;
-                    let _step_id_52804 : Int = _range_id_52796.Step;
-                    let _end_id_52809 : Int = _range_id_52796.End;
-                    while ((_step_id_52804 > 0) and (_index_id_52799 <= _end_id_52809)) or ((_step_id_52804 < 0) and (_index_id_52799 >= _end_id_52809)) {
-                        let idx_1 : Int = _index_id_52799;
+                    let _range_id_52886 : Range = nQubits - 1..(-1)..1;
+                    mutable _index_id_52889 : Int = _range_id_52886.Start;
+                    let _step_id_52894 : Int = _range_id_52886.Step;
+                    let _end_id_52899 : Int = _range_id_52886.End;
+                    while ((_step_id_52894 > 0) and (_index_id_52889 <= _end_id_52899)) or ((_step_id_52894 < 0) and (_index_id_52889 >= _end_id_52899)) {
+                        let idx_1 : Int = _index_id_52889;
                         Controlled CNOT(controls, (xs[idx_1], ys[idx_1]));
                         CCNOT(xs[idx_1 - 1], ys[idx_1 - 1], xs[idx_1]);
-                        _index_id_52799 += _step_id_52804;
+                        _index_id_52889 += _step_id_52894;
                     }
 
                 }
@@ -1956,15 +1956,15 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range : Range = nQubits - 1..(-1)..1;
                     {
-                        let _range_id_52839 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                        mutable _index_id_52842 : Int = _range_id_52839.Start;
-                        let _step_id_52847 : Int = _range_id_52839.Step;
-                        let _end_id_52852 : Int = _range_id_52839.End;
-                        while ((_step_id_52847 > 0) and (_index_id_52842 <= _end_id_52852)) or ((_step_id_52847 < 0) and (_index_id_52842 >= _end_id_52852)) {
-                            let idx : Int = _index_id_52842;
+                        let _range_id_52929 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                        mutable _index_id_52932 : Int = _range_id_52929.Start;
+                        let _step_id_52937 : Int = _range_id_52929.Step;
+                        let _end_id_52942 : Int = _range_id_52929.End;
+                        while ((_step_id_52937 > 0) and (_index_id_52932 <= _end_id_52942)) or ((_step_id_52937 < 0) and (_index_id_52932 >= _end_id_52942)) {
+                            let idx : Int = _index_id_52932;
                             Adjoint CCNOT(xs[idx - 1], ys[idx - 1], xs[idx]);
                             Adjoint Controlled CNOT(controls, (xs[idx], ys[idx]));
-                            _index_id_52842 += _step_id_52847;
+                            _index_id_52932 += _step_id_52937;
                         }
 
                     }
@@ -1975,14 +1975,14 @@ fn shor_sample_full_pipeline_reachable_items() {
                 {
                     let _range_1 : Range = 0..nQubits - 2;
                     {
-                        let _range_id_52882 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
-                        mutable _index_id_52885 : Int = _range_id_52882.Start;
-                        let _step_id_52890 : Int = _range_id_52882.Step;
-                        let _end_id_52895 : Int = _range_id_52882.End;
-                        while ((_step_id_52890 > 0) and (_index_id_52885 <= _end_id_52895)) or ((_step_id_52890 < 0) and (_index_id_52885 >= _end_id_52895)) {
-                            let idx_1 : Int = _index_id_52885;
+                        let _range_id_52972 : Range = (_range_1.Start + ((((_range_1.End - _range_1.Start) + _range_1.Step) / _range_1.Step) * _range_1.Step)) - _range_1.Step..(-_range_1.Step).._range_1.Start;
+                        mutable _index_id_52975 : Int = _range_id_52972.Start;
+                        let _step_id_52980 : Int = _range_id_52972.Step;
+                        let _end_id_52985 : Int = _range_id_52972.End;
+                        while ((_step_id_52980 > 0) and (_index_id_52975 <= _end_id_52985)) or ((_step_id_52980 < 0) and (_index_id_52975 >= _end_id_52985)) {
+                            let idx_1 : Int = _index_id_52975;
                             Adjoint CCNOT(xs[idx_1], ys[idx_1], xs[idx_1 + 1]);
-                            _index_id_52885 += _step_id_52890;
+                            _index_id_52975 += _step_id_52980;
                         }
 
                     }
@@ -2060,7 +2060,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                 if c != 0 {
                     let j : Int = TrailingZeroCountI(c);
                     let x : Qubit[] = AllocateQubitArray(ysLen - j);
-                    let _generated_ident_55493 : Unit = {
+                    let _generated_ident_55583 : Unit = {
                         {
                             ApplyXorInPlace(c >>> j, x);
                         }
@@ -2075,7 +2075,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(x);
-                    _generated_ident_55493
+                    _generated_ident_55583
                 }
 
             }
@@ -2087,7 +2087,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                 if c != 0 {
                     let j : Int = TrailingZeroCountI(c);
                     let x : Qubit[] = AllocateQubitArray(ysLen - j);
-                    let _generated_ident_55507 : Unit = {
+                    let _generated_ident_55597 : Unit = {
                         {
                             ApplyXorInPlace(c >>> j, x);
                         }
@@ -2102,7 +2102,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(x);
-                    _generated_ident_55507
+                    _generated_ident_55597
                 }
 
             }
@@ -2114,7 +2114,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                 if c != 0 {
                     let j : Int = TrailingZeroCountI(c);
                     let x : Qubit[] = AllocateQubitArray(ysLen - j);
-                    let _generated_ident_55521 : Unit = {
+                    let _generated_ident_55611 : Unit = {
                         {
                             ApplyXorInPlace(c >>> j, x);
                         }
@@ -2129,7 +2129,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(x);
-                    _generated_ident_55521
+                    _generated_ident_55611
                 }
 
             }
@@ -2141,7 +2141,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                 if c != 0 {
                     let j : Int = TrailingZeroCountI(c);
                     let x : Qubit[] = AllocateQubitArray(ysLen - j);
-                    let _generated_ident_55535 : Unit = {
+                    let _generated_ident_55625 : Unit = {
                         {
                             ApplyXorInPlace(c >>> j, x);
                         }
@@ -2156,7 +2156,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(x);
-                    _generated_ident_55535
+                    _generated_ident_55625
                 }
 
             }
@@ -2683,22 +2683,22 @@ fn shor_sample_full_pipeline_reachable_items() {
                         [Head_Qubit_(xNormalized)] + Most_Qubit_(qs)
                     };
                     Fact(Length(cs1) == Length(qs), $"Arrays should be of the same length.");
-                    let _generated_ident_55664 : Unit = {
+                    let _generated_ident_55754 : Unit = {
                         {
                             {
-                                let _range_id_53598 : Range = 0..Length(cs1) - 1;
-                                mutable _index_id_53601 : Int = _range_id_53598.Start;
-                                let _step_id_53606 : Int = _range_id_53598.Step;
-                                let _end_id_53611 : Int = _range_id_53598.End;
-                                while ((_step_id_53606 > 0) and (_index_id_53601 <= _end_id_53611)) or ((_step_id_53606 < 0) and (_index_id_53601 >= _end_id_53611)) {
-                                    let i : Int = _index_id_53601;
+                                let _range_id_53688 : Range = 0..Length(cs1) - 1;
+                                mutable _index_id_53691 : Int = _range_id_53688.Start;
+                                let _step_id_53696 : Int = _range_id_53688.Step;
+                                let _end_id_53701 : Int = _range_id_53688.End;
+                                while ((_step_id_53696 > 0) and (_index_id_53691 <= _end_id_53701)) or ((_step_id_53696 < 0) and (_index_id_53691 >= _end_id_53701)) {
+                                    let i : Int = _index_id_53691;
                                     __branch_guard = (cNormalized &&& (1L <<< (i + 1))) != 0L;
                                     if __branch_guard {
                                         AND(cs1[i], xNormalized[i + 1], qs[i])
                                     } else {
                                         ApplyOrAssuming0Target(cs1[i], xNormalized[i + 1], qs[i])
                                     };
-                                    _index_id_53601 += _step_id_53606;
+                                    _index_id_53691 += _step_id_53696;
                                 }
 
                             }
@@ -2737,19 +2737,19 @@ fn shor_sample_full_pipeline_reachable_items() {
                             {
                                 let _range : Range = 0..Length(cs1) - 1;
                                 {
-                                    let _range_id_53641 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                                    mutable _index_id_53644 : Int = _range_id_53641.Start;
-                                    let _step_id_53649 : Int = _range_id_53641.Step;
-                                    let _end_id_53654 : Int = _range_id_53641.End;
-                                    while ((_step_id_53649 > 0) and (_index_id_53644 <= _end_id_53654)) or ((_step_id_53649 < 0) and (_index_id_53644 >= _end_id_53654)) {
-                                        let i_1 : Int = _index_id_53644;
+                                    let _range_id_53731 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                                    mutable _index_id_53734 : Int = _range_id_53731.Start;
+                                    let _step_id_53739 : Int = _range_id_53731.Step;
+                                    let _end_id_53744 : Int = _range_id_53731.End;
+                                    while ((_step_id_53739 > 0) and (_index_id_53734 <= _end_id_53744)) or ((_step_id_53739 < 0) and (_index_id_53734 >= _end_id_53744)) {
+                                        let i_1 : Int = _index_id_53734;
                                         __branch_guard_1 = (cNormalized &&& (1L <<< (i_1 + 1))) != 0L;
                                         if __branch_guard_1 {
                                             Adjoint AND(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         } else {
                                             Adjoint ApplyOrAssuming0Target(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         };
-                                        _index_id_53644 += _step_id_53649;
+                                        _index_id_53734 += _step_id_53739;
                                     }
 
                                 }
@@ -2761,7 +2761,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(qs);
-                    _generated_ident_55664
+                    _generated_ident_55754
                 }
 
             }
@@ -2791,22 +2791,22 @@ fn shor_sample_full_pipeline_reachable_items() {
                         [Head_Qubit_(xNormalized)] + Most_Qubit_(qs)
                     };
                     Fact(Length(cs1) == Length(qs), $"Arrays should be of the same length.");
-                    let _generated_ident_55678 : Unit = {
+                    let _generated_ident_55768 : Unit = {
                         {
                             {
-                                let _range_id_53684 : Range = 0..Length(cs1) - 1;
-                                mutable _index_id_53687 : Int = _range_id_53684.Start;
-                                let _step_id_53692 : Int = _range_id_53684.Step;
-                                let _end_id_53697 : Int = _range_id_53684.End;
-                                while ((_step_id_53692 > 0) and (_index_id_53687 <= _end_id_53697)) or ((_step_id_53692 < 0) and (_index_id_53687 >= _end_id_53697)) {
-                                    let i : Int = _index_id_53687;
+                                let _range_id_53774 : Range = 0..Length(cs1) - 1;
+                                mutable _index_id_53777 : Int = _range_id_53774.Start;
+                                let _step_id_53782 : Int = _range_id_53774.Step;
+                                let _end_id_53787 : Int = _range_id_53774.End;
+                                while ((_step_id_53782 > 0) and (_index_id_53777 <= _end_id_53787)) or ((_step_id_53782 < 0) and (_index_id_53777 >= _end_id_53787)) {
+                                    let i : Int = _index_id_53777;
                                     __branch_guard = (cNormalized &&& (1L <<< (i + 1))) != 0L;
                                     if __branch_guard {
                                         AND(cs1[i], xNormalized[i + 1], qs[i])
                                     } else {
                                         ApplyOrAssuming0Target(cs1[i], xNormalized[i + 1], qs[i])
                                     };
-                                    _index_id_53687 += _step_id_53692;
+                                    _index_id_53777 += _step_id_53782;
                                 }
 
                             }
@@ -2845,19 +2845,19 @@ fn shor_sample_full_pipeline_reachable_items() {
                             {
                                 let _range : Range = 0..Length(cs1) - 1;
                                 {
-                                    let _range_id_53727 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                                    mutable _index_id_53730 : Int = _range_id_53727.Start;
-                                    let _step_id_53735 : Int = _range_id_53727.Step;
-                                    let _end_id_53740 : Int = _range_id_53727.End;
-                                    while ((_step_id_53735 > 0) and (_index_id_53730 <= _end_id_53740)) or ((_step_id_53735 < 0) and (_index_id_53730 >= _end_id_53740)) {
-                                        let i_1 : Int = _index_id_53730;
+                                    let _range_id_53817 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                                    mutable _index_id_53820 : Int = _range_id_53817.Start;
+                                    let _step_id_53825 : Int = _range_id_53817.Step;
+                                    let _end_id_53830 : Int = _range_id_53817.End;
+                                    while ((_step_id_53825 > 0) and (_index_id_53820 <= _end_id_53830)) or ((_step_id_53825 < 0) and (_index_id_53820 >= _end_id_53830)) {
+                                        let i_1 : Int = _index_id_53820;
                                         __branch_guard_1 = (cNormalized &&& (1L <<< (i_1 + 1))) != 0L;
                                         if __branch_guard_1 {
                                             Adjoint AND(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         } else {
                                             Adjoint ApplyOrAssuming0Target(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         };
-                                        _index_id_53730 += _step_id_53735;
+                                        _index_id_53820 += _step_id_53825;
                                     }
 
                                 }
@@ -2869,7 +2869,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(qs);
-                    _generated_ident_55678
+                    _generated_ident_55768
                 }
 
             }
@@ -2899,22 +2899,22 @@ fn shor_sample_full_pipeline_reachable_items() {
                         [Head_Qubit_(xNormalized)] + Most_Qubit_(qs)
                     };
                     Fact(Length(cs1) == Length(qs), $"Arrays should be of the same length.");
-                    let _generated_ident_55692 : Unit = {
+                    let _generated_ident_55782 : Unit = {
                         {
                             {
-                                let _range_id_53770 : Range = 0..Length(cs1) - 1;
-                                mutable _index_id_53773 : Int = _range_id_53770.Start;
-                                let _step_id_53778 : Int = _range_id_53770.Step;
-                                let _end_id_53783 : Int = _range_id_53770.End;
-                                while ((_step_id_53778 > 0) and (_index_id_53773 <= _end_id_53783)) or ((_step_id_53778 < 0) and (_index_id_53773 >= _end_id_53783)) {
-                                    let i : Int = _index_id_53773;
+                                let _range_id_53860 : Range = 0..Length(cs1) - 1;
+                                mutable _index_id_53863 : Int = _range_id_53860.Start;
+                                let _step_id_53868 : Int = _range_id_53860.Step;
+                                let _end_id_53873 : Int = _range_id_53860.End;
+                                while ((_step_id_53868 > 0) and (_index_id_53863 <= _end_id_53873)) or ((_step_id_53868 < 0) and (_index_id_53863 >= _end_id_53873)) {
+                                    let i : Int = _index_id_53863;
                                     __branch_guard = (cNormalized &&& (1L <<< (i + 1))) != 0L;
                                     if __branch_guard {
                                         AND(cs1[i], xNormalized[i + 1], qs[i])
                                     } else {
                                         ApplyOrAssuming0Target(cs1[i], xNormalized[i + 1], qs[i])
                                     };
-                                    _index_id_53773 += _step_id_53778;
+                                    _index_id_53863 += _step_id_53868;
                                 }
 
                             }
@@ -2953,19 +2953,19 @@ fn shor_sample_full_pipeline_reachable_items() {
                             {
                                 let _range : Range = 0..Length(cs1) - 1;
                                 {
-                                    let _range_id_53813 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                                    mutable _index_id_53816 : Int = _range_id_53813.Start;
-                                    let _step_id_53821 : Int = _range_id_53813.Step;
-                                    let _end_id_53826 : Int = _range_id_53813.End;
-                                    while ((_step_id_53821 > 0) and (_index_id_53816 <= _end_id_53826)) or ((_step_id_53821 < 0) and (_index_id_53816 >= _end_id_53826)) {
-                                        let i_1 : Int = _index_id_53816;
+                                    let _range_id_53903 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                                    mutable _index_id_53906 : Int = _range_id_53903.Start;
+                                    let _step_id_53911 : Int = _range_id_53903.Step;
+                                    let _end_id_53916 : Int = _range_id_53903.End;
+                                    while ((_step_id_53911 > 0) and (_index_id_53906 <= _end_id_53916)) or ((_step_id_53911 < 0) and (_index_id_53906 >= _end_id_53916)) {
+                                        let i_1 : Int = _index_id_53906;
                                         __branch_guard_1 = (cNormalized &&& (1L <<< (i_1 + 1))) != 0L;
                                         if __branch_guard_1 {
                                             Adjoint AND(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         } else {
                                             Adjoint ApplyOrAssuming0Target(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         };
-                                        _index_id_53816 += _step_id_53821;
+                                        _index_id_53906 += _step_id_53911;
                                     }
 
                                 }
@@ -2977,7 +2977,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(qs);
-                    _generated_ident_55692
+                    _generated_ident_55782
                 }
 
             }
@@ -3007,22 +3007,22 @@ fn shor_sample_full_pipeline_reachable_items() {
                         [Head_Qubit_(xNormalized)] + Most_Qubit_(qs)
                     };
                     Fact(Length(cs1) == Length(qs), $"Arrays should be of the same length.");
-                    let _generated_ident_55706 : Unit = {
+                    let _generated_ident_55796 : Unit = {
                         {
                             {
-                                let _range_id_53856 : Range = 0..Length(cs1) - 1;
-                                mutable _index_id_53859 : Int = _range_id_53856.Start;
-                                let _step_id_53864 : Int = _range_id_53856.Step;
-                                let _end_id_53869 : Int = _range_id_53856.End;
-                                while ((_step_id_53864 > 0) and (_index_id_53859 <= _end_id_53869)) or ((_step_id_53864 < 0) and (_index_id_53859 >= _end_id_53869)) {
-                                    let i : Int = _index_id_53859;
+                                let _range_id_53946 : Range = 0..Length(cs1) - 1;
+                                mutable _index_id_53949 : Int = _range_id_53946.Start;
+                                let _step_id_53954 : Int = _range_id_53946.Step;
+                                let _end_id_53959 : Int = _range_id_53946.End;
+                                while ((_step_id_53954 > 0) and (_index_id_53949 <= _end_id_53959)) or ((_step_id_53954 < 0) and (_index_id_53949 >= _end_id_53959)) {
+                                    let i : Int = _index_id_53949;
                                     __branch_guard = (cNormalized &&& (1L <<< (i + 1))) != 0L;
                                     if __branch_guard {
                                         AND(cs1[i], xNormalized[i + 1], qs[i])
                                     } else {
                                         ApplyOrAssuming0Target(cs1[i], xNormalized[i + 1], qs[i])
                                     };
-                                    _index_id_53859 += _step_id_53864;
+                                    _index_id_53949 += _step_id_53954;
                                 }
 
                             }
@@ -3061,19 +3061,19 @@ fn shor_sample_full_pipeline_reachable_items() {
                             {
                                 let _range : Range = 0..Length(cs1) - 1;
                                 {
-                                    let _range_id_53899 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
-                                    mutable _index_id_53902 : Int = _range_id_53899.Start;
-                                    let _step_id_53907 : Int = _range_id_53899.Step;
-                                    let _end_id_53912 : Int = _range_id_53899.End;
-                                    while ((_step_id_53907 > 0) and (_index_id_53902 <= _end_id_53912)) or ((_step_id_53907 < 0) and (_index_id_53902 >= _end_id_53912)) {
-                                        let i_1 : Int = _index_id_53902;
+                                    let _range_id_53989 : Range = (_range.Start + ((((_range.End - _range.Start) + _range.Step) / _range.Step) * _range.Step)) - _range.Step..(-_range.Step).._range.Start;
+                                    mutable _index_id_53992 : Int = _range_id_53989.Start;
+                                    let _step_id_53997 : Int = _range_id_53989.Step;
+                                    let _end_id_54002 : Int = _range_id_53989.End;
+                                    while ((_step_id_53997 > 0) and (_index_id_53992 <= _end_id_54002)) or ((_step_id_53997 < 0) and (_index_id_53992 >= _end_id_54002)) {
+                                        let i_1 : Int = _index_id_53992;
                                         __branch_guard_1 = (cNormalized &&& (1L <<< (i_1 + 1))) != 0L;
                                         if __branch_guard_1 {
                                             Adjoint AND(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         } else {
                                             Adjoint ApplyOrAssuming0Target(cs1[i_1], xNormalized[i_1 + 1], qs[i_1])
                                         };
-                                        _index_id_53902 += _step_id_53907;
+                                        _index_id_53992 += _step_id_53997;
                                     }
 
                                 }
@@ -3085,7 +3085,7 @@ fn shor_sample_full_pipeline_reachable_items() {
                         _apply_res
                     };
                     ReleaseQubitArray(qs);
-                    _generated_ident_55706
+                    _generated_ident_55796
                 }
 
             }

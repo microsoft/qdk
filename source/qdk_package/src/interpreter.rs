@@ -1129,6 +1129,9 @@ impl Interpreter {
                 if let Some(write_to_memory_count) = counts.write_to_memory_count {
                     dict.set_item("writeToMemoryCount", write_to_memory_count)?;
                 }
+                if let Some(approximate_replay_count) = counts.approximate_replay_count {
+                    dict.set_item("approximateReplayCount", approximate_replay_count)?;
+                }
                 Ok(dict)
             }
             Err(errors) if matches!(errors[0], re::Error::Interpreter(_)) => {

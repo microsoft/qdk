@@ -49,6 +49,10 @@ pub struct LogicalResourceCounts {
     pub read_from_memory_count: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write_to_memory_count: Option<u64>,
+    /// Number of times a cached code fragment that measures more than one qubit itself was
+    /// replayed from one recorded run, which makes the counts approximate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approximate_replay_count: Option<u64>,
 }
 
 /// Models the logical resources after layout
