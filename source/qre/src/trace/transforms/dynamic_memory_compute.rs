@@ -243,15 +243,23 @@ impl Stream {
         }
     }
 
-    pub(crate) fn drain_if_full(&mut self, input: &mut Trace) -> Result<(), Error> {
+    pub(crate) fn drain_if_full(streams: &mut [Self], input: &mut Trace) -> Result<(), Error> {
         const CHUNK_SIZE: usize = 8192;
         if input.block.operations.len() >= CHUNK_SIZE {
-            self.drain(input)?;
+            Self::drain(streams, input)?;
         }
         Ok(())
     }
 
-    pub(crate) fn drain(&mut self, input: &mut Trace) -> Result<(), Error> {
+    pub(crate) fn drain(streams: &mut [Self], input: &mut Trace) -> Result<(), Error> {
+        for stream in streams {
+            stream.accumulate(input)?;
+        }
+        input.block.operations.clear();
+        Ok(())
+    }
+
+    fn accumulate(&mut self, input: &Trace) -> Result<(), Error> {
         let width = self.capacity.min(input.compute_qubits());
         let slots = usize::try_from(width).expect("live qubit count fits usize");
         self.state.slot_to_qubit.resize(slots, None);
@@ -264,7 +272,6 @@ impl Stream {
             self.capacity,
             None,
         )?;
-        input.block.operations.clear();
         super::PSSPC::accumulate(&output, &mut self.counts, &mut self.depths)
     }
 

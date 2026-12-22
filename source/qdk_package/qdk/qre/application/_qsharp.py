@@ -52,15 +52,17 @@ class QSharpApplication(Application[None]):
         telemetry_events.on_qre_application_created("QSharpApplication")
 
     def stream_psspc(
-        self, *, compute_capacity: int, policies: Sequence[PSSPC]
-    ) -> list[Trace]:
-        """EXPERIMENTAL: Run Q# once and return LRU-placed PSSPC layouts in policy order.
+        self, *, compute_capacities: Sequence[int], policies: Sequence[PSSPC]
+    ) -> list[list[Trace]]:
+        """EXPERIMENTAL: Run Q# once for one or more compute capacities.
 
         This API may change or be removed in a future release.
 
-        ``compute_capacity`` is a positive absolute number of compute qubits.
-        The native backend processes gates in chunks without retaining the full
-        gate trace. All policies share the same measurements and placement.
+        The native backend processes gates in chunks without retaining the
+        complete gate trace. All capacities share measurements and the
+        input gate buffer, but each maintains independent LRU placement and
+        rotation depth. A placement error fails the entire call.
+
         This method bypasses the file cache and logical counter, regardless of
         ``use_cache`` and ``use_trace_backend``. It does not change ``get_trace``.
 
@@ -72,32 +74,52 @@ class QSharpApplication(Application[None]):
         memory transfers. Logical counts cannot be streamed. The results are
         already synthesized; do not apply placement or PSSPC again.
 
-        Example:
-            ``app.stream_psspc(compute_capacity=32, policies=[PSSPC()])``
+        Args:
+            compute_capacities: One or more positive integer counts of logical
+                qubits available for computation, specified before execution.
+                Percentages are not supported because the circuit's peak
+                logical width may not be known during streaming.
+            policies: One or more PSSPC synthesis policies to evaluate for
+                each capacity.
+
+        Returns:
+            A nested list of synthesized logical traces. ``layouts[i][j]``
+            corresponds to ``compute_capacities[i]`` and ``policies[j]``.
+            Both dimensions preserve input order and duplicates.
+
+        Examples:
+            ``(layouts,) = app.stream_psspc(compute_capacities=[8], policies=[PSSPC()])``
+
+            ``small, large = app.stream_psspc(compute_capacities=[8, 16], policies=[PSSPC()])``
         """
         if isinstance(self.entry_expr, LogicalCounts):
             raise TypeError("Streaming requires a Q# expression or callable")
-        if isinstance(compute_capacity, bool) or not isinstance(compute_capacity, int):
-            raise TypeError("compute_capacity must be an integer")
-        if compute_capacity <= 0:
-            raise ValueError("compute_capacity must be positive")
+        capacities = list(compute_capacities)
+        if not capacities:
+            raise ValueError("At least one compute capacity is required")
+        for capacity in capacities:
+            if isinstance(capacity, bool) or not isinstance(capacity, int):
+                raise TypeError("Each compute capacity must be an integer")
+            if capacity <= 0:
+                raise ValueError("Each compute capacity must be positive")
         if not policies:
             raise ValueError("At least one PSSPC policy is required")
         if not all(isinstance(policy, PSSPC) for policy in policies):
             raise TypeError("Expected PSSPC policies")
         context = _get_context_or_default(self.entry_expr)
         start = time.time_ns()
-        layouts, width = context._interpreter.stream_psspc(
-            compute_capacity,
+        groups, width = context._interpreter.stream_psspc(
+            capacities,
             [policy._psspc for policy in policies],
             *_native_trace_args(self.entry_expr, self.args),
         )
         elapsed = time.time_ns() - start
-        for layout in layouts:
-            layout.set_property(property_keys.EVALUATION_TIME, elapsed)
-            layout.set_property(property_keys.ALGORITHM_COMPUTE_QUBITS, width)
-            layout.set_property(property_keys.ALGORITHM_MEMORY_QUBITS, 0)
-        return layouts
+        for layouts in groups:
+            for layout in layouts:
+                layout.set_property(property_keys.EVALUATION_TIME, elapsed)
+                layout.set_property(property_keys.ALGORITHM_COMPUTE_QUBITS, width)
+                layout.set_property(property_keys.ALGORITHM_MEMORY_QUBITS, 0)
+        return groups
 
     def get_trace(self, parameters: None = None) -> Trace:
         """Return the resource estimation trace for the Q# program.

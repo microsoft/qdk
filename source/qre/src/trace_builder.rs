@@ -11,11 +11,11 @@ use qsc::{
 use rand::{RngExt, rngs::StdRng};
 use rustc_hash::FxHashMap;
 
-use crate::{Trace, instruction_ids};
+use crate::{Trace, instruction_ids, trace::Stream};
 
 #[derive(Default)]
 pub struct TraceBuilder {
-    stream: Option<Box<crate::trace::Stream>>,
+    streams: Option<Box<[Stream]>>,
     trace: Trace,
     qubit_id_map: FxHashMap<usize, usize>,
     post_select_measurements: FxHashMap<usize, bool>,
@@ -96,10 +96,8 @@ impl TraceBuilder {
 
     fn push_gate(&mut self, id: u64, qubits: Vec<u64>, params: Vec<f64>) -> Result<(), String> {
         self.push_operation(PendingOperation::Gate { id, qubits, params });
-        if let Some(stream) = self.stream.as_mut() {
-            stream
-                .drain_if_full(&mut self.trace)
-                .map_err(|e| e.to_string())?;
+        if let Some(streams) = self.streams.as_mut() {
+            Stream::drain_if_full(streams, &mut self.trace).map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -309,11 +307,11 @@ impl Backend for TraceBuilder {
         _globals: &impl qsc::fir::PackageStoreLookup,
     ) -> Option<Result<Value, String>> {
         match name {
-            "Load" | "Store" if self.stream.is_some() => Some(Err(
+            "Load" | "Store" if self.streams.is_some() => Some(Err(
                 "explicit memory operations cannot be placed again".into(),
             )),
             "BeginRepeatEstimatesInternal" => {
-                if self.stream.is_some() {
+                if self.streams.is_some() {
                     return Some(Err(
                         "streaming PSSPC requires explicit iterations instead of RepeatEstimates"
                             .into(),
@@ -409,24 +407,28 @@ pub enum TraceEntry<'a> {
     Callable(Value, Value),
 }
 
-/// Stream a flat Q# execution through LRU placement and all requested PSSPC layouts.
+/// Run Q# once, returning layouts in capacity order and then policy order.
 /// The returned width is the peak before placement.
+/// Every placement sees the same gates, including measurement-dependent corrections.
 ///
 /// **Experimental:** This function may change or be removed in a future release.
 pub fn stream_psspc(
     interpreter: &mut Interpreter,
     entry: TraceEntry<'_>,
-    capacity: u64,
+    capacities: &[u64],
     policies: &[crate::PSSPC],
-) -> Result<(Vec<Trace>, u64), StreamError> {
-    if capacity == 0 {
+) -> Result<(Vec<Vec<Trace>>, u64), StreamError> {
+    if capacities.is_empty() {
+        return Err(StreamError::NoCapacities);
+    }
+    if capacities.contains(&0) {
         return Err(StreamError::Placement(crate::Error::ZeroComputeCapacity));
     }
     if policies.is_empty() {
         return Err(StreamError::NoPolicies);
     }
     let mut builder = TraceBuilder {
-        stream: Some(Box::new(crate::trace::Stream::new(capacity))),
+        streams: Some(capacities.iter().copied().map(Stream::new).collect()),
         ..Default::default()
     };
     let mut stdout = std::io::sink();
@@ -446,9 +448,16 @@ pub fn stream_psspc(
     if builder.live_qubits != 0 {
         return Err(StreamError::LiveQubits);
     }
-    let mut stream = builder.stream.expect("stream initialized before execution");
-    stream.drain(&mut builder.trace)?;
-    Ok((stream.finish(policies), builder.max_live_qubits as u64))
+    let mut streams = builder
+        .streams
+        .expect("stream initialized before execution");
+    Stream::drain(&mut streams, &mut builder.trace)?;
+    let groups = streams
+        .into_vec()
+        .into_iter()
+        .map(|s| s.finish(policies))
+        .collect();
+    Ok((groups, builder.max_live_qubits as u64))
 }
 
 /// **Experimental:** This streaming error type may change or be removed in a future release.
@@ -458,6 +467,8 @@ pub enum StreamError {
     Evaluation(Vec<interpret::Error>),
     #[error(transparent)]
     Placement(#[from] crate::Error),
+    #[error("at least one compute capacity is required")]
+    NoCapacities,
     #[error("at least one PSSPC policy is required")]
     NoPolicies,
     #[error("Q# execution ended with live qubits")]

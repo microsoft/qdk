@@ -24,7 +24,7 @@ fn streaming_preserves_recency_and_rotation_depth_across_chunks() {
         for chunk in input.block.operations.chunks(size) {
             let mut part = Trace::new(6);
             part.block.operations.extend_from_slice(chunk);
-            stream.drain(&mut part).expect("valid chunk");
+            stream.accumulate(&part).expect("valid chunk");
         }
         assert_eq!(
             stream.counts.read_from_memory,

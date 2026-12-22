@@ -116,8 +116,7 @@ def test_qsharp_trace_backend_from_callable(context: Context):
     }
 
 
-@pytest.mark.parametrize("capacity", [2, 4, 6, 10**12])
-def test_stream_psspc_across_chunks(context: Context, capacity: int):
+def test_stream_psspc_across_chunks(context: Context):
     context.eval(
         """
         operation StreamExample(steps : Int) : Unit {
@@ -139,24 +138,27 @@ def test_stream_psspc_across_chunks(context: Context, capacity: int):
     policies = [PSSPC(num_ts_per_rotation=n) for n in (23, 9, 23)]
     context.set_quantum_seed(37)
     trace = app.get_trace()
-    placed = DynamicMemoryCompute(
-        compute_capacity_percentage=min(1.0, capacity / trace.compute_qubits)
-    ).transform(trace)
+    capacities = [4, 2, 6, 10**12, 4]
     context.set_quantum_seed(37)
-    layouts = app.stream_psspc(compute_capacity=capacity, policies=policies)
-    assert len(layouts) == len(policies)
-    for actual, policy in zip(layouts, policies):
-        expected = policy.transform(placed)
-        assert actual.compute_qubits == expected.compute_qubits
-        assert actual.memory_qubits == expected.memory_qubits
-        assert actual.resource_states == expected.resource_states
-        assert actual.depth == expected.depth
-        assert actual.base_error == expected.base_error
-        assert actual.get_property(property_keys.ALGORITHM_COMPUTE_QUBITS) == 6
-        assert (
-            actual.get_property(property_keys.NUM_TS_PER_ROTATION)
-            == policy.num_ts_per_rotation
-        )
+    groups = app.stream_psspc(compute_capacities=capacities, policies=policies)
+    assert len(groups) == len(capacities)
+    for capacity, layouts in zip(capacities, groups):
+        placed = DynamicMemoryCompute(
+            compute_capacity_percentage=min(1.0, capacity / trace.compute_qubits)
+        ).transform(trace)
+        assert len(layouts) == len(policies)
+        for actual, policy in zip(layouts, policies):
+            expected = policy.transform(placed)
+            assert actual.compute_qubits == expected.compute_qubits
+            assert actual.memory_qubits == expected.memory_qubits
+            assert actual.resource_states == expected.resource_states
+            assert actual.depth == expected.depth
+            assert actual.base_error == expected.base_error
+            assert actual.get_property(property_keys.ALGORITHM_COMPUTE_QUBITS) == 6
+            assert (
+                actual.get_property(property_keys.NUM_TS_PER_ROTATION)
+                == policy.num_ts_per_rotation
+            )
 
 
 def test_stream_psspc_expression_and_unit_callable(context: Context):
@@ -164,7 +166,7 @@ def test_stream_psspc_expression_and_unit_callable(context: Context):
     policies = [PSSPC(ccx_magic_states=flag) for flag in (True, False)]
     for entry in (SMALL_PROGRAM, context.code.StreamUnit):
         app = QSharpApplication(entry)
-        layouts = app.stream_psspc(compute_capacity=3, policies=policies)
+        (layouts,) = app.stream_psspc(compute_capacities=[3], policies=policies)
         assert layouts[0].resource_states[CCX] == 1
         assert layouts[1].resource_states[T] > 0
 
@@ -172,24 +174,38 @@ def test_stream_psspc_expression_and_unit_callable(context: Context):
 def test_stream_psspc_invalid_inputs():
     app = QSharpApplication(SMALL_PROGRAM)
     with pytest.raises(ValueError, match="positive"):
-        app.stream_psspc(compute_capacity=0, policies=[PSSPC()])
+        app.stream_psspc(compute_capacities=[0], policies=[PSSPC()])
     with pytest.raises(QSharpError, match="requires 3 distinct qubits"):
-        app.stream_psspc(compute_capacity=2, policies=[PSSPC()])
+        app.stream_psspc(compute_capacities=[2], policies=[PSSPC()])
     with pytest.raises(ValueError, match="policy"):
-        app.stream_psspc(compute_capacity=3, policies=[])
+        app.stream_psspc(compute_capacities=[3], policies=[])
+    with pytest.raises(ValueError, match="capacity"):
+        app.stream_psspc(compute_capacities=[], policies=[PSSPC()])
+    with pytest.raises(ValueError, match="positive"):
+        app.stream_psspc(compute_capacities=[3, 0], policies=[PSSPC()])
+    with pytest.raises(TypeError, match="integer"):
+        app.stream_psspc(compute_capacities=[3, True], policies=[PSSPC()])
 
 
-def test_stream_psspc_stops_on_chunk_error():
-    app = QSharpApplication(
-        """{
+@pytest.mark.parametrize("padding", [0, 8191])
+def test_stream_psspc_recovers_after_placement_error(context: Context, padding: int):
+    context.eval(
+        """
+        operation StreamRecovery(padding : Int) : Unit {
             use qs = Qubit[2];
             CNOT(qs[0], qs[1]);
-            for _ in 1..8191 { H(qs[0]); }
-            fail "should have stopped at the chunk boundary";
-        }"""
+            for _ in 1..padding { H(qs[0]); }
+            if padding == 8191 { fail "should have stopped at the chunk boundary"; }
+            T(qs[1]);
+        }
+        """
     )
+    app = QSharpApplication(context.code.StreamRecovery, args=(padding,))
     with pytest.raises(QSharpError, match="requires 2 distinct qubits"):
-        app.stream_psspc(compute_capacity=1, policies=[PSSPC()])
+        app.stream_psspc(compute_capacities=[2, 1], policies=[PSSPC()])
+    retry = QSharpApplication(context.code.StreamRecovery, args=(0,))
+    groups = retry.stream_psspc(compute_capacities=[2, 3], policies=[PSSPC()])
+    assert [group[0].resource_states[T] for group in groups] == [1, 1]
 
 
 @pytest.mark.parametrize(
@@ -206,7 +222,7 @@ def test_stream_psspc_stops_on_chunk_error():
 def test_stream_psspc_rejects_unsupported_directives(directive, message):
     app = QSharpApplication("{ use q = Qubit(); " + directive + " }")
     with pytest.raises(QSharpError, match=message):
-        app.stream_psspc(compute_capacity=1, policies=[PSSPC()])
+        app.stream_psspc(compute_capacities=[1], policies=[PSSPC()])
 
 
 @pytest.mark.parametrize("use_qir", [False, True], ids=["trace_backend", "qir"])

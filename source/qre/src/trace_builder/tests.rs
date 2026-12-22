@@ -394,6 +394,59 @@ fn end_repeat_without_begin_fails() {
 }
 
 #[test]
+fn streaming_is_independent_of_capacity_order_and_duplicates() {
+    use crate::{PSSPC, StreamError, TraceEntry, stream_psspc};
+
+    let mut interpreter = build_interpreter(indoc! {
+        "
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use qs = Qubit[5];
+                for i in 0..8191 {
+                    T(qs[i % 5]);
+                }
+                Rz(0.3, qs[0]);
+            }
+        }
+        "
+    })
+    .expect("valid program");
+    let entry = || TraceEntry::Expression("Test.Main()");
+    let policies = [PSSPC::new(12, false), PSSPC::new(20, true)];
+    assert!(matches!(
+        stream_psspc(&mut interpreter, entry(), &[], &policies),
+        Err(StreamError::NoCapacities)
+    ));
+    let capacities = [3, 1, 5, 3];
+    let (groups, width) =
+        stream_psspc(&mut interpreter, entry(), &capacities, &policies).expect("valid placements");
+    assert_eq!(width, 5);
+    assert_eq!(groups.len(), capacities.len());
+    for (group, capacity) in groups.iter().zip(capacities) {
+        let (single, single_width) =
+            stream_psspc(&mut interpreter, entry(), &[capacity], &policies)
+                .expect("valid single placement");
+        assert_eq!(width, single_width);
+        let [single] = single.as_slice() else {
+            panic!("expected one layout group");
+        };
+        assert_eq!(group.len(), policies.len());
+        assert_eq!(single.len(), policies.len());
+        for (actual, expected) in group.iter().zip(single) {
+            assert_eq!(actual.compute_qubits(), expected.compute_qubits());
+            assert_eq!(actual.memory_qubits(), expected.memory_qubits());
+            assert_eq!(actual.depth(), expected.depth());
+            assert_eq!(actual.get_resource_states(), expected.get_resource_states());
+            assert_eq!(
+                actual.base_error().to_bits(),
+                expected.base_error().to_bits()
+            );
+        }
+    }
+}
+
+#[test]
 fn quantum_seed_makes_measurement_dependent_traces_reproducible() {
     let source = indoc! {
         "
