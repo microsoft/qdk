@@ -111,6 +111,7 @@ pub(super) struct LruRepeat {
 }
 
 impl LruRepeat {
+    /// Save the entry order before the first access changes it.
     fn new(lru: &LeastRecentlyUsedPriorityQueue<usize>) -> Self {
         Self {
             entry: lru.clone(),
@@ -119,6 +120,7 @@ impl LruRepeat {
         }
     }
 
+    /// Keep the first distinct accesses until they fill compute.
     fn record(&mut self, qubits: impl IntoIterator<Item = usize>) {
         for q in qubits {
             if self.seen.insert(q) {
@@ -130,8 +132,9 @@ impl LruRepeat {
         }
     }
 
+    /// Replace the first pass's prefix misses with those from the steady-state entry order.
     fn subsequent_misses(
-        self,
+        &self,
         exit: &LeastRecentlyUsedPriorityQueue<usize>,
         reads: usize,
     ) -> usize {
@@ -142,12 +145,8 @@ impl LruRepeat {
         // Only the first capacity distinct accesses can depend on entry residency.
         // Re-accesses in that prefix hit and cannot evict an untouched key.
         // Each subsequent pass starts in the same LRU order as the first pass ends.
-        let misses = |mut queue: LeastRecentlyUsedPriorityQueue<usize>| {
-            let before = queue.inserted_new_count();
-            queue.insert_all(self.first.iter().copied());
-            queue.inserted_new_count() - before
-        };
-        reads - misses(self.entry) + misses(exit.clone())
+        reads - self.entry.distinct_prefix_misses(&self.first)
+            + exit.distinct_prefix_misses(&self.first)
     }
 }
 
@@ -195,6 +194,37 @@ impl<K: Eq + Hash + Clone> LeastRecentlyUsedPriorityQueue<K> {
 
     fn contains(&self, key: &K) -> bool {
         self.map.contains(key)
+    }
+
+    /// Count misses for at most `capacity` distinct accesses without changing recency.
+    fn distinct_prefix_misses(&self, first: &[K]) -> usize {
+        if self.capacity == 0 {
+            return 0;
+        }
+
+        // A touched resident is newer than every untouched resident. An evicted
+        // resident must miss if its first access comes later in the prefix.
+        let mut unavailable = FxHashSet::with_capacity_and_hasher(first.len(), Default::default());
+        let mut oldest = self.nodes.iter().rev();
+        let mut free_slots = self.capacity - self.nodes.len();
+        let mut misses = 0;
+        for key in first {
+            if self.contains(key) && unavailable.insert(key) {
+                continue;
+            }
+
+            misses += 1;
+            if free_slots > 0 {
+                free_slots -= 1;
+            } else {
+                // Before the last distinct access, at least one slot is still
+                // unclaimed by the prefix. Scan each original resident at most once.
+                oldest
+                    .find(|&resident| unavailable.insert(resident))
+                    .expect("full cache has an untouched resident");
+            }
+        }
+        misses
     }
 
     /// Insert multiple keys ensuring they are all present afterwards. If more
