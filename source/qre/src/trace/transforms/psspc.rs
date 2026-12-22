@@ -4,7 +4,7 @@
 use std::f64::consts::FRAC_PI_4;
 
 use crate::property_keys::NUM_TS_PER_ROTATION;
-use crate::trace::{Gate, TraceTransform};
+use crate::trace::{Block, Gate, Operation, TraceTransform};
 use crate::{Error, Property, Trace, instruction_ids};
 
 /// Implements the Parellel Synthesis Sequential Pauli Computation (PSSPC)
@@ -66,88 +66,122 @@ impl PSSPC {
 }
 
 impl PSSPC {
+    fn visit_gates(
+        block: &Block,
+        multiplier: Option<u64>,
+        visit: &mut impl FnMut(&Gate, u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        // Even a zero-cost gate can synchronize rotation depths if processed.
+        if block.repetitions == 0 {
+            return Ok(());
+        }
+        // An overflowing repetition product matters only if a gate executes.
+        let mult = multiplier.and_then(|m| m.checked_mul(block.repetitions));
+        for op in &block.operations {
+            match op {
+                Operation::GateOperation(g) => visit(g, mult.ok_or(Error::TraceOverflow)?)?,
+                Operation::BlockOperation(b) => Self::visit_gates(b, mult, visit)?,
+            }
+        }
+        Ok(())
+    }
+
     #[allow(clippy::cast_possible_truncation)]
     fn psspc_counts(trace: &Trace) -> Result<PSSPCCounts, Error> {
         let mut counter = PSSPCCounts::default();
 
         let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
 
-        for (Gate { id, qubits, params }, mult) in trace.deep_iter() {
-            // Even a zero-cost gate can synchronize rotation depths if processed.
-            if mult == 0 {
-                continue;
-            }
-            if instruction_ids::is_pauli_measurement(*id) {
-                counter.measurements += mult;
-            } else if instruction_ids::is_t_like(*id) {
-                counter.t_like += mult;
-            } else if instruction_ids::is_ccx_like(*id) {
-                counter.ccx_like += mult;
-            } else if instruction_ids::is_rotation_like(*id) {
-                let mut rotation_count = mult;
-                if let Some(&theta) = params.first() {
-                    let multiple = (theta / FRAC_PI_4).round();
-                    if (multiple * FRAC_PI_4 - theta).abs() <= f64::EPSILON {
-                        if multiple as i64 % 2 != 0 {
-                            counter.t_like += mult;
-                        }
-                        rotation_count = 0;
-                    }
-                }
-                counter.rotation_like += rotation_count;
-
-                // Track rotation depth
-                let mut current_depth = 0;
-                for q in qubits {
-                    if max_rotation_depth[*q as usize] > current_depth {
-                        current_depth = max_rotation_depth[*q as usize];
-                    }
-                }
-                let new_depth = current_depth + rotation_count;
-                for q in qubits {
-                    max_rotation_depth[*q as usize] = new_depth;
-                }
-                if new_depth > counter.rotation_depth {
-                    counter.rotation_depth = new_depth;
-                }
-            } else if *id == instruction_ids::READ_FROM_MEMORY {
-                counter.read_from_memory += mult;
-            } else if *id == instruction_ids::WRITE_TO_MEMORY {
-                counter.write_to_memory += mult;
-            } else if !instruction_ids::is_clifford(*id) {
-                // Unsupported non-Clifford gate
-                return Err(Error::UnsupportedInstruction {
-                    id: *id,
-                    name: "PSSPC",
-                });
-            } else {
-                // For Clifford gates, synchronize depths across qubits
-                if !qubits.is_empty() {
-                    let mut max_depth = 0;
-                    for q in qubits {
-                        if max_rotation_depth[*q as usize] > max_depth {
-                            max_depth = max_rotation_depth[*q as usize];
+        // Each category count and the rotation depth are bounded by the total.
+        let mut total = 0_u64;
+        Self::visit_gates(
+            &trace.block,
+            Some(1),
+            &mut |Gate { id, qubits, params }, mult| {
+                total = total.checked_add(mult).ok_or(Error::TraceOverflow)?;
+                if instruction_ids::is_pauli_measurement(*id) {
+                    counter.measurements += mult;
+                } else if instruction_ids::is_t_like(*id) {
+                    counter.t_like += mult;
+                } else if instruction_ids::is_ccx_like(*id) {
+                    counter.ccx_like += mult;
+                } else if instruction_ids::is_rotation_like(*id) {
+                    let mut rotation_count = mult;
+                    if let Some(&theta) = params.first() {
+                        let multiple = (theta / FRAC_PI_4).round();
+                        if (multiple * FRAC_PI_4 - theta).abs() <= f64::EPSILON {
+                            if multiple as i64 % 2 != 0 {
+                                counter.t_like += mult;
+                            }
+                            rotation_count = 0;
                         }
                     }
+                    counter.rotation_like += rotation_count;
+
+                    // Track rotation depth
+                    let mut current_depth = 0;
                     for q in qubits {
-                        max_rotation_depth[*q as usize] = max_depth;
+                        if max_rotation_depth[*q as usize] > current_depth {
+                            current_depth = max_rotation_depth[*q as usize];
+                        }
+                    }
+                    let new_depth = current_depth + rotation_count;
+                    for q in qubits {
+                        max_rotation_depth[*q as usize] = new_depth;
+                    }
+                    if new_depth > counter.rotation_depth {
+                        counter.rotation_depth = new_depth;
+                    }
+                } else if *id == instruction_ids::READ_FROM_MEMORY {
+                    counter.read_from_memory += mult;
+                } else if *id == instruction_ids::WRITE_TO_MEMORY {
+                    counter.write_to_memory += mult;
+                } else if !instruction_ids::is_clifford(*id) {
+                    // Unsupported non-Clifford gate
+                    return Err(Error::UnsupportedInstruction {
+                        id: *id,
+                        name: "PSSPC",
+                    });
+                } else {
+                    // For Clifford gates, synchronize depths across qubits
+                    if !qubits.is_empty() {
+                        let mut max_depth = 0;
+                        for q in qubits {
+                            if max_rotation_depth[*q as usize] > max_depth {
+                                max_depth = max_rotation_depth[*q as usize];
+                            }
+                        }
+                        for q in qubits {
+                            max_rotation_depth[*q as usize] = max_depth;
+                        }
                     }
                 }
-            }
-        }
-
+                Ok(())
+            },
+        )?;
         Ok(counter)
     }
 
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
-    fn get_trace(&self, trace: &Trace, counts: &PSSPCCounts) -> Trace {
+    fn get_trace(&self, trace: &Trace, counts: &PSSPCCounts) -> Result<Trace, Error> {
         let num_qubits = trace.compute_qubits();
         let logical_qubits = Self::logical_qubit_overhead(num_qubits);
 
         let mut transformed = trace.clone_empty(Some(logical_qubits));
 
-        let logical_depth = self.logical_depth_overhead(counts);
-        let (t_states, ccx_states) = self.num_magic_states(counts);
+        let logical_depth = self
+            .logical_depth_overhead(counts)
+            .ok_or(Error::TraceOverflow)?;
+        let (t_states, ccx_states) = self.num_magic_states(counts).ok_or(Error::TraceOverflow)?;
+        for (id, count) in [
+            (instruction_ids::T, t_states),
+            (instruction_ids::CCX, ccx_states),
+        ] {
+            trace
+                .get_resource_state_count(id)
+                .checked_add(count)
+                .ok_or(Error::TraceOverflow)?;
+        }
 
         transformed.increment_resource_state(instruction_ids::T, t_states);
         transformed.increment_resource_state(instruction_ids::CCX, ccx_states);
@@ -168,7 +202,7 @@ impl PSSPC {
             Property::Int(self.num_ts_per_rotation as i64),
         );
 
-        transformed
+        Ok(transformed)
     }
 
     /// Calculates the number of logical qubits required for the PSSPC layout
@@ -187,13 +221,32 @@ impl PSSPC {
     /// Calculates the number of multi-qubit Pauli measurements executed in
     /// sequence according to Eq. (D3) in
     /// [arXiv:2211.07629](https://arxiv.org/pdf/2211.07629)
-    fn logical_depth_overhead(&self, counter: &PSSPCCounts) -> u64 {
-        (counter.measurements + counter.t_like + counter.rotation_like)
-            * self.num_measurements_per_r
-            + counter.ccx_like * self.num_measurements_per_ccx
-            + counter.read_from_memory * self.num_measurements_per_rfm
-            + counter.write_to_memory * self.num_measurements_per_wtm
-            + (self.num_ts_per_rotation * counter.rotation_depth) * self.num_measurements_per_r
+    fn logical_depth_overhead(&self, counter: &PSSPCCounts) -> Option<u64> {
+        let serial = counter
+            .measurements
+            .checked_add(counter.t_like)?
+            .checked_add(counter.rotation_like)?
+            .checked_add(
+                self.num_ts_per_rotation
+                    .checked_mul(counter.rotation_depth)?,
+            )?;
+        serial
+            .checked_mul(self.num_measurements_per_r)?
+            .checked_add(
+                counter
+                    .ccx_like
+                    .checked_mul(self.num_measurements_per_ccx)?,
+            )?
+            .checked_add(
+                counter
+                    .read_from_memory
+                    .checked_mul(self.num_measurements_per_rfm)?,
+            )?
+            .checked_add(
+                counter
+                    .write_to_memory
+                    .checked_mul(self.num_measurements_per_wtm)?,
+            )
     }
 
     /// Calculates the number of T and CCX magic states that are consumed by
@@ -202,13 +255,16 @@ impl PSSPC {
     ///
     /// CCX magic states are only counted if the hyper parameter
     /// `ccx_magic_states` is set to true.
-    fn num_magic_states(&self, counter: &PSSPCCounts) -> (u64, u64) {
-        let t_states = counter.t_like + self.num_ts_per_rotation * counter.rotation_like;
+    fn num_magic_states(&self, counter: &PSSPCCounts) -> Option<(u64, u64)> {
+        let t_states = counter.t_like.checked_add(
+            self.num_ts_per_rotation
+                .checked_mul(counter.rotation_like)?,
+        )?;
 
         if self.ccx_magic_states {
-            (t_states, counter.ccx_like)
+            Some((t_states, counter.ccx_like))
         } else {
-            (t_states + 4 * counter.ccx_like, 0)
+            Some((t_states.checked_add(counter.ccx_like.checked_mul(4)?)?, 0))
         }
     }
 
@@ -225,7 +281,7 @@ impl TraceTransform for PSSPC {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
         let counts = Self::psspc_counts(trace)?;
 
-        Ok(self.get_trace(trace, &counts))
+        self.get_trace(trace, &counts)
     }
 }
 
