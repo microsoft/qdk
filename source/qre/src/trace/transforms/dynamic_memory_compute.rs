@@ -221,25 +221,49 @@ impl TransformState {
     }
 }
 
-/// Flat traces only. Placement and rotation dependencies span chunk boundaries.
+#[derive(Default)]
+struct Slot {
+    older: usize,
+    newer: usize,
+    qubit: u64,
+}
+
+#[derive(Clone)]
+enum Location {
+    New,
+    Stored,
+    Resident(usize),
+}
+
+/// Flat LRU placement for consumers that need compute addresses and transfer
+/// counts but not individual memory addresses. `TraceBuilder` emits dense IDs.
+struct FlatLru {
+    // Slot zero is a sentinel: newer points to the oldest, older to the newest.
+    // Compute address i lives at index i + 1.
+    slots: Vec<Slot>,
+    locations: Vec<Location>,
+    stored: u64,
+    peak_memory: u64,
+    reads: u64,
+    writes: u64,
+    capacity: u64,
+}
+
+/// Placement and rotation dependencies span chunk boundaries.
 pub(crate) struct Stream {
-    state: TransformState,
+    placement: FlatLru,
+    mapped: Vec<u64>,
     depths: Vec<u64>,
     counts: super::psspc::PSSPCCounts,
-    capacity: u64,
 }
 
 impl Stream {
     pub(crate) fn new(capacity: u64) -> Self {
-        // Allocate slots only as the circuit grows, not for an arbitrary upper bound.
-        let mut state =
-            TransformState::new(0, EvictionStrategy::LeastRecentlyUsed, &Block::default());
-        state.next_memory_id = capacity;
         Self {
-            state,
+            placement: FlatLru::new(capacity),
+            mapped: Vec::new(),
             depths: Vec::new(),
             counts: Default::default(),
-            capacity,
         }
     }
 
@@ -260,30 +284,128 @@ impl Stream {
     }
 
     fn accumulate(&mut self, input: &Trace) -> Result<(), Error> {
-        let width = self.capacity.min(input.compute_qubits());
-        let slots = usize::try_from(width).expect("live qubit count fits usize");
-        self.state.slot_to_qubit.resize(slots, None);
-        self.depths.resize(slots, 0);
-        let mut output = Trace::new(width);
-        process_block(
-            &mut self.state,
-            &input.block,
-            &mut output.block,
-            self.capacity,
-            None,
-        )?;
-        super::PSSPC::accumulate(&output, &mut self.counts, &mut self.depths)
+        let width = self.placement.grow(input.compute_qubits());
+        self.depths.resize(width, 0);
+        for op in &input.block.operations {
+            let Operation::GateOperation(gate) = op else {
+                unreachable!("only flat traces are streamed")
+            };
+            self.placement.map_gate(gate, &mut self.mapped)?;
+            super::PSSPC::accumulate_gate(
+                gate.id,
+                &self.mapped,
+                &gate.params,
+                1,
+                &mut self.counts,
+                &mut self.depths,
+            )?;
+        }
+        self.counts.read_from_memory = self.placement.reads;
+        self.counts.write_to_memory = self.placement.writes;
+        Ok(())
     }
 
     pub(crate) fn finish(self, policies: &[super::PSSPC]) -> Vec<Trace> {
         let mut input = Trace::new(self.depths.len() as u64);
-        if self.state.next_memory_id > self.capacity {
-            input.set_memory_qubits(self.state.next_memory_id - self.capacity);
+        if self.placement.peak_memory > 0 {
+            input.set_memory_qubits(self.placement.peak_memory);
         }
         policies
             .iter()
             .map(|p| p.get_trace(&input, &self.counts))
             .collect()
+    }
+}
+
+impl FlatLru {
+    fn new(capacity: u64) -> Self {
+        Self {
+            slots: vec![Slot::default()],
+            locations: Vec::new(),
+            stored: 0,
+            peak_memory: 0,
+            reads: 0,
+            writes: 0,
+            capacity,
+        }
+    }
+
+    fn grow(&mut self, width: u64) -> usize {
+        self.locations.resize(
+            usize::try_from(width).expect("live qubit count fits usize"),
+            Location::New,
+        );
+        usize::try_from(self.capacity.min(width)).expect("compute width fits usize")
+    }
+
+    fn map_gate(&mut self, gate: &crate::trace::Gate, mapped: &mut Vec<u64>) -> Result<(), Error> {
+        if gate.qubits.len() as u64 > self.capacity {
+            let arity = gate.qubits.iter().collect::<FxHashSet<_>>().len() as u64;
+            if arity > self.capacity {
+                return Err(Error::GateArityExceedsCapacity {
+                    id: gate.id,
+                    arity,
+                    capacity: self.capacity,
+                });
+            }
+        }
+        mapped.clear();
+        for &q in &gate.qubits {
+            let slot = self.place(q, &gate.qubits);
+            self.touch(slot);
+            mapped.push((slot - 1) as u64);
+        }
+        Ok(())
+    }
+
+    fn place(&mut self, q: u64, operands: &[u64]) -> usize {
+        let index = usize::try_from(q).expect("trace qubit fits usize");
+        if let Location::Resident(slot) = self.locations[index] {
+            return slot;
+        }
+        let slot = if self.slots.len() as u64 <= self.capacity {
+            self.slots.push(Slot::default());
+            self.slots.len() - 1
+        } else {
+            // The distinct-arity check guarantees an unprotected victim.
+            let mut victim = self.slots[0].newer;
+            while operands.contains(&self.slots[victim].qubit) {
+                victim = self.slots[victim].newer;
+            }
+            let evicted =
+                usize::try_from(self.slots[victim].qubit).expect("trace qubit fits usize");
+            self.locations[evicted] = Location::Stored;
+            self.writes += 1;
+            // The write precedes the read, so both memory slots can be live.
+            self.stored += 1;
+            self.peak_memory = self.peak_memory.max(self.stored);
+            victim
+        };
+        if matches!(self.locations[index], Location::Stored) {
+            self.reads += 1;
+            self.stored -= 1;
+        }
+        self.locations[index] = Location::Resident(slot);
+        self.slots[slot].qubit = q;
+        slot
+    }
+
+    fn touch(&mut self, slot: usize) {
+        if self.slots[0].older == slot {
+            return;
+        }
+        // A slot that is neither newest nor newly allocated has a successor.
+        let newer = self.slots[slot].newer;
+        if newer != 0 {
+            let older = self.slots[slot].older;
+            self.slots[older].newer = newer;
+            self.slots[newer].older = older;
+        }
+        let last = self.slots[0].older;
+        self.slots[last].newer = slot;
+        self.slots[slot].older = last;
+        self.slots[slot].newer = 0;
+        self.slots[0].older = slot;
     }
 }
 
