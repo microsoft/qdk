@@ -81,8 +81,6 @@ impl PSSPC {
                 counter.measurements += mult;
             } else if instruction_ids::is_t_like(*id) {
                 counter.t_like += mult;
-            } else if instruction_ids::is_ccx_like(*id) {
-                counter.ccx_like += mult;
             } else if instruction_ids::is_rotation_like(*id) {
                 let mut rotation_count = mult;
                 if let Some(&theta) = params.first() {
@@ -114,14 +112,18 @@ impl PSSPC {
                 counter.read_from_memory += mult;
             } else if *id == instruction_ids::WRITE_TO_MEMORY {
                 counter.write_to_memory += mult;
-            } else if !instruction_ids::is_clifford(*id) {
-                // Unsupported non-Clifford gate
-                return Err(Error::UnsupportedInstruction {
-                    id: *id,
-                    name: "PSSPC",
-                });
             } else {
-                // For Clifford gates, synchronize depths across qubits
+                if instruction_ids::is_ccx_like(*id) {
+                    counter.ccx_like += mult;
+                } else if !instruction_ids::is_clifford(*id) {
+                    return Err(Error::UnsupportedInstruction {
+                        id: *id,
+                        name: "PSSPC",
+                    });
+                }
+
+                // Like Clifford gates, CCX-like gates propagate dependencies
+                // across their operands without adding a rotation layer.
                 if !qubits.is_empty() {
                     let mut max_depth = 0;
                     for q in qubits {

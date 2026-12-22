@@ -208,6 +208,44 @@ fn apply_psspc(trace: &Trace) -> Trace {
         .expect("PSSPC transformation should succeed")
 }
 
+/// A rotation on the target must precede a later rotation on either control.
+#[test]
+fn psspc_ccx_propagates_rotation_depth_with_either_factory_policy() {
+    for control in [0, 1] {
+        let mut trace = Trace::new(3);
+        trace.add_operation(RZ, vec![2], vec![0.3]);
+        trace.add_operation(CCX, vec![0, 1, 2], vec![]);
+        trace.add_operation(RX, vec![control], vec![0.2]);
+
+        for (ccx_factory, ts, ccxs) in [(false, 24, 0), (true, 20, 1)] {
+            let result = PSSPC::new(10, ccx_factory)
+                .transform(&trace)
+                .expect("PSSPC transformation should succeed");
+            // Two rotations, three CCX measurements, and two synthesis layers.
+            assert_eq!(result.depth(), 2 + 3 + 2 * 10);
+            assert_eq!(result.get_resource_state_count(T), ts);
+            assert_eq!(result.get_resource_state_count(CCX), ccxs);
+        }
+    }
+}
+
+/// Only executed gates on the dependency path separate rotation layers.
+#[test]
+fn psspc_ccx_like_dependencies_are_local_to_executed_operands() {
+    for gate in [CCX, CCY, CCZ, CSWAP, AND, AND_DAG] {
+        for (repetitions, wire, depth) in [(1, 2, 37), (1, 3, 21), (0, 2, 18)] {
+            let mut trace = Trace::new(4);
+            trace.add_operation(RX, vec![0], vec![0.3]);
+            trace
+                .add_block(repetitions)
+                .add_operation(gate, vec![0, 1, 2], vec![]);
+            trace.add_operation(RY, vec![wire], vec![0.2]);
+
+            assert_eq!(apply_psspc(&trace).depth(), depth, "gate {gate}");
+        }
+    }
+}
+
 #[test]
 fn psspc_pi_over_four_matches_t_with_parallel_rotations() {
     let transform = |gate, params| {
