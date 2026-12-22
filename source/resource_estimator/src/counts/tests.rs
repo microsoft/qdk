@@ -160,6 +160,17 @@ fn lookup_caching_respects_table_contents_under_placement() {
 }
 
 #[test]
+fn cache_names_and_signed_variants_are_distinct() {
+    let mut counter = LogicalCounter::default();
+    for (name, variant) in [("A-", 1), ("A", -1)] {
+        assert!(counter.begin_caching(name, variant));
+        counter.end_caching().expect("matching cache scope");
+    }
+    assert!(!counter.begin_caching("A-", 1));
+    assert!(!counter.begin_caching("A", -1));
+}
+
+#[test]
 fn automatic_placement_matches_explicit_accesses_after_cached_region() {
     for strategy in [0, 1] {
         let run = |caching: bool| {
