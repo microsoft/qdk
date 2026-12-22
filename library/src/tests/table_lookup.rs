@@ -1,8 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use super::test_expression_with_lib;
-use qsc::interpret::Value;
+use super::{test_expression_with_lib, test_expression_with_lib_and_profile};
+use indoc::indoc;
+use qsc::{interpret::Value, target::Profile};
 
 // Tests for Std.TableLookup namespace
 
@@ -50,6 +51,26 @@ fn check_select_exhaustive_bitwidth_4() {
         "Test.TestSelect(4, 10)",
         SELECT_TEST_LIB,
         &Value::tuple(vec![].into(), None),
+    );
+}
+
+#[test]
+fn check_select_with_measured_data_in_adaptive_profile() {
+    // Estimate caching in `Select` must not make its control flow depend on the data.
+    test_expression_with_lib_and_profile(
+        "Test.SelectMeasuredData()",
+        indoc! {"
+            namespace Test {
+                operation SelectMeasuredData() : Result[] {
+                    use (flag, address, target) = (Qubit(), Qubit[1], Qubit[1]);
+                    let bit = MResetZ(flag) == One;
+                    Std.TableLookup.Select([[bit], [not bit]], address, target);
+                    MResetEachZ(address + target)
+                }
+            }
+        "},
+        Profile::AdaptiveRI,
+        &Value::Array(vec![Value::RESULT_ZERO, Value::RESULT_ZERO].into()),
     );
 }
 

@@ -176,6 +176,11 @@ impl Tracer for CircuitTracer {
     }
 
     fn custom_intrinsic(&mut self, stack: &[Frame], name: &str, arg: Value) {
+        // Describes a code fragment to the resource estimator without acting on its qubits.
+        if name == "EstimateCachingArgumentsInternal" {
+            return;
+        }
+
         // The qubit arguments are treated as the targets for custom gates.
         // Any remaining arguments will be kept in the display_args field
         // to be shown as part of the gate label when the circuit is rendered.

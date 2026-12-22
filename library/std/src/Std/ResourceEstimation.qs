@@ -33,10 +33,45 @@ function SingleVariant() : Int {
 /// Returns `false` if the estimator has already included the cached costs and the fragment should be skipped.
 ///
 /// # Remarks
-/// With automatic LRU or LFU memory placement, this function always returns `true` because the estimator must track each qubit access.
+/// With automatic LRU or LFU memory placement, the estimator must track each qubit access.
+/// This function then returns `true` unless the fragment acts only on qubits that it allocates.
 /// Running the fragment on every call can increase estimation time.
+/// Use `BeginEstimateCachingWithArguments` for a fragment that acts on other qubits.
 /// With manual memory placement or no memory placement, the estimator can reuse cached estimates for the same name and variant.
 function BeginEstimateCaching(name : String, variant : Int) : Bool {
+    body intrinsic;
+}
+
+/// # Summary
+/// Same as `BeginEstimateCaching`, for a code fragment that acts on `arguments`.
+/// With automatic LRU or LFU memory placement, the estimator skips the fragment by
+/// applying the gates of an earlier run to `arguments`, which tracks each qubit access.
+///
+/// # Input
+/// ## name
+/// The name of the code fragment.
+/// ## variant
+/// Specific variant of the execution.
+/// ## table
+/// Data that, in addition to `variant`, selects the qubits that the code fragment
+/// acts on, such as the data of a table lookup. Unlike `variant`, it is only taken
+/// into account with automatic memory placement. Together with `variant` and the
+/// measurement results obtained in the code fragment, it must determine which gates
+/// the code fragment applies to which of the `arguments` and of the qubits it allocates.
+/// ## arguments
+/// Distinct qubits. The code fragment must not act on other qubits, except for qubits
+/// that it allocates.
+///
+/// # Output
+/// Returns `true` if the code fragment should run.
+/// Returns `false` if the estimator has already included its costs and the fragment should be skipped.
+function BeginEstimateCachingWithArguments(name : String, variant : Int, table : Bool[][], arguments : Qubit[]) : Bool {
+    // Passed separately, so that the result only depends on `name` and `variant`.
+    EstimateCachingArgumentsInternal(table, arguments);
+    BeginEstimateCaching(name, variant)
+}
+
+internal function EstimateCachingArgumentsInternal(table : Bool[][], arguments : Qubit[]) : Unit {
     body intrinsic;
 }
 
@@ -244,6 +279,7 @@ function IsResourceEstimating() : Bool {
 export
     SingleVariant,
     BeginEstimateCaching,
+    BeginEstimateCachingWithArguments,
     EndEstimateCaching,
     AuxQubitCount,
     TCount,

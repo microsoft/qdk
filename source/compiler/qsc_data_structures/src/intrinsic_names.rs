@@ -7,6 +7,7 @@ pub const CODEGEN_NOOP_INTRINSIC_NAMES: &[&str] = &[
     "DumpRegister",
     "DumpOperation",
     "AccountForEstimatesInternal",
+    "EstimateCachingArgumentsInternal",
     "BeginRepeatEstimatesInternal",
     "EndRepeatEstimatesInternal",
     "EnableMemoryComputeArchitecture",

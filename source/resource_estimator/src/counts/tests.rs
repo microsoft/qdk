@@ -13,7 +13,7 @@ use qsc::{
     target::Profile,
 };
 
-use crate::logical_counts_call;
+use crate::{logical_counts_call, logical_counts_expr};
 
 use super::LogicalCounter;
 
@@ -571,6 +571,250 @@ fn memory_annotations_work() {
             }
         "#]],
     );
+}
+
+fn library_interpreter(source: &str) -> Interpreter {
+    let source_map = SourceMap::new([("test".into(), source.into())], None);
+    let (std_id, store) = qsc::compile::package_store_with_stdlib(TargetCapabilityFlags::all());
+    Interpreter::new(
+        source_map,
+        PackageType::Lib,
+        Profile::Unrestricted.into(),
+        LanguageFeatures::default(),
+        store,
+        &[(std_id, None)],
+        Default::default(),
+    )
+    .expect("compilation should succeed")
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn estimate_caching_matches_execution_with_automatic_memory() {
+    // `Fragment` stands in for a table lookup: its estimate is cached by operand count.
+    // Each history stops after `steps` steps so that the counts can be compared at every
+    // boundary, with caching off and on. The measurement count reports how often the body
+    // of `Fragment` was executed.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+
+            operation Fragment(cache : Bool, qs : Qubit[]) : Int {
+                if not cache or BeginEstimateCachingWithArguments("Fragment", Length(qs), [], qs) {
+                    for q in qs {
+                        T(q);
+                        Rz(0.3, q);
+                    }
+                    if cache {
+                        EndEstimateCaching();
+                    }
+                    return 1;
+                }
+                return 0;
+            }
+
+            operation WarmThenCold(cache : Bool, capacity : Int, steps : Int) : Unit {
+                EnableMemoryComputeArchitecture(capacity, LeastRecentlyUsed());
+                use (a, b, c) = (Qubit(), Qubit(), Qubit());
+                X(a);
+                mutable executions = Fragment(cache, [a]);
+                if steps > 1 {
+                    X(b);
+                    X(c);
+                }
+                if steps > 2 {
+                    executions += Fragment(cache, [a]);
+                }
+                if steps > 3 {
+                    X(b);
+                }
+                AccountForEstimates([MeasurementCount(executions)], PSSPCLayout(), []);
+            }
+
+            operation ColdThenWarm(cache : Bool, capacity : Int, steps : Int) : Unit {
+                EnableMemoryComputeArchitecture(capacity, LeastRecentlyUsed());
+                use (a, b, c) = (Qubit(), Qubit(), Qubit());
+                X(b);
+                X(c);
+                mutable executions = Fragment(cache, [a]);
+                if steps > 1 {
+                    X(b);
+                }
+                if steps > 2 {
+                    executions += Fragment(cache, [a]);
+                }
+                if steps > 3 {
+                    X(c);
+                }
+                if steps > 4 {
+                    X(a);
+                }
+                AccountForEstimates([MeasurementCount(executions)], PSSPCLayout(), []);
+            }
+
+            operation OtherRegister(cache : Bool, capacity : Int, steps : Int) : Unit {
+                EnableMemoryComputeArchitecture(capacity, LeastRecentlyUsed());
+                use (a, b, c) = (Qubit(), Qubit(), Qubit());
+                X(a);
+                mutable executions = Fragment(cache, [a]);
+                if steps > 1 {
+                    executions += Fragment(cache, [b]);
+                }
+                if steps > 2 {
+                    X(c);
+                }
+                if steps > 3 {
+                    X(a);
+                }
+                AccountForEstimates([MeasurementCount(executions)], PSSPCLayout(), []);
+            }
+        }
+    "#});
+
+    // `ledger` lists the (reads, writes) totals after each step. A qubit that is not in
+    // compute is read on use, including its first use; when compute is full, the least
+    // recently used qubit is written to memory first.
+    let mut check = |history: &str, capacity: usize, ledger: &[(u64, u64)], depth: u64| {
+        for (step, transfers) in ledger.iter().enumerate() {
+            let [explicit, cached] = [false, true].map(|cache| {
+                let expr = format!("Test.{history}({cache}, {capacity}, {})", step + 1);
+                let counts = logical_counts_expr(&mut interpreter, &expr)
+                    .expect("logical counting should succeed");
+                assert_eq!(
+                    (counts.read_from_memory_count, counts.write_to_memory_count),
+                    (Some(transfers.0), Some(transfers.1)),
+                    "{expr}"
+                );
+                if step + 1 == ledger.len() {
+                    // Two single-qubit calls, each with one native T and one rotation. With
+                    // caching, the second call reuses the operations of the first.
+                    assert_eq!(
+                        (
+                            counts.t_count,
+                            counts.rotation_count,
+                            counts.rotation_depth,
+                            counts.measurement_count
+                        ),
+                        (2, 2, depth, if cache { 1 } else { 2 }),
+                        "{expr}"
+                    );
+                }
+                format!(
+                    "{:?}",
+                    LogicalResourceCounts {
+                        measurement_count: 0,
+                        ..counts
+                    }
+                )
+            });
+            assert_eq!(cached, explicit, "{history} at capacity {capacity}");
+        }
+    };
+
+    // The second call has to bring `a` back, which evicts `b`; the probe then reloads `b`.
+    check("WarmThenCold", 2, &[(1, 0), (3, 1), (4, 2), (5, 3)], 2);
+    // The second call finds `a` in compute and refreshes it, so `X(c)` evicts `b` and the
+    // final `X(a)` is free.
+    check(
+        "ColdThenWarm",
+        2,
+        &[(3, 1), (4, 2), (4, 2), (5, 3), (5, 3)],
+        2,
+    );
+    // Everything fits: only the three first uses are charged.
+    check("ColdThenWarm", 3, &[(3, 0); 5], 2);
+    // The second call acts on `b`, so `a` is the qubit that `X(c)` evicts, and its rotation
+    // is in the same layer as the rotation on `a`.
+    check("OtherRegister", 2, &[(1, 0), (2, 0), (3, 1), (4, 2)], 1);
+}
+
+#[test]
+fn estimate_caching_follows_measurement_results_with_automatic_memory() {
+    // `Uncompute` acts on its arguments depending on a measurement result, like
+    // `Adjoint AND`, and is nested in the cached `Chain`. The layer of each rotation depends
+    // on the gates before it. The T count reports how often the body of `Chain` was executed.
+    let mut interpreter = library_interpreter(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+
+            operation Uncompute(cache : Bool, control : Qubit, target : Qubit) : Unit {
+                if not cache or BeginEstimateCachingWithArguments("Uncompute", SingleVariant(), [], [control, target]) {
+                    CNOT(control, target);
+                    Rz(0.3, target);
+                    use helper = Qubit();
+                    CCNOT(control, target, helper);
+                    H(helper);
+                    if MResetZ(helper) == One {
+                        CZ(control, target);
+                    }
+                    if cache {
+                        EndEstimateCaching();
+                    }
+                }
+            }
+
+            operation Chain(cache : Bool, qs : Qubit[]) : Int {
+                if not cache or BeginEstimateCachingWithArguments("Chain", Length(qs), [], qs) {
+                    for i in 1..Length(qs) - 1 {
+                        Uncompute(cache, qs[i - 1], qs[i]);
+                    }
+                    if cache {
+                        EndEstimateCaching();
+                    }
+                    return 1;
+                }
+                return 0;
+            }
+
+            operation Chains(cache : Bool, calls : Int) : Unit {
+                EnableMemoryComputeArchitecture(3, LeastRecentlyUsed());
+                use qs = Qubit[6];
+                mutable executions = 0;
+                for call in 0..calls - 1 {
+                    executions += Chain(cache, qs[call % 3..call % 3 + 3]);
+                }
+                AccountForEstimates([TCount(executions)], PSSPCLayout(), []);
+            }
+        }
+    "#});
+
+    let mut reused = false;
+    for calls in 1..=12 {
+        let [explicit, cached] = [false, true].map(|cache| {
+            let counts =
+                logical_counts_expr(&mut interpreter, &format!("Test.Chains({cache}, {calls})"))
+                    .expect("logical counting should succeed");
+            let executions = counts.t_count;
+            let counts = LogicalResourceCounts {
+                t_count: 0,
+                ..counts
+            };
+            (executions, format!("{counts:?}"))
+        });
+        assert_eq!(explicit.0, calls);
+        reused |= cached.0 < calls;
+        assert_eq!(cached.1, explicit.1, "{calls} calls");
+    }
+    assert!(reused, "cached operations should be reused");
+}
+
+#[test]
+fn lookup_caching_keeps_rotation_depth_with_automatic_memory() {
+    // The rotations act on qubits that the lookup does not, so they share a layer.
+    let counts = run_logical_counts(indoc! {r#"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+            @EntryPoint()
+            operation Main() : Unit {
+                EnableMemoryComputeArchitecture(8, LeastRecentlyUsed());
+                use (x, y, address, target) = (Qubit(), Qubit(), Qubit[2], Qubit[2]);
+                Rz(0.3, x);
+                Std.TableLookup.Select([[true, false], [false, true], [true, true], [false, false]], address, target);
+                Rz(0.3, y);
+            }
+        }
+    "#});
+    assert_eq!((counts.rotation_count, counts.rotation_depth), (2, 1));
 }
 
 #[test]
