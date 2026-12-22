@@ -25,6 +25,9 @@ namespace Kata.Verification {
         // counts total conclusive |+> state identifications
         mutable nConclPlus = 0;
 
+        // counts conclusive answers that misidentify the state
+        mutable nWrong = 0;
+
         use qs = Qubit[1];
         for i in 1..nTotal {
 
@@ -50,6 +53,11 @@ namespace Kata.Verification {
                 set nConclPlus += 1;
             }
 
+            // a conclusive answer must never be wrong
+            if (ans == 0 and state == 1) or (ans == 1 and state == 0) {
+                set nWrong += 1;
+            }
+
             ResetAll(qs);
         }
 
@@ -65,6 +73,11 @@ namespace Kata.Verification {
 
         if IntAsDouble(nConclPlus) < thresholdConcl * IntAsDouble(nTotal) {
             Message($"{nConclPlus} test runs out of {nTotal} returned conclusive |+⟩ which does not meet the required threshold of at least {thresholdConcl * 100.0}%.");
+            set isCorrect = false;
+        }
+
+        if nWrong > 0 {
+            Message($"{nWrong} test runs out of {nTotal} returned a conclusive answer that was wrong.");
             set isCorrect = false;
         }
 
