@@ -217,6 +217,8 @@ fn psspc_ccx_propagates_rotation_depth_with_either_factory_policy() {
         trace.add_operation(CCX, vec![0, 1, 2], vec![]);
         trace.add_operation(RX, vec![control], vec![0.2]);
 
+        // Each rotation needs ten T states. The CCX requires either
+        // four additional T states or one dedicated CCX state.
         for (ccx_factory, ts, ccxs) in [(false, 24, 0), (true, 20, 1)] {
             let result = PSSPC::new(10, ccx_factory)
                 .transform(&trace)
@@ -233,6 +235,9 @@ fn psspc_ccx_propagates_rotation_depth_with_either_factory_policy() {
 #[test]
 fn psspc_ccx_like_dependencies_are_local_to_executed_operands() {
     for gate in [CCX, CCY, CCZ, CSWAP, AND, AND_DAG] {
+        // At 16 T states per rotation, the two rotations cost 2 + 2*16
+        // on connected wires or 2 + 16 on disjoint wires. Only an executed
+        // gate adds three measurements; a skipped block also leaves wires independent.
         for (repetitions, wire, depth) in [(1, 2, 37), (1, 3, 21), (0, 2, 18)] {
             let mut trace = Trace::new(4);
             trace.add_operation(RX, vec![0], vec![0.3]);

@@ -66,10 +66,13 @@ impl PSSPC {
 }
 
 impl PSSPC {
+    /// Collects gate costs and rotation depth before applying a synthesis or factory policy.
     #[allow(clippy::cast_possible_truncation)]
     fn psspc_counts(trace: &Trace) -> Result<PSSPCCounts, Error> {
         let mut counter = PSSPCCounts::default();
 
+        // Each wire records the last arbitrary rotation layer it depends on.
+        // Rotations on independent wires can share a synthesis layer.
         let mut max_rotation_depth = vec![0; trace.total_qubits() as usize];
 
         for (Gate { id, qubits, params }, mult) in trace.deep_iter() {
@@ -114,16 +117,22 @@ impl PSSPC {
                 counter.write_to_memory += mult;
             } else {
                 if instruction_ids::is_ccx_like(*id) {
+                    // Eq. (D3) charges the CCX separately from rotation synthesis.
+                    // Choosing a CCX factory instead of the four T states in
+                    // Eq. (D4) changes state demand, not rotation dependencies.
                     counter.ccx_like += mult;
                 } else if !instruction_ids::is_clifford(*id) {
+                    // Unsupported non-Clifford gate
                     return Err(Error::UnsupportedInstruction {
                         id: *id,
                         name: "PSSPC",
                     });
                 }
 
-                // Like Clifford gates, CCX-like gates propagate dependencies
-                // across their operands without adding a rotation layer.
+                // For Clifford gates, synchronize depths across qubits.
+                // CCX-like gates need the same synchronization: an Rz on the
+                // target before a CCX can constrain an Rx on either control
+                // afterward. Propagate the latest layer without adding one.
                 if !qubits.is_empty() {
                     let mut max_depth = 0;
                     for q in qubits {
