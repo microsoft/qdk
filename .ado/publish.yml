@@ -21,6 +21,8 @@ variables:
   CARGO_TERM_COLOR: always
   QDK_LIB_OVERRIDE_MICROSOFT_QDK: $(Build.SourcesDirectory)
   RUST_TOOLCHAIN_VERSION: "1.99"
+  # Windows uses NuGet, macOS uses mirrored archives, and Linux uses qdkBuild.
+  PYTHON_FREETHREADED_VERSION: "3.15.3"
   # CFS requires that we have a .npmrc next to each package.json.  If we set this variable, it will
   # synthesize everything it requires during the pipeline run, leaving our external contributors
   # free to continue using the default npmjs.org registry.
@@ -56,14 +58,14 @@ parameters:
     type: object
     default:
       - name: linux_x86_64
-        poolName: "Azure-Pipelines-DevTools-GPU"
+        poolName: "Azure-Pipelines-DevTools-GPU-NC8"
         imageName: "ubuntu-2204-qdk-gpu"
         os: linux
         arch: x86_64
         envVars:
           QDK_GPU_TESTS: "1"
       - name: linux_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "azurelinux-3.0-gen2-arm64"
         os: linux
         arch: aarch64
@@ -79,14 +81,14 @@ parameters:
         envVars:
           QDK_GPU_TESTS: "1"
       - name: windows_x86_64
-        poolName: "Azure-Pipelines-DevTools-GPU"
+        poolName: "Azure-Pipelines-DevTools-GPU-NC8"
         imageName: "1es-pt-dsvm-windows-2022" # Win-specific Py + Platform-independent Py.
         os: windows
         arch: x86_64
         envVars:
           QDK_GPU_TESTS: "1"
       - name: windows_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "windows-2025-gen2-arm64"
         os: windows
         arch: aarch64
@@ -146,7 +148,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -205,7 +207,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -336,7 +338,7 @@ extends:
               - task: UsePythonVersion@0
                 inputs:
                   versionSpec: "3.11"
-                  githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                  disableDownloadFromRegistry: true
 
               - task: UseNode@1
                 inputs:
@@ -373,6 +375,8 @@ extends:
                   os: ${{ target.os }}
                   ${{ if and(eq(target.arch, 'aarch64'), eq(target.os, 'linux')) }}:
                     hostArchitecture: Arm64
+                  ${{ if and(eq(target.arch, 'aarch64'), eq(target.os, 'windows')) }}:
+                    hostArchitecture: arm64
                   ${{ if eq(target.poolName, 'AcesShared') }}:
                     demands:
                       - ImageOverride -equals ACES_VM_SharedPool_Sequoia
@@ -392,7 +396,7 @@ extends:
                       binskim:
                         enabled: true
                         enabledInLinux: true
-                        analyzeTargetGlob: "target/release/libqdk.so"
+                        analyzeTargetGlob: "target/binskim/**/*.so"
                   ${{ if eq(target.os, 'windows') }}:
                     sdl:
                       binskim:
@@ -414,6 +418,11 @@ extends:
                       condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
                       targetPath: $(System.DefaultWorkingDirectory)/target/wheels
                       artifactName: Wheels.Linux.${{ target.arch }}
+                    - output: pipelineArtifact
+                      displayName: "Upload Python Debug Symbols"
+                      condition: succeeded()
+                      targetPath: $(System.DefaultWorkingDirectory)/target/symbols
+                      artifactName: Symbols.${{ target.name }}
                 steps:
                   - task: PipAuthenticate@1
                     displayName: Pip Authenticate
@@ -422,6 +431,12 @@ extends:
 
                   # Build before installing host tools, whose PATH entries can leak into the container.
                   - ${{ if eq(target.os, 'linux') }}:
+                      - bash: |
+                          set -euo pipefail
+                          python3.15t -c 'import sys, sysconfig; print(sys.executable); print(sys.version); gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED"); print(gil_disabled); assert sys.version_info[:2] == (3, 15); assert gil_disabled == 1'
+                        displayName: Verify Python 3.15 free-threaded in container
+                        target: qdkBuild
+
                       - bash: |
                           set -euo pipefail
 
@@ -434,7 +449,7 @@ extends:
 
                           with open("source/qdk_package/pyproject.toml", "rb") as f:
                               requires = tomllib.load(f)["build-system"]["requires"]
-                          subprocess.run([sys.executable, "-m", "pip", "install", *requires], check=True)
+                          subprocess.run([sys.executable, "-m", "pip", "install", *requires, "wheel"], check=True)
                           PY
 
                           export CARGO_HOME="$(pwd)/.cargo-manylinux"
@@ -456,13 +471,62 @@ extends:
                             --compatibility manylinux_2_28 \
                             --auditwheel check \
                             --out target/wheels
-                        displayName: Build manylinux_2_28 wheel
+                          maturin build \
+                            --manifest-path source/qdk_package/Cargo.toml \
+                            --release \
+                            --interpreter python3.15t \
+                            --compatibility manylinux_2_28 \
+                            --auditwheel check \
+                            --out target/wheels
+
+                          # Detach DWARF into target/symbols so the shipped wheel stays stripped.
+                          rm -rf target/wheel-symbols target/symbols target/binskim
+                          for wheel_path in target/wheels/qdk-*.whl; do
+                            test -f "$wheel_path"
+                            wheel_name=$(basename "$wheel_path" .whl)
+                            mkdir -p "target/symbols/$wheel_name" "target/binskim/$wheel_name"
+                            python -m wheel unpack "$wheel_path" -d target/wheel-symbols
+                            unpacked_dir=$(find target/wheel-symbols -mindepth 1 -maxdepth 1 -type d)
+                            so_path=$(find "$unpacked_dir" -name "_native*.so")
+                            test -f "$so_path"
+                            debug_file="target/symbols/$wheel_name/$(basename "$so_path").debug"
+                            objcopy --only-keep-debug "$so_path" "$debug_file"
+                            objcopy --strip-unneeded "$so_path"
+                            objcopy --add-gnu-debuglink="$debug_file" "$so_path"
+                            # Scan a copy of each stripped shipped binary, not sysroot DWARF CUs.
+                            cp "$so_path" "target/binskim/$wheel_name/$(basename "$so_path")"
+                            rm -f "$wheel_path"
+                            python -m wheel pack "$unpacked_dir" -d target/wheels
+                            rm -rf target/wheel-symbols
+                          done
+                        displayName: Build manylinux_2_28 ABI3 and ABI3T wheels and extract debug symbols
                         target: qdkBuild
                         env:
                           PIP_INDEX_URL: $(PIP_INDEX_URL)
                           CARGO_REGISTRIES_MS_CRATES_IO_INDEX: $(cratesIoFeedOverride)
                           CARGO_REGISTRIES_MS_CRATES_IO_TOKEN: Bearer $(System.AccessToken)
                           CARGO_REGISTRIES_MS_CRATES_IO_CREDENTIAL_PROVIDER: cargo:token
+                          CARGO_PROFILE_RELEASE_DEBUG: full
+                          CARGO_PROFILE_RELEASE_STRIP: none
+
+                      # Reuse the QDK unit suite; ordinary-wheel jobs retain their existing integration tests.
+                      - bash: |
+                          set -euo pipefail
+                          shopt -s nullglob
+                          wheels=(target/wheels/qdk-*-cp315-abi3.abi3t-*.whl)
+                          if [ "${#wheels[@]}" -ne 1 ]; then
+                            echo "Expected exactly one QDK ABI3T wheel, found ${#wheels[@]}" >&2
+                            exit 1
+                          fi
+                          echo "Built ABI3T wheel: ${wheels[0]}"
+
+                          python3.15t -m venv .venv-abi3t
+                          source .venv-abi3t/bin/activate
+                          python build.py --qdk --qdk-wheel "${wheels[0]}" --no-check --no-check-prereqs --no-integration-tests
+                        displayName: Check and test QDK ABI3T wheel in container
+                        target: qdkBuild
+                        env:
+                          PIP_INDEX_URL: $(PIP_INDEX_URL)
 
                   - ${{ if ne(target.os, 'linux') }}:
                       - task: RustInstaller@1
@@ -478,10 +542,18 @@ extends:
                           rustc --print target-list
                         displayName: View rust target info
 
+                  # Populate hostedtoolcache on pools without preinstalled Python 3.11
+                  # (mac_x86_64 already has 3.11 pre-cached; linux_aarch64 uses tdnf below).
+                  - ${{ if or(and(eq(target.os, 'linux'), eq(target.arch, 'x86_64')), and(eq(target.os, 'macOS'), eq(target.arch, 'aarch64')), eq(target.os, 'windows')) }}:
+                      - template: /.ado/templates/install-python-tool.yml@self
+                        parameters:
+                          os: ${{ target.os }}
+                          arch: ${{ target.arch }}
+
                   - task: UsePythonVersion@0
                     inputs:
                       versionSpec: "3.11"
-                      githubToken: "$(GH_PACKAGE_READ_TOKEN)"
+                      disableDownloadFromRegistry: true
                       ${{ if eq(target.arch, 'aarch64') }}:
                         architecture: "arm64"
                     condition: not(and(eq(variables['Agent.OS'], 'Linux'), eq(variables['arch'], 'aarch64')))
@@ -515,9 +587,9 @@ extends:
                       - bash: |
                           set -euo pipefail
                           shopt -s nullglob
-                          wheels=(target/wheels/qdk-*.whl)
+                          wheels=(target/wheels/qdk-*-cp310-abi3-*.whl)
                           if [ "${#wheels[@]}" -ne 1 ]; then
-                            echo "Expected exactly one QDK wheel, found ${#wheels[@]}" >&2
+                            echo "Expected exactly one QDK ABI3 wheel, found ${#wheels[@]}" >&2
                             exit 1
                           fi
                           python build.py --qdk --qdk-wheel "${wheels[0]}" --no-check-prereqs --integration-tests
@@ -530,6 +602,9 @@ extends:
                       python build.py --qdk --no-check --no-check-prereqs --no-integration-tests --no-optional-dependencies
                     displayName: Build Platform-Dependent Py Packages (Windows ARM64)
                     condition: and(eq(variables['Agent.OS'], 'Windows_NT'), eq(variables['arch'], 'aarch64'))
+                    env:
+                      CARGO_PROFILE_RELEASE_DEBUG: full
+                      CARGO_PROFILE_RELEASE_STRIP: none
 
                   # Windows x86_64 and macOS
                   - script: |
@@ -539,6 +614,133 @@ extends:
                     env:
                       # Shared npm tooling installs Playwright, but this Python-only job needs no browser.
                       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+                      CARGO_PROFILE_RELEASE_DEBUG: full
+                      ${{ if eq(target.os, 'windows') }}:
+                        CARGO_PROFILE_RELEASE_STRIP: none
+                      ${{ if eq(target.os, 'macOS') }}:
+                        # Keep Cargo.toml's strip = "symbols": rustc runs dsymutil before
+                        # rust-objcopy --discard-all, so the .dSYM gets full DWARF while
+                        # the shipped .so is cleanly stripped without repacking the wheel.
+                        CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+
+                  - ${{ if eq(target.os, 'windows') }}:
+                      - script: |
+                          if not exist target\symbols (mkdir target\symbols || exit /b 1)
+                          copy /Y target\release\qdk.pdb target\symbols\qdk.pdb || exit /b 1
+                        displayName: Stage Windows PDB debug symbols
+
+                  - ${{ if eq(target.os, 'macOS') }}:
+                      - bash: |
+                          set -euo pipefail
+                          mkdir -p target/symbols
+                          cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/_native.abi3.so.dwarf
+                        displayName: Stage macOS DWARF debug symbols
+
+                  - ${{ if eq(target.os, 'windows') }}:
+                      - template: /.ado/templates/sign-windows-wheel.yml@self
+
+                  - ${{ if eq(target.os, 'macOS') }}:
+                      - template: /.ado/templates/sign-macos-wheel.yml@self
+                        parameters:
+                          wheelPattern: "qdk-*-cp310-abi3-*.whl"
+
+                  - ${{ if ne(target.os, 'linux') }}:
+                      - powershell: |
+                          $ErrorActionPreference = "Stop"
+                          $abi3Wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp310-abi3-*.whl" -File)
+                          if ($abi3Wheels.Count -ne 1) {
+                            throw "Expected exactly one QDK ABI3 wheel, found $($abi3Wheels.Count)."
+                          }
+                          Write-Host "Built ABI3 wheel: $($abi3Wheels[0].FullName)"
+                        displayName: Check QDK ABI3 wheel
+
+                      - ${{ if and(eq(target.os, 'macOS'), eq(target.arch, 'aarch64')) }}:
+                          - template: /.ado/templates/install-python-tool.yml@self
+                            parameters:
+                              os: ${{ target.os }}
+                              arch: ${{ target.arch }}
+                              packageName: python-tool-darwin-arm64-freethreaded
+                              packageVersion: $(PYTHON_FREETHREADED_VERSION)
+
+                          - task: UsePythonVersion@0
+                            name: Python315t
+                            displayName: Use Python 3.15 free-threaded
+                            inputs:
+                              versionSpec: $(PYTHON_FREETHREADED_VERSION)
+                              architecture: arm64-freethreaded
+                              addToPath: false
+                              disableDownloadFromRegistry: true
+
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $pythonLocation = "$(Python315t.pythonLocation)"
+                              Write-Host "pythonLocation: $pythonLocation"
+                              $pythonExecutable = Join-Path $pythonLocation "bin/python"
+
+                              @'
+                              import sys, sysconfig; print(sys.executable); print(sys.version); gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED"); print(gil_disabled); assert sys.version_info[:2] == (3, 15); assert gil_disabled == 1
+                              '@ | & $pythonExecutable -
+                              if ($LASTEXITCODE -ne 0) {
+                                throw "Python 3.15 free-threaded interpreter verification failed."
+                              }
+                            displayName: Verify Python 3.15 free-threaded
+
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "bin/python"
+
+                              @'
+                              import subprocess
+                              import sys
+                              import tomllib
+
+                              with open("source/qdk_package/pyproject.toml", "rb") as f:
+                                  requires = tomllib.load(f)["build-system"]["requires"]
+                              subprocess.run([sys.executable, "-m", "pip", "install", *requires], check=True)
+                              '@ | python -
+                              if ($LASTEXITCODE -ne 0) { throw "Failed to install QDK build dependencies." }
+
+                              python -m maturin build `
+                                --manifest-path source/qdk_package/Cargo.toml `
+                                --release `
+                                --interpreter $pythonExecutable `
+                                --out target/wheels
+                              if ($LASTEXITCODE -ne 0) { throw "Failed to build the QDK ABI3T wheel." }
+                            displayName: Build QDK ABI3T wheel
+                            env:
+                              CARGO_PROFILE_RELEASE_DEBUG: full
+                              CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+
+                          - bash: |
+                              set -euo pipefail
+                              mkdir -p target/symbols/abi3t
+                              cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3t.so.dwarf
+                            displayName: Stage macOS ABI3T DWARF debug symbols
+
+                          - template: /.ado/templates/sign-macos-wheel.yml@self
+                            parameters:
+                              wheelPattern: "qdk-*-cp315-abi3.abi3t-*.whl"
+
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp315-abi3.abi3t-*.whl" -File)
+                              if ($wheels.Count -ne 1) {
+                                throw "Expected exactly one QDK ABI3T wheel, found $($wheels.Count)."
+                              }
+                              Write-Host "Built ABI3T wheel: $($wheels[0].FullName)"
+
+                              $pythonExecutable = Join-Path "$(Python315t.pythonLocation)" "bin/python"
+                              $venv = Join-Path "$(Agent.TempDirectory)" "qdk-abi3t"
+                              & $pythonExecutable -m venv $venv
+                              if ($LASTEXITCODE -ne 0) { throw "Failed to create the QDK ABI3T test environment." }
+                              $bin = Join-Path $venv "bin"
+                              $python = Join-Path $bin "python"
+                              $env:VIRTUAL_ENV = $venv
+                              $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
+
+                              & $python build.py --qdk --qdk-wheel $wheels[0].FullName --no-check --no-check-prereqs --no-integration-tests
+                              if ($LASTEXITCODE -ne 0) { throw "QDK ABI3T wheel tests failed." }
+                            displayName: Check and test QDK ABI3T wheel
 
                   - script: |
                       dir target\wheels\*
@@ -549,6 +751,212 @@ extends:
                       ls target/wheels/*
                     displayName: List Py Packages on non-Win
                     condition: ne(variables['Agent.OS'], 'Windows_NT')
+
+              # Windows and Intel macOS ABI3T work runs independently of the ordinary-wheel job.
+              - ${{ if or(eq(target.os, 'windows'), and(eq(target.os, 'macOS'), eq(target.arch, 'x86_64'))) }}:
+                  - job: Python_${{ target.name }}_abi3t_job
+                    pool:
+                      name: ${{ target.poolName }}
+                      image: ${{ target.imageName }}
+                      os: ${{ target.os }}
+                      ${{ if eq(target.arch, 'aarch64') }}:
+                        hostArchitecture: arm64
+                    variables:
+                      arch: ${{ target.arch }}
+                      ${{ if eq(target.os, 'windows') }}:
+                        ${{ if eq(target.arch, 'aarch64') }}:
+                          PYTHON315T_NUGET_PACKAGE: pythonarm64-freethreaded
+                        ${{ else }}:
+                          PYTHON315T_NUGET_PACKAGE: python-freethreaded
+                      ${{ if target.envVars }}:
+                        ${{ each envVar in target.envVars }}:
+                          ${{ envVar.key }}: ${{ envVar.value }}
+                    timeoutInMinutes: 90
+                    templateContext:
+                      ${{ if eq(target.os, 'windows') }}:
+                        sdl:
+                          binskim:
+                            enabled: true
+                            analyzeTargetGlob: 'target\release\qdk.dll'
+                      outputs:
+                        - output: pipelineArtifact
+                          displayName: Upload Python ABI3T Artifacts
+                          condition: succeeded()
+                          targetPath: $(System.DefaultWorkingDirectory)/target/wheels
+                          ${{ if eq(target.os, 'windows') }}:
+                            artifactName: Wheels.Win.ABI3T.${{ target.arch }}
+                          ${{ else }}:
+                            artifactName: Wheels.Mac.ABI3T.${{ target.arch }}
+                        - output: pipelineArtifact
+                          displayName: Upload Python ABI3T Debug Symbols
+                          condition: succeeded()
+                          targetPath: $(System.DefaultWorkingDirectory)/target/symbols
+                          artifactName: Symbols.ABI3T.${{ target.name }}
+                    steps:
+                      - task: RustInstaller@1
+                        inputs:
+                          rustVersion: ms-prod-$(RUST_TOOLCHAIN_VERSION)
+                          cratesIoFeedOverride: $(cratesIoFeedOverride)
+                          toolchainFeed: $(toolchainFeed)
+                        displayName: Install Rust toolchain
+
+                      - task: PipAuthenticate@1
+                        displayName: Pip Authenticate
+                        inputs:
+                          artifactFeeds: "AzureQuantum/azure-quantum"
+
+                      - ${{ if eq(target.os, 'windows') }}:
+                          - template: /.ado/templates/install-python-tool.yml@self
+                            parameters:
+                              os: ${{ target.os }}
+                              arch: ${{ target.arch }}
+
+                      - task: UsePythonVersion@0
+                        inputs:
+                          versionSpec: "3.11"
+                          disableDownloadFromRegistry: true
+                          ${{ if eq(target.arch, 'aarch64') }}:
+                            architecture: "arm64"
+
+                      - script: |
+                          python ./version.py
+                        displayName: Set version
+
+                      - ${{ if eq(target.os, 'windows') }}:
+                          - task: NuGetCommand@2
+                            displayName: Download Python 3.15 free-threaded
+                            inputs:
+                              command: custom
+                              arguments: >-
+                                install $(PYTHON315T_NUGET_PACKAGE)
+                                -Version $(PYTHON_FREETHREADED_VERSION)
+                                -ExcludeVersion
+                                -OutputDirectory "$(Agent.TempDirectory)\python315t"
+                                -Source "$(toolchainFeed)"
+
+                          - powershell: |
+                              $ErrorActionPreference = "Stop"
+                              $tools = (Resolve-Path (Join-Path "$(Agent.TempDirectory)" "python315t\$(PYTHON315T_NUGET_PACKAGE)\tools")).Path
+                              Write-Host "##vso[task.setvariable variable=pythonLocation;isOutput=true]$tools"
+                            name: Python315t
+                            displayName: Locate Python 3.15 free-threaded
+
+                      - ${{ if eq(target.os, 'macOS') }}:
+                          - template: /.ado/templates/install-python-tool.yml@self
+                            parameters:
+                              os: ${{ target.os }}
+                              arch: ${{ target.arch }}
+                              packageName: python-tool-darwin-x64-freethreaded
+                              packageVersion: $(PYTHON_FREETHREADED_VERSION)
+
+                          - task: UsePythonVersion@0
+                            name: Python315t
+                            displayName: Use Python 3.15 free-threaded
+                            inputs:
+                              versionSpec: $(PYTHON_FREETHREADED_VERSION)
+                              architecture: x64-freethreaded
+                              addToPath: false
+                              disableDownloadFromRegistry: true
+
+                      - powershell: |
+                          $ErrorActionPreference = "Stop"
+                          $pythonLocation = "$(Python315t.pythonLocation)"
+                          Write-Host "pythonLocation: $pythonLocation"
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                            Join-Path $pythonLocation "python.exe"
+                          } else {
+                            Join-Path $pythonLocation "bin/python"
+                          }
+
+                          @'
+                          import sys, sysconfig; print(sys.executable); print(sys.version); gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED"); print(gil_disabled); assert sys.version_info[:2] == (3, 15); assert gil_disabled == 1
+                          '@ | & $pythonExecutable -
+                          if ($LASTEXITCODE -ne 0) {
+                            throw "Python 3.15 free-threaded interpreter verification failed."
+                          }
+                        displayName: Verify Python 3.15 free-threaded
+
+                      - powershell: |
+                          $ErrorActionPreference = "Stop"
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                            Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                          } else {
+                            Join-Path "$(Python315t.pythonLocation)" "bin/python"
+                          }
+
+                          @'
+                          import subprocess
+                          import sys
+                          import tomllib
+
+                          with open("source/qdk_package/pyproject.toml", "rb") as f:
+                              requires = tomllib.load(f)["build-system"]["requires"]
+                          subprocess.run([sys.executable, "-m", "pip", "install", *requires], check=True)
+                          '@ | python -
+                          if ($LASTEXITCODE -ne 0) { throw "Failed to install QDK build dependencies." }
+
+                          python -m maturin build `
+                            --manifest-path source/qdk_package/Cargo.toml `
+                            --release `
+                            --interpreter $pythonExecutable `
+                            --out target/wheels
+                          if ($LASTEXITCODE -ne 0) { throw "Failed to build the QDK ABI3T wheel." }
+                        displayName: Build QDK ABI3T wheel
+                        env:
+                          CARGO_PROFILE_RELEASE_DEBUG: full
+                          ${{ if eq(target.os, 'windows') }}:
+                            CARGO_PROFILE_RELEASE_STRIP: none
+                          ${{ else }}:
+                            CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: packed
+
+                      - ${{ if eq(target.os, 'windows') }}:
+                          - script: |
+                              if not exist target\symbols (mkdir target\symbols || exit /b 1)
+                              copy /Y target\release\qdk.pdb target\symbols\qdk.pdb || exit /b 1
+                            displayName: Stage Windows ABI3T PDB debug symbols
+
+                          - template: /.ado/templates/sign-windows-wheel.yml@self
+
+                      - ${{ if eq(target.os, 'macOS') }}:
+                          - bash: |
+                              set -euo pipefail
+                              mkdir -p target/symbols/abi3t
+                              cp -L target/release/libqdk.dylib.dSYM/Contents/Resources/DWARF/libqdk.dylib target/symbols/abi3t/_native.abi3t.so.dwarf
+                            displayName: Stage macOS ABI3T DWARF debug symbols
+
+                          - template: /.ado/templates/sign-macos-wheel.yml@self
+                            parameters:
+                              wheelPattern: "qdk-*-cp315-abi3.abi3t-*.whl"
+
+                      - powershell: |
+                          $ErrorActionPreference = "Stop"
+                          $wheels = @(Get-ChildItem -LiteralPath "target/wheels" -Filter "qdk-*-cp315-abi3.abi3t-*.whl" -File)
+                          if ($wheels.Count -ne 1) {
+                            throw "Expected exactly one QDK ABI3T wheel, found $($wheels.Count)."
+                          }
+                          Write-Host "Built ABI3T wheel: $($wheels[0].FullName)"
+
+                          $pythonExecutable = if ($env:AGENT_OS -eq "Windows_NT") {
+                            Join-Path "$(Python315t.pythonLocation)" "python.exe"
+                          } else {
+                            Join-Path "$(Python315t.pythonLocation)" "bin/python"
+                          }
+                          $venv = Join-Path "$(Agent.TempDirectory)" "qdk-abi3t"
+                          & $pythonExecutable -m venv $venv
+                          if ($LASTEXITCODE -ne 0) { throw "Failed to create the QDK ABI3T test environment." }
+                          if ($env:AGENT_OS -eq "Windows_NT") {
+                            $bin = Join-Path $venv "Scripts"
+                            $python = Join-Path $bin "python.exe"
+                          } else {
+                            $bin = Join-Path $venv "bin"
+                            $python = Join-Path $bin "python"
+                          }
+                          $env:VIRTUAL_ENV = $venv
+                          $env:PATH = $bin + [IO.Path]::PathSeparator + $env:PATH
+
+                          & $python build.py --qdk --qdk-wheel $wheels[0].FullName --no-check --no-check-prereqs --no-integration-tests
+                          if ($LASTEXITCODE -ne 0) { throw "QDK ABI3T wheel tests failed." }
+                        displayName: Check and test QDK ABI3T wheel
 
       - stage: approval
         displayName: Approval
@@ -654,8 +1062,17 @@ extends:
                   artifactName: Wheels.Win.aarch64
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-aarch64
                 - input: pipelineArtifact
+                  artifactName: Wheels.Win.ABI3T.x86_64
+                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-abi3t-x86_64
+                - input: pipelineArtifact
+                  artifactName: Wheels.Win.ABI3T.aarch64
+                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/win-abi3t-aarch64
+                - input: pipelineArtifact
                   artifactName: Wheels.Mac.x86_64
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-x86_64
+                - input: pipelineArtifact
+                  artifactName: Wheels.Mac.ABI3T.x86_64
+                  targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-abi3t-x86_64
                 - input: pipelineArtifact
                   artifactName: Wheels.Mac.aarch64
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/mac-aarch64
@@ -668,12 +1085,34 @@ extends:
                 - input: pipelineArtifact
                   artifactName: Wheels.PlatformAgnostic
                   targetPath: $(System.DefaultWorkingDirectory)/artifacts/platform-agnostic
+                - ${{ each target in parameters.matrix }}:
+                    - input: pipelineArtifact
+                      artifactName: Symbols.${{ target.name }}
+                      targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/${{ target.name }}
+                    - ${{ if or(eq(target.os, 'windows'), and(eq(target.os, 'macOS'), eq(target.arch, 'x86_64'))) }}:
+                        - input: pipelineArtifact
+                          artifactName: Symbols.ABI3T.${{ target.name }}
+                          targetPath: $(System.DefaultWorkingDirectory)/artifacts/symbols/abi3t/${{ target.name }}
             steps:
               - script: |
                   mkdir -p $(System.DefaultWorkingDirectory)/target/wheels
                   find $(System.DefaultWorkingDirectory)/artifacts -name "*.whl" -exec cp {} $(System.DefaultWorkingDirectory)/target/wheels/ \;
                   ls $(System.DefaultWorkingDirectory)/target/wheels
                 displayName: Collect and Display Py Artifacts in Publishing Dir
+
+              - task: PublishSymbols@2
+                condition: succeeded()
+                displayName: Publish Private Debug Symbols
+                inputs:
+                  SymbolsFolder: $(System.DefaultWorkingDirectory)/artifacts/symbols
+                  SearchPattern: |
+                    **/*.pdb
+                    **/*.debug
+                    **/*.dwarf
+                  IndexSources: false
+                  SymbolServerType: TeamServices
+                  IndexableFileFormats: All
+                  DetailedLog: true
 
               - task: EsrpRelease@14
                 condition: succeeded()

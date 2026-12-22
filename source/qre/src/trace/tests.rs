@@ -1,13 +1,16 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use std::sync::{Arc, RwLock};
 
 use rustc_hash::FxHashSet;
 
 use crate::isa::{Encoding, ISA, Instruction, ProvenanceGraph};
 use crate::result::ErrorComposition;
-use crate::trace::{Trace, estimate_parallel, estimate_with_graph, instruction_ids::*};
+use crate::trace::{
+    PSSPC, Trace, TraceTransform, estimate_parallel, estimate_with_graph, instruction_ids::*,
+};
 
 #[test]
 fn test_trace_iteration() {
@@ -69,6 +72,26 @@ fn test_walk_iter_nested_blocks() {
     // = 1, [2, 3, 3, 3, 2, 3, 3, 3], 4
     let ids: Vec<u64> = trace.walk_iter().map(|g| g.id).collect();
     assert_eq!(ids, vec![1, 2, 3, 3, 3, 2, 3, 3, 3, 4]);
+}
+
+#[test]
+fn test_walk_iter_skips_zero_repetitions() {
+    let mut trace = Trace::new(1);
+    trace.add_block(0).add_operation(H, vec![0], vec![]);
+    let outer = trace.add_block(2);
+    outer.add_block(0);
+    outer
+        .add_block(0)
+        .add_block(3)
+        .add_operation(H, vec![0], vec![]);
+    outer.add_operation(T, vec![0], vec![]);
+    trace.add_operation(H, vec![0], vec![]);
+
+    let mut gates = trace.walk_iter().map(|g| g.id);
+    assert_eq!(gates.next(), Some(T));
+    assert_eq!(gates.next(), Some(T));
+    assert_eq!(gates.next(), Some(H));
+    assert_eq!(gates.next(), None);
 }
 
 #[test]
@@ -154,8 +177,6 @@ fn test_depth_entangled() {
 
 #[test]
 fn test_psspc_transform() {
-    use crate::trace::{PSSPC, TraceTransform};
-
     let mut trace = Trace::new(3);
 
     trace.add_operation(T, vec![0], vec![]);
@@ -181,9 +202,107 @@ fn test_psspc_transform() {
     assert!(transformed.base_error() < 1e-8);
 }
 
+fn apply_psspc(trace: &Trace) -> Trace {
+    PSSPC::new(16, false)
+        .transform(trace)
+        .expect("PSSPC transformation should succeed")
+}
+
+#[test]
+fn psspc_pi_over_four_matches_t_with_parallel_rotations() {
+    let transform = |gate, params| {
+        let mut trace = Trace::new(2);
+        trace.add_operation(RZ, vec![0], vec![0.3]);
+        trace.add_operation(gate, vec![1], params);
+        trace.add_operation(RX, vec![1], vec![0.7]);
+        apply_psspc(&trace)
+    };
+
+    let explicit = transform(T, vec![]);
+    let rotated = transform(RZ, vec![FRAC_PI_4]);
+    assert_eq!(rotated.get_resource_state_count(T), 33);
+    assert_eq!(
+        rotated.get_resource_states(),
+        explicit.get_resource_states()
+    );
+    assert_eq!(rotated.depth(), explicit.depth());
+    assert!((rotated.base_error() - explicit.base_error()).abs() < f64::EPSILON);
+}
+
+#[test]
+fn psspc_clifford_rotations_need_no_synthesis() {
+    let mut trace = Trace::new(2);
+    trace.add_operation(RX, vec![0], vec![FRAC_PI_2]);
+    trace.add_operation(RY, vec![1], vec![-PI]);
+    trace.add_operation(RZZ, vec![0, 1], vec![3.0 * FRAC_PI_2]);
+
+    let result = apply_psspc(&trace);
+    assert_eq!(result.get_resource_state_count(T), 0);
+    assert_eq!(result.depth(), 0);
+    assert!(result.base_error().abs() < f64::EPSILON);
+}
+
+#[test]
+fn psspc_odd_pi_over_four_multiples_each_cost_one_t() {
+    for multiple in [-9.0, -3.0, 5.0, 11.0] {
+        let mut trace = Trace::new(2);
+        trace.add_operation(RYY, vec![0, 1], vec![multiple * FRAC_PI_4]);
+
+        let result = apply_psspc(&trace);
+        assert_eq!(result.get_resource_state_count(T), 1);
+        assert_eq!(result.depth(), 1);
+        assert!(result.base_error().abs() < f64::EPSILON);
+    }
+}
+
+#[test]
+fn psspc_near_pi_over_four_still_requires_synthesis() {
+    for offset in [-1e-10, 1e-10] {
+        let mut trace = Trace::new(1);
+        trace.add_operation(RZ, vec![0], vec![FRAC_PI_4 + offset]);
+
+        let result = apply_psspc(&trace);
+        assert_eq!(result.get_resource_state_count(T), 16);
+        assert!(result.base_error() > 0.0);
+    }
+}
+
+#[test]
+fn psspc_skipped_blocks_do_not_synchronize_rotations() {
+    for (repetitions, nested, expected_depth) in [(0, false, 18), (0, true, 18), (1, false, 34)] {
+        let mut trace = Trace::new(2);
+        trace.add_operation(RZ, vec![0], vec![0.3]);
+        let block = trace.add_block(repetitions);
+        if nested {
+            block.add_block(3).add_operation(RZZ, vec![0, 1], vec![0.2]);
+        } else {
+            block.add_operation(CX, vec![0, 1], vec![]);
+        }
+        trace.add_operation(RZ, vec![1], vec![0.3]);
+
+        let result = apply_psspc(&trace);
+        assert_eq!(result.get_resource_state_count(T), 32);
+        // Only an executed CNOT forces the rotations into separate layers.
+        assert_eq!(result.depth(), expected_depth);
+    }
+}
+
+#[test]
+fn psspc_repeated_pi_over_four_counts_one_t_per_iteration() {
+    let mut trace = Trace::new(2);
+    trace
+        .add_block(7)
+        .add_operation(RXX, vec![0, 1], vec![FRAC_PI_4]);
+
+    let result = apply_psspc(&trace);
+    assert_eq!(result.get_resource_state_count(T), 7);
+    assert_eq!(result.depth(), 7);
+    assert!(result.base_error().abs() < f64::EPSILON);
+}
+
 #[test]
 fn test_lattice_surgery_transform() {
-    use crate::trace::{LatticeSurgery, TraceTransform};
+    use crate::trace::LatticeSurgery;
 
     let mut trace = Trace::new(3);
 
@@ -327,6 +446,38 @@ fn estimate_with_graph_reports_missing_instruction_ids() {
         estimate_with_graph(&[&trace], &graph, None, false, ErrorComposition::UnionBound);
 
     assert_eq!(collection.total_jobs(), 0);
+    assert_eq!(
+        collection.missing_instruction_ids(),
+        &FxHashSet::from_iter([T])
+    );
+}
+
+#[test]
+fn estimate_with_graph_reports_missing_encoding_instead_of_error_budget_exceeded() {
+    let mut trace = Trace::new(1);
+    trace.add_operation(T, vec![0], vec![]);
+
+    let mut isa = ISA::new();
+    isa.add_instruction(Instruction::fixed_arity(
+        T,
+        Encoding::Physical,
+        1,
+        1,
+        Some(1),
+        None,
+        0.0,
+    ));
+    let graph = Arc::clone(isa.graph());
+    graph
+        .write()
+        .expect("Graph lock poisoned")
+        .build_pareto_index();
+
+    let collection =
+        estimate_with_graph(&[&trace], &graph, None, false, ErrorComposition::UnionBound);
+
+    assert_eq!(collection.total_jobs(), 0);
+    assert_eq!(collection.maximum_error_exceeded(), 0);
     assert_eq!(
         collection.missing_instruction_ids(),
         &FxHashSet::from_iter([T])

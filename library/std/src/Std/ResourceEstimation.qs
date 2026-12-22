@@ -29,10 +29,15 @@ function SingleVariant() : Int {
 /// variant for which they were collected and the current variant is the same.
 ///
 /// # Output
-/// `true` indicated that the cached estimates are not yet available and the code fragment
-/// needs to be executed in order to collect and cache estimates.
-/// `false` indicates if cached estimates have been incorporated into the overall costs
-/// and the code fragment should be skipped.
+/// Returns `true` if the code fragment should run.
+/// Returns `false` if the estimator has already included the cached costs and the fragment should be skipped.
+///
+/// # Remarks
+/// With automatic LRU or LFU memory placement, this function always returns `true` because the estimator must track each qubit access.
+/// Running the fragment on every call can increase estimation time.
+/// With manual memory placement or no memory placement, the estimator can reuse cached estimates for the same name and variant.
+/// Without memory placement, a cache hit adds the fragment's peak temporary qubit requirement to the number of qubits
+/// live at that call when determining the overall peak. This assumes the same temporary requirement on each call.
 function BeginEstimateCaching(name : String, variant : Int) : Bool {
     body intrinsic;
 }

@@ -43,7 +43,7 @@ pub(crate) fn call<B: Backend>(
         },
         #[allow(clippy::cast_precision_loss)]
         "IntAsDouble" => Ok(Value::Double(arg.unwrap_int() as f64)),
-        "IntAsBigInt" => Ok(Value::BigInt(BigInt::from(arg.unwrap_int()))),
+        "IntAsBigInt" => Ok(Value::BigInt(Rc::new(BigInt::from(arg.unwrap_int())))),
         "DoubleAsStringWithPrecision" => {
             let [input, prec_val] = unwrap_tuple(arg);
             let prec_int = prec_val.unwrap_int();

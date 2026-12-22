@@ -105,15 +105,15 @@ fn eval_expression_with_lib_and_profile_and_sim(
     .expect("test should compile");
 
     interpreter
-        .eval_entry_with_sim(sim, receiver)
+        .eval_entry_with_sim(sim, receiver, 0)
         .expect("test should run successfully")
 }
 
 fn assert_value_eq(expected: &Value, result: Value) {
     match (&expected, result) {
-        (&Value::Tuple(tup1, _), Value::Tuple(tup2, _)) if tup1.len() == tup2.len() => {
+        (&Value::Tuple(tup1), Value::Tuple(tup2)) if tup1.values.len() == tup2.values.len() => {
             // If both values are tuples of the same length, we crack them open and compare elements
-            for (value1, value2) in tup1.iter().zip(tup2.iter()) {
+            for (value1, value2) in tup1.values.iter().zip(tup2.values.iter()) {
                 if let (Value::Double(double1), Value::Double(double2)) = (value1, value2) {
                     // If both elements are doubles, we use approximate comparison
                     assert_doubles_almost_equal(*double1, *double2);
@@ -154,7 +154,7 @@ pub fn test_expression_fails_with_lib_and_profile_and_sim(
     .expect("test should compile");
 
     let result = interpreter
-        .eval_entry_with_sim(sim, &mut out)
+        .eval_entry_with_sim(sim, &mut out, 0)
         .expect_err("test should run successfully");
 
     assert!(
@@ -303,6 +303,6 @@ fn stdlib_reexport_single_case() {
         r#" {
     import Std.Arrays.Count;
     }"#,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }

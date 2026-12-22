@@ -1441,7 +1441,7 @@ fn constructor_and_factory_return_field_projection_resolve_distinctly() {
             matches!(
                 &site.callable,
                 ConcreteCallable::Global { item_id, .. }
-                    if resolve_item_name(&fir_store, item_id) == "H"
+                    if resolve_item_name(&fir_store, *item_id) == "H"
             )
         }),
         "the constructor field should resolve directly from its argument"
@@ -1491,7 +1491,7 @@ fn factory_struct_field_into_hof_resolves_captures() {
     let sites: Vec<_> = analysis
         .call_sites
         .iter()
-        .filter(|site| resolve_item_name(&store, &site.hof_item_id).starts_with("UseS"))
+        .filter(|site| resolve_item_name(&store, site.hof_item_id).starts_with("UseS"))
         .collect();
     assert_eq!(sites.len(), 4);
     for site in sites {
@@ -1904,7 +1904,7 @@ fn factory_struct_field_into_hof_declines_unsafe_producers() {
         let site = analysis
             .call_sites
             .iter()
-            .find(|site| resolve_item_name(&store, &site.hof_item_id).starts_with("UseS"))
+            .find(|site| resolve_item_name(&store, site.hof_item_id).starts_with("UseS"))
             .expect("factory aggregate must reach the HOF");
         assert!(
             matches!(site.callable_arg, ConcreteCallable::Dynamic),

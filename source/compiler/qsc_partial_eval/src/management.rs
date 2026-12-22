@@ -120,7 +120,7 @@ impl ResourceManager {
     pub fn next_result_register(&mut self) -> Result {
         let result_id = self.next_result_register;
         self.next_result_register += 1;
-        Result::Id(result_id)
+        Result::from(result_id)
     }
 
     /// Gets the next variable ID.
