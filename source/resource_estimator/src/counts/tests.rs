@@ -238,6 +238,53 @@ fn nested_caching_with_reused_qubits_matches_explicit_execution() {
 }
 
 #[test]
+fn cached_lookup_counts_helpers_on_top_of_live_qubits() {
+    let counts = run_logical_counts(indoc! {r#"
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use ctl = Qubit();
+                use address = Qubit[2];
+                use target = Qubit();
+                let data = [[true], [false], [true]];
+                for i in 0..1 {
+                    use held = Qubit[4 * i];
+                    Controlled Std.TableLookup.Select([ctl], (data, address, [target]));
+                    Controlled Adjoint Std.TableLookup.Select([ctl], (data, address, [target]));
+                }
+            }
+        }
+    "#});
+    // Four operands, four held qubits, and two nested lookup helpers.
+    assert_eq!(counts.num_qubits, 10);
+}
+
+#[test]
+fn cached_peak_includes_nested_hits_and_reused_qubits() {
+    use qsc::Backend;
+
+    let mut counter = LogicalCounter::default();
+    let allocate = |c: &mut LogicalCounter| c.qubit_allocate().expect("allocation");
+    let spare = allocate(&mut counter);
+    counter.qubit_release(spare).expect("release");
+    assert!(counter.begin_caching("inner", 0));
+    let helper = allocate(&mut counter);
+    counter.qubit_release(helper).expect("release");
+    counter.end_caching().expect("inner");
+
+    assert!(counter.begin_caching("outer", 0));
+    let local = allocate(&mut counter);
+    assert!(!counter.begin_caching("inner", 0));
+    counter.qubit_release(local).expect("release");
+    counter.end_caching().expect("outer");
+    assert_eq!(counter.logical_resources().num_qubits, 2);
+
+    allocate(&mut counter);
+    assert!(!counter.begin_caching("outer", 0));
+    assert_eq!(counter.logical_resources().num_qubits, 3);
+}
+
+#[test]
 fn manual_memory_preserves_cache_hits_and_balanced_transfers() {
     let counts = run_logical_counts(indoc! {r#"
         namespace Test {

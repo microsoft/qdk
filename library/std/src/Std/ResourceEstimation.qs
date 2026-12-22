@@ -36,6 +36,8 @@ function SingleVariant() : Int {
 /// With automatic LRU or LFU memory placement, this function always returns `true` because the estimator must track each qubit access.
 /// Running the fragment on every call can increase estimation time.
 /// With manual memory placement or no memory placement, the estimator can reuse cached estimates for the same name and variant.
+/// Without memory placement, a cache hit adds the fragment's peak temporary qubit requirement to the number of qubits
+/// live at that call when determining the overall peak. This assumes the same temporary requirement on each call.
 function BeginEstimateCaching(name : String, variant : Int) : Bool {
     body intrinsic;
 }
