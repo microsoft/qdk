@@ -25,6 +25,10 @@ pub struct LogicalCounter {
     free_list: Vec<usize>,
     /// Next free qubit id, in case `free_list` is empty
     next_free: usize,
+    /// Peak live qubits in the current cache scope, including nested hits.
+    scope_peak: usize,
+    /// Cache hits contribute to the global peak without allocating qubit IDs.
+    cached_peak: usize,
     /// Depth counter
     max_layer: Vec<usize>,
     /// Layers
@@ -60,6 +64,8 @@ impl Default for LogicalCounter {
         Self {
             free_list: vec![],
             next_free: 0,
+            scope_peak: 0,
+            cached_peak: 0,
             max_layer: vec![],
             layers: vec![],
             t_count: 0,
@@ -96,7 +102,7 @@ impl LogicalCounter {
             };
         let num_qubits = match &self.memory_compute {
             MemoryCompute::Manual(mc) => mc.max_compute_qubits_count + mc.max_memory_qubits_count,
-            _ => self.next_free,
+            _ => self.next_free.max(self.cached_peak),
         };
 
         LogicalResourceCounts {
@@ -180,6 +186,10 @@ impl LogicalCounter {
         depth
     }
 
+    fn live_qubits(&self) -> usize {
+        self.next_free - self.free_list.len()
+    }
+
     fn begin_caching(&mut self, name: &str, variant: i64) -> bool {
         // Transfer deltas cannot reproduce the placement state after a cache hit.
         if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
@@ -191,12 +201,16 @@ impl LogicalCounter {
         if let Some(LayerCache::End {
             start_depth,
             end_depth,
+            aux_qubits,
             combined_layer,
             m_count,
             wtm_count,
             rfm_count,
         }) = self.caching_layers.get(&label)
         {
+            let peak = self.live_qubits() + aux_qubits;
+            self.cached_peak = self.cached_peak.max(peak);
+            self.scope_peak = self.scope_peak.max(peak);
             self.layers.extend_from_within(*start_depth..*end_depth);
 
             self.t_count += combined_layer.t;
@@ -211,11 +225,14 @@ impl LogicalCounter {
             false
         } else {
             let depth = self.global_barrier();
+            let entry_qubits = self.live_qubits();
 
             self.caching_layers.insert(
                 label.clone(),
                 LayerCache::Begin {
                     start_depth: depth,
+                    entry_qubits,
+                    outer_peak: std::mem::replace(&mut self.scope_peak, entry_qubits),
                     m_count: self.m_count,
                     wtm_count: self.wtm_count(),
                     rfm_count: self.rfm_count(),
@@ -242,6 +259,8 @@ impl LogicalCounter {
 
         let LayerCache::Begin {
             start_depth,
+            entry_qubits,
+            outer_peak,
             m_count,
             wtm_count,
             rfm_count,
@@ -254,12 +273,15 @@ impl LogicalCounter {
 
         let range = &self.layers[start_depth..end_depth];
         let sum: LayerInfo = range.iter().sum();
+        let aux_qubits = self.scope_peak - entry_qubits;
+        self.scope_peak = outer_peak.max(self.scope_peak);
 
         self.caching_layers.insert(
             label,
             LayerCache::End {
                 start_depth,
                 end_depth,
+                aux_qubits,
                 combined_layer: sum,
                 m_count: self.m_count - m_count,
                 wtm_count: self.wtm_count() - wtm_count,
@@ -692,6 +714,9 @@ impl Backend for LogicalCounter {
             index
         };
 
+        if matches!(self.caching_stack.last(), Some(Some(_))) {
+            self.scope_peak = self.scope_peak.max(self.live_qubits());
+        }
         if let MemoryCompute::Manual(mc) = &mut self.memory_compute {
             mc.allocate(index);
         }
@@ -878,6 +903,8 @@ impl<'a> Sum<&'a LayerInfo> for LayerInfo {
 enum LayerCache {
     Begin {
         start_depth: usize,
+        entry_qubits: usize,
+        outer_peak: usize,
         m_count: usize,
         wtm_count: usize,
         rfm_count: usize,
@@ -885,6 +912,7 @@ enum LayerCache {
     End {
         start_depth: usize,
         end_depth: usize,
+        aux_qubits: usize,
         combined_layer: LayerInfo,
         m_count: usize,
         wtm_count: usize,
