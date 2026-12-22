@@ -72,8 +72,12 @@ impl PSSPC {
         let width = trace.total_qubits();
         let mut record = |gate: &Gate, mult| {
             let cost = counter.record(gate, mult)?;
-            // Aggregate counts can use placeholder IDs. Only gates that
-            // synchronize depths need actual qubits, even at zero cost.
+            // LogicalCounts emits CCX [0, 1, 2] even for narrower estimates.
+            // Charge that placeholder without inventing wires.
+            if width < 3 && gate.id == instruction_ids::CCX && gate.qubits.as_slice() == [0, 1, 2] {
+                return Ok(None);
+            }
+            // Only gates that synchronize depths need actual qubits, even at zero cost.
             if cost.is_some()
                 && let Some(&qubit) = gate.qubits.iter().find(|&&q| q >= width)
             {
@@ -128,7 +132,11 @@ impl PSSPCCounts {
         } else if instruction_ids::is_t_like(*id) {
             counter.t_like += mult;
         } else if instruction_ids::is_ccx_like(*id) {
+            // Eq. (D3) charges the CCX separately from rotation synthesis.
+            // Propagate the latest operand layer without adding one, whether
+            // the gate consumes a CCX state or four T states.
             counter.ccx_like += mult;
+            return Ok(Some(0));
         } else if instruction_ids::is_rotation_like(*id) {
             let mut rotation_count = 1;
             if let Some(&theta) = params.first() {

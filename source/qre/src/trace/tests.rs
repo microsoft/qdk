@@ -250,6 +250,66 @@ fn apply_psspc(trace: &Trace) -> Trace {
         .expect("PSSPC transformation should succeed")
 }
 
+/// A rotation on the target must precede a later rotation on either control.
+#[test]
+fn psspc_ccx_propagates_rotation_depth_with_either_factory_policy() {
+    for control in [0, 1] {
+        let mut trace = Trace::new(3);
+        trace.add_operation(RZ, vec![2], vec![0.3]);
+        trace.add_operation(CCX, vec![0, 1, 2], vec![]);
+        trace.add_operation(RX, vec![control], vec![0.2]);
+
+        // Each rotation needs ten T states. The CCX requires either
+        // four additional T states or one dedicated CCX state.
+        for (ccx_factory, ts, ccxs) in [(false, 24, 0), (true, 20, 1)] {
+            let result = PSSPC::new(10, ccx_factory)
+                .transform(&trace)
+                .expect("PSSPC transformation should succeed");
+            // Two rotations, three CCX measurements, and two synthesis layers.
+            assert_eq!(result.depth(), 2 + 3 + 2 * 10);
+            assert_eq!(result.get_resource_state_count(T), ts);
+            assert_eq!(result.get_resource_state_count(CCX), ccxs);
+        }
+    }
+}
+
+/// Preserve cost-only logical counts without accepting arbitrary out-of-range operands.
+#[test]
+fn psspc_narrow_ccx_placeholder_is_cost_only() {
+    for n in [1, 2] {
+        let mut trace = Trace::new(2);
+        trace.add_operation(RX, vec![0], vec![0.3]);
+        trace.add_block(n).add_operation(CCX, vec![0, 1, 2], vec![]);
+        trace.add_operation(RY, vec![1], vec![0.2]);
+        assert_eq!(apply_psspc(&trace).depth(), 18 + 3 * n);
+        trace.add_operation(CCX, vec![0, 1, 3], vec![]);
+        assert!(matches!(
+            PSSPC::new(16, false).transform(&trace),
+            Err(crate::Error::InvalidTraceQubit { qubit: 3, width: 2 })
+        ));
+    }
+}
+
+/// Only executed gates on the dependency path separate rotation layers.
+#[test]
+fn psspc_ccx_like_dependencies_are_local_to_executed_operands() {
+    for gate in [CCX, CCY, CCZ, CSWAP, AND, AND_DAG] {
+        // At 16 T states per rotation, the two rotations cost 2 + 2*16
+        // on connected wires or 2 + 16 on disjoint wires. Only an executed
+        // gate adds three measurements; a skipped block also leaves wires independent.
+        for (repetitions, wire, depth) in [(1, 2, 37), (1, 3, 21), (0, 2, 18)] {
+            let mut trace = Trace::new(4);
+            trace.add_operation(RX, vec![0], vec![0.3]);
+            trace
+                .add_block(repetitions)
+                .add_operation(gate, vec![0, 1, 2], vec![]);
+            trace.add_operation(RY, vec![wire], vec![0.2]);
+
+            assert_eq!(apply_psspc(&trace).depth(), depth, "gate {gate}");
+        }
+    }
+}
+
 #[test]
 fn psspc_pi_over_four_matches_t_with_parallel_rotations() {
     let transform = |gate, params| {
@@ -449,7 +509,7 @@ fn psspc_cost_only_gates_ignore_placeholder_ids() {
     for n in [1, 2] {
         let mut trace = Trace::new(1);
         let body = trace.add_block(n);
-        body.add_operation(CCX, vec![5, 6, 7], vec![]);
+        body.add_operation(CCX, vec![0, 1, 2], vec![]);
         body.add_operation(T, vec![8], vec![]);
         body.add_operation(MEAS_Z, vec![9], vec![]);
         let layout = apply_psspc(&trace);

@@ -97,13 +97,15 @@ def test_zero_results_warning_reports_missing_instruction_ids():
     assert "trace transforms or ISA transforms" in warning
 
 
-def test_psspc_aggregate_ccz_uses_cost_only():
-    trace = QSharpApplication(LogicalCounts({"numQubits": 2, "cczCount": 1})).get_trace()
-    for use_ccx, state, count in [(False, T, 4), (True, CCX, 1)]:
+@pytest.mark.parametrize("count", [1, 2])
+def test_psspc_aggregate_ccz_uses_cost_only(count):
+    """Aggregate CCZ costs do not require a third addressable qubit."""
+    trace = QSharpApplication(LogicalCounts({"numQubits": 2, "cczCount": count})).get_trace()
+    for use_ccx, state, cost in [(False, T, 4), (True, CCX, 1)]:
         layout = PSSPC(ccx_magic_states=use_ccx).transform(trace)
         assert layout is not None
-        assert layout.depth == 3
-        assert layout.resource_states[state] == count
+        assert layout.depth == 3 * count
+        assert layout.resource_states[state] == cost * count
 
 
 def test_estimation_max_error():
