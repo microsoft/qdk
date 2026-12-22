@@ -88,6 +88,9 @@ impl PSSPC {
         Ok(counter)
     }
 
+    /// Share gate accounting between materialized and streamed traces.
+    /// Materialized gates carry their nonzero repetition multiplier; streaming
+    /// supplies one explicit gate at a time with its remapped compute addresses.
     #[allow(clippy::cast_possible_truncation)]
     pub(super) fn accumulate_gate(
         id: u64,
@@ -104,6 +107,9 @@ impl PSSPC {
         } else if instruction_ids::is_ccx_like(id) {
             counter.ccx_like += mult;
         } else if instruction_ids::is_rotation_like(id) {
+            // Odd multiples of pi/4 cost one T each; even multiples are Clifford.
+            // Both still synchronize the operands, but neither adds a layer of
+            // arbitrary rotations.
             let mut rotation_count = mult;
             if let Some(&theta) = params.first() {
                 let multiple = (theta / FRAC_PI_4).round();

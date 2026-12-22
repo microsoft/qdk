@@ -221,6 +221,7 @@ impl TransformState {
     }
 }
 
+/// Links are slot indices, so moving a resident to the newest end needs no search.
 #[derive(Default)]
 struct Slot {
     older: usize,
@@ -228,6 +229,7 @@ struct Slot {
     qubit: u64,
 }
 
+/// First use needs no transfer. Only a previously evicted qubit needs a read.
 #[derive(Clone)]
 enum Location {
     New,
@@ -237,10 +239,15 @@ enum Location {
 
 /// Flat LRU placement for consumers that need compute addresses and transfer
 /// counts but not individual memory addresses. `TraceBuilder` emits dense IDs.
+///
+/// Unlike `TransformState`, this never has to emit a restore sequence for a
+/// repeated block. Reusing freed memory addresses means the maximum number
+/// of simultaneously stored qubits determines the required memory width.
 struct FlatLru {
     // Slot zero is a sentinel: newer points to the oldest, older to the newest.
     // Compute address i lives at index i + 1.
     slots: Vec<Slot>,
+    // Reverse map from logical qubit ID to its current home.
     locations: Vec<Location>,
     stored: u64,
     peak_memory: u64,
@@ -284,6 +291,8 @@ impl Stream {
     }
 
     fn accumulate(&mut self, input: &Trace) -> Result<(), Error> {
+        // Depths belong to compute addresses, not logical qubits. Keep them
+        // across evictions and chunk boundaries, just as in the placed trace.
         let width = self.placement.grow(input.compute_qubits());
         self.depths.resize(width, 0);
         for op in &input.block.operations {
@@ -300,6 +309,8 @@ impl Stream {
                 &mut self.depths,
             )?;
         }
+        // PSSPC charges transfers without changing rotation depths. No transfer
+        // gates were emitted, so copy the cumulative totals rather than adding them.
         self.counts.read_from_memory = self.placement.reads;
         self.counts.write_to_memory = self.placement.writes;
         Ok(())
@@ -330,6 +341,8 @@ impl FlatLru {
         }
     }
 
+    /// The input width is the peak seen so far. Size storage from that peak,
+    /// not from the requested capacity, which may be much larger.
     fn grow(&mut self, width: u64) -> usize {
         self.locations.resize(
             usize::try_from(width).expect("live qubit count fits usize"),
@@ -339,6 +352,8 @@ impl FlatLru {
     }
 
     fn map_gate(&mut self, gate: &crate::trace::Gate, mapped: &mut Vec<u64>) -> Result<(), Error> {
+        // Only count distinct operands when the raw count might exceed capacity.
+        // Reject an impossible gate before changing any placement state.
         if gate.qubits.len() as u64 > self.capacity {
             let arity = gate.qubits.iter().collect::<FxHashSet<_>>().len() as u64;
             if arity > self.capacity {
@@ -349,6 +364,8 @@ impl FlatLru {
                 });
             }
         }
+        // Match the materialized transform's access order, but protect the
+        // entire gate, including operands we have not visited yet.
         mapped.clear();
         for &q in &gate.qubits {
             let slot = self.place(q, &gate.qubits);
@@ -390,6 +407,8 @@ impl FlatLru {
         slot
     }
 
+    /// Move the slot to the newest end. An eviction reuses the victim's
+    /// links, whereas a newly allocated slot starts outside the list.
     fn touch(&mut self, slot: usize) {
         if self.slots[0].older == slot {
             return;
@@ -401,6 +420,8 @@ impl FlatLru {
             self.slots[older].newer = newer;
             self.slots[newer].older = older;
         }
+        // On the first insertion, `last` is the sentinel, so this also
+        // establishes the oldest slot without a separate empty-list case.
         let last = self.slots[0].older;
         self.slots[last].newer = slot;
         self.slots[slot].older = last;
