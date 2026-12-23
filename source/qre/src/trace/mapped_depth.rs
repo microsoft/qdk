@@ -254,7 +254,7 @@ impl Block {
                 }
                 Operation::BlockOperation(b) => b.advance(rows, mult, root, cost, None)?,
                 Operation::MappedBlockOperation(b, p) => {
-                    b.advance(rows, mult, root, cost, Some(p))?
+                    b.advance(rows, mult, root, cost, Some(p))?;
                 }
             }
         }
