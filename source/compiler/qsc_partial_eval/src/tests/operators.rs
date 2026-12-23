@@ -4375,7 +4375,7 @@ fn double_inequality_comparison_with_lhs_dynamic_double_and_rhs_dynamic_double()
             Block 4:Block:
                 Variable(7, Double) = Store Variable(6, Double)
                 Variable(8, Double) = Store Variable(3, Double)
-                Variable(9, Boolean) = Fcmp One, Variable(8, Double), Variable(7, Double)
+                Variable(9, Boolean) = Fcmp Une, Variable(8, Double), Variable(7, Double)
                 Variable(10, Boolean) = Store Variable(9, Boolean)
                 Call id(4), args( Variable(10, Boolean), Tag(0, 3), )
                 Return Integer(0)
