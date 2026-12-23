@@ -37,10 +37,6 @@ fn no_memory_passthrough() {
 
 #[test]
 fn round_trip_with_dynamic_memory_compute() {
-    // DynamicMemoryCompute uses lazy placement and memory-location IDs
-    // that differ from the logical-qubit-ID convention expected by
-    // Unmemory.  The round-trip therefore does not recover original IDs
-    // exactly, but should produce a valid trace with the right structure.
     let mut trace = Trace::new(3);
     trace.add_operation(H, vec![0], vec![]);
     trace.add_operation(H, vec![1], vec![]);
@@ -59,29 +55,11 @@ fn round_trip_with_dynamic_memory_compute() {
 
     assert!(!unmemorized.has_memory_qubits());
 
-    // Should have exactly 3 H gates, no memory ops.
-    let gates = collect_gates(&unmemorized);
-    assert_eq!(gates.len(), 3);
-    for (id, _) in &gates {
-        assert_eq!(*id, H);
-    }
-
-    // DynamicMemoryCompute uses memory-location IDs (not logical qubit IDs)
-    // in RFM/WTM, so a round-trip through Unmemory does not recover exact
-    // original qubit identities.  Just verify structural correctness.
-    let mut qubit_ids: Vec<u64> = gates.iter().map(|(_, q)| q[0]).collect();
-    qubit_ids.sort_unstable();
-    qubit_ids.dedup();
-    assert!(qubit_ids.len() >= 2);
+    assert_eq!(collect_gates(&unmemorized), collect_gates(&trace));
 }
 
 #[test]
 fn round_trip_with_eviction_and_reload() {
-    // DynamicMemoryCompute uses memory-location IDs in READ/WRITE args,
-    // while Unmemory treats the first arg of RFM (and second of WTM) as
-    // logical qubit IDs.  The round-trip therefore does not recover the
-    // original qubit IDs exactly, but it should still produce a valid trace
-    // with the correct number of gates and no memory operations.
     let mut trace = Trace::new(3);
     trace.add_operation(H, vec![0], vec![]);
     trace.add_operation(H, vec![1], vec![]);
@@ -98,9 +76,7 @@ fn round_trip_with_eviction_and_reload() {
 
     assert!(!unmemorized.has_memory_qubits());
 
-    let gates = collect_gates(&unmemorized);
-    assert_eq!(gates.len(), 4);
-    assert!(gates.iter().all(|(id, _)| *id == H));
+    assert_eq!(collect_gates(&unmemorized), collect_gates(&trace));
 }
 
 #[test]
@@ -151,17 +127,11 @@ fn round_trip_with_two_qubit_gate() {
 
     assert!(!unmemorized.has_memory_qubits());
 
-    let gates = collect_gates(&unmemorized);
-    assert_eq!(gates.len(), 2);
     // Logical qubit IDs are assigned in order of first encounter.
-    // DynamicMemoryCompute maps q0→slot0, q2→slot1 (lazy), then for the
-    // second CX needs q1, which evicts one of them. The exact IDs depend
-    // on the eviction order, but the two CX gates should use 3 distinct
-    // logical qubits.
-    let mut all_qubits: Vec<u64> = gates.iter().flat_map(|(_, q)| q.clone()).collect();
-    all_qubits.sort_unstable();
-    all_qubits.dedup();
-    assert!(all_qubits.len() >= 2);
+    assert_eq!(
+        collect_gates(&unmemorized),
+        [(CX, vec![0, 1]), (CX, vec![2, 1])]
+    );
 }
 
 #[test]
@@ -213,7 +183,7 @@ fn preserves_block_structure() {
         .operations
         .iter()
         .filter_map(|op| match op {
-            Operation::BlockOperation(b) => Some(b),
+            Operation::BlockOperation(b) | Operation::MappedBlockOperation(b, _) => Some(b),
             Operation::GateOperation(..) => None,
         })
         .collect();

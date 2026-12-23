@@ -10,7 +10,6 @@ use qsc::{
 
 use crate::{
     instruction_ids::*,
-    trace::Gate,
     trace_builder::{TraceBuilder, trace_expr},
 };
 
@@ -133,7 +132,7 @@ fn supports_x_cx_ccx_and_measurements() {
     assert_eq!(trace.compute_qubits(), 3);
     assert_eq!(trace.num_gates(), 5);
 
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![PAULI_X, CX, CCX, MEAS_Z, MEAS_RESET_Z]);
 }
 
@@ -152,7 +151,7 @@ fn supports_single_qubit_and_phase_family() {
     builder.z(q).expect("Z should be supported");
 
     let trace = builder.into_trace();
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![H, S, S_DAG, SQRT_X, T, T_DAG, PAULI_Y, PAULI_Z]);
 }
 
@@ -234,7 +233,7 @@ fn post_selection_one_controls_branch() {
         }
         "
     });
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![MEAS_Z, PAULI_X]);
 }
 
@@ -256,7 +255,7 @@ fn post_selection_zero_controls_branch() {
         }
         "
     });
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![MEAS_Z]);
 }
 
@@ -287,6 +286,212 @@ fn measurement_branch_is_observed_both_ways_over_multiple_runs() {
     assert!(
         (25..=75).contains(&x_count),
         "expected X count to be between 25 and 75, got {x_count}"
+    );
+}
+
+/// Compare cold, warmed, and nested allocation cycles through placement and the loop exit.
+#[test]
+fn repeated_temporaries_match_explicit_execution() {
+    use crate::{DynamicMemoryCompute, TraceTransform, Unmemory};
+    for (prefix, body, count) in [
+        ("Step();", "Step();", 4),
+        ("", "Step();", 5),
+        ("", "within { RepeatEstimates(3); } apply { Step(); }", 4),
+    ] {
+        let source = format!(
+            r"
+            namespace Test {{
+                import Std.ResourceEstimation.*;
+                operation Step() : Unit {{
+                    use qs = Qubit[3];
+                    for q in qs {{ H(q); H(q); }}
+                }}
+                @EntryPoint()
+                operation Main() : Unit {{
+                    {prefix}
+                    within {{ RepeatEstimates({count}); }} apply {{ {body} }}
+                    Step();
+                }}
+            }}"
+        );
+        let explicit = source
+            .replace("within { RepeatEstimates(3); } apply", "for _ in 1..3")
+            .replace(
+                &format!("within {{ RepeatEstimates({count}); }} apply"),
+                &format!("for _ in 1..{count}"),
+            );
+        let compact = run_trace(&source);
+        let flat = run_trace(&explicit);
+        let walk = |t: &crate::Trace| {
+            t.walk_iter()
+                .map(|g| (g.id(), g.qubits().to_vec()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(walk(&compact), walk(&flat));
+        let place = DynamicMemoryCompute::new(2);
+        let placed = place.transform(&compact).expect("place compact");
+        assert_eq!(
+            walk(&placed),
+            walk(&place.transform(&flat).expect("place explicit"))
+        );
+        assert_eq!(
+            walk(&Unmemory.transform(&placed).expect("recover logical IDs")),
+            walk(&flat)
+        );
+        if !prefix.is_empty() {
+            let counts = placed.gate_counts();
+            assert_eq!(counts[&READ_FROM_MEMORY], 5);
+            assert_eq!(counts[&WRITE_TO_MEMORY], 6);
+        }
+    }
+}
+
+/// Dormant allocation cycles must advance the suffix but not force placement to unroll.
+#[test]
+fn unused_temporary_cycle_does_not_drive_placement() {
+    use crate::{DynamicMemoryCompute, TraceTransform};
+    for body in ["", "H(q[1]); H(q[1]);"] {
+        let trace = run_trace(&format!(
+            r"
+            namespace Test {{
+                import Std.ResourceEstimation.*;
+                @EntryPoint()
+                operation Main() : Unit {{
+                    if true {{ use w = Qubit[3]; H(w[0]); H(w[0]); }}
+                    within {{ RepeatEstimates(100000); }} apply {{
+                        use q = Qubit[3];
+                        {body}
+                    }}
+                    use r = Qubit();
+                    H(r); H(r);
+                }}
+            }}"
+        ));
+        assert_eq!(trace.deep_iter().last().expect("suffix").0.qubits(), &[2]);
+        let placed = DynamicMemoryCompute::new(2)
+            .transform(&trace)
+            .expect("bounded placement");
+        assert!(placed.deep_iter().count() < 16);
+        assert_eq!(
+            placed.gate_counts()[&H],
+            if body.is_empty() { 4 } else { 200_004 }
+        );
+    }
+}
+
+/// An inner allocation cycle can cancel before the outer state check.
+#[test]
+fn nested_repeat_rejects_unsupported_state_changes() {
+    for (operation, reason) in [
+        ("Relabel([a, b], [b, a]);", "Relabel"),
+        ("PostSelectZ(Zero, a); let _ = M(a);", "postselection"),
+    ] {
+        let error = run_trace_expect_error(&format!(
+            r"
+            namespace Test {{
+                import Std.ResourceEstimation.*;
+                import Std.Diagnostics.PostSelectZ;
+                @EntryPoint()
+                operation Main() : Unit {{
+                    use a = Qubit();
+                    use b = Qubit();
+                    within {{ RepeatEstimates(4); }} apply {{
+                        within {{ RepeatEstimates(2); }} apply {{
+                            use q = Qubit[2];
+                            H(q[0]); H(q[0]);
+                        }}
+                        {operation}
+                        H(a); H(a);
+                    }}
+                }}
+            }}"
+        ));
+        assert!(
+            error.contains(&format!("cannot replay {reason}")),
+            "{error}"
+        );
+    }
+}
+
+/// A later iteration can reference a label absent from the stored gate.
+#[test]
+fn placement_revalidates_temporary_ids_after_width_change() {
+    use crate::{DynamicMemoryCompute, Error, TraceTransform};
+    let mut trace = run_trace(indoc! {"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+            @EntryPoint()
+            operation Main() : Unit {
+                within { RepeatEstimates(4); } apply {
+                    use q = Qubit[3];
+                    H(q[0]); H(q[0]);
+                }
+            }
+        }
+    "});
+    trace.set_compute_qubits(2);
+    for capacity in [1, 2] {
+        assert!(matches!(
+            DynamicMemoryCompute::new(capacity).transform(&trace),
+            Err(Error::InvalidTraceQubit { qubit: 2, width: 2 })
+        ));
+    }
+}
+
+/// Exercise a non-involutory allocation cycle without unrolling a large count.
+#[test]
+fn temporary_cycle_advances_exit_stack() {
+    use qsc::interpret::Value;
+    let mut builder = TraceBuilder::default();
+    let store = qsc::fir::PackageStore::default();
+    builder
+        .custom_intrinsic(
+            "BeginRepeatEstimatesInternal",
+            Value::Int(1_000_000_000_000),
+            &store,
+        )
+        .expect("repeat intrinsic")
+        .expect("begin repeat");
+    let [a, b, c] = std::array::from_fn(|_| builder.qubit_allocate().expect("allocate"));
+    builder.h(a).expect("record first operand");
+    for q in [a, c, b] {
+        builder.qubit_release(q).expect("release");
+    }
+    builder.finish_repeat().expect("advance allocator");
+    let exit: [usize; 3] = std::array::from_fn(|_| builder.qubit_allocate().expect("suffix"));
+    assert_eq!(exit, [b, c, a]);
+    let trace = builder.into_trace();
+    assert_eq!(trace.deep_iter().count(), 1);
+    assert_eq!(
+        trace
+            .walk_iter()
+            .take(4)
+            .map(|g| g.qubits()[0])
+            .collect::<Vec<_>>(),
+        [0, 1, 2, 0]
+    );
+}
+
+/// A changed live set cannot be represented by a permutation of scratch IDs.
+#[test]
+fn repeat_rejects_escaping_allocation() {
+    let source = indoc! {"
+        namespace Test {
+            import Std.ResourceEstimation.*;
+            @EntryPoint()
+            operation Main() : Unit {
+                BeginRepeatEstimates(2);
+                use q = Qubit();
+                H(q);
+                EndRepeatEstimates();
+                H(q);
+            }
+        }
+    "};
+    let error = run_trace_expect_error(source);
+    assert!(
+        error.contains("balance temporary qubit allocations"),
+        "{error}"
     );
 }
 
@@ -344,7 +549,7 @@ fn estimate_caching_is_a_no_op() {
     assert_eq!(trace.compute_qubits(), 1);
     assert_eq!(trace.num_gates(), 1);
 
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![PAULI_X]);
 }
 
@@ -366,7 +571,7 @@ fn is_resource_estimating_is_true() {
         }
     "#});
 
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![PAULI_X]);
 }
 
@@ -379,7 +584,7 @@ fn load_and_store_emit_memory_gates() {
     builder.store(q).expect("store should succeed");
 
     let trace = builder.into_trace();
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![READ_FROM_MEMORY, WRITE_TO_MEMORY]);
 }
 

@@ -2,12 +2,15 @@
 # Licensed under the MIT License.
 
 
+import json
 from dataclasses import dataclass, field
 
-from qdk import qsharp
+import pytest
+from qdk import _native, qsharp
 
 from qdk.qre import (
     Application,
+    DynamicMemoryCompute,
     ISA,
     LOGICAL,
     PSSPC,
@@ -15,6 +18,7 @@ from qdk.qre import (
     EstimationResult,
     LatticeSurgery,
     Trace,
+    Unmemory,
     linear_function,
 )
 from qdk.qre._qre import _ProvenanceGraph
@@ -63,6 +67,125 @@ def test_trace_application():
     assert app.get_trace() is trace
     assert list(app.enumerate_traces()) == [trace]
     assert list(app.enumerate_traces_with_parameters()) == [(None, trace)]
+
+
+def test_repeated_lru_placement_round_trip():
+    trace = Trace(3)
+    body = trace.add_block(13)
+    for q in range(3):
+        body.add_operation(RZ, [q], [0.25])
+    trace.add_operation(T, [0])
+    flat = Trace(3)
+    for g in trace.flatten():
+        flat.add_operation(g.id, list(g.qubits), list(g.params))
+
+    placement = DynamicMemoryCompute(compute_capacity_percentage=2 / 3)
+    placed = placement.transform(trace)
+    reference = placement.transform(flat)
+    assert placed is not None and reference is not None
+    restored = Trace.from_json(placed.to_json())
+    expected = [(g.id, g.qubits, g.params) for g in reference.flatten()]
+    layout = PSSPC(num_ts_per_rotation=16)
+    direct = layout.transform(reference)
+    assert direct is not None
+    for candidate in (placed, restored):
+        assert [(g.id, g.qubits, g.params) for g in candidate.flatten()] == expected
+        assert candidate.depth == reference.depth
+        result = layout.transform(candidate)
+        assert result is not None
+        assert result.depth == direct.depth
+        assert result.resource_states == direct.resource_states
+
+    placed.add_operation(T, [0])
+    updated = layout.transform(placed)
+    assert updated is not None
+    assert updated.depth == direct.depth + 1
+
+    fresh = placement.transform(trace)
+    assert fresh is not None
+    assert layout.transform(fresh) is not None
+    body = fresh.add_block(3)
+    before = layout.transform(fresh)
+    assert before is not None
+    body.add_operation(T, [1])
+    after = layout.transform(fresh)
+    assert after is not None
+    assert after.depth == before.depth + 3
+    assert after.resource_states[T] == before.resource_states[T] + 3
+
+
+def test_lru_recovery_across_warmup_boundary():
+    placement = DynamicMemoryCompute(compute_capacity_percentage=2 / 3)
+    for n in (1, 2, 3, 4, 7):
+        trace = Trace(3)
+        body = trace.add_block(n)
+        for q in range(3):
+            body.add_operation(T, [q])
+        trace.add_operation(T, [0])
+        placed = placement.transform(trace)
+        assert placed is not None
+        placed.add_block(0).add_operation(T, [1])
+        placed.add_block(2).add_operation(T, [0])
+        recovered = Unmemory().transform(Trace.from_json(placed.to_json()))
+        assert recovered is not None
+        assert recovered.compute_qubits == 3
+        assert [g.qubits[0] for g in recovered.flatten()] == (
+            [0, 1, 2] * n + [0] + [2 * (n % 2)] * 2
+        )
+
+
+def test_logical_permutation_with_memory_metadata_round_trip():
+    """Adding memory capacity must not reinterpret logical IDs as physical slots."""
+    trace = Trace(3)
+    trace.add_block(4).add_operation(T, [0])
+    doc = json.loads(trace.to_json())
+    body = doc["block"]["operations"][0].pop("BlockOperation")
+    doc["block"]["operations"][0]["MappedBlockOperation"] = [body, [[0, 2], [2, 0]]]
+    logical = Trace.from_json(json.dumps(doc))
+    logical.memory_qubits = 1
+    for candidate in (logical, Trace.from_json(logical.to_json())):
+        recovered = Unmemory().transform(candidate)
+        assert recovered is not None
+        assert recovered.compute_qubits == 4
+        assert recovered.memory_qubits is None
+        assert [g.qubits[0] for g in recovered.flatten()] == [0, 2, 0, 2]
+
+
+def test_mapped_trace_rejects_invalid_address_permutations():
+    trace = Trace(3)
+    body = trace.add_block(9)
+    for q in range(3):
+        body.add_operation(T, [q])
+    placed = DynamicMemoryCompute(compute_capacity_percentage=2 / 3).transform(trace)
+    assert placed is not None
+    doc = json.loads(placed.to_json())
+    mapped = next(
+        op["MappedBlockOperation"]
+        for op in doc["block"]["operations"]
+        if "MappedBlockOperation" in op
+    )
+    for dest in [placed.compute_qubits, placed.total_qubits]:
+        mapped[1] = [[0, dest], [dest, 0]]
+        with pytest.raises(_native.EstimationError, match="permutation"):
+            Trace.from_json(json.dumps(doc))
+
+
+def test_empty_nested_repetitions_do_not_change_mapped_depth():
+    trace = Trace(3)
+    body = trace.add_block(9)
+    for q in range(3):
+        body.add_operation(T, [q])
+    placed = DynamicMemoryCompute(compute_capacity_percentage=2 / 3).transform(trace)
+    assert placed is not None
+    depth = placed.depth
+    layout = PSSPC().transform(placed)
+    assert layout is not None
+    placed.add_block(1 << 32).add_block(1 << 32)
+    assert placed.depth == depth
+    assert sum(1 for _ in placed.flatten()) == placed.num_gates
+    updated = PSSPC().transform(placed)
+    assert updated is not None
+    assert updated.depth == layout.depth
 
 
 def test_trace_properties():

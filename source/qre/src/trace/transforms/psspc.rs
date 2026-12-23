@@ -317,13 +317,22 @@ impl PSSPC {
 impl TraceTransform for PSSPC {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
         let logical_qubits = Self::layout_qubits(trace)?;
+        // Placement and deserialization validate mapped gate counts. Only the
+        // final synthesis cost depends on the policy, not the address schedule.
+        if let Some(cache) = &trace.mapped_counts {
+            let counts = cache
+                .get_or_init(|| Self::psspc_counts(trace))
+                .as_ref()
+                .map_err(Clone::clone)?;
+            return self.get_trace(trace, counts, logical_qubits);
+        }
         trace.block.checked_gate_count()?;
         self.get_trace(trace, &Self::psspc_counts(trace)?, logical_qubits)
     }
 }
 
-#[derive(Default)]
-pub(super) struct PSSPCCounts {
+#[derive(Clone, Default)]
+pub(in crate::trace) struct PSSPCCounts {
     measurements: u64,
     t_like: u64,
     ccx_like: u64,

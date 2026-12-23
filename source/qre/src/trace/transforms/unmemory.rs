@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use crate::{
     Block, Error, Trace, TraceTransform,
     instruction_ids::{READ_FROM_MEMORY, WRITE_TO_MEMORY},
-    trace::Operation,
+    trace::{Operation, Permutation},
 };
 
 #[cfg(test)]
@@ -17,11 +17,37 @@ pub struct Unmemory;
 
 impl TraceTransform for Unmemory {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
+        if !trace.physical_addresses && trace.block.has_mapping() {
+            // Memory metadata alone does not make an allocator permutation physical.
+            let mut logical = trace.clone();
+            if let Some(memory) = logical.memory_qubits.take() {
+                logical.set_compute_qubits(
+                    trace
+                        .compute_qubits()
+                        .checked_add(memory)
+                        .ok_or(Error::TraceOverflow)?,
+                );
+            }
+            return Ok(logical);
+        }
         let compute = trace.compute_qubits();
         let total = trace.total_qubits();
         let mut transformed = trace.clone_empty(Some(total));
         // Remove memory qubits — all qubits become compute qubits.
         transformed.memory_qubits = None;
+
+        if trace.physical_addresses {
+            let mut live = FxHashMap::default();
+            let mut next = 0;
+            recover(
+                &trace.block,
+                transformed.root_block_mut(),
+                &mut live,
+                &mut next,
+            )?;
+            transformed.set_compute_qubits(next);
+            return Ok(transformed);
+        }
 
         let mut state = TransformState::new(compute, total);
 
@@ -33,6 +59,88 @@ impl TraceTransform for Unmemory {
 
         Ok(transformed)
     }
+}
+
+// Dynamic placement assigns memory addresses, not logical IDs. Follow actual
+// moves and name each new logical state in order of first use.
+fn recover(
+    input: &Block,
+    output: &mut Block,
+    live: &mut FxHashMap<u64, u64>,
+    next: &mut u64,
+) -> Result<(), Error> {
+    for op in &input.operations {
+        match op {
+            Operation::GateOperation(g) if matches!(g.id, READ_FROM_MEMORY | WRITE_TO_MEMORY) => {
+                let invalid = Error::UnsupportedInstruction {
+                    id: g.id,
+                    name: "Unmemory",
+                };
+                let [from, to] = g.qubits.as_slice() else {
+                    return Err(invalid);
+                };
+                let q = live.remove(from).ok_or_else(|| invalid.clone())?;
+                if live.insert(*to, q).is_some() {
+                    return Err(invalid);
+                }
+            }
+            Operation::GateOperation(g) => {
+                let qubits = g
+                    .qubits
+                    .iter()
+                    .map(|&q| {
+                        *live.entry(q).or_insert_with(|| {
+                            let id = *next;
+                            *next += 1;
+                            id
+                        })
+                    })
+                    .collect();
+                output.add_operation(g.id, qubits, g.params.clone());
+            }
+            Operation::MappedBlockOperation(b, _) | Operation::BlockOperation(b)
+                if !b.executes_gates() => {}
+            Operation::MappedBlockOperation(b, perm) => {
+                let entry = live.clone();
+                let mut body = Block::default();
+                recover(b, &mut body, live, next)?;
+                let invalid = || Error::UnsupportedInstruction {
+                    id: READ_FROM_MEMORY,
+                    name: "Unmemory",
+                };
+                if live.len() != entry.len() {
+                    return Err(invalid());
+                }
+                // A physical iteration can also permute recycled logical IDs.
+                let mut pairs = Vec::new();
+                for (&slot, &id) in &entry {
+                    let &dest = live.get(&perm.apply(slot)).ok_or_else(invalid)?;
+                    if dest != id {
+                        pairs.push((id, dest));
+                    }
+                }
+                let logical = Permutation::try_from(pairs).map_err(|_| invalid())?;
+                let ids = logical.power(b.repetitions);
+                output.add_repeat(body, b.repetitions, Some(logical));
+                let exit = perm.power(b.repetitions);
+                *live = entry
+                    .into_iter()
+                    .map(|(slot, q)| (exit.apply(slot), ids.apply(q)))
+                    .collect();
+            }
+            Operation::BlockOperation(b) => {
+                let entry = live.clone();
+                recover(b, output.add_block(b.repetitions), live, next)?;
+                if b.repetitions > 1 && !entry.iter().all(|(slot, id)| live.get(slot) == Some(id)) {
+                    return Err(Error::UnsupportedInstruction {
+                        id: READ_FROM_MEMORY,
+                        name: "Unmemory",
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -118,6 +226,9 @@ fn process_block(
                 }
             }
 
+            Operation::MappedBlockOperation(..) => {
+                unreachable!("mapped traces use physical addresses")
+            }
             Operation::BlockOperation(inner) => {
                 let out_inner = output.add_block(inner.repetitions);
 
