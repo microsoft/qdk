@@ -7,6 +7,103 @@ use crate::trace::{
     transforms::{DynamicMemoryCompute, TraceTransform},
 };
 
+#[test]
+fn streaming_preserves_recency_and_rotation_depth_across_chunks() {
+    let mut input = Trace::new(6);
+    for q in 0..6 {
+        input.add_operation(crate::instruction_ids::RZ, vec![q], vec![0.13]);
+        input.add_operation(CX, vec![q, (q + 1) % 6], vec![]);
+    }
+    // A CCX passes the layer of a rotated operand on to the others.
+    for q in 0..6 {
+        input.add_operation(
+            crate::instruction_ids::CCX,
+            vec![q, (q + 2) % 6, (q + 4) % 6],
+            vec![],
+        );
+        input.add_operation(crate::instruction_ids::RZ, vec![q], vec![0.13]);
+    }
+    let placed = DynamicMemoryCompute::new(3)
+        .transform(&input)
+        .expect("valid placement");
+    let policy = crate::PSSPC::new(15, false);
+    let expected = policy.transform(&placed).expect("valid synthesis");
+    for size in 1..=12 {
+        let mut stream = super::Stream::new(3);
+        for chunk in input.block.operations.chunks(size) {
+            let mut part = Trace::new(6);
+            part.block.operations.extend_from_slice(chunk);
+            stream.accumulate(&part).expect("valid chunk");
+        }
+        assert_eq!(
+            stream.counts.read_from_memory,
+            placed.gate_counts()[&READ_FROM_MEMORY]
+        );
+        assert_eq!(
+            stream.counts.write_to_memory,
+            placed.gate_counts()[&WRITE_TO_MEMORY]
+        );
+        let layouts = stream
+            .finish(std::slice::from_ref(&policy))
+            .expect("valid layout");
+        assert_eq!(layouts[0].depth(), expected.depth());
+        assert_eq!(layouts[0].memory_qubits(), expected.memory_qubits());
+        assert_eq!(
+            layouts[0].get_resource_states(),
+            expected.get_resource_states()
+        );
+    }
+}
+
+#[test]
+fn streaming_protects_later_operands_and_counts_transient_memory() {
+    let mut input = Trace::new(4);
+    for q in 0..3 {
+        input.add_operation(H, vec![q], vec![]);
+    }
+    // Both oldest slots are needed later in this gate. Evict the newest.
+    input.add_operation(crate::instruction_ids::CCX, vec![3, 0, 1], vec![]);
+    input.add_operation(CX, vec![2, 3], vec![]);
+    let placed = DynamicMemoryCompute::new(3)
+        .transform(&input)
+        .expect("placement");
+    let mut lru = super::FlatLru::new(3);
+    lru.grow(input.compute_qubits());
+    let mut mapped = Vec::new();
+    let mut gates = placed
+        .deep_iter()
+        .filter(|(g, _)| !matches!(g.id, READ_FROM_MEMORY | WRITE_TO_MEMORY));
+    for (gate, _) in input.deep_iter() {
+        lru.map_gate(gate, &mut mapped).expect("valid gate");
+        assert_eq!(mapped, gates.next().expect("placed gate").0.qubits);
+    }
+    assert!(gates.next().is_none());
+    assert_eq!((lru.writes, lru.reads), (2, 1));
+    assert_eq!((lru.peak_memory, lru.stored), (2, 1));
+}
+
+#[test]
+fn streaming_reuses_a_single_slot_across_width_growth() {
+    let mut stream = super::Stream::new(1);
+    let mut first = Trace::new(1);
+    first.add_operation(H, vec![0], vec![]);
+    stream.accumulate(&first).expect("initial slot");
+    let mut next = Trace::new(2);
+    for q in [1, 0, 1] {
+        next.add_operation(H, vec![q], vec![]);
+    }
+    stream.accumulate(&next).expect("slot turnover");
+    assert_eq!(stream.counts.write_to_memory, 3);
+    assert_eq!(stream.counts.read_from_memory, 2);
+    assert_eq!(
+        stream
+            .finish(&[crate::PSSPC::new(15, false)])
+            .expect("valid layout")[0]
+            .memory_qubits(),
+        Some(2)
+    );
+}
+
 /// Collect all gates from a trace into a vec of (id, qubits, params).
 fn collect_gates(trace: &Trace) -> Vec<(u64, Vec<u64>, Vec<f64>)> {
     trace

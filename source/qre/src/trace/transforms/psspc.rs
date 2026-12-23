@@ -71,7 +71,7 @@ impl PSSPC {
         let mut counter = PSSPCCounts::default();
         let width = trace.total_qubits();
         let mut record = |gate: &Gate, mult| {
-            let cost = counter.record(gate, mult)?;
+            let cost = counter.record(gate.id, &gate.params, mult)?;
             // LogicalCounts emits CCX [0, 1, 2] even for narrower estimates.
             // Charge that placeholder without inventing wires.
             if width < 3 && gate.id == instruction_ids::CCX && gate.qubits.as_slice() == [0, 1, 2] {
@@ -103,21 +103,45 @@ impl PSSPC {
                 continue;
             }
             if let Some(cost) = record(gate, mult)? {
-                let depth = gate
-                    .qubits
-                    .iter()
-                    .map(|&q| max_rotation_depth[q as usize])
-                    .max()
-                    .unwrap_or(0)
-                    + cost * mult;
-                for &q in &gate.qubits {
-                    max_rotation_depth[q as usize] = depth;
-                }
+                let depth =
+                    Self::advance_operands(&gate.qubits, cost * mult, &mut max_rotation_depth);
                 rotation_depth = rotation_depth.max(depth);
             }
         }
         counter.rotation_depth = rotation_depth;
         Ok(counter)
+    }
+
+    /// Moves all operands to their latest layer plus `cost` and returns that layer.
+    #[allow(clippy::cast_possible_truncation)]
+    fn advance_operands(qubits: &[u64], cost: u64, max_rotation_depth: &mut [u64]) -> u64 {
+        let depth = qubits
+            .iter()
+            .map(|&q| max_rotation_depth[q as usize])
+            .max()
+            .unwrap_or(0)
+            + cost;
+        for &q in qubits {
+            max_rotation_depth[q as usize] = depth;
+        }
+        depth
+    }
+
+    /// Share gate accounting between materialized and streamed traces.
+    /// Streaming supplies one explicit gate at a time with its remapped compute
+    /// addresses.
+    pub(super) fn accumulate_gate(
+        id: u64,
+        qubits: &[u64],
+        params: &[f64],
+        counter: &mut PSSPCCounts,
+        max_rotation_depth: &mut [u64],
+    ) -> Result<(), Error> {
+        if let Some(cost) = counter.record(id, params, 1)? {
+            let depth = Self::advance_operands(qubits, cost, max_rotation_depth);
+            counter.rotation_depth = counter.rotation_depth.max(depth);
+        }
+        Ok(())
     }
 }
 
@@ -125,19 +149,19 @@ impl PSSPCCounts {
     // Return the per-execution depth increment, or None for gates that do
     // not synchronize their operands in the PSSPC model.
     #[allow(clippy::cast_possible_truncation)]
-    fn record(&mut self, Gate { id, params, .. }: &Gate, mult: u64) -> Result<Option<u64>, Error> {
+    fn record(&mut self, id: u64, params: &[f64], mult: u64) -> Result<Option<u64>, Error> {
         let counter = self;
-        if instruction_ids::is_pauli_measurement(*id) {
+        if instruction_ids::is_pauli_measurement(id) {
             counter.measurements += mult;
-        } else if instruction_ids::is_t_like(*id) {
+        } else if instruction_ids::is_t_like(id) {
             counter.t_like += mult;
-        } else if instruction_ids::is_ccx_like(*id) {
+        } else if instruction_ids::is_ccx_like(id) {
             // Eq. (D3) charges the CCX separately from rotation synthesis.
             // Propagate the latest operand layer without adding one, whether
             // the gate consumes a CCX state or four T states.
             counter.ccx_like += mult;
             return Ok(Some(0));
-        } else if instruction_ids::is_rotation_like(*id) {
+        } else if instruction_ids::is_rotation_like(id) {
             let mut rotation_count = 1;
             if let Some(&theta) = params.first() {
                 let multiple = (theta / FRAC_PI_4).round();
@@ -150,16 +174,13 @@ impl PSSPCCounts {
             }
             counter.rotation_like += rotation_count * mult;
             return Ok(Some(rotation_count));
-        } else if *id == instruction_ids::READ_FROM_MEMORY {
+        } else if id == instruction_ids::READ_FROM_MEMORY {
             counter.read_from_memory += mult;
-        } else if *id == instruction_ids::WRITE_TO_MEMORY {
+        } else if id == instruction_ids::WRITE_TO_MEMORY {
             counter.write_to_memory += mult;
-        } else if !instruction_ids::is_clifford(*id) {
+        } else if !instruction_ids::is_clifford(id) {
             // Unsupported non-Clifford gate
-            return Err(Error::UnsupportedInstruction {
-                id: *id,
-                name: "PSSPC",
-            });
+            return Err(Error::UnsupportedInstruction { id, name: "PSSPC" });
         } else {
             return Ok(Some(0));
         }
@@ -169,7 +190,7 @@ impl PSSPCCounts {
 
 impl PSSPC {
     #[allow(clippy::cast_precision_loss, clippy::cast_possible_wrap)]
-    fn get_trace(
+    pub(super) fn get_trace(
         &self,
         trace: &Trace,
         counts: &PSSPCCounts,
@@ -223,6 +244,15 @@ impl PSSPC {
         let root = square.isqrt();
         let padding = root + u128::from(root * root < square) + 1;
         u64::try_from(2 * n + padding).map_err(|_| Error::TraceOverflow)
+    }
+
+    /// Returns the layout width if it and the memory qubits can be represented.
+    pub(super) fn layout_qubits(trace: &Trace) -> Result<u64, Error> {
+        let logical_qubits = Self::logical_qubit_overhead(trace.compute_qubits())?;
+        logical_qubits
+            .checked_add(trace.memory_qubits.unwrap_or(0))
+            .ok_or(Error::TraceOverflow)?;
+        Ok(logical_qubits)
     }
 
     /// Calculates the number of multi-qubit Pauli measurements executed in
@@ -286,22 +316,19 @@ impl PSSPC {
 
 impl TraceTransform for PSSPC {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
-        let logical_qubits = Self::logical_qubit_overhead(trace.compute_qubits())?;
-        logical_qubits
-            .checked_add(trace.memory_qubits.unwrap_or(0))
-            .ok_or(Error::TraceOverflow)?;
+        let logical_qubits = Self::layout_qubits(trace)?;
         trace.block.checked_gate_count()?;
         self.get_trace(trace, &Self::psspc_counts(trace)?, logical_qubits)
     }
 }
 
 #[derive(Default)]
-struct PSSPCCounts {
+pub(super) struct PSSPCCounts {
     measurements: u64,
     t_like: u64,
     ccx_like: u64,
     rotation_like: u64,
-    write_to_memory: u64,
-    read_from_memory: u64,
+    pub(super) write_to_memory: u64,
+    pub(super) read_from_memory: u64,
     rotation_depth: u64,
 }

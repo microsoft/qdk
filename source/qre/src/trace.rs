@@ -28,6 +28,7 @@ use instruction_ids::instruction_name;
 mod tests;
 
 mod transforms;
+pub(crate) use transforms::Stream;
 pub use transforms::{
     ComputeCapacity, DynamicMemoryCompute, EvictionStrategy, LatticeSurgery, PSSPC, TraceTransform,
     Unmemory,
