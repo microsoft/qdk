@@ -35,13 +35,106 @@ function SingleVariant() : Int {
 /// # Remarks
 /// The estimator runs the fragment while a `PostSelectZ` result is pending and does not cache
 /// fragments that call `PostSelectZ`, including through nested calls.
-/// A cache hit reuses the recorded costs without sampling fresh measurement outcomes.
-/// With automatic LRU or LFU memory placement, this function always returns `true` because the estimator must track each qubit access.
+/// With automatic LRU or LFU memory placement, the estimator must track each qubit access.
+/// This function then returns `true` unless the fragment acts only on qubits that it allocates.
 /// Running the fragment on every call can increase estimation time.
 /// With manual memory placement or no memory placement, the estimator can reuse cached estimates for the same name and variant.
+/// These do not depend on the qubits that the fragment acts on and can differ from the estimates of running it, for example in rotation depth.
+/// They are reused without sampling fresh measurement outcomes.
 /// Without memory placement, a cache hit adds the fragment's peak temporary qubit requirement to the number of qubits
 /// live at that call when determining the overall peak. This assumes the same temporary requirement on each call.
+/// Use `BeginEstimateCachingWithArguments` for a fragment that acts on other qubits than those it allocates.
+/// Inside such a fragment, this function returns `true` and the code is estimated as part of that fragment.
 function BeginEstimateCaching(name : String, variant : Int) : Bool {
+    body intrinsic;
+}
+
+/// # Summary
+/// Same as `BeginEstimateCaching`, for a code fragment that acts on `arguments`.
+/// With automatic LRU or LFU memory placement or no memory placement, the estimator
+/// skips the fragment by applying the gates of an earlier run to `arguments`, which
+/// gives the same estimates as running the fragment.
+///
+/// # Description
+/// If the code fragment measures at most one qubit itself, outside of nested cached
+/// code fragments, the estimator reuses a run with the same measurement result and
+/// runs the fragment again if there is none. A code fragment that measures more than
+/// one qubit itself is run on every call.
+///
+/// # Input
+/// ## name
+/// The name of the code fragment.
+/// ## variant
+/// Specific variant of the execution.
+/// ## table
+/// Data that the code fragment looks up with `Std.TableLookup.Select`, or an empty array.
+/// The gates of the code fragment must depend on `table` only through its dimensions and
+/// through table lookups, which must receive its rows in order, each row once. The
+/// estimator then reuses the gates for any table of the same dimensions. Together with
+/// `name`, `variant` and the measurement results obtained in the code fragment, the
+/// dimensions must determine which other gates the code fragment applies to which of
+/// the `arguments` and of the qubits it allocates.
+/// ## arguments
+/// Distinct qubits. The code fragment must not act on other qubits, except for qubits
+/// that it allocates.
+///
+/// # Remarks
+/// With manual memory placement, `table` and `arguments` are not taken into account.
+///
+/// # Output
+/// Returns `true` if the code fragment should run.
+/// Returns `false` if the estimator has already included its costs and the fragment should be skipped.
+function BeginEstimateCachingWithArguments(name : String, variant : Int, table : Bool[][], arguments : Qubit[]) : Bool {
+    // Passed separately, so that the result only depends on `name` and `variant`.
+    EstimateCachingArgumentsInternal(table, arguments, false);
+    BeginEstimateCaching(name, variant)
+}
+
+/// # Summary
+/// Same as `BeginEstimateCachingWithArguments`, but the estimator also skips a code
+/// fragment that measures more than one qubit itself. The estimates are then approximate.
+///
+/// # Description
+/// The estimator skips such a code fragment by applying the gates of one earlier run,
+/// including those that the measurement results of that run selected, also in cached
+/// code fragments nested in it. It does not count the gates that other measurement
+/// results would select. If measurement results only select Clifford gates on
+/// `arguments` and on qubits that the code fragment has allocated, the gate, measurement
+/// and qubit counts are those of running the fragment, whereas rotation depth and
+/// memory transfers are those of the reused run.
+///
+/// The logical counts report the number of code fragments skipped in this way as
+/// `approximateReplayCount`.
+///
+/// # Input
+/// ## name
+/// The name of the code fragment.
+/// ## variant
+/// Specific variant of the execution.
+/// ## table
+/// Same as for `BeginEstimateCachingWithArguments`.
+/// ## arguments
+/// Same as for `BeginEstimateCachingWithArguments`.
+///
+/// # Remarks
+/// With manual memory placement, `table` and `arguments` are not taken into account.
+///
+/// # Output
+/// Returns `true` if the code fragment should run.
+/// Returns `false` if the estimator has already included its costs and the fragment should be skipped.
+function BeginApproximateEstimateCachingWithArguments(name : String, variant : Int, table : Bool[][], arguments : Qubit[]) : Bool {
+    EstimateCachingArgumentsInternal(table, arguments, true);
+    BeginEstimateCaching(name, variant)
+}
+
+internal function EstimateCachingArgumentsInternal(table : Bool[][], arguments : Qubit[], approximate : Bool) : Unit {
+    body intrinsic;
+}
+
+// Tells the estimator that the gates just applied are X on the qubits of `target` that
+// `row` selects, controlled on `control`, and that `row` is the next row of the table of
+// the code fragment.
+internal function EstimateCachingWriteInternal(control : Qubit, row : Bool[], target : Qubit[]) : Unit {
     body intrinsic;
 }
 
@@ -256,6 +349,8 @@ function IsResourceEstimating() : Bool {
 export
     SingleVariant,
     BeginEstimateCaching,
+    BeginEstimateCachingWithArguments,
+    BeginApproximateEstimateCachingWithArguments,
     EndEstimateCaching,
     AuxQubitCount,
     TCount,

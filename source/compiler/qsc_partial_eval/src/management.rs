@@ -176,6 +176,8 @@ impl Backend for QuantumIntrinsicsChecker {
             "BeginEstimateCaching" => Some(Ok(Value::Bool(true))),
             "IsResourceEstimating" => Some(Ok(Value::Bool(false))),
             "EndEstimateCaching"
+            | "EstimateCachingArgumentsInternal"
+            | "EstimateCachingWriteInternal"
             | "EnableMemoryComputeArchitecture"
             | "Load"
             | "Store"

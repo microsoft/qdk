@@ -43,7 +43,7 @@ impl MemoryComputeInfo {
     /// Record first uses in active LRU repeats before updating compute residency.
     pub fn assert_compute_qubits(
         &mut self,
-        qubits: impl IntoIterator<Item = usize> + Copy,
+        qubits: impl IntoIterator<Item = usize> + Clone,
         repeats: &mut [super::RepeatEntry],
     ) {
         match &mut self.compute_qubits {
@@ -58,7 +58,7 @@ impl MemoryComputeInfo {
                             // Enclosing repeats have seen at least these same distinct keys.
                             break;
                         }
-                        summary.record(qubits);
+                        summary.record(qubits.clone());
                     }
                 }
                 lru.insert_all(qubits);

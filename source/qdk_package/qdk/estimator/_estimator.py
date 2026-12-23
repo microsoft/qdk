@@ -1158,6 +1158,8 @@ class LogicalCounts(dict):
             self._data["readFromMemoryCount"] = data["readFromMemoryCount"]
         if "writeToMemoryCount" in data:
             self._data["writeToMemoryCount"] = data["writeToMemoryCount"]
+        if "approximateReplayCount" in data:
+            self._data["approximateReplayCount"] = data["approximateReplayCount"]
         super().__init__(self._data)
 
     @property
