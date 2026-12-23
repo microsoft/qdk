@@ -75,8 +75,14 @@ impl<'de> Deserialize<'de> for Trace {
                 .compute_qubits
                 .checked_add(data.memory_qubits.unwrap_or(0))
                 .ok_or_else(|| D::Error::custom("trace width overflow"))?;
+            // Only physical permutations can name memory slots.
+            let domain = if data.physical_addresses {
+                total
+            } else {
+                data.compute_qubits
+            };
             data.block
-                .validate_addresses(data.compute_qubits, total)
+                .validate_addresses(data.compute_qubits, domain)
                 .map_err(D::Error::custom)?;
             data.block.checked_gate_count().map_err(D::Error::custom)?;
         }
@@ -86,7 +92,7 @@ impl<'de> Deserialize<'de> for Trace {
             base_error: data.base_error,
             compute_qubits: data.compute_qubits,
             memory_qubits: data.memory_qubits,
-            physical_addresses: mapped || data.physical_addresses,
+            physical_addresses: data.physical_addresses,
             resource_states: data.resource_states,
             properties: data.properties,
         })
@@ -554,7 +560,7 @@ impl TryFrom<Vec<(u64, u64)>> for Permutation {
 
 impl Permutation {
     /// Resolve a physical label, treating absent entries as fixed points.
-    fn apply(&self, q: u64) -> u64 {
+    pub(crate) fn apply(&self, q: u64) -> u64 {
         self.0
             .binary_search_by_key(&q, |&(from, _)| from)
             .map_or(q, |i| self.0[i].1)
@@ -576,7 +582,7 @@ impl Permutation {
     }
 
     /// Skip iterations by squaring the address permutation.
-    fn power(&self, mut n: u64) -> Self {
+    pub(crate) fn power(&self, mut n: u64) -> Self {
         let mut result = Self(vec![]);
         let mut step = self.clone();
         while n > 0 {
@@ -632,6 +638,24 @@ impl Default for Block {
 }
 
 impl Block {
+    /// Append a sampled body, preserving the ordinary representation for fixed IDs.
+    pub(crate) fn add_repeat(
+        &mut self,
+        mut body: Self,
+        repetitions: u64,
+        step: Option<Permutation>,
+    ) {
+        if repetitions <= 1 {
+            self.operations.append(&mut body.operations);
+            return;
+        }
+        body.repetitions = repetitions;
+        self.operations.push(match step {
+            Some(p) if !p.0.is_empty() => Operation::MappedBlockOperation(body, p),
+            _ => Operation::BlockOperation(body),
+        });
+    }
+
     /// Check the compute and memory domains of gates and permutations.
     fn validate_addresses(&self, compute: u64, total: u64) -> Result<(), &'static str> {
         for op in &self.operations {

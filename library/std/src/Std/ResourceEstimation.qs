@@ -235,6 +235,14 @@ internal operation AccountForEstimatesInternal(estimates : (Int, Int)[], layout 
 /// A helper operation `RepeatEstimates` allows to call the two functions in a
 /// `within` block.
 ///
+/// Native traces reuse the sampled body, including measurement-dependent gates.
+/// For a fixed allocation and release pattern, tracing advances the temporary
+/// qubit IDs across repetitions and subsequent allocations. A repeated body
+/// must leave the same qubits live at its boundaries. Native tracing rejects
+/// relabeling and postselection in repeated bodies, including nested ones.
+/// Changing temporary IDs cannot be combined with manual transfers.
+/// Automatic placement of changing IDs requires LRU.
+///
 /// With automatic LRU placement, the logical counter assumes that each
 /// repetition accesses the same qubit IDs in the same order. Allocating
 /// temporary qubits can change those IDs between iterations.
