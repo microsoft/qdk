@@ -1,0 +1,229 @@
+// Copyright (c) Microsoft Corporation.
+// Licensed under the MIT License.
+
+use super::{Block, Error, Gate, Operation};
+use rustc_hash::FxHashMap;
+
+// An output is the maximum of input depths plus the corresponding offsets.
+// Missing rows are identities. At the root all input depths are zero.
+type Row = FxHashMap<u64, u64>;
+type Rows = FxHashMap<u64, Row>;
+
+fn merge(row: &mut Row, inputs: &Rows, q: u64, cost: u64, root: bool) -> Result<(), Error> {
+    if let Some(deps) = inputs.get(&q) {
+        for (&source, &depth) in deps {
+            let value = row.entry(source).or_default();
+            *value = (*value).max(depth.checked_add(cost).ok_or(Error::TraceOverflow)?);
+        }
+    } else {
+        let value = row.entry(if root { 0 } else { q }).or_default();
+        *value = (*value).max(cost);
+    }
+    Ok(())
+}
+
+fn compose(step: &Rows, before: &Rows, root: bool) -> Result<Rows, Error> {
+    let mut result = Rows::default();
+    for (&out, deps) in step {
+        let row = result.entry(out).or_default();
+        for (&q, &cost) in deps {
+            merge(row, before, q, cost, root)?;
+        }
+    }
+    Ok(result)
+}
+
+fn repeat(rows: &mut Rows, mut step: Rows, count: u64, root: bool) -> Result<(), Error> {
+    // Compose powers of the block rather than walking every iteration.
+    let mut n = count;
+    while n > 0 {
+        if n & 1 != 0 {
+            rows.extend(compose(&step, rows, root)?);
+        }
+        n >>= 1;
+        if n > 0 {
+            step = compose(&step, &step, false)?;
+        }
+    }
+    Ok(())
+}
+
+impl Block {
+    // Store one pass, never the outer repetitions. Bound the extra work
+    // from inner loops; larger bodies use exact symbolic composition.
+    fn probe_body<'a>(&'a self, gates: &mut Vec<&'a Gate>, extra: &mut usize) -> bool {
+        for op in &self.operations {
+            match op {
+                Operation::GateOperation(g) => gates.push(g),
+                Operation::BlockOperation(b) if b.repetitions != 0 => {
+                    let start = gates.len();
+                    if !b.probe_body(gates, extra) {
+                        return false;
+                    }
+                    let end = gates.len();
+                    if end == start {
+                        continue;
+                    }
+                    let Ok(copies) = usize::try_from(b.repetitions - 1) else {
+                        return false;
+                    };
+                    if copies > *extra / (end - start) {
+                        return false;
+                    }
+                    *extra -= copies * (end - start);
+                    for _ in 0..copies {
+                        gates.extend_from_within(start..end);
+                    }
+                }
+                Operation::BlockOperation(_) => {}
+            }
+        }
+        true
+    }
+
+    fn try_uniform_shift(
+        &self,
+        rows: &mut Rows,
+        cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+    ) -> Result<bool, Error> {
+        let mut gates = Vec::new();
+        let mut extra = 65_536;
+        if !self.probe_body(&mut gates, &mut extra) {
+            return Ok(false);
+        }
+        let mut depths = FxHashMap::default();
+        let mut previous = FxHashMap::default();
+        // Allow a dependency to travel across several iterations, but never
+        // let probing scale with an arbitrarily large repetition count.
+        let mut remaining = self.repetitions;
+        let mut probes = 0;
+        loop {
+            previous.clone_from(&depths);
+            for &g in &gates {
+                // Probe dependencies without charging the gates again.
+                let Some(duration) = cost(g, 0)? else {
+                    continue;
+                };
+                let mut depth = 0;
+                for &q in &g.qubits {
+                    depth = depth.max(
+                        *depths
+                            .entry(q)
+                            .or_insert_with(|| rows.get(&q).map_or(0, |row| row[&0])),
+                    );
+                }
+                let end = depth.checked_add(duration).ok_or(Error::TraceOverflow)?;
+                for &q in &g.qubits {
+                    depths.insert(q, end);
+                }
+            }
+            remaining -= 1;
+            if previous.is_empty() && !depths.is_empty() {
+                probes = depths.len().min(1_048_576 / gates.len());
+                continue;
+            }
+            if remaining == 0 {
+                break;
+            }
+            // Max and addition commute with a uniform shift. Independent groups
+            // can advance at different rates if no gate joins unequal shifts.
+            let mut stable = true;
+            for &g in &gates {
+                if g.qubits.len() > 1 && cost(g, 0)?.is_some() {
+                    let mut shifts = g.qubits.iter().map(|q| depths[q] - previous[q]);
+                    let shift = shifts.next().expect("multiple operands");
+                    if shifts.any(|d| d != shift) {
+                        stable = false;
+                        break;
+                    }
+                }
+            }
+            if stable {
+                break;
+            }
+            if probes == 0 {
+                return Ok(false);
+            }
+            probes -= 1;
+        }
+        for g in gates {
+            cost(g, self.repetitions)?;
+        }
+        for (q, end) in depths {
+            let extra = (end - previous[&q])
+                .checked_mul(remaining)
+                .ok_or(Error::TraceOverflow)?;
+            rows.entry(q)
+                .or_default()
+                .insert(0, end.checked_add(extra).ok_or(Error::TraceOverflow)?);
+        }
+        Ok(true)
+    }
+
+    pub(super) fn mapped_depth(
+        &self,
+        cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+    ) -> Result<u64, Error> {
+        let mut rows = Rows::default();
+        self.advance(&mut rows, 1, true, cost)?;
+        Ok(rows
+            .values()
+            .flat_map(|r| r.values())
+            .copied()
+            .max()
+            .unwrap_or(0))
+    }
+
+    fn advance(
+        &self,
+        rows: &mut Rows,
+        mult: u64,
+        root: bool,
+        cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+    ) -> Result<(), Error> {
+        match self.repetitions {
+            0 => Ok(()),
+            1 => self.advance_body(rows, mult, root, cost),
+            n => {
+                if !self.executes_gates() || (root && self.try_uniform_shift(rows, cost)?) {
+                    return Ok(());
+                }
+                let mut step = Rows::default();
+                self.advance_body(
+                    &mut step,
+                    mult.checked_mul(n).ok_or(Error::TraceOverflow)?,
+                    false,
+                    cost,
+                )?;
+                repeat(rows, step, n, root)
+            }
+        }
+    }
+
+    fn advance_body(
+        &self,
+        rows: &mut Rows,
+        mult: u64,
+        root: bool,
+        cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+    ) -> Result<(), Error> {
+        for op in &self.operations {
+            match op {
+                Operation::GateOperation(g) => {
+                    let Some(duration) = cost(g, mult)? else {
+                        continue;
+                    };
+                    let mut row = Row::default();
+                    for &q in &g.qubits {
+                        merge(&mut row, rows, q, duration, root)?;
+                    }
+                    for &q in &g.qubits {
+                        rows.entry(q).or_default().clone_from(&row);
+                    }
+                }
+                Operation::BlockOperation(b) => b.advance(rows, mult, root, cost)?,
+            }
+        }
+        Ok(())
+    }
+}
