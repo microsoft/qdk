@@ -49,19 +49,8 @@ fn operands(block: &Block, used: &mut FxHashSet<u64>) {
             Operation::MappedBlockOperation(b, p) => {
                 let mut nested = FxHashSet::default();
                 operands(b, &mut nested);
-                close_cycles(&mut nested, p);
+                p.close_cycles(&mut nested);
                 used.extend(nested);
-            }
-        }
-    }
-}
-
-/// Keep whole cycles: a label absent from the sample may be used on a later pass.
-fn close_cycles(used: &mut FxHashSet<u64>, p: &Permutation) {
-    for &(src, mut dst) in &p.0 {
-        if used.contains(&src) {
-            while used.insert(dst) {
-                dst = p.apply(dst);
             }
         }
     }
@@ -84,13 +73,7 @@ pub(super) fn process(
         .map(|p| {
             let mut used = FxHashSet::default();
             operands(inner, &mut used);
-            close_cycles(&mut used, p);
-            Permutation(
-                p.0.iter()
-                    .copied()
-                    .filter(|(q, _)| used.contains(q))
-                    .collect(),
-            )
+            p.active_cycles(used)
         })
         .filter(|p| !p.0.is_empty());
     let inverse = step.as_ref().map(|p| {
