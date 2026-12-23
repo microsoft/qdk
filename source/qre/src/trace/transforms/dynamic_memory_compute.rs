@@ -10,6 +10,7 @@ use crate::{
     trace::{Block, Operation},
 };
 
+mod mapped_loop;
 #[cfg(test)]
 mod tests;
 
@@ -28,8 +29,8 @@ pub enum ComputeCapacity {
 pub enum EvictionStrategy {
     /// Evict the first suitable qubit found (fast, but no optimization).
     FirstAvailable,
-    /// Evict the least recently used qubit. If every repeated block fits
-    /// in compute, retain placement and recency across block boundaries.
+    /// Evict the least recently used qubit. Oversized repeated blocks
+    /// retain their physical address changes as permutations.
     #[default]
     LeastRecentlyUsed,
     /// Evict the least frequently used qubit.
@@ -200,6 +201,7 @@ struct TransformState {
     /// Tracks qubit usage for eviction decisions.
     eviction_tracker: EvictionTracker,
     keep_resident: bool,
+    remaining_work: usize,
 }
 
 impl TransformState {
@@ -213,8 +215,8 @@ impl TransformState {
             free_memory_slots: Vec::new(),
             next_memory_id: capacity,
             eviction_tracker: EvictionTracker::new(strategy, capacity),
-            // Mixing policies can invalidate the slot layout assumed by an
-            // enclosing restore. Choose one policy for the entire trace.
+            remaining_work: usize::MAX,
+            // Hoisting transfers across a mapped child changes its entry state.
             keep_resident: matches!(strategy, EvictionStrategy::LeastRecentlyUsed)
                 && loops_fit(block, capacity),
         }
@@ -438,7 +440,7 @@ impl FlatLru {
 
 impl TraceTransform for DynamicMemoryCompute {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
-        if trace.has_memory_qubits() {
+        if trace.has_memory_qubits() || trace.block.has_mapping() {
             return Err(Error::UnsupportedInstruction {
                 id: MEMORY,
                 name: "DynamicMemory",
@@ -457,18 +459,39 @@ impl TraceTransform for DynamicMemoryCompute {
 
         let mut transformed = trace.clone_empty(Some(capacity));
         let mut state = TransformState::new(capacity, self.eviction_strategy, &trace.block);
+        if self.eviction_strategy == EvictionStrategy::LeastRecentlyUsed && !state.keep_resident {
+            let stored = mapped_loop::validate(&trace.block, trace.compute_qubits())?;
+            // Allow a cold pass, a scratch-allocation pass, and the steady
+            // template, with bounded extra work for nested warmups.
+            state.remaining_work = stored.saturating_mul(3).saturating_add(65_536);
+        }
 
-        process_block(
-            &mut state,
-            &trace.block,
-            transformed.root_block_mut(),
-            capacity,
-            None,
-        )?;
+        match trace.block.repetitions {
+            0 => return Ok(transformed),
+            1 => process_block(
+                &mut state,
+                &trace.block,
+                transformed.root_block_mut(),
+                capacity,
+                None,
+            )?,
+            _ => process_loop(
+                &mut state,
+                &trace.block,
+                transformed.root_block_mut(),
+                capacity,
+            )?,
+        }
 
         let memory_qubits = state.next_memory_id - capacity;
         if memory_qubits > 0 {
             transformed.set_memory_qubits(memory_qubits);
+            transformed.physical_addresses =
+                self.eviction_strategy == EvictionStrategy::LeastRecentlyUsed;
+        }
+        if transformed.block.has_mapping() {
+            transformed.block.checked_gate_count()?;
+            transformed.mapped_counts = Some(Default::default());
         }
 
         Ok(transformed)
@@ -476,7 +499,11 @@ impl TraceTransform for DynamicMemoryCompute {
 }
 
 fn loops_fit(block: &Block, capacity: u64) -> bool {
+    if block.repetitions != 1 {
+        return fits_in_compute(block, &mut FxHashSet::default(), capacity);
+    }
     block.operations.iter().all(|op| match op {
+        Operation::MappedBlockOperation(..) => false,
         Operation::GateOperation(_) => true,
         Operation::BlockOperation(inner) if inner.repetitions == 1 => loops_fit(inner, capacity),
         Operation::BlockOperation(inner) => {
@@ -488,6 +515,7 @@ fn loops_fit(block: &Block, capacity: u64) -> bool {
 fn fits_in_compute(block: &Block, qubits: &mut FxHashSet<u64>, capacity: u64) -> bool {
     block.repetitions == 0
         || block.operations.iter().all(|op| match op {
+            Operation::MappedBlockOperation(..) => false,
             Operation::GateOperation(gate) => {
                 qubits.extend(&gate.qubits);
                 qubits.len() as u64 <= capacity
@@ -506,7 +534,17 @@ fn process_block(
     mut prologue: Option<&mut Block>,
 ) -> Result<(), Error> {
     for op in &input.operations {
+        state.remaining_work = state
+            .remaining_work
+            .checked_sub(1)
+            .ok_or(Error::PlacementExpansionLimit)?;
         match op {
+            Operation::MappedBlockOperation(..) => {
+                return Err(Error::UnsupportedInstruction {
+                    id: MEMORY,
+                    name: "DynamicMemory",
+                });
+            }
             Operation::GateOperation(gate) => {
                 let needed: FxHashSet<u64> = gate.qubits.iter().copied().collect();
 
@@ -619,8 +657,10 @@ fn process_loop(
         output.operations.push(Operation::BlockOperation(body));
         return Ok(());
     }
-    // Retain the existing restore policy for other strategies and
-    // oversized loops, where slot labels can change across iterations.
+    if matches!(state.eviction_tracker, EvictionTracker::Lru(_)) {
+        return mapped_loop::process(state, inner, output, capacity);
+    }
+    // Other eviction strategies do not necessarily stabilize in LRU order.
     let entry = state.clone();
 
     let out_inner = output.add_block(inner.repetitions);

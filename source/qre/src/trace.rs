@@ -2,6 +2,7 @@
 // Licensed under the MIT License.
 
 use std::{
+    borrow::Cow,
     fmt::{Display, Formatter},
     vec,
 };
@@ -34,14 +35,62 @@ pub use transforms::{
     Unmemory,
 };
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize)]
 pub struct Trace {
     block: Block,
+    // Only freshly placed or deserialized traces can enable reuse. Exposing a mutable block
+    // disables it permanently, since Python block handles can outlive a call.
+    #[serde(skip)]
+    mapped_counts: Option<std::sync::OnceLock<Result<transforms::psspc::PSSPCCounts, Error>>>,
     base_error: f64,
     compute_qubits: u64,
     memory_qubits: Option<u64>,
+    // Generated transfers use physical memory locations, unlike manually
+    // annotated transfers whose memory operands identify logical qubits.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    physical_addresses: bool,
     resource_states: Option<FxHashMap<u64, u64>>,
     properties: FxHashMap<u64, Property>,
+}
+
+impl<'de> Deserialize<'de> for Trace {
+    /// Accept legacy traces and check physical address domains before walking new traces.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error as _;
+        #[derive(Deserialize)]
+        struct StoredTrace {
+            block: Block,
+            base_error: f64,
+            compute_qubits: u64,
+            memory_qubits: Option<u64>,
+            #[serde(default)]
+            physical_addresses: bool,
+            resource_states: Option<FxHashMap<u64, u64>>,
+            properties: FxHashMap<u64, Property>,
+        }
+        let data = StoredTrace::deserialize(deserializer)?;
+        let mapped = data.block.has_mapping();
+        if mapped || data.physical_addresses {
+            let total = data
+                .compute_qubits
+                .checked_add(data.memory_qubits.unwrap_or(0))
+                .ok_or_else(|| D::Error::custom("trace width overflow"))?;
+            data.block
+                .validate_addresses(data.compute_qubits, total)
+                .map_err(D::Error::custom)?;
+            data.block.checked_gate_count().map_err(D::Error::custom)?;
+        }
+        Ok(Self {
+            block: data.block,
+            mapped_counts: mapped.then(Default::default),
+            base_error: data.base_error,
+            compute_qubits: data.compute_qubits,
+            memory_qubits: data.memory_qubits,
+            physical_addresses: mapped || data.physical_addresses,
+            resource_states: data.resource_states,
+            properties: data.properties,
+        })
+    }
 }
 
 impl Trace {
@@ -57,6 +106,8 @@ impl Trace {
     pub fn clone_empty(&self, compute_qubits: Option<u64>) -> Self {
         Self {
             block: Block::default(),
+            mapped_counts: None,
+            physical_addresses: false,
             base_error: self.base_error,
             compute_qubits: compute_qubits.unwrap_or(self.compute_qubits),
             memory_qubits: self.memory_qubits,
@@ -71,18 +122,20 @@ impl Trace {
     }
 
     pub fn set_compute_qubits(&mut self, compute_qubits: u64) {
+        self.mapped_counts = None;
         self.compute_qubits = compute_qubits;
     }
 
     pub fn add_operation(&mut self, id: u64, qubits: Vec<u64>, params: Vec<f64>) {
-        self.block.add_operation(id, qubits, params);
+        self.root_block_mut().add_operation(id, qubits, params);
     }
 
     pub fn add_block(&mut self, repetitions: u64) -> &mut Block {
-        self.block.add_block(repetitions)
+        self.root_block_mut().add_block(repetitions)
     }
 
     pub fn root_block_mut(&mut self) -> &mut Block {
+        self.mapped_counts = None;
         &mut self.block
     }
 
@@ -106,10 +159,12 @@ impl Trace {
     }
 
     pub fn set_memory_qubits(&mut self, qubits: u64) {
+        self.mapped_counts = None;
         self.memory_qubits = Some(qubits);
     }
 
     pub fn increment_memory_qubits(&mut self, amount: u64) {
+        self.mapped_counts = None;
         if amount == 0 {
             return;
         }
@@ -159,11 +214,14 @@ impl Trace {
         self.properties.contains_key(&key)
     }
 
+    /// Visit stored gates with execution multiplicities. Operands are template
+    /// addresses; use `walk_iter` for the physical operands of each execution.
     #[must_use]
     pub fn deep_iter(&self) -> TraceIterator<'_> {
         TraceIterator::new(&self.block)
     }
 
+    /// Visit executed gates, borrowing fixed gates and owning relabeled gates.
     #[must_use]
     pub fn walk_iter(&self) -> WalkIterator<'_> {
         WalkIterator::new(&self.block)
@@ -247,6 +305,14 @@ impl Trace {
     }
 
     pub fn runtime(&self, locked: &LockedISA) -> Result<u64, Error> {
+        if self.block.has_mapping() {
+            return self.block.mapped_depth(&mut |gate, _| {
+                let instr = get_instruction(locked, gate.id)?;
+                Ok(Some(
+                    instr.expect_time(Some(gate.qubits.len() as u64), &gate.params),
+                ))
+            });
+        }
         Ok(self
             .block
             .depth_and_used(Some(&|op: &Gate| {
@@ -456,9 +522,74 @@ impl Display for Trace {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[allow(
+    clippy::enum_variant_names,
+    reason = "variant names are serialized trace tags"
+)]
 pub enum Operation {
     GateOperation(Gate),
     BlockOperation(Block),
+    // A distinct variant prevents old readers from silently ignoring relabeling.
+    MappedBlockOperation(Block, Permutation),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(try_from = "Vec<(u64, u64)>")]
+pub struct Permutation(Vec<(u64, u64)>);
+
+impl TryFrom<Vec<(u64, u64)>> for Permutation {
+    type Error = &'static str;
+    /// Keep fixed points until the enclosing trace has checked their bounds.
+    fn try_from(mut map: Vec<(u64, u64)>) -> Result<Self, Self::Error> {
+        map.sort_unstable();
+        let mut targets: Vec<_> = map.iter().map(|&(_, to)| to).collect();
+        targets.sort_unstable();
+        targets.dedup();
+        if !map.iter().map(|&(from, _)| from).eq(targets) {
+            return Err("mapped block addresses must form a permutation");
+        }
+        Ok(Self(map))
+    }
+}
+
+impl Permutation {
+    /// Resolve a physical label, treating absent entries as fixed points.
+    fn apply(&self, q: u64) -> u64 {
+        self.0
+            .binary_search_by_key(&q, |&(from, _)| from)
+            .map_or(q, |i| self.0[i].1)
+    }
+
+    /// Apply the inner loop's renaming before the enclosing one.
+    fn compose(&self, inner: &Self) -> Self {
+        let mut keys: Vec<_> = self.0.iter().chain(&inner.0).map(|&(q, _)| q).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        Self(
+            keys.into_iter()
+                .filter_map(|q| {
+                    let dest = self.apply(inner.apply(q));
+                    (q != dest).then_some((q, dest))
+                })
+                .collect(),
+        )
+    }
+
+    /// Skip iterations by squaring the address permutation.
+    fn power(&self, mut n: u64) -> Self {
+        let mut result = Self(vec![]);
+        let mut step = self.clone();
+        while n > 0 {
+            if n & 1 != 0 {
+                result = step.compose(&result);
+            }
+            n >>= 1;
+            if n > 0 {
+                step = step.compose(&step);
+            }
+        }
+        result
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -501,11 +632,50 @@ impl Default for Block {
 }
 
 impl Block {
+    /// Check the compute and memory domains of gates and permutations.
+    fn validate_addresses(&self, compute: u64, total: u64) -> Result<(), &'static str> {
+        for op in &self.operations {
+            match op {
+                Operation::MappedBlockOperation(b, p) => {
+                    if p.0
+                        .iter()
+                        .any(|&(src, dst)| src >= total || (src < compute) != (dst < compute))
+                    {
+                        return Err(
+                            "mapped block permutation exceeds allocation or crosses the compute boundary",
+                        );
+                    }
+                    b.validate_addresses(compute, total)?;
+                }
+                Operation::BlockOperation(b) => b.validate_addresses(compute, total)?,
+                Operation::GateOperation(g) => {
+                    let valid = match (g.id, g.qubits.as_slice()) {
+                        (instruction_ids::READ_FROM_MEMORY, [m, c])
+                        | (instruction_ids::WRITE_TO_MEMORY, [c, m]) => {
+                            *c < compute && (compute..total).contains(m)
+                        }
+                        (
+                            instruction_ids::READ_FROM_MEMORY | instruction_ids::WRITE_TO_MEMORY,
+                            _,
+                        ) => false,
+                        _ => g.qubits.iter().all(|&q| q < compute),
+                    };
+                    if !valid {
+                        return Err("invalid physical operand in mapped trace");
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn executes_gates(&self) -> bool {
         self.repetitions != 0
             && self.operations.iter().any(|op| match op {
                 Operation::GateOperation(_) => true,
-                Operation::BlockOperation(b) => b.executes_gates(),
+                Operation::BlockOperation(b) | Operation::MappedBlockOperation(b, _) => {
+                    b.executes_gates()
+                }
             })
     }
 
@@ -517,7 +687,9 @@ impl Block {
         for op in &self.operations {
             let gates = match op {
                 Operation::GateOperation(_) => 1,
-                Operation::BlockOperation(b) => b.checked_gate_count()?,
+                Operation::BlockOperation(b) | Operation::MappedBlockOperation(b, _) => {
+                    b.checked_gate_count()?
+                }
             };
             count = count.checked_add(gates).ok_or(Error::TraceOverflow)?;
         }
@@ -528,9 +700,19 @@ impl Block {
 
     fn has_repetitions(&self) -> bool {
         self.operations.iter().any(|op| match op {
+            Operation::MappedBlockOperation(..) => true,
             Operation::BlockOperation(b) => {
                 b.repetitions > 1 || (b.repetitions == 1 && b.has_repetitions())
             }
+            Operation::GateOperation(_) => false,
+        })
+    }
+
+    /// Detect blocks that require iteration-specific operand labels.
+    fn has_mapping(&self) -> bool {
+        self.operations.iter().any(|op| match op {
+            Operation::MappedBlockOperation(..) => true,
+            Operation::BlockOperation(b) => b.has_mapping(),
             Operation::GateOperation(_) => false,
         })
     }
@@ -587,6 +769,10 @@ impl Block {
                 Operation::BlockOperation(b) => {
                     b.write(f, indent + 2)?;
                 }
+                Operation::MappedBlockOperation(b, perm) => {
+                    writeln!(f, "{indent_str}  @permute_after_iteration({:?})", perm.0)?;
+                    b.write(f, indent + 2)?;
+                }
             }
         }
         writeln!(f, "{indent_str}}}")
@@ -621,7 +807,7 @@ impl Block {
                         all_used.insert(*q);
                     }
                 }
-                Operation::BlockOperation(block) => {
+                Operation::BlockOperation(block) | Operation::MappedBlockOperation(block, _) => {
                     let (duration, used) = block.depth_and_used(duration_fn)?;
                     if used.is_empty() {
                         continue;
@@ -649,6 +835,11 @@ impl Block {
 
     #[must_use]
     pub fn depth(&self) -> u64 {
+        if self.has_mapping() {
+            return self
+                .mapped_depth(&mut |_, _| Ok(Some(1)))
+                .expect("unit duration");
+        }
         self.depth_and_used::<fn(&Gate) -> Result<u64, Error>>(None)
             .expect("Duration function is None")
             .0
@@ -681,7 +872,7 @@ pub struct TraceIterator<'a> {
 impl<'a> TraceIterator<'a> {
     fn new(block: &'a Block) -> Self {
         Self {
-            stack: vec![(block.operations.iter(), 1)],
+            stack: vec![(block.operations.iter(), block.repetitions)],
         }
     }
 }
@@ -695,7 +886,11 @@ impl<'a> Iterator for TraceIterator<'a> {
             match iter.next() {
                 Some(op) => match op {
                     Operation::GateOperation(g) => return Some((g, *multiplier)),
-                    Operation::BlockOperation(block) => {
+                    Operation::BlockOperation(block)
+                    | Operation::MappedBlockOperation(block, _) => {
+                        if !block.executes_gates() && block.repetitions != 0 {
+                            continue;
+                        }
                         let new_multiplier = *multiplier * block.repetitions;
                         self.stack.push((block.operations.iter(), new_multiplier));
                     }
@@ -709,40 +904,84 @@ impl<'a> Iterator for TraceIterator<'a> {
 }
 
 pub struct WalkIterator<'a> {
-    // Each frame: (operations slice, current index, remaining repetitions)
-    stack: Vec<(&'a [Operation], usize, u64)>,
+    stack: Vec<WalkFrame<'a>>,
+}
+
+struct WalkFrame<'a> {
+    block: &'a Block,
+    index: usize,
+    remaining: u64,
+    step: Option<&'a Permutation>,
+    labels: Permutation,
 }
 
 impl<'a> WalkIterator<'a> {
     fn new(block: &'a Block) -> Self {
         Self {
-            stack: vec![(&block.operations, 0, block.repetitions)],
+            stack: vec![WalkFrame {
+                block,
+                index: 0,
+                remaining: if block.executes_gates() {
+                    block.repetitions
+                } else {
+                    0
+                },
+                step: None,
+                labels: Permutation(vec![]),
+            }],
         }
     }
 }
 
 impl<'a> Iterator for WalkIterator<'a> {
-    type Item = &'a Gate;
+    type Item = Cow<'a, Gate>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let (ops, idx, remaining) = self.stack.last_mut()?;
-            if *remaining == 0 {
+            let frame = self.stack.last_mut()?;
+            if frame.remaining == 0 || frame.block.operations.is_empty() {
                 self.stack.pop();
-                continue;
-            }
-            if *idx < ops.len() {
-                let op = &ops[*idx];
-                *idx += 1;
+            } else if let Some(op) = frame.block.operations.get(frame.index) {
+                frame.index += 1;
                 match op {
-                    Operation::GateOperation(g) => return Some(g),
-                    Operation::BlockOperation(block) => {
-                        self.stack.push((&block.operations, 0, block.repetitions));
+                    Operation::GateOperation(g) => {
+                        if frame.labels.0.is_empty() {
+                            return Some(Cow::Borrowed(g));
+                        }
+                        let mut gate = g.clone();
+                        for q in &mut gate.qubits {
+                            *q = frame.labels.apply(*q);
+                        }
+                        return Some(Cow::Owned(gate));
+                    }
+                    Operation::BlockOperation(block)
+                    | Operation::MappedBlockOperation(block, _) => {
+                        if !block.executes_gates() {
+                            continue;
+                        }
+                        let labels = frame.labels.clone();
+                        let step = if let Operation::MappedBlockOperation(_, perm) = op {
+                            Some(perm)
+                        } else {
+                            None
+                        };
+                        self.stack.push(WalkFrame {
+                            block,
+                            index: 0,
+                            remaining: block.repetitions,
+                            step,
+                            labels,
+                        });
                     }
                 }
             } else {
-                *remaining -= 1;
-                *idx = 0;
+                frame.remaining -= 1;
+                frame.index = 0;
+                if frame.remaining > 0
+                    && let Some(step) = frame.step
+                {
+                    frame.labels = frame.labels.compose(step);
+                }
             }
         }
     }

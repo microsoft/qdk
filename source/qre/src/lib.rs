@@ -41,6 +41,10 @@ pub enum Error {
     #[error("trace count or layout requirement exceeds the supported range")]
     #[diagnostic(code("Qdk.Qre.TraceOverflow"))]
     TraceOverflow,
+    /// Nested LRU loops did not settle within the bounded placement budget.
+    #[error("nested LRU placement exceeded the warmup expansion limit")]
+    #[diagnostic(code("Qdk.Qre.PlacementExpansionLimit"))]
+    PlacementExpansionLimit,
     /// An executed gate references a qubit outside the declared trace.
     #[error("qubit {qubit} is outside the input trace width {width}")]
     #[diagnostic(code("Qdk.Qre.InvalidTraceQubit"))]

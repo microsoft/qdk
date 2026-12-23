@@ -10,7 +10,6 @@ use qsc::{
 
 use crate::{
     instruction_ids::*,
-    trace::Gate,
     trace_builder::{TraceBuilder, trace_expr},
 };
 
@@ -133,7 +132,7 @@ fn supports_x_cx_ccx_and_measurements() {
     assert_eq!(trace.compute_qubits(), 3);
     assert_eq!(trace.num_gates(), 5);
 
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![PAULI_X, CX, CCX, MEAS_Z, MEAS_RESET_Z]);
 }
 
@@ -152,7 +151,7 @@ fn supports_single_qubit_and_phase_family() {
     builder.z(q).expect("Z should be supported");
 
     let trace = builder.into_trace();
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![H, S, S_DAG, SQRT_X, T, T_DAG, PAULI_Y, PAULI_Z]);
 }
 
@@ -234,7 +233,7 @@ fn post_selection_one_controls_branch() {
         }
         "
     });
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![MEAS_Z, PAULI_X]);
 }
 
@@ -256,7 +255,7 @@ fn post_selection_zero_controls_branch() {
         }
         "
     });
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![MEAS_Z]);
 }
 
@@ -344,7 +343,7 @@ fn estimate_caching_is_a_no_op() {
     assert_eq!(trace.compute_qubits(), 1);
     assert_eq!(trace.num_gates(), 1);
 
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![PAULI_X]);
 }
 
@@ -366,7 +365,7 @@ fn is_resource_estimating_is_true() {
         }
     "#});
 
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![PAULI_X]);
 }
 
@@ -379,7 +378,7 @@ fn load_and_store_emit_memory_gates() {
     builder.store(q).expect("store should succeed");
 
     let trace = builder.into_trace();
-    let ids: Vec<u64> = trace.walk_iter().map(Gate::id).collect();
+    let ids: Vec<u64> = trace.walk_iter().map(|gate| gate.id()).collect();
     assert_eq!(ids, vec![READ_FROM_MEMORY, WRITE_TO_MEMORY]);
 }
 

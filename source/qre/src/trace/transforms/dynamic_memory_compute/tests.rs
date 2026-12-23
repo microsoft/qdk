@@ -123,7 +123,7 @@ fn child_blocks(block: &Block) -> Vec<&Block> {
         .operations
         .iter()
         .filter_map(|op| match op {
-            Operation::BlockOperation(b) => Some(b),
+            Operation::BlockOperation(b) | Operation::MappedBlockOperation(b, _) => Some(b),
             Operation::GateOperation(..) => None,
         })
         .collect()

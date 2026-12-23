@@ -138,11 +138,13 @@ class DynamicMemoryCompute(TraceTransform):
     Fit is based on distinct qubits used anywhere in the block, including
     nested blocks, not the maximum number of operands in a single gate.
 
-    If even one repeated block exceeds capacity, or another eviction
-    strategy is selected, all repeated blocks use the original restore
-    policy. This can miscount transfers or reuse an occupied memory
-    address. Even when transfers match an unrolled trace, downstream
-    scheduling can give a different logical depth.
+    When an LRU block exceeds capacity, the trace can store a repeated
+    block with an address permutation. ``flatten()`` applies the permutation
+    on each iteration. Older QDK versions cannot read JSON containing the
+    ``MappedBlockOperation`` tag. Non-LRU strategies retain the original
+    restore policy. Deeply nested LRU warmups raise an estimation error
+    if placement visits more than three times the number of stored input
+    operations plus 65,536, rather than expanding without a bound.
 
     Attributes:
         compute_capacity_percentage (float): Fraction (0.0–1.0) of the
@@ -185,7 +187,9 @@ class Unmemory(TraceTransform):
     ``READ_FROM_MEMORY`` and ``WRITE_TO_MEMORY`` operations and
     remapping compute-slot qubit IDs back to logical qubit IDs.  The
     resulting trace has no memory qubits; all qubits are compute
-    qubits.
+    qubits. LRU placement records that transfers use physical addresses.
+    For these traces, logical IDs are assigned in order of first use,
+    preserving state identity but not necessarily the original numbering.
     """
 
     def __post_init__(self):
