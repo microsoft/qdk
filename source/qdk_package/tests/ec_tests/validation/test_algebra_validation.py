@@ -1,5 +1,6 @@
 """Algebra is checked by analysis, not by qodec persistence."""
 
+import math
 from collections.abc import Mapping
 from types import MappingProxyType
 
@@ -7,7 +8,10 @@ import pytest
 import qodec as qc
 
 from qdk.ec import CodeProfile
-from qdk.ec._analysis.propagation.isa_actions import build_clifford_images
+from qdk.ec._analysis.propagation.isa_actions import (
+    build_clifford_images,
+    quarter_turns_of,
+)
 from qdk.ec._audit.rules.code import CodeAlgebraRule
 from qdk.ec._audit.rules.instruction_set import CliffordAlgebraRule
 from qdk.ec._audit import Auditor, audit
@@ -36,6 +40,27 @@ def test_clifford_images_accept_read_only_mapping_with_string_subclass_keys() ->
 def test_clifford_images_reject_conflicting_aliases() -> None:
     with pytest.raises(ValueError, match="conflicting images"):
         build_clifford_images({"X_0": "X_0", "X_00": "Z_0"}, {0: 0}, {0: 0}, 1)
+
+
+@pytest.mark.parametrize(
+    ("angle", "expected"),
+    [
+        (0.0, 0),
+        (math.pi / 2, 1),
+        (math.pi, 2),
+        (-math.pi / 2, 3),
+        (5 * math.pi / 2, 1),
+        (math.pi / 2 + 1e-12, 1),
+        (1.5708, None),
+        (math.pi / 4, None),
+        (math.inf, None),
+        (math.nan, None),
+    ],
+)
+def test_quarter_turns_classify_clifford_angles(
+    angle: float, expected: int | None
+) -> None:
+    assert quarter_turns_of(angle) == expected
 
 
 @pytest.mark.parametrize(
