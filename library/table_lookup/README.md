@@ -13,7 +13,7 @@ which uses one of the approaches depending on options.
 * `DoMCXLookup` - Use naive lookup algorithm via multicontrolled X gates. See [arXiv:1805.03662](https://arxiv.org/abs/1805.03662), Section A.
 * `DoRecursiveSelectLookup` - Use select network algorithm via recursion. See [arXiv:2211.01133](https://arxiv.org/abs/2211.01133), Section 2.
 * `DoPPLookup` - Use lookup algorithm via power products without address split. See [arXiv:2505.15917](https://arxiv.org/abs/2505.15917), Section A.4.
-* `DoSplitPPLookup` - Use lookup algorithm via power products with address split. See [arXiv:2505.15917](https://arxiv.org/abs/2505.15917), Section A.4.
+* `DoSplitPPLookup` - Use lookup algorithm via power products with address split. See [arXiv:2505.15917](https://arxiv.org/abs/2505.15917), Section A.4. `LookupViaSplitPP` shares multi-target cross-product `AND`/`CCNOT` gates across target bits using at most one reusable auxiliary qubit.
 
 ### Options for unlookup
 
@@ -25,7 +25,7 @@ which uses one of the approaches depending on options.
 
 ## Potential future work
 
-* Add more control how uncomputation of AND gate is performed.
+* Wire `preferMeasurementBasedUncomputation` into phase lookup (`PhaseLookupViaPP` / `PhaseLookupViaSplitPP`) and `CombineControls` (`LookupViaPP`, `LookupViaSplitPP`, and `RecursiveLookup` already honor it).
 * Add resource estimation hints.
 * If gate set includes multi-target gates, code can be optimized to use those.
 * Implement delayed combined corrections.

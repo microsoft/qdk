@@ -24,6 +24,16 @@ import Std.Diagnostics.*;
 /// of the qubits from the input register: each power product qubit state is a result of AND operation
 /// for the qubits in corresponding subset.
 operation ConstructPowerProducts(qubits : Qubit[], aux_qubits : Qubit[]) : Qubit[] {
+    ConstructPowerProductsWithMode(true, qubits, aux_qubits)
+}
+
+/// # Summary
+/// Constructs power products using either `AND` (`useAnd = true`) or `CCNOT` (`useAnd = false`).
+internal operation ConstructPowerProductsWithMode(
+    useAnd : Bool,
+    qubits : Qubit[],
+    aux_qubits : Qubit[]
+) : Qubit[] {
     // Start with empty array - no dummy qubit for empty set.
     mutable power_products = [];
     // Index to take next free qubit from aux_qubits array.
@@ -31,14 +41,19 @@ operation ConstructPowerProducts(qubits : Qubit[], aux_qubits : Qubit[]) : Qubit
     // Consider every index in the input qubit register.
     for qubit_index in IndexRange(qubits) {
         // First, add the set that consists of only one qubit at index qubit_index.
+        let h = 1 <<< qubit_index;
         power_products += qubits[qubit_index..qubit_index];
         // Then, construct and add sets that include this new qubit as the last one.
-        for existing_set_index in 0..Length(power_products)-2 {
+        for k in 0..h - 2 {
             // Take the next qubit for the new set.
             let next_power_product = aux_qubits[next_available];
             next_available += 1;
             // Create appropriate set and add it to the result.
-            AND(power_products[existing_set_index], qubits[qubit_index], next_power_product);
+            if useAnd {
+                AND(power_products[k], power_products[h - 1], next_power_product);
+            } else {
+                CCNOT(power_products[k], power_products[h - 1], next_power_product);
+            }
             power_products += [next_power_product];
         }
     }
@@ -56,10 +71,17 @@ operation ConstructPowerProducts(qubits : Qubit[], aux_qubits : Qubit[]) : Qubit
 /// All entries at indexes `2^i - 1` contain original qubits.
 /// Qubits from `2^i - 1` to `2^(i+1) - 2` represent power products that
 /// end in original qubit at `2^i - 1`.
-/// To undo power products this function goes over original qubits backwards.
-/// Then measures out qubits from `2^i - 1` to `2^(i+1) - 2` in X basis,
-/// targeting corresponding qubits from 0 to `2^i - 2` in CZ gates if necessary.
+/// To undo power products this function goes over original qubits backwards,
+/// uncomputing products from `2^i` to `2^(i+1) - 2` in reverse construction order
+/// via `Adjoint AND` (measurement-based under Adaptive targets, unitary `Adjoint PhaseCCX` otherwise).
 operation DestructPowerProducts(products : Qubit[]) : Unit {
+    DestructPowerProductsWithMode(true, products);
+}
+
+/// # Summary
+/// Uncomputes construction of power products using either `Adjoint AND` (`useAnd = true`)
+/// or `CCNOT` (`useAnd = false`) in strict reverse construction order.
+internal operation DestructPowerProductsWithMode(useAnd : Bool, products : Qubit[]) : Unit {
     let length = Length(products);
     if length <= 1 {
         // Nothing to undo - this was one of the source qubits.
@@ -71,18 +93,17 @@ operation DestructPowerProducts(products : Qubit[]) : Unit {
 
     // At index h-1 a source qubit is located (shifted by 1 to account for the lack of empty set).
     // To the right are all power products ending in it.
-    // We are going backwards over all original qubits.
+    // We are going backwards over all original qubits in strict reverse order.
     mutable h = extended_len / 2;
     // If h is 1 we have nothing else to undo.
     while h > 1 {
-        // Go over all sets that end in original qubit currently at index h-1.
-        // NOTE: The order of targets here doesn't matter.
-        for k in 0..h-2 {
-            // Measure and reset the qubit that represents
-            // the set (h-1) | k, which is at index h-1+k+1 = h+k.
-            if MResetX(products[h + k]) == One {
-                // If we measure 1, qubit representing set k needs to be included in targets.
-                CZ(products[h - 1], products[k]);
+        // Go backwards over all sets that end in original qubit currently at index h-1.
+        for k in h - 2..-1..0 {
+            // Undo the qubit that represents the set (h-1) | k at index h+k.
+            if useAnd {
+                Adjoint AND(products[k], products[h - 1], products[h + k]);
+            } else {
+                CCNOT(products[k], products[h - 1], products[h + k]);
             }
         }
         // Done with qubit at index h-1. Go to next original qubit.
@@ -101,29 +122,34 @@ function GetAuxCountForPP(nQubits : Int) : Int {
 // =============================
 // Tests
 
-internal operation ConstructDestructPowerProducts(qs : Qubit[]) : Unit {
+internal operation ConstructDestructPowerProducts(useAnd : Bool, qs : Qubit[]) : Unit {
     // For monomials with more than one variable we need auxiliary qubits.
     use aux_qubits = Qubit[GetAuxCountForPP(Length(qs))];
 
     // Construct/destruct should leave qs unchanged.
-    let products = ConstructPowerProducts(qs, aux_qubits);
-    DestructPowerProducts(products);
+    let products = ConstructPowerProductsWithMode(useAnd, qs, aux_qubits);
+    DestructPowerProductsWithMode(useAnd, products);
 }
 
 @Test()
 operation TestCreateDestructPowerProducts() : Unit {
     // Check that construction and destruction of power products does not affect the register.
-    for i in 0..5 {
-        let success = CheckOperationsAreEqual(
-            i,
-            qs => ConstructDestructPowerProducts(qs),
-            qs => {}
-        );
-        Fact(success, $"Construction/Destruction of power products must be identity for {i} qubits.");
+    for useAnd in [true, false] {
+        for i in 0..5 {
+            let success = CheckOperationsAreEqual(
+                i,
+                qs => ConstructDestructPowerProducts(useAnd, qs),
+                qs => {}
+            );
+            Fact(
+                success,
+                $"Construction/Destruction of power products (useAnd={useAnd}) must be identity for {i} qubits."
+            );
+        }
     }
 }
 
-internal operation CheckPowerProducts(nQubits : Int, address_value : Int) : Unit {
+internal operation CheckPowerProducts(useAnd : Bool, nQubits : Int, address_value : Int) : Unit {
     // Prepare qubit register.
     Fact(nQubits >= 0, "Number of qubits must be non-negative.");
     use qs = Qubit[nQubits];
@@ -136,7 +162,11 @@ internal operation CheckPowerProducts(nQubits : Int, address_value : Int) : Unit
 
     // Construct power products.
     use aux_qubits = Qubit[GetAuxCountForPP(nQubits)];
-    let products = ConstructPowerProducts(qs, aux_qubits);
+    let products = if useAnd {
+        ConstructPowerProducts(qs, aux_qubits)
+    } else {
+        ConstructPowerProductsWithMode(false, qs, aux_qubits)
+    };
     Fact(Length(products) == address_space - 1, $"Power product length should be {address_space - 1}.");
 
     // Verify that each product qubit is correct.
@@ -147,7 +177,7 @@ internal operation CheckPowerProducts(nQubits : Int, address_value : Int) : Unit
         for bit_position in 0..nQubits-1 {
             if ((monomial_index &&& (1 <<< bit_position)) != 0) {
                 // This qubit is included in the product.
-                set expected_value = expected_value and state[bit_position];
+                expected_value = expected_value and state[bit_position];
             }
         }
         within {
@@ -161,7 +191,11 @@ internal operation CheckPowerProducts(nQubits : Int, address_value : Int) : Unit
     }
 
     // Destruct power products to reset aux qubits.
-    DestructPowerProducts(products);
+    if useAnd {
+        DestructPowerProducts(products);
+    } else {
+        DestructPowerProductsWithMode(false, products);
+    }
 
     // Reset original qubits.
     ApplyPauliFromBitString(PauliX, true, state, qs);
@@ -172,10 +206,60 @@ internal operation CheckPowerProducts(nQubits : Int, address_value : Int) : Unit
 @Test()
 operation TestPowerProductsExhaustive() : Unit {
     // Test power products construction for various numbers of qubits and basis states.
-    for nQubits in 0..5 {
-        let address_space = 1 <<< nQubits;
-        for value in 0..address_space-1 {
-            CheckPowerProducts(nQubits, value);
+    for useAnd in [true, false] {
+        for nQubits in 0..5 {
+            let address_space = 1 <<< nQubits;
+            for value in 0..address_space-1 {
+                CheckPowerProducts(useAnd, nQubits, value);
+            }
         }
     }
+}
+
+@Config(Unrestricted)
+@Test()
+operation TestPowerProductsGateCounts() : Unit {
+    let n = 4;
+    let expectedAux = GetAuxCountForPP(n); // 11
+    use qs = Qubit[n];
+
+    StartCountingQubits();
+    StartCountingOperation(AND);
+    StartCountingOperation(Adjoint AND);
+    StartCountingOperation(CCNOT);
+    StartCountingOperation(Std.Measurement.MResetZ);
+    StartCountingOperation(Std.Measurement.MResetX);
+    ConstructDestructPowerProducts(true, qs);
+    let auxAnd = StopCountingQubits();
+    let andCount = StopCountingOperation(AND);
+    let adjAndCount = StopCountingOperation(Adjoint AND);
+    let ccnotAnd = StopCountingOperation(CCNOT);
+    let measZAnd = StopCountingOperation(Std.Measurement.MResetZ);
+    let measXAnd = StopCountingOperation(Std.Measurement.MResetX);
+    Fact(auxAnd == expectedAux, $"Expected {expectedAux} aux qubits, got {auxAnd}.");
+    Fact(andCount == expectedAux, $"Expected {expectedAux} AND gates, got {andCount}.");
+    Fact(adjAndCount == expectedAux, $"Expected {expectedAux} Adjoint AND gates, got {adjAndCount}.");
+    Fact(ccnotAnd == 0, $"Expected 0 CCNOT gates with useAnd=true, got {ccnotAnd}.");
+    Fact(measZAnd == expectedAux, $"Expected {expectedAux} MResetZ calls with useAnd=true, got {measZAnd}.");
+    Fact(measXAnd == 0, $"Expected 0 MResetX calls, got {measXAnd}.");
+
+    StartCountingQubits();
+    StartCountingOperation(AND);
+    StartCountingOperation(Adjoint AND);
+    StartCountingOperation(CCNOT);
+    StartCountingOperation(Std.Measurement.MResetZ);
+    StartCountingOperation(Std.Measurement.MResetX);
+    ConstructDestructPowerProducts(false, qs);
+    let auxCcx = StopCountingQubits();
+    let andCcx = StopCountingOperation(AND);
+    let adjAndCcx = StopCountingOperation(Adjoint AND);
+    let ccnotCcx = StopCountingOperation(CCNOT);
+    let measZCcx = StopCountingOperation(Std.Measurement.MResetZ);
+    let measXCcx = StopCountingOperation(Std.Measurement.MResetX);
+    Fact(auxCcx == expectedAux, $"Expected {expectedAux} aux qubits, got {auxCcx}.");
+    Fact(andCcx == 0, $"Expected 0 AND gates with useAnd=false, got {andCcx}.");
+    Fact(adjAndCcx == 0, $"Expected 0 Adjoint AND gates with useAnd=false, got {adjAndCcx}.");
+    Fact(ccnotCcx == 2 * expectedAux, $"Expected {2 * expectedAux} CCNOT gates with useAnd=false, got {ccnotCcx}.");
+    Fact(measZCcx == 0, $"Expected 0 MResetZ calls with useAnd=false, got {measZCcx}.");
+    Fact(measXCcx == 0, $"Expected 0 MResetX calls with useAnd=false, got {measXCcx}.");
 }
