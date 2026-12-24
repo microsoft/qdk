@@ -2508,6 +2508,9 @@ fn new_sparse_sim(
     noise_config: Option<NoiseConfig<f64, f64>>,
     seed: Option<Seed>,
 ) -> SparseSim {
+    // A config with no noise in it runs like no config, so the checks that
+    // only make sense without noise (like releasing a qubit in |0⟩) still run.
+    let noise_config = noise_config.filter(|config| !config.is_noiseless());
     let has_noise_config = noise_config.is_some();
     let mut sim = match (noise, noise_config) {
         (Some(noise), _) => SparseSim::new_with_noise(&noise),
@@ -2528,6 +2531,7 @@ fn new_clifford_sim(
     noise_config: Option<NoiseConfig<f64, f64>>,
     seed: Option<Seed>,
 ) -> CliffordSim {
+    let noise_config = noise_config.filter(|config| !config.is_noiseless());
     let mut sim = match noise_config {
         Some(config) => CliffordSim::new_with_noise_config(num_qubits, config.into()),
         None => CliffordSim::new(num_qubits),
