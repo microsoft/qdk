@@ -462,6 +462,7 @@ impl From<qdk_simulators::noise_config::IdleNoiseParams> for IdleNoiseParams {
 #[pyclass(from_py_object, module = "qdk._native")]
 pub struct NoiseTable {
     qubits: u32,
+    gate_name: Option<String>,
     #[pyo3(get)]
     on_loss: LossPolicy,
     pauli_noise: FxHashMap<PauliAndLossString, Probability>,
@@ -635,8 +636,12 @@ impl NoiseTable {
             self.on_loss = value;
             Ok(())
         } else {
-            let mut buffer = String::from(
-                "The `on_loss` attribute for the {} gate only supports the following policies:",
+            let target = match &self.gate_name {
+                Some(name) => format!("the {name} gate"),
+                None => "this operation".to_string(),
+            };
+            let mut buffer = format!(
+                "The `on_loss` attribute for {target} only supports the following policies:"
             );
             for policy in &self.allowed_loss_policies {
                 write!(buffer, "\n  {policy}").expect("writing to a String should succeed");
@@ -681,6 +686,7 @@ impl NoiseTable {
     fn new(num_qubits: u32) -> Self {
         NoiseTable {
             qubits: num_qubits,
+            gate_name: None,
             pauli_noise: FxHashMap::default(),
             on_loss: LossPolicy::Skip,
             allowed_loss_policies: if num_qubits == 1 {
@@ -858,6 +864,11 @@ fn from_qdk_simulators_noise_table<T: Float>(
         .collect::<FxHashMap<_, _>>();
     NoiseTable {
         qubits: value.qubits,
+        gate_name: if gate_name.is_empty() {
+            None
+        } else {
+            Some(gate_name.to_string())
+        },
         pauli_noise,
         on_loss: value.on_loss.into(),
         allowed_loss_policies: allowed_noise_policies_from_gate_name(gate_name),
