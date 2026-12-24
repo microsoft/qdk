@@ -204,8 +204,8 @@ impl JSProjectHost for TestProjectHost {
         self.fs.borrow().read_file(uri.to_string())
     }
 
-    async fn list_directory(&self, uri: &str) -> Vec<JSFileEntry> {
-        self.fs.borrow().list_directory(uri.to_string())
+    async fn list_directory(&self, uri: &str) -> miette::Result<Vec<JSFileEntry>> {
+        Ok(self.fs.borrow().list_directory(uri.to_string()))
     }
 
     async fn resolve_path(&self, base: &str, path: &str) -> miette::Result<Arc<str>> {

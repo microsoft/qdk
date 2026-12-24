@@ -6,6 +6,8 @@ import * as vscode from "vscode";
 import {
   activateExtension,
   openDocumentAndWaitForProcessing,
+  TEST_TIMEOUT_MS,
+  waitForCondition,
   waitForDiagnosticsToAppear,
   waitForDiagnosticsToBeEmpty,
 } from "../extensionUtils";
@@ -63,8 +65,31 @@ suite("Q# Language Service Tests", function suite() {
       encoder.encode('{"targetProfile":"adaptive"}'),
     );
     await vscode.workspace.fs.writeFile(fallbackUri, encoder.encode(source));
-    const doc = await vscode.workspace.openTextDocument(fallbackUri);
+    // Without this, something keeps the editor alive for 3 minutes after it closes
+    await vscode.commands.executeCommand("vscode.open", fallbackUri);
+    const doc = await openDocumentAndWaitForProcessing(fallbackUri);
     await vscode.window.showTextDocument(doc);
+  };
+
+  const cleanupFallbackProgram = async () => {
+    // Closing the only document should result in closure of the project
+    // which is as cleanly as we can shut things down before doing the deletion
+    // (that would otherwise cause language service errors).
+    const document = await openDocumentAndWaitForProcessing(fallbackUri);
+    await vscode.window.showTextDocument(document);
+    await vscode.commands.executeCommand(
+      "workbench.action.revertAndCloseActiveEditor",
+    );
+    await waitForCondition(
+      () =>
+        !vscode.languages
+          .getDiagnostics(fallbackUri)
+          .some((diagnostic) => diagnostic.code === "Qdk.Dev.DocumentStatus"),
+      vscode.languages.onDidChangeDiagnostics,
+      TEST_TIMEOUT_MS,
+      "Language service did not process the fallback document close",
+    );
+    await vscode.workspace.fs.delete(fallbackDirectory, { recursive: true });
   };
 
   test("adaptive_fallback command retains QIR and publishes coded Warning", async () => {
@@ -96,7 +121,7 @@ operation Count(q : Qubit) : Int {
         vscode.languages.getDiagnostics(fallbackUri).some(isFallbackWarning),
       );
     } finally {
-      await vscode.workspace.fs.delete(fallbackDirectory, { recursive: true });
+      await cleanupFallbackProgram();
     }
   });
 
@@ -136,7 +161,7 @@ operation Count(q : Qubit) : Int {
         vscode.languages.getDiagnostics(fallbackUri).some(isFallbackWarning),
       );
     } finally {
-      await vscode.workspace.fs.delete(fallbackDirectory, { recursive: true });
+      await cleanupFallbackProgram();
     }
   });
 
