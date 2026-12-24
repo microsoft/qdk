@@ -87,7 +87,6 @@ fn logical_not_int() -> miette::Result<(), Vec<Report>> {
 }
 
 #[test]
-#[ignore = "negating a Result type is an invalid Q# operation"]
 fn bitwise_not_result() -> miette::Result<(), Vec<Report>> {
     let source = "
         bit[1] x;
@@ -96,6 +95,96 @@ fn bitwise_not_result() -> miette::Result<(), Vec<Report>> {
 
     let qsharp = compile_qasm_to_qsharp(source)?;
     expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        mutable x = [Zero];
+        mutable success = Std.OpenQASM.Convert.ResultAsBool(Std.OpenQASM.Convert.BoolAsResult(not Std.OpenQASM.Convert.ResultAsBool(x[0])));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn bitwise_not_bit() -> miette::Result<(), Vec<Report>> {
+    let source = "
+        bit x = 1;
+        bit y = ~x;
+    ";
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        mutable x = One;
+        mutable y = Std.OpenQASM.Convert.BoolAsResult(not Std.OpenQASM.Convert.ResultAsBool(x));
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn bitwise_not_bit_array() -> miette::Result<(), Vec<Report>> {
+    let source = "
+        bit[4] x = \"0011\";
+        bit[4] y = ~x;
+    ";
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        mutable x = [Zero, Zero, One, One];
+        mutable y = Std.OpenQASM.Convert.IntAsResultArrayBE(~~~Std.OpenQASM.Convert.ResultArrayAsIntBE(x), 4);
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn bitwise_not_uint_keeps_its_width() -> miette::Result<(), Vec<Report>> {
+    let source = "
+        uint[8] x = 5;
+        uint[8] y = ~x;
+        uint[8] z = ~x + 1;
+    ";
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        mutable x = 5;
+        mutable y = (~~~x &&& 255);
+        mutable z = (~~~x &&& 255) + 1;
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn bitwise_not_uint_64() -> miette::Result<(), Vec<Report>> {
+    let source = "
+        uint[64] x = 5;
+        uint[64] y = ~x;
+    ";
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        mutable x = 5;
+        mutable y = ~~~x;
+    "#]]
+    .assert_eq(&qsharp);
+    Ok(())
+}
+
+#[test]
+fn bitwise_not_uint_without_width() -> miette::Result<(), Vec<Report>> {
+    let source = "
+        uint x = 5;
+        uint y = ~x;
+    ";
+
+    let qsharp = compile_qasm_to_qsharp(source)?;
+    expect![[r#"
+        import Std.OpenQASM.Intrinsic.*;
+        mutable x = 5;
+        mutable y = ~~~x;
     "#]]
     .assert_eq(&qsharp);
     Ok(())
