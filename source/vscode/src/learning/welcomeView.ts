@@ -119,8 +119,8 @@ function getHtml(
   <img class="logo" src="${logoUri}" alt="Microsoft Quantum" />
   <h2>Learn Quantum Computing</h2>
   <p>
-    No experience needed. Work through the Quantum Katas —
-    guided lessons and hands-on exercises at your own pace.
+    New to quantum computing? Start with the Quantum Katas.
+    You can also explore courses in quantum chemistry and quantum error correction.
   </p>
   <a class="btn" href="command:qsharp-vscode.learningContinue"><span class="codicon codicon-sparkle"></span> Start learning</a>
   <p class="hint">
