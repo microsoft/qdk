@@ -60,6 +60,6 @@
     }
   ],
   "environment": {
-    "importChecks": ["qdk", "qodec", "paulimer", "binar"]
+    "importChecks": ["qdk", "qodec", "paulimer", "binar", "deq.runtime"]
   }
 }

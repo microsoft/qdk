@@ -189,13 +189,10 @@ Circuit fault probabilities are passed to deq without complementing values
 above one half. deq 0.5.7 can miss corrections for such faults at zero syndrome;
 QDK does not work around this decoder behavior.
 
-Install deq separately with ``pip install deq deqagram deq-runtime``; deq
-decoding is tested with deq and deq-runtime 0.5.17. It is not
-required by ``qdk[ec]`` or ``qdk[all]``; missing dependencies are reported
-only when this decoder is selected. deq-runtime publishes no Windows ARM64
-wheels, and deq requires Stim, which has no Linux aarch64 or Windows ARM64
-wheels.
-deq 0.5.2 requires a released QDK 1.32.x; when testing a development wheel
+deq is installed with ``qdk[ec]`` and ``qdk[all]`` on every platform; deq
+decoding is tested with deq and deq-runtime 0.9.0. If it is missing, the error
+is reported only when this decoder is selected.
+deq requires a released QDK (1.32 or later); when testing a development wheel
 versioned 0.0.0, install dependencies first, then reinstall the local QDK
 wheel with ``--no-deps`` to avoid replacing it with a released QDK.
 """
