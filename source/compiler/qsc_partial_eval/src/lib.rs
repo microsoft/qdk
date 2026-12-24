@@ -3449,8 +3449,9 @@ impl<'a> PartialEvaluator<'a> {
                 rhs_operand,
                 bin_op_rir_variable,
             ),
+            // A NaN operand makes Q# inequality true.
             BinOp::Neq => Instruction::Fcmp(
-                FcmpConditionCode::OrderedAndNotEqual,
+                FcmpConditionCode::UnorderedOrNotEqual,
                 lhs_operand,
                 rhs_operand,
                 bin_op_rir_variable,
