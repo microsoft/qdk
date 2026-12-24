@@ -274,7 +274,7 @@ operation cu1(lambda : Angle, ctrl : Qubit, target : Qubit) : Unit is Adj + Ctl 
 }
 
 /// Controlled-U3 gate (3-parameter two-qubit gate).
-/// `ctrl @ u3(theta, phi, lambda) a, b` or:
+/// `cu(theta, phi, lambda, 0) c, t` or:
 /// ```
 /// gate cu3(theta,phi,lambda) c, t {
 ///     u1((lambda+phi)/2) c;
@@ -286,7 +286,8 @@ operation cu1(lambda : Angle, ctrl : Qubit, target : Qubit) : Unit is Adj + Ctl 
 /// }
 /// ```
 operation cu3(theta : Angle, phi : Angle, lambda : Angle, ctrl : Qubit, target : Qubit) : Unit is Adj + Ctl {
-    Controlled u3([ctrl], (theta, phi, lambda, target));
+    p(NegAngle(DivideAngleByInt(theta, 2)), ctrl);
+    Controlled U([ctrl], (theta, phi, lambda, target));
 }
 
 /// rxx: gate rxx(theta) a, b { h a; h b; cx a, b; rz(theta) b; cx a, b; h b; h a; }
@@ -321,7 +322,7 @@ operation dcx(qubit0 : Qubit, qubit1 : Qubit) : Unit is Adj + Ctl {
 operation ecr(qubit0 : Qubit, qubit1 : Qubit) : Unit is Adj + Ctl {
     rzx(PI_OVER_4(), qubit0, qubit1);
     x(qubit0);
-    rzx(NEG_PI_OVER_4(), qubit0, qubit1);
+    Adjoint rzx(PI_OVER_4(), qubit0, qubit1);
 }
 
 /// Rotation θ around the cos(φ)x + sin(φ)y axis.
@@ -334,11 +335,11 @@ operation r(theta : Angle, phi : Angle, qubit : Qubit) : Unit is Adj + Ctl {
 }
 
 /// A parametric 2-qubit `Z ⊗ X` interaction (rotation about ZX).
-/// `gate rzx(theta) a, b { h b; cx a, b; u1(theta) b; cx a, b; h b; }`
+/// `gate rzx(theta) a, b { h b; cx a, b; rz(theta) b; cx a, b; h b; }`
 operation rzx(theta : Angle, qubit0 : Qubit, qubit1 : Qubit) : Unit is Adj + Ctl {
     h(qubit1);
     cx(qubit0, qubit1);
-    u1(theta, qubit1);
+    rz(theta, qubit1);
     cx(qubit0, qubit1);
     h(qubit1);
 }
@@ -364,7 +365,7 @@ operation sxdg(qubit : Qubit) : Unit is Adj + Ctl {
 // Controlled-√X gate.
 /// `gate csx a,b { h b; cu1(pi/2) a,b; h b; }`
 operation csx(qubit0 : Qubit, qubit1 : Qubit) : Unit is Adj + Ctl {
-    Controlled sx([qubit1], qubit0);
+    Controlled sx([qubit0], qubit1);
 }
 
 /// The simplified Toffoli gate, also referred to as Margolus gate.
