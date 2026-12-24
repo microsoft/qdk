@@ -780,6 +780,45 @@ pub fn test_factorization_2048_max_num_qubits_matches_regular_estimate() -> Resu
     Ok(())
 }
 
+#[test]
+pub fn test_code_distance_when_volume_exceeds_u64() -> Result<(), Error> {
+    let counts = LogicalResourceCounts {
+        num_qubits: 10_000,
+        t_count: 0,
+        rotation_count: 0,
+        rotation_depth: 0,
+        ccz_count: 306_172_541_813_689,
+        ccix_count: 0,
+        measurement_count: 0,
+        num_compute_qubits: None,
+        read_from_memory_count: None,
+        write_to_memory_count: None,
+    };
+    let budget = ErrorBudgetSpecification::Total(1e-3)
+        .partitioning(&counts)
+        .expect("partitioning should succeed");
+
+    let estimation = PhysicalResourceEstimation::new(
+        surface_code_gate_based(),
+        Rc::new(PhysicalQubit::qubit_gate_ns_e3()),
+        create_factory_builder(),
+        Rc::new(counts),
+    );
+
+    let result = estimation.estimate(&budget)?;
+
+    // logical qubits times logical cycles is just above 2^64
+    let logical_qubits = result.layout_overhead().logical_qubits();
+    assert_eq!(logical_qubits, 20_284);
+    assert_eq!(result.num_cycles(), 918_517_625_441_067);
+    assert!(logical_qubits.checked_mul(result.num_cycles()).is_none());
+
+    assert_eq!(result.logical_patch().code_parameter(), &43);
+    validate_result_invariants(&result);
+
+    Ok(())
+}
+
 fn prepare_ising20x20_estimation_with_pessimistic_gate_based() -> (
     PhysicalResourceEstimation<Protocol, TFactoryBuilder, LogicalResourceCounts>,
     ErrorBudget,
