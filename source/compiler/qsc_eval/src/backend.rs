@@ -12,7 +12,7 @@ use num_traits::Zero;
 pub use qdk_simulators::seed::{RngRole, Seed};
 use qdk_simulators::{
     MeasurementResult, NearlyZero, Simulator as _, SparseStateSim,
-    noise_config::{CumulativeNoiseConfig, CumulativeNoiseTable, FaultTerm},
+    noise_config::{CumulativeNoiseConfig, CumulativeNoiseTable, FaultTerm, LossPolicy},
     stabilizer_simulator::StabilizerSimulator,
 };
 use qsc_data_structures::{
@@ -781,6 +781,85 @@ impl SparseSim {
         }
     }
 
+    /// Returns the loss policy configured for a gate, or `default` when no noise
+    /// configuration is in use (legacy noise keeps its historical behavior).
+    fn loss_policy(
+        &self,
+        get_table: impl Fn(&CumulativeNoiseConfig) -> &CumulativeNoiseTable,
+        default: LossPolicy,
+    ) -> LossPolicy {
+        self.noise_config
+            .as_ref()
+            .map_or(default, |config| get_table(config).on_loss)
+    }
+
+    /// Marks a qubit as lost, resetting it so later operations stay consistent.
+    fn lose_qubit(&mut self, q: usize) {
+        if !self.is_qubit_lost(q) {
+            if self.sim.measure(q) {
+                self.sim.x(q);
+            }
+            self.lost_qubits.set_bit(q as u64, true);
+        }
+    }
+
+    /// Applies the effect of a loss policy on the surviving operand of a two-qubit gate
+    /// when exactly one operand is lost. Does nothing if both or neither are lost.
+    fn apply_loss_policy(&mut self, q0: usize, q1: usize, policy: LossPolicy) {
+        let remaining = match (self.is_qubit_lost(q0), self.is_qubit_lost(q1)) {
+            (true, false) => q1,
+            (false, true) => q0,
+            _ => return,
+        };
+        match policy {
+            LossPolicy::Propagate => self.lose_qubit(remaining),
+            LossPolicy::ResidualSDagger => self.sim.sadj(remaining),
+            LossPolicy::Skip | LossPolicy::Degrade | LossPolicy::ApplyAnyway => {}
+        }
+    }
+
+    /// Applies a controlled Pauli gate honoring the `on_loss` policy of its noise table.
+    fn controlled_gate(
+        &mut self,
+        ctl: usize,
+        q: usize,
+        get_table: impl Fn(&CumulativeNoiseConfig) -> &CumulativeNoiseTable,
+        apply: impl FnOnce(&mut SparseStateSim),
+    ) {
+        if !self.is_qubit_lost(ctl) && !self.is_qubit_lost(q) {
+            apply(&mut self.sim);
+        } else {
+            let policy = self.loss_policy(&get_table, LossPolicy::Skip);
+            self.apply_loss_policy(ctl, q, policy);
+        }
+        self.apply_faults(get_table, &[ctl, q]);
+    }
+
+    /// Applies a two-qubit rotation honoring the `on_loss` policy of its noise table.
+    fn two_qubit_rotation(
+        &mut self,
+        q0: usize,
+        q1: usize,
+        get_table: impl Fn(&CumulativeNoiseConfig) -> &CumulativeNoiseTable,
+        apply: impl FnOnce(&mut SparseStateSim),
+        degrade: impl FnOnce(&mut SparseStateSim, usize),
+    ) {
+        match (self.is_qubit_lost(q0), self.is_qubit_lost(q1)) {
+            (false, false) => apply(&mut self.sim),
+            (true, true) => {}
+            (lost0, _) => {
+                let remaining = if lost0 { q1 } else { q0 };
+                let policy = self.loss_policy(&get_table, LossPolicy::Degrade);
+                if policy == LossPolicy::Degrade {
+                    degrade(&mut self.sim, remaining);
+                } else {
+                    self.apply_loss_policy(q0, q1, policy);
+                }
+            }
+        }
+        self.apply_faults(get_table, &[q0, q1]);
+    }
+
     /// Checks if the qubit is lost.
     fn is_qubit_lost(&self, q: usize) -> bool {
         self.lost_qubits.bit(q as u64)
@@ -844,26 +923,17 @@ impl Backend for SparseSim {
     }
 
     fn cx(&mut self, ctl: usize, q: usize) -> Result<(), String> {
-        if !self.is_qubit_lost(ctl) && !self.is_qubit_lost(q) {
-            self.sim.mcx(&[ctl], q);
-        }
-        self.apply_faults(|noise| &noise.cx, &[ctl, q]);
+        self.controlled_gate(ctl, q, |noise| &noise.cx, |sim| sim.mcx(&[ctl], q));
         Ok(())
     }
 
     fn cy(&mut self, ctl: usize, q: usize) -> Result<(), String> {
-        if !self.is_qubit_lost(ctl) && !self.is_qubit_lost(q) {
-            self.sim.mcy(&[ctl], q);
-        }
-        self.apply_faults(|noise| &noise.cy, &[ctl, q]);
+        self.controlled_gate(ctl, q, |noise| &noise.cy, |sim| sim.mcy(&[ctl], q));
         Ok(())
     }
 
     fn cz(&mut self, ctl: usize, q: usize) -> Result<(), String> {
-        if !self.is_qubit_lost(ctl) && !self.is_qubit_lost(q) {
-            self.sim.mcz(&[ctl], q);
-        }
-        self.apply_faults(|noise| &noise.cz, &[ctl, q]);
+        self.controlled_gate(ctl, q, |noise| &noise.cz, |sim| sim.mcz(&[ctl], q));
         Ok(())
     }
 
@@ -972,27 +1042,21 @@ impl Backend for SparseSim {
     }
 
     fn rxx(&mut self, theta: f64, q0: usize, q1: usize) -> Result<(), String> {
-        // If only one qubit is lost, we can apply a single qubit rotation.
-        // If both are lost, return without performing any operation.
-        match (self.is_qubit_lost(q0), self.is_qubit_lost(q1)) {
-            (true, false) => {
-                self.sim.rx(theta, q1);
-            }
-            (false, true) => {
-                self.sim.rx(theta, q0);
-            }
-            (true, true) => {}
-            (false, false) => {
-                self.sim.h(q0);
-                self.sim.h(q1);
-                self.sim.mcx(&[q1], q0);
-                self.sim.rz(theta, q0);
-                self.sim.mcx(&[q1], q0);
-                self.sim.h(q1);
-                self.sim.h(q0);
-            }
-        }
-        self.apply_faults(|noise| &noise.rxx, &[q0, q1]);
+        self.two_qubit_rotation(
+            q0,
+            q1,
+            |noise| &noise.rxx,
+            |sim| {
+                sim.h(q0);
+                sim.h(q1);
+                sim.mcx(&[q1], q0);
+                sim.rz(theta, q0);
+                sim.mcx(&[q1], q0);
+                sim.h(q1);
+                sim.h(q0);
+            },
+            |sim, q| sim.rx(theta, q),
+        );
         Ok(())
     }
 
@@ -1005,35 +1069,29 @@ impl Backend for SparseSim {
     }
 
     fn ryy(&mut self, theta: f64, q0: usize, q1: usize) -> Result<(), String> {
-        // If only one qubit is lost, we can apply a single qubit rotation.
-        // If both are lost, return without performing any operation.
-        match (self.is_qubit_lost(q0), self.is_qubit_lost(q1)) {
-            (true, false) => {
-                self.sim.ry(theta, q1);
-            }
-            (false, true) => {
-                self.sim.ry(theta, q0);
-            }
-            (true, true) => {}
-            (false, false) => {
-                self.sim.h(q0);
-                self.sim.s(q0);
-                self.sim.h(q0);
-                self.sim.h(q1);
-                self.sim.s(q1);
-                self.sim.h(q1);
-                self.sim.mcx(&[q1], q0);
-                self.sim.rz(theta, q0);
-                self.sim.mcx(&[q1], q0);
-                self.sim.h(q1);
-                self.sim.sadj(q1);
-                self.sim.h(q1);
-                self.sim.h(q0);
-                self.sim.sadj(q0);
-                self.sim.h(q0);
-            }
-        }
-        self.apply_faults(|noise| &noise.ryy, &[q0, q1]);
+        self.two_qubit_rotation(
+            q0,
+            q1,
+            |noise| &noise.ryy,
+            |sim| {
+                sim.h(q0);
+                sim.s(q0);
+                sim.h(q0);
+                sim.h(q1);
+                sim.s(q1);
+                sim.h(q1);
+                sim.mcx(&[q1], q0);
+                sim.rz(theta, q0);
+                sim.mcx(&[q1], q0);
+                sim.h(q1);
+                sim.sadj(q1);
+                sim.h(q1);
+                sim.h(q0);
+                sim.sadj(q0);
+                sim.h(q0);
+            },
+            |sim, q| sim.ry(theta, q),
+        );
         Ok(())
     }
 
@@ -1046,23 +1104,17 @@ impl Backend for SparseSim {
     }
 
     fn rzz(&mut self, theta: f64, q0: usize, q1: usize) -> Result<(), String> {
-        // If only one qubit is lost, we can apply a single qubit rotation.
-        // If both are lost, return without performing any operation.
-        match (self.is_qubit_lost(q0), self.is_qubit_lost(q1)) {
-            (true, false) => {
-                self.sim.rz(theta, q1);
-            }
-            (false, true) => {
-                self.sim.rz(theta, q0);
-            }
-            (true, true) => {}
-            (false, false) => {
-                self.sim.mcx(&[q1], q0);
-                self.sim.rz(theta, q0);
-                self.sim.mcx(&[q1], q0);
-            }
-        }
-        self.apply_faults(|noise| &noise.rzz, &[q0, q1]);
+        self.two_qubit_rotation(
+            q0,
+            q1,
+            |noise| &noise.rzz,
+            |sim| {
+                sim.mcx(&[q1], q0);
+                sim.rz(theta, q0);
+                sim.mcx(&[q1], q0);
+            },
+            |sim, q| sim.rz(theta, q),
+        );
         Ok(())
     }
 
@@ -1093,8 +1145,22 @@ impl Backend for SparseSim {
     }
 
     fn swap(&mut self, q0: usize, q1: usize) -> Result<(), String> {
-        if !self.is_qubit_lost(q0) && !self.is_qubit_lost(q1) {
-            self.sim.swap_qubit_ids(q0, q1);
+        match (self.is_qubit_lost(q0), self.is_qubit_lost(q1)) {
+            (false, false) => self.sim.swap_qubit_ids(q0, q1),
+            (true, true) => {}
+            (lost0, _) => {
+                let lost = if lost0 { q0 } else { q1 };
+                match self.loss_policy(|noise| &noise.swap, LossPolicy::Skip) {
+                    policy @ (LossPolicy::ApplyAnyway | LossPolicy::ResidualSDagger) => {
+                        // Exchange the qubit states together with their loss flags.
+                        self.qubit_swap_id(q0, q1)?;
+                        if policy == LossPolicy::ResidualSDagger {
+                            self.sim.sadj(lost);
+                        }
+                    }
+                    policy => self.apply_loss_policy(q0, q1, policy),
+                }
+            }
         }
         self.apply_faults(|noise| &noise.swap, &[q0, q1]);
         Ok(())

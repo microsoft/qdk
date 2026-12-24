@@ -837,3 +837,73 @@ fn noise_status_tracks_configuration_changes() {
     sim.noise_config = None;
     assert!(sim.is_noiseless());
 }
+
+/// Returns the measurement outcomes of qubits `[0, 1]` after qubit 0 is lost and qubit 1 is
+/// prepared in `|1⟩`, with `gate` applied to both qubits under `config`.
+fn two_qubit_gate_after_loss(
+    config: NoiseConfig<f64, f64>,
+    gate: impl FnOnce(&mut SparseSim, usize, usize),
+) -> Vec<val::Result> {
+    let mut sim = SparseSim::new_with_noise_config(config.into());
+    let q0 = sim.qubit_allocate().expect("sparse simulator is infinite");
+    let q1 = sim.qubit_allocate().expect("sparse simulator is infinite");
+    let _ = sim.x(q1);
+    sim.lost_qubits.set_bit(q0 as u64, true);
+    gate(&mut sim, q0, q1);
+    vec![
+        sim.mresetz(q0).expect("measurement should succeed"),
+        sim.mresetz(q1).expect("measurement should succeed"),
+    ]
+}
+
+const LOSS: val::Result = val::Result::Loss;
+const ONE: val::Result = val::Result::Val(true);
+const ZERO: val::Result = val::Result::Val(false);
+
+#[test]
+fn cx_honors_on_loss_policy() {
+    for (policy, expected) in [
+        (LossPolicy::Skip, vec![LOSS, ONE]),
+        (LossPolicy::Propagate, vec![LOSS, LOSS]),
+    ] {
+        let mut config = NoiseConfig::NOISELESS;
+        config.cx.on_loss = policy;
+        let result = two_qubit_gate_after_loss(config, |sim, q0, q1| {
+            let _ = sim.cx(q0, q1);
+        });
+        assert_eq!(result, expected, "cx with {policy:?}");
+    }
+}
+
+#[test]
+fn rxx_honors_on_loss_policy() {
+    for (policy, expected) in [
+        (LossPolicy::Skip, vec![LOSS, ONE]),
+        (LossPolicy::Propagate, vec![LOSS, LOSS]),
+        // rx(PI) on the surviving |1⟩ qubit flips it to |0⟩.
+        (LossPolicy::Degrade, vec![LOSS, ZERO]),
+    ] {
+        let mut config = NoiseConfig::NOISELESS;
+        config.rxx.on_loss = policy;
+        let result = two_qubit_gate_after_loss(config, |sim, q0, q1| {
+            let _ = sim.rxx(std::f64::consts::PI, q0, q1);
+        });
+        assert_eq!(result, expected, "rxx with {policy:?}");
+    }
+}
+
+#[test]
+fn swap_honors_on_loss_policy() {
+    for (policy, expected) in [
+        (LossPolicy::Skip, vec![LOSS, ONE]),
+        (LossPolicy::Propagate, vec![LOSS, LOSS]),
+        (LossPolicy::ApplyAnyway, vec![ONE, LOSS]),
+    ] {
+        let mut config = NoiseConfig::NOISELESS;
+        config.swap.on_loss = policy;
+        let result = two_qubit_gate_after_loss(config, |sim, q0, q1| {
+            let _ = sim.swap(q0, q1);
+        });
+        assert_eq!(result, expected, "swap with {policy:?}");
+    }
+}
