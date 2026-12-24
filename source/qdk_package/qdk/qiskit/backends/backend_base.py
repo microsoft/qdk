@@ -499,6 +499,10 @@ class BackendBase(BackendV2, ABC):
         :raises QasmError: If there is an error generating or parsing QASM.
         """
         transpiled_circuit = self.transpile(circuit, **options)
+        if circuit.layout is None and transpiled_circuit.layout is not None:
+            # The target has no coupling map and measurements already follow any elided
+            # SWAP, so drop the layout to avoid exporting physical qubits (`$0`).
+            transpiled_circuit._layout = None
         try:
             export_options = self._build_qasm_export_options(**options)
             exporter = Exporter(**export_options)
