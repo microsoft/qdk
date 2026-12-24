@@ -10,8 +10,8 @@ cloud connection.
 Available backends:
 
 - :class:`~qdk.qiskit.QSharpBackend`
-    Runs any Qiskit ``QuantumCircuit`` using the Q# simulator. Supports
-    noise-free simulation via QASM export and QIR compilation.
+    Runs any Qiskit ``QuantumCircuit`` using the Q# simulator, with optional
+    gate noise via the ``noise`` option, QASM export, and QIR compilation.
 
 - :class:`~qdk.qiskit.NeutralAtomBackend`
     Runs Qiskit circuits on the local NeutralAtomDevice simulator. Decomposes
