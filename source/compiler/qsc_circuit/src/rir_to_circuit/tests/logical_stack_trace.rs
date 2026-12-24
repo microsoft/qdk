@@ -301,7 +301,7 @@ fn joint_measurements() {
             Main@A.qs:2:5 -> MXX@qsharp-library-source:Std/Measurement.qs:248:4 -> measure(MXX, q_1, q_0, c_0)
             Main@A.qs:2:16 -> MYY@qsharp-library-source:Std/Measurement.qs:268:4 -> measure(MYY, q_0, q_1, c_1)
             Main@A.qs:2:27 -> MZZ@qsharp-library-source:Std/Measurement.qs:288:4 -> measure(MZZ, q_1, q_0, c_2)
-            Main@A.qs:2:38 -> MZY@qsharp-library-source:Std/Measurement.qs:308:4 -> measure(MZY, q_0, q_1, c_3)
+            Main@A.qs:2:38 -> MZY@qsharp-library-source:Std/Measurement.qs:309:4 -> measure(MZY, q_0, q_1, c_3)
         "#]],
     );
 }

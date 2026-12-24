@@ -88,8 +88,10 @@ pub enum QirInstruction {
     OneQubitGate(QirInstructionId, u32),
     TwoQubitGate(QirInstructionId, u32, u32),
     OneQubitRotationGate(QirInstructionId, f64, u32),
-    TwoQubitRotationGate(QirInstructionId, f64, u32, u32),
+    // Must come before `TwoQubitRotationGate`: `FromPyObject` tries variants in order, and a
+    // Python int also converts to `f64`, so `(id, q1, q2, q3)` would otherwise match as a rotation.
     ThreeQubitGate(QirInstructionId, u32, u32, u32),
+    TwoQubitRotationGate(QirInstructionId, f64, u32, u32),
     OutputRecording(QirInstructionId, String, String), // inst, value, tag
     CorrelatedNoise(
         QirInstructionId,

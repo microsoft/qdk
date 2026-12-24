@@ -635,9 +635,9 @@ def test_gpu_zero_shots_returns_empty_results():
 @pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
 @pytest.mark.parametrize("profile", [TargetProfile.Base, TargetProfile.Adaptive_RI])
 def test_gpu_mx_my_on_eigenstates(profile: TargetProfile):
-    """MX/MY are lowered to basis change + MZ on the GPU. On X/Y eigenstates they
-    must be deterministic and leave the qubit in the measured eigenstate, so a
-    repeated measurement agrees."""
+    """MX/MY are native until the shader lowers them to basis change + MZ on the GPU.
+    On X/Y eigenstates they must be deterministic and leave the qubit in the measured
+    eigenstate, so a repeated measurement agrees."""
     qsharp.init(target_profile=profile)
     qsharp.eval("""
         operation MxMyEigenstates() : Result[] {
@@ -660,8 +660,8 @@ def test_gpu_mx_my_on_eigenstates(profile: TargetProfile):
 
 @pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
 def test_gpu_joint_measurements_on_bell_pair():
-    """Joint measurements are lowered to Clifford gates + MZ on the GPU. They only reach the GPU
-    on Adaptive: Base reindexes them into ancilla parity checks first.
+    """Joint measurements are native until they are lowered by the shader to basis change + MZ on the GPU.
+    They only reach the GPU on Adaptive: Base reindexes them into ancilla parity checks first.
 
     |Φ+⟩ is a joint eigenstate of ZZ, XX and YY with parities 0, 0 and 1. ZY anticommutes with ZZ, so the
     first MZY is random; we correct it with bit-flip on first qubit so the second MZY is always Zero.
@@ -689,3 +689,36 @@ def test_gpu_joint_measurements_on_bell_pair():
     assert all(result_array_to_string(r) == "0010" for r in output), Counter(
         result_array_to_string(r) for r in output
     )
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_gpu_native_joint_measurements_in_base_qir():
+    """Native joint measurements in hand-written Base QIR run on the GPU's base (op list) path."""
+    qir = read_file_relative("JointMeasurementsBase.ll")
+    output = run_qir_gpu(qir, shots=10)
+
+    assert all(result_array_to_string(r) == "0101" for r in output), Counter(
+        result_array_to_string(r) for r in output
+    )
+
+
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_gpu_joint_measurement_on_dynamic_qubits_reports_error():
+    """Dynamically selected operands can name the same qubit; the GPU reports an error."""
+    qsharp.init(target_profile=TargetProfile.Adaptive)
+    qsharp.eval("""
+        operation RepeatedDynamicQubits() : Result {
+            use selector = Qubit();
+            use qs = Qubit[2];
+            let i = MResetZ(selector) == Zero ? 0 | 1;
+            let r = Std.Measurement.MXX(qs[0], qs[i]);
+            ResetAll(qs);
+            r
+        }
+        """)
+
+    qir = str(qsharp.compile("RepeatedDynamicQubits()"))
+    with pytest.raises(
+        RuntimeError, match="qubits in joint measurement are not unique"
+    ):
+        run_qir_gpu(qir, shots=1, seed=10)
