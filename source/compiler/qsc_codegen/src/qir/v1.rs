@@ -705,10 +705,19 @@ impl ToQir<String> for rir::Program {
             profile,
             self.num_qubits,
             self.num_results,
+            get_additional_entry_point_attributes(self),
             get_additional_module_attributes(self)
         );
         let flags = get_module_metadata(self);
         body + "\n" + &flags
+    }
+}
+
+fn get_additional_entry_point_attributes(program: &rir::Program) -> &'static str {
+    if program.attrs.contains(Attributes::QdkReindexedQubits) {
+        " \"qdk_reindexed_qubits\""
+    } else {
+        ""
     }
 }
 

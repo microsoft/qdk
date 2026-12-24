@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import random
+import warnings
 from typing import Callable, Literal, List, Optional, Tuple, TypeAlias, Union, cast
 import pyqir
 from .._native import (
@@ -687,6 +688,70 @@ def str_to_result(result: str):
             raise ValueError(f"Invalid result {result}")
 
 
+# Noise tables whose meaning changes when Base compilation reindexes qubits (see `_warn_if_reindexed_noise`).
+REINDEX_AFFECTED_NOISE_TABLES = (
+    "cx",
+    "cy",
+    "h",
+    "s",
+    "mx",
+    "my",
+    "mz",
+    "mresetz",
+    "mxx",
+    "myy",
+    "mzz",
+    "mzy",
+)
+
+
+def _warn_if_reindexed_noise(mod: Module, noise: NoiseConfig) -> None:
+    """
+    Warns when noise is configured for a Base program whose qubits were reindexed by the compiler.
+
+    To avoid qubit reuse, Base compilation can insert `cx`/`cy`/`h`/`s` gates, or replace
+    measurements with `mz` on fresh qubits. The compiler marks such programs with the
+    `qdk_reindexed_qubits` entry point attribute. The noise tables for these operations then
+    apply to the rewritten program, so results may not match the source program or `qsharp.run`.
+    """
+    entry = next(filter(pyqir.is_entry_point, mod.functions), None)
+    if entry is None or "qdk_reindexed_qubits" not in entry.attributes.func:
+        return
+    affected = [
+        name
+        for name in REINDEX_AFFECTED_NOISE_TABLES
+        if not getattr(noise, name).is_noiseless()
+    ]
+    if affected:
+        warnings.warn(
+            "This Base profile program was rewritten by the compiler to avoid qubit reuse, so "
+            f"noise configured on {', '.join(affected)} may not apply as it would to the source "
+            "program. Compile for an Adaptive profile to simulate the program as written.",
+            stacklevel=3,
+        )
+
+
+def _validate_joint_measurements_are_noiseless(noise_config: NoiseConfig) -> None:
+    """
+    Raises a ``ValueError`` if any two-qubit measurement noise table (``mxx``, ``myy``,
+    ``mzz``, ``mzy``) is set.
+    Base programs compiled from Q# never contain native two-qubit measurements: the compiler
+    replaces each one with an ancilla parity circuit. Those tables would therefore be silently
+    ignored, so they are rejected instead.
+    """
+    noisy = [
+        name
+        for name in ("mxx", "myy", "mzz", "mzy")
+        if not getattr(noise_config, name).is_noiseless()
+    ]
+    if noisy:
+        raise ValueError(
+            f"noise on two-qubit measurements ({', '.join(noisy)}) is not supported for Base "
+            "profile programs, which implement them as an ancilla parity circuit. Set noise on "
+            "the `cx`, `cy` and `mz` tables instead, or compile for an Adaptive profile."
+        )
+
+
 def run_base(
     rust_run_base_fn: Callable,
     mod: Module,
@@ -700,6 +765,8 @@ def run_base(
     if noise is None:
         gates, num_qubits, num_results = AggregateGatesPass().run_and_collect(mod)
     else:
+        _validate_joint_measurements_are_noiseless(noise)
+        _warn_if_reindexed_noise(mod, noise)
         gates, num_qubits, num_results = CorrelatedNoisePass(noise).run_and_collect(mod)
     recorder = OutputRecordingPass()
     recorder.run(mod)

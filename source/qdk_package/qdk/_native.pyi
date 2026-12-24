@@ -1190,8 +1190,16 @@ class NoiseConfig:
     # form is decomposed into other instructions before reaching the simulator.
     swap: NoiseTable
     mov: NoiseTable
+    mx: NoiseTable
+    my: NoiseTable
     mz: NoiseTable
     mresetz: NoiseTable
+    # Qsharp compiled into Base QIR will not support these joint measurements as they
+    # have already been decomposed into other instructions before reaching the simulator.
+    mxx: NoiseTable
+    myy: NoiseTable
+    mzz: NoiseTable
+    mzy: NoiseTable
     # idle: IdleNoiseParams
     intrinsics: NoiseIntrinsicsTable
 

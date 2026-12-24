@@ -6,7 +6,10 @@ mod tests;
 
 use std::ops::Sub;
 
-use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
+use qsc_data_structures::{
+    attrs::Attributes,
+    measurement::{JointMeasurementBasis, MeasurementBasis},
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
@@ -60,6 +63,9 @@ pub(crate) fn reindex_qubits(program: &mut Program) {
     pass.reindex_qubits_in_block(program, &mut block);
     program.blocks.insert(block_id, block);
     program.num_qubits = pass.highest_used_id + 1;
+    if pass.rewrote {
+        program.attrs |= Attributes::QdkReindexedQubits;
+    }
 
     // All reset, mresetz functions and joint measurement calls should be removed, so remove them from the callables.
     program.callables.retain(|id, callable| {
@@ -184,6 +190,9 @@ struct ReindexQubitPass {
     instrs_to_transfer: FxHashSet<usize>,
     /// Highest qubit ID used so far, including fresh qubits and ancillas added by the pass.
     highest_used_id: u32,
+    /// Whether the pass changed the program: inserted gates, or replaced or removed a measurement
+    /// or reset.
+    rewrote: bool,
 }
 
 impl ReindexQubitPass {
@@ -194,6 +203,7 @@ impl ReindexQubitPass {
             gate_ids: GateIds::default(),
             instrs_to_transfer: FxHashSet::default(),
             highest_used_id,
+            rewrote: false,
         }
     }
 
@@ -295,6 +305,7 @@ impl ReindexQubitPass {
                 Instruction::Call(call_id, args, _, _)
                     if program.get_callable(*call_id).call_type == CallableType::Reset =>
                 {
+                    self.rewrote = true;
                     // Generate any new qubit ids and skip adding the instruction.
                     for arg in args {
                         if let Operand::Literal(Literal::Qubit(qubit_id)) = arg
@@ -332,6 +343,7 @@ impl ReindexQubitPass {
                         match kind {
                             MeasurementKind::Single(basis) => {
                                 if self.instrs_to_transfer.contains(&i) {
+                                    self.rewrote = true;
                                     // Since the call was to m* and the qubit is reused later in the block, the new qubit replacing this
                                     // one must mirror the old qubit's state in the measurement basis. Achieve this by entangling the
                                     // qubits before the m* call (see `emit_state_transfer_instrs`).
@@ -352,6 +364,7 @@ impl ReindexQubitPass {
                                 }
                             }
                             MeasurementKind::Joint(joint_basis) => {
+                                self.rewrote = true;
                                 // Always replace m** with a parity check on a fresh ancilla. The measured qubits are not
                                 // measured directly, so they keep their IDs and need no remapping.
                                 self.emit_parity_check(
@@ -366,6 +379,7 @@ impl ReindexQubitPass {
                                 continue;
                             }
                             MeasurementKind::ResetZ => {
+                                self.rewrote = true;
                                 push_call_instr(
                                     block,
                                     self.measurement_ids
