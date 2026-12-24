@@ -42,9 +42,9 @@ struct RepeatFrame {
 
 impl TraceBuilder {
     #[must_use]
-    pub fn into_trace(mut self) -> Trace {
-        self.trace.set_compute_qubits(self.max_live_qubits as u64);
+    pub fn into_trace(self) -> Trace {
         self.trace
+            .finish_build(self.max_live_qubits as u64, self.changing_ids)
     }
 
     fn on_allocate(&mut self, q: usize) {

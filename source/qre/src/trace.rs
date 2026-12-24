@@ -38,7 +38,7 @@ pub use transforms::{
 #[derive(Clone, Default, Serialize)]
 pub struct Trace {
     block: Block,
-    // Only freshly placed or deserialized traces can enable reuse. Exposing a mutable block
+    // Only freshly built, placed, or deserialized traces can enable reuse. Exposing a mutable block
     // disables it permanently, since Python block handles can outlive a call.
     #[serde(skip)]
     mapped_counts: Option<std::sync::OnceLock<Result<transforms::psspc::PSSPCCounts, Error>>>,
@@ -130,6 +130,13 @@ impl Trace {
     pub fn set_compute_qubits(&mut self, compute_qubits: u64) {
         self.mapped_counts = None;
         self.compute_qubits = compute_qubits;
+    }
+
+    /// Finalize a builder-owned trace before any mutable block handles can escape.
+    pub(crate) fn finish_build(mut self, width: u64, changing_ids: bool) -> Self {
+        self.compute_qubits = width;
+        self.mapped_counts = changing_ids.then(Default::default);
+        self
     }
 
     pub fn add_operation(&mut self, id: u64, qubits: Vec<u64>, params: Vec<f64>) {
@@ -559,6 +566,29 @@ impl TryFrom<Vec<(u64, u64)>> for Permutation {
 }
 
 impl Permutation {
+    /// Include labels reached only on subsequent iterations of an active cycle.
+    fn close_cycles(&self, used: &mut FxHashSet<u64>) {
+        for &(src, mut dst) in &self.0 {
+            if used.contains(&src) {
+                while used.insert(dst) {
+                    dst = self.apply(dst);
+                }
+            }
+        }
+    }
+
+    /// Drop complete cycles that cannot affect this operation's operands.
+    fn active_cycles(&self, mut used: FxHashSet<u64>) -> Self {
+        self.close_cycles(&mut used);
+        Self(
+            self.0
+                .iter()
+                .copied()
+                .filter(|(q, _)| used.contains(q))
+                .collect(),
+        )
+    }
+
     /// Resolve a physical label, treating absent entries as fixed points.
     pub(crate) fn apply(&self, q: u64) -> u64 {
         self.0

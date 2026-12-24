@@ -591,6 +591,151 @@ fn psspc_alternating_shifts_require_exact_composition() {
     }
 }
 
+/// Native counts are shared across policies, not across edits to the underlying trace.
+#[test]
+fn psspc_reuses_finalized_native_schedule_until_mutation() {
+    use crate::TraceBuilder;
+    use qsc::{Backend, interpret::Value};
+
+    let mut builder = TraceBuilder::default();
+    let store = qsc::fir::PackageStore::default();
+    builder
+        .custom_intrinsic("BeginRepeatEstimatesInternal", Value::Int(7), &store)
+        .expect("repeat intrinsic")
+        .expect("begin");
+    let [a, b, c] = std::array::from_fn(|_| builder.qubit_allocate().expect("allocate"));
+    builder.rz(0.3, c).expect("rotation");
+    builder.ccx(a, b, c).expect("synchronize");
+    for q in [a, c, b] {
+        builder.qubit_release(q).expect("release");
+    }
+    builder
+        .custom_intrinsic("EndRepeatEstimatesInternal", Value::Int(0), &store)
+        .expect("repeat intrinsic")
+        .expect("end");
+    let mut trace = builder.into_trace();
+    let cache = trace.mapped_counts.as_ref().expect("native mapped trace");
+    assert!(cache.get().is_none());
+    check_psspc_unrolled(&trace, true);
+    assert!(matches!(cache.get(), Some(Ok(_))));
+    let policy = PSSPC::new(12, false);
+    let before = policy.transform(&trace).expect("second policy");
+    assert_eq!(before.get_resource_state_count(T), 7 * (12 + 4));
+    let mut narrowed = trace.clone();
+    narrowed.set_compute_qubits(2);
+    assert!(matches!(
+        policy.transform(&narrowed),
+        Err(crate::Error::InvalidTraceQubit { .. })
+    ));
+    trace.root_block_mut().add_operation(T, vec![0], vec![]);
+    let after = policy.transform(&trace).expect("after edit");
+    assert_eq!(after.depth(), before.depth() + 1);
+    assert_eq!(after.get_resource_state_count(T), 7 * (12 + 4) + 1);
+}
+
+/// A builder can finish without expanding the gate count, but synthesis must still check it.
+#[test]
+fn cached_schedule_checks_total_gate_overflow() {
+    let mut trace = Trace::new(2);
+    let mut body = super::Block::default();
+    body.add_operation(H, vec![0], vec![]);
+    body.add_operation(H, vec![1], vec![]);
+    let swap = super::Permutation::try_from(vec![(0, 1), (1, 0)]).expect("swap");
+    trace.block.add_repeat(body, 1 << 63, Some(swap));
+    let trace = trace.finish_build(2, true);
+    for cost in [12, 22] {
+        assert!(matches!(
+            PSSPC::new(cost, false).transform(&trace),
+            Err(crate::Error::TraceOverflow)
+        ));
+    }
+}
+
+/// A single moving rotation has no constant per-wire shift; the suffix observes the final label.
+#[test]
+fn psspc_mapped_idle_slots_and_unequal_incoming_depths() {
+    for n in [2, 3, 4, 7, 31] {
+        for suffix in 0..3 {
+            let mut trace = Trace::new(3);
+            for _ in 0..5 {
+                trace.add_operation(RX, vec![1], vec![0.25]);
+            }
+            let mut body = super::Block::default();
+            body.add_operation(RZ, vec![0], vec![0.3]);
+            let cycle = super::Permutation::try_from(vec![(0, 1), (1, 2), (2, 0)]).expect("cycle");
+            trace.block.add_repeat(body, n, Some(cycle));
+            for _ in 0..8 {
+                trace.add_operation(RY, vec![suffix], vec![0.2]);
+            }
+            check_psspc_unrolled(&trace, false);
+        }
+    }
+}
+
+/// Unequal clocks on a dormant cycle must not prevent a stable active group from skipping.
+#[test]
+fn mapped_shift_ignores_dormant_cycles() {
+    let mut trace = Trace::new(5);
+    trace.add_operation(RZ, vec![3], vec![0.3]);
+    let mut body = super::Block::default();
+    body.add_operation(CCX, vec![0, 1, 2], vec![]);
+    body.add_operation(RZ, vec![0], vec![0.3]);
+    let cycles = super::Permutation::try_from(vec![(0, 1), (1, 2), (2, 0), (3, 4), (4, 3)])
+        .expect("two disjoint cycles");
+    trace.block.add_repeat(body, 101, Some(cycles));
+    for _ in 0..102 {
+        trace.add_operation(RZ, vec![3], vec![0.3]);
+    }
+    let mut probes = 0;
+    let depth = trace
+        .block
+        .mapped_depth(&mut |g, mult| {
+            if mult == 0 {
+                probes += 1;
+            }
+            Ok(Some(u64::from(g.id() == RZ)))
+        })
+        .expect("mapped depth");
+    assert_eq!(depth, 103);
+    assert!(
+        (1..=6).contains(&probes),
+        "unexpected probe count: {probes}"
+    );
+    check_psspc_unrolled(&trace, false);
+}
+
+/// A permuted group may advance independently of a faster fixed wire.
+#[test]
+fn mapped_shift_skips_stable_iterations_and_restores_labels() {
+    let mut trace = Trace::new(4);
+    let mut body = super::Block::default();
+    body.add_operation(CCX, vec![0, 1, 2], vec![]);
+    body.add_operation(RZ, vec![0], vec![0.3]);
+    for _ in 0..2 {
+        body.add_operation(RZ, vec![3], vec![0.3]);
+    }
+    let cycle = super::Permutation::try_from(vec![(0, 1), (1, 2), (2, 0)]).expect("cycle");
+    let n = 1_000_000_000_000;
+    trace.block.add_repeat(body, n, Some(cycle));
+    trace.add_operation(RY, vec![0], vec![0.2]);
+    let mut probes = 0;
+    let depth = trace
+        .block
+        .mapped_depth(&mut |g, mult| {
+            if mult == 0 {
+                probes += 1;
+            }
+            Ok(Some(u64::from(g.id() != CCX && g.qubits() != [3])))
+        })
+        .expect("mapped depth");
+    assert_eq!(depth, n + 1);
+    assert!((1..=12).contains(&probes));
+    assert_eq!(
+        apply_psspc(&trace).get_resource_state_count(T),
+        16 * (3 * n + 1) + 4 * n
+    );
+}
+
 #[test]
 fn psspc_mixed_repetitions_match_unrolled() {
     use rand::{RngExt, SeedableRng, rngs::StdRng};
