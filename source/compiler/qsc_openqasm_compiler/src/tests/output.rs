@@ -221,6 +221,94 @@ c2[2] = measure q[4];
 }
 
 #[test]
+fn using_qiskit_semantics_scalar_bits_are_captured_and_reversed() -> miette::Result<(), Vec<Report>>
+{
+    let source = r#"
+        OPENQASM 3.0;
+        include "stdgates.inc";
+        bit _bit0;
+        bit _bit1;
+        qubit[2] q;
+        x q[0];
+        _bit0 = measure q[0];
+        _bit1 = measure q[1];
+    "#;
+    let config = CompilerConfig::new(
+        QubitSemantics::Qiskit,
+        OutputSemantics::Qiskit,
+        ProgramType::File,
+        Some("Test".into()),
+        None,
+    );
+    let unit = compile_with_config(source, config).expect("parse failed");
+    fail_on_compilation_errors(&unit);
+    let qsharp = gen_qsharp(&unit.package);
+    expect![[r#"
+        namespace qasm_import {
+            import Std.OpenQASM.Intrinsic.*;
+            @EntryPoint()
+            operation Test() : Result[] {
+                mutable _bit0 = Zero;
+                mutable _bit1 = Zero;
+                borrow q = Qubit[2];
+                x(q[0]);
+                set _bit0 = Std.Intrinsic.M(q[0]);
+                set _bit1 = Std.Intrinsic.M(q[1]);
+                [_bit1, _bit0]
+            }
+        }"#]]
+    .assert_eq(&qsharp);
+
+    Ok(())
+}
+
+#[test]
+fn using_qiskit_semantics_mixed_scalar_bits_and_bit_arrays_are_captured()
+-> miette::Result<(), Vec<Report>> {
+    let source = r#"
+        OPENQASM 3.0;
+        include "stdgates.inc";
+        bit b0;
+        bit[2] c;
+        bit b1;
+        qubit[4] q;
+        b0 = measure q[0];
+        c[0] = measure q[1];
+        c[1] = measure q[2];
+        b1 = measure q[3];
+    "#;
+    let config = CompilerConfig::new(
+        QubitSemantics::Qiskit,
+        OutputSemantics::Qiskit,
+        ProgramType::File,
+        Some("Test".into()),
+        None,
+    );
+    let unit = compile_with_config(source, config).expect("parse failed");
+    fail_on_compilation_errors(&unit);
+    let qsharp = gen_qsharp(&unit.package);
+    expect![[r#"
+        namespace qasm_import {
+            import Std.OpenQASM.Intrinsic.*;
+            @EntryPoint()
+            operation Test() : (Result[], Result[], Result[]) {
+                mutable b0 = Zero;
+                mutable c = [Zero, Zero];
+                mutable b1 = Zero;
+                borrow q = Qubit[4];
+                set b0 = Std.Intrinsic.M(q[0]);
+                set c[0] = Std.Intrinsic.M(q[1]);
+                set c[1] = Std.Intrinsic.M(q[2]);
+                set b1 = Std.Intrinsic.M(q[3]);
+                ([b1], Std.Arrays.Reversed(c), [b0])
+            }
+        }"#]]
+    .assert_eq(&qsharp);
+
+    Ok(())
+}
+
+#[test]
 fn qir_generation_using_qiskit_semantics_multiple_bit_arrays_are_reversed_in_order_and_reversed_in_content()
 -> miette::Result<(), Vec<Report>> {
     let source = r#"
@@ -353,7 +441,8 @@ fn qir_generation_for_box_with_simulatable_intrinsic() -> miette::Result<(), Vec
         %Result = type opaque
         %Qubit = type opaque
 
-        @0 = internal constant [4 x i8] c"0_t\00"
+        @0 = internal constant [4 x i8] c"0_a\00"
+        @1 = internal constant [6 x i8] c"1_a0r\00"
 
         define i64 @ENTRYPOINT__main() #0 {
         block_0:
@@ -362,7 +451,8 @@ fn qir_generation_for_box_with_simulatable_intrinsic() -> miette::Result<(), Vec
           call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
           call void @box_end()
           call void @__quantum__qis__m__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
-          call void @__quantum__rt__tuple_record_output(i64 0, i8* getelementptr inbounds ([4 x i8], [4 x i8]* @0, i64 0, i64 0))
+          call void @__quantum__rt__array_record_output(i64 1, i8* getelementptr inbounds ([4 x i8], [4 x i8]* @0, i64 0, i64 0))
+          call void @__quantum__rt__result_record_output(%Result* inttoptr (i64 0 to %Result*), i8* getelementptr inbounds ([6 x i8], [6 x i8]* @1, i64 0, i64 0))
           ret i64 0
         }
 
@@ -376,7 +466,9 @@ fn qir_generation_for_box_with_simulatable_intrinsic() -> miette::Result<(), Vec
 
         declare void @__quantum__qis__m__body(%Qubit*, %Result*) #1
 
-        declare void @__quantum__rt__tuple_record_output(i64, i8*)
+        declare void @__quantum__rt__array_record_output(i64, i8*)
+
+        declare void @__quantum__rt__result_record_output(%Result*, i8*)
 
         attributes #0 = { "entry_point" "output_labeling_schema" "qir_profiles"="adaptive_profile" "required_num_qubits"="1" "required_num_results"="1" }
         attributes #1 = { "irreversible" }
@@ -424,7 +516,8 @@ fn qir_generation_for_box_with_qdk_qir_intrinsic() -> miette::Result<(), Vec<Rep
         %Result = type opaque
         %Qubit = type opaque
 
-        @0 = internal constant [4 x i8] c"0_t\00"
+        @0 = internal constant [4 x i8] c"0_a\00"
+        @1 = internal constant [6 x i8] c"1_a0r\00"
 
         define i64 @ENTRYPOINT__main() #0 {
         block_0:
@@ -433,7 +526,8 @@ fn qir_generation_for_box_with_qdk_qir_intrinsic() -> miette::Result<(), Vec<Rep
           call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
           call void @box_end()
           call void @__quantum__qis__m__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
-          call void @__quantum__rt__tuple_record_output(i64 0, i8* getelementptr inbounds ([4 x i8], [4 x i8]* @0, i64 0, i64 0))
+          call void @__quantum__rt__array_record_output(i64 1, i8* getelementptr inbounds ([4 x i8], [4 x i8]* @0, i64 0, i64 0))
+          call void @__quantum__rt__result_record_output(%Result* inttoptr (i64 0 to %Result*), i8* getelementptr inbounds ([6 x i8], [6 x i8]* @1, i64 0, i64 0))
           ret i64 0
         }
 
@@ -447,7 +541,9 @@ fn qir_generation_for_box_with_qdk_qir_intrinsic() -> miette::Result<(), Vec<Rep
 
         declare void @__quantum__qis__m__body(%Qubit*, %Result*) #1
 
-        declare void @__quantum__rt__tuple_record_output(i64, i8*)
+        declare void @__quantum__rt__array_record_output(i64, i8*)
+
+        declare void @__quantum__rt__result_record_output(%Result*, i8*)
 
         attributes #0 = { "entry_point" "output_labeling_schema" "qir_profiles"="adaptive_profile" "required_num_qubits"="1" "required_num_results"="1" }
         attributes #1 = { "irreversible" }
