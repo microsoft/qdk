@@ -885,6 +885,32 @@ fn apply_unitary_nonfinite_entries() {
 }
 
 #[test]
+fn apply_unitary_duplicate_qubits() {
+    check_intrinsic_result(
+        "",
+        "{
+            use q = Qubit();
+            let o = new Std.Math.Complex { Real = 1.0, Imag = 0.0 };
+            let z = new Std.Math.Complex { Real = 0.0, Imag = 0.0 };
+            ApplyUnitary([[o, z, z, z], [z, o, z, z], [z, z, z, o], [z, z, o, z]], [q, q]);
+        }",
+        &expect!["qubits in invocation are not unique"],
+    );
+}
+
+#[test]
+fn apply_classical_function_duplicate_qubits() {
+    check_intrinsic_result(
+        "",
+        "{
+            use q = Qubit();
+            Std.ArithmeticTestUtils.ApplyClassicalFunction(x -> x, [q, q]);
+        }",
+        &expect!["qubits in invocation are not unique"],
+    );
+}
+
+#[test]
 fn sqrt() {
     check_intrinsic_value("", "Microsoft.Quantum.Math.Sqrt(0.0)", &Value::Double(0.0));
     check_intrinsic_value("", "Microsoft.Quantum.Math.Sqrt(81.0)", &Value::Double(9.0));
