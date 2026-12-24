@@ -1304,7 +1304,8 @@ impl QasmCompiler {
         let mut callee =
             build_path_ident_expr(&symbol.name, stmt.gate_name_span.to_qsharp(), stmt_span);
 
-        for modifier in &stmt.modifiers {
+        // The modifiers are ordered from the innermost to the outermost.
+        for (index, modifier) in stmt.modifiers.iter().enumerate() {
             let modifier_span = modifier.span.to_qsharp();
             let modifier_keyword_span = modifier.modifier_keyword_span.to_qsharp();
             match &modifier.kind {
@@ -1318,8 +1319,20 @@ impl QasmCompiler {
                 semast::GateModifierKind::Pow(expr) => {
                     let exponent_expr = self.compile_expr(expr);
                     args = build_tuple_expr(vec![exponent_expr, callee, args]);
-                    callee =
-                        build_path_ident_expr("ApplyOperationPowerA", modifier_span, stmt_span);
+                    // A ctrl or negctrl outside the power needs it to be controllable.
+                    let is_controlled = stmt.modifiers[index + 1..].iter().any(|outer| {
+                        matches!(
+                            outer.kind,
+                            semast::GateModifierKind::Ctrl(_)
+                                | semast::GateModifierKind::NegCtrl(_)
+                        )
+                    });
+                    let power = if is_controlled {
+                        "ApplyOperationPowerCA"
+                    } else {
+                        "ApplyOperationPowerA"
+                    };
+                    callee = build_path_ident_expr(power, modifier_span, stmt_span);
                 }
                 semast::GateModifierKind::Ctrl(num_ctrls) => {
                     let num_ctrls = num_ctrls.get_const_u32()?;
