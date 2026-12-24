@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional, TYPE_CHECKING
+from typing import Dict, List, Literal, Optional, Tuple, TYPE_CHECKING, cast
 
 import cirq
 
@@ -134,10 +134,13 @@ class NeutralAtomSampler(cirq.Sampler):
 
         # Resolve parameters
         resolved_circuit = cirq.resolve_parameters(circuit, param_resolver)
+        qasm_circuit, key_instances = _separate_repeated_measurement_keys(
+            resolved_circuit
+        )
 
         # Step 1: Cirq circuit → QASM 3.0
         try:
-            qasm = resolved_circuit.to_qasm(version="3.0")
+            qasm = qasm_circuit.to_qasm(version="3.0")
         except Exception as exc:
             raise ValueError(
                 "Failed to convert the Cirq circuit to QASM 3.0. "
@@ -168,5 +171,56 @@ class NeutralAtomSampler(cirq.Sampler):
         )
 
         # Step 4: Build NeutralAtomCirqResult
-        meas_dict = measurement_dict(resolved_circuit)
-        return to_cirq_result(raw_shots, meas_dict, param_resolver)
+        meas_dict = measurement_dict(qasm_circuit)
+        return to_cirq_result(
+            raw_shots, meas_dict, param_resolver, key_instances=key_instances
+        )
+
+
+def _separate_repeated_measurement_keys(
+    circuit: cirq.AbstractCircuit,
+) -> Tuple[cirq.AbstractCircuit, Optional[Dict[str, List[str]]]]:
+    """Assign unique temporary keys to repeated measurement gates before QASM export.
+
+    Cirq's ``to_qasm(version="3.0")`` emits a single classical register per
+    measurement key, so repeated measurements with the same key overwrite each
+    other in QASM. Rewriting repeated instances to unique temporary keys
+    preserves every measurement in QIR; ``key_instances`` maps each original key
+    back to its ordered list of temporary keys.
+    """
+    counts: Dict[str, int] = {}
+    for op in circuit.all_operations():
+        if isinstance(op.gate, cirq.MeasurementGate):
+            key = cast(cirq.MeasurementGate, op.gate).key
+            counts[key] = counts.get(key, 0) + 1
+
+    if all(count <= 1 for count in counts.values()):
+        return circuit, None
+
+    used_keys = set(counts.keys())
+    key_instances: Dict[str, List[str]] = {}
+    next_idx = 0
+
+    new_moments: List[cirq.Moment] = []
+    for moment in circuit:
+        new_ops: List[cirq.Operation] = []
+        for op in moment.operations:
+            if isinstance(op.gate, cirq.MeasurementGate):
+                gate = cast(cirq.MeasurementGate, op.gate)
+                orig_key = gate.key
+                if counts[orig_key] > 1:
+                    while f"qdk_rep_{next_idx}" in used_keys:
+                        next_idx += 1
+                    temp_key = f"qdk_rep_{next_idx}"
+                    next_idx += 1
+                    used_keys.add(temp_key)
+                    key_instances.setdefault(orig_key, []).append(temp_key)
+                    new_ops.append(gate.with_key(temp_key).on(*op.qubits))
+                else:
+                    key_instances.setdefault(orig_key, []).append(orig_key)
+                    new_ops.append(op)
+            else:
+                new_ops.append(op)
+        new_moments.append(cirq.Moment(new_ops))
+
+    return cirq.Circuit(new_moments), key_instances
