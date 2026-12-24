@@ -13,6 +13,8 @@ export default tseslint.config(
   {
     ignores: [
       "**/.*/",
+      "design/comps/.dist/",
+      "design/comps/.renders/",
       "exchange/",
       "source/jupyterlab/lib/",
       "source/jupyterlab/qsharp-jupyterlab/labextension/",

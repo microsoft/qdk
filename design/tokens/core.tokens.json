@@ -1,0 +1,160 @@
+{
+  "brand": {
+    "$type": "color",
+    "$description": "QDK Brand 2026 core and neutral color primitives.",
+    "blue-black": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0353, 0.1216, 0.1725],
+        "hex": "#091f2c"
+      },
+      "$description": "Core shade: primary dark ink for light-theme labels, controls, and high-contrast text.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-blue-black",
+          "paletteGroup": "core"
+        }
+      }
+    },
+    "dark-teal": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.1333, 0.3569, 0.3843],
+        "hex": "#225b62"
+      },
+      "$description": "Core shade: primary brand teal for light-theme accents, strokes, and dark-theme filled surfaces.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-dark-teal",
+          "paletteGroup": "core"
+        }
+      }
+    },
+    "deep-teal": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.1608, 0.4392, 0.4431],
+        "hex": "#297071"
+      },
+      "$description": "Core shade: mid-dark teal used for interactive hover states, dashed connectors, and container strokes.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-deep-teal",
+          "paletteGroup": "core"
+        }
+      }
+    },
+    "teal": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2863, 0.7725, 0.6941],
+        "hex": "#49c5b1"
+      },
+      "$description": "Core shade: signature QDK teal for primary gates, dark-theme strokes, and active highlights.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-teal",
+          "paletteGroup": "core"
+        }
+      }
+    },
+    "light-teal": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.7255, 0.8627, 0.8235],
+        "hex": "#b9dcd2"
+      },
+      "$description": "Core shade: soft teal tint for secondary fills, subtle hover surfaces, and dark-theme secondary text.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-light-teal",
+          "paletteGroup": "core"
+        }
+      }
+    },
+    "grey-900": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.1216, 0.1216, 0.1216],
+        "hex": "#1f1f1f"
+      },
+      "$description": "Neutral shade: dark-theme canvas background.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-grey-900",
+          "paletteGroup": "neutral"
+        }
+      }
+    },
+    "grey-700": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2706, 0.2549, 0.2588],
+        "hex": "#454142"
+      },
+      "$description": "Neutral shade: dark-theme structural borders, muted surfaces, and light-theme classical wires.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-grey-700",
+          "paletteGroup": "neutral"
+        }
+      }
+    },
+    "grey-500": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.5216, 0.5216, 0.5216],
+        "hex": "#858585"
+      },
+      "$description": "Neutral shade: mid-neutral wire, control border, and subdued icon ink.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-grey-500",
+          "paletteGroup": "neutral"
+        }
+      }
+    },
+    "grey-300": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.851, 0.851, 0.8392],
+        "hex": "#d9d9d6"
+      },
+      "$description": "Neutral shade: light-theme borders, passive routing paths, and dark-theme secondary labels.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-grey-300",
+          "paletteGroup": "neutral"
+        }
+      }
+    },
+    "off-white": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9569, 0.9529, 0.9608],
+        "hex": "#f4f3f5"
+      },
+      "$description": "Neutral shade: light-theme secondary surface and subtle container fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-off-white",
+          "paletteGroup": "neutral"
+        }
+      }
+    },
+    "white": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1, 1, 1],
+        "hex": "#ffffff"
+      },
+      "$description": "Neutral shade: pure white for light-theme canvases and dark-theme primary foreground text.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-brand-white",
+          "paletteGroup": "neutral"
+        }
+      }
+    }
+  }
+}

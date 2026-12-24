@@ -1,0 +1,557 @@
+{
+  "legacy": {
+    "$type": "color",
+    "$description": "Preserved pre-Brand-2026 --qdk-* tokens for dark theme so existing UI remains visually unchanged until migrated.",
+    "mid-gray": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.5333, 0.5333, 0.5333],
+        "hex": "#888888"
+      },
+      "$description": "Theme-independent mid gray.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-mid-gray",
+          "legacy": true,
+          "scope": "root"
+        }
+      }
+    },
+    "host-background": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.1333, 0.1333, 0.1333],
+        "hex": "#222222"
+      },
+      "$description": "Host editor/notebook background with fallback.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-host-background",
+          "legacy": true,
+          "cssValue": "var(--vscode-editor-background, var(--jp-layout-color0, #222))"
+        }
+      }
+    },
+    "host-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9333, 0.9333, 0.9333],
+        "hex": "#eeeeee"
+      },
+      "$description": "Host editor/notebook foreground with fallback.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-host-foreground",
+          "legacy": true,
+          "cssValue": "var(--vscode-editor-foreground, var(--jp-widgets-color, #eee))"
+        }
+      }
+    },
+    "background-accent": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2, 0.2, 0.2],
+        "hex": "#333333"
+      },
+      "$description": "Subtle accent background.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-background-accent",
+          "legacy": true
+        }
+      }
+    },
+    "foreground-muted": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.4, 0.4, 0.4],
+        "hex": "#666666"
+      },
+      "$description": "Muted foreground color.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-foreground-muted",
+          "legacy": true
+        }
+      }
+    },
+    "text-high-contrast": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 1.0, 1.0],
+        "hex": "#ffffff"
+      },
+      "$description": "High-contrast text color.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-text-high-contrast",
+          "legacy": true
+        }
+      }
+    },
+    "widget-outline": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2667, 0.2667, 0.2667],
+        "hex": "#444444"
+      },
+      "$description": "Outline for widget borders.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-widget-outline",
+          "legacy": true
+        }
+      }
+    },
+    "menu-fill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2667, 0.2667, 0.2667],
+        "hex": "#444444"
+      },
+      "$description": "Menu fill color.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-menu-fill",
+          "legacy": true
+        }
+      }
+    },
+    "menu-fill-hover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2667, 0.4, 0.5333],
+        "hex": "#446688"
+      },
+      "$description": "Menu hover fill color.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-menu-fill-hover",
+          "legacy": true
+        }
+      }
+    },
+    "menu-fill-selected": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2667, 0.4667, 0.6667],
+        "hex": "#4477aa"
+      },
+      "$description": "Menu selected fill color.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-menu-fill-selected",
+          "legacy": true
+        }
+      }
+    },
+    "focus-border": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.6, 0.8667, 1.0],
+        "hex": "#99ddff"
+      },
+      "$description": "Focus outline in interactive widgets.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-focus-border",
+          "legacy": true,
+          "cssValue": "var(--vscode-focusBorder, var(--qdk-atom-fill))"
+        }
+      }
+    },
+    "description-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.4, 0.4, 0.4],
+        "hex": "#666666"
+      },
+      "$description": "Subdued explanatory text.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-description-foreground",
+          "legacy": true,
+          "cssValue": "var(--vscode-descriptionForeground, var(--qdk-foreground-muted))"
+        }
+      }
+    },
+    "shape-fill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2902, 0.6392, 1.0],
+        "hex": "#4aa3ff"
+      },
+      "$description": "Default fill for chart shapes.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-shape-fill",
+          "legacy": true
+        }
+      }
+    },
+    "shape-fill-selected": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 0.8353, 0.3098],
+        "hex": "#ffd54f"
+      },
+      "$description": "Selected fill for chart shapes.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-shape-fill-selected",
+          "legacy": true
+        }
+      }
+    },
+    "shape-stroke-selected": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 0.9255, 0.702],
+        "hex": "#ffecb3"
+      },
+      "$description": "Selected stroke for chart shapes.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-shape-stroke-selected",
+          "legacy": true
+        }
+      }
+    },
+    "shape-stroke-hover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.7725, 0.7725, 0.7725],
+        "hex": "#c5c5c5"
+      },
+      "$description": "Hover stroke for chart shapes.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-shape-stroke-hover",
+          "legacy": true
+        }
+      }
+    },
+    "gate-generic": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8, 0.8, 1.0],
+        "hex": "#ccccff"
+      },
+      "$description": "Generic quantum gate accent.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-gate-generic",
+          "legacy": true
+        }
+      }
+    },
+    "gate-pair": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.7333, 0.6, 0.0667],
+        "hex": "#bb9911"
+      },
+      "$description": "Two-qubit gate accent.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-gate-pair",
+          "legacy": true
+        }
+      }
+    },
+    "gate-measure": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9333, 0.5333, 0.5333],
+        "hex": "#ee8888"
+      },
+      "$description": "Measurement gate accent.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-gate-measure",
+          "legacy": true
+        }
+      }
+    },
+    "gate-reset": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.5333, 0.9333, 0.5333],
+        "hex": "#88ee88"
+      },
+      "$description": "Reset gate accent.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-gate-reset",
+          "legacy": true
+        }
+      }
+    },
+    "atom-fill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.6, 0.8667, 1.0],
+        "hex": "#99ddff"
+      },
+      "$description": "Neutral-atom fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-atom-fill",
+          "legacy": true
+        }
+      }
+    },
+    "atom-trail": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 0.6667, 0.0],
+        "hex": "#ffaa00"
+      },
+      "$description": "Neutral-atom motion trail.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-atom-trail",
+          "legacy": true
+        }
+      }
+    },
+    "quiz-accent": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8784, 0.6314, 0.3686],
+        "hex": "#e0a15e"
+      },
+      "$description": "Self-check question accent band.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-quiz-accent",
+          "legacy": true
+        }
+      }
+    },
+    "quiz-accent-foreground": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.1686, 0.102, 0.0196],
+        "hex": "#2b1a05"
+      },
+      "$description": "Foreground paired with --qdk-quiz-accent.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-quiz-accent-foreground",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-unitary-fill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.1922, 0.1922, 0.1922],
+        "hex": "#313131"
+      },
+      "$description": "Circuit diagram unitary gate fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-unitary-fill",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-unitary-text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8, 0.8, 0.8],
+        "hex": "#cccccc"
+      },
+      "$description": "Circuit diagram unitary gate text.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-unitary-text",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-unitary-hover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.1686, 0.1686, 0.1686],
+        "hex": "#2b2b2b"
+      },
+      "$description": "Circuit diagram unitary gate hover fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-unitary-hover",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-measure-fill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0, 0.4706, 0.8314],
+        "hex": "#0078d4"
+      },
+      "$description": "Circuit diagram measurement gate fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-measure-fill",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-measure-text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 1.0, 1.0],
+        "hex": "#ffffff"
+      },
+      "$description": "Circuit diagram measurement gate text.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-measure-text",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-measure-hover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0078, 0.4314, 0.7569],
+        "hex": "#026ec1"
+      },
+      "$description": "Circuit diagram measurement gate hover fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-measure-hover",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-ket-fill": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0, 0.4706, 0.8314],
+        "hex": "#0078d4"
+      },
+      "$description": "Circuit diagram ket/state-prep gate fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-ket-fill",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-ket-text": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1.0, 1.0, 1.0],
+        "hex": "#ffffff"
+      },
+      "$description": "Circuit diagram ket/state-prep gate text.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-ket-text",
+          "legacy": true
+        }
+      }
+    },
+    "circuit-ket-hover": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.0078, 0.4314, 0.7569],
+        "hex": "#026ec1"
+      },
+      "$description": "Circuit diagram ket/state-prep gate hover fill.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-circuit-ket-hover",
+          "legacy": true
+        }
+      }
+    },
+    "chord-node-lo": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2275, 0.2275, 0.2275],
+        "hex": "#3a3a3a"
+      },
+      "$description": "Chord diagram node low stop.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-chord-node-lo",
+          "legacy": true
+        }
+      }
+    },
+    "chord-node-mid": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8784, 0.251, 0.251],
+        "hex": "#e04040"
+      },
+      "$description": "Chord diagram node mid stop.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-chord-node-mid",
+          "legacy": true
+        }
+      }
+    },
+    "chord-node-hi": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9412, 0.9412, 0.9412],
+        "hex": "#f0f0f0"
+      },
+      "$description": "Chord diagram node high stop.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-chord-node-hi",
+          "legacy": true
+        }
+      }
+    },
+    "chord-edge-lo": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.2275, 0.2275, 0.2275],
+        "hex": "#3a3a3a"
+      },
+      "$description": "Chord diagram edge low stop.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-chord-edge-lo",
+          "legacy": true
+        }
+      }
+    },
+    "chord-edge-mid": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.251, 0.5647, 0.8784],
+        "hex": "#4090e0"
+      },
+      "$description": "Chord diagram edge mid stop.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-chord-edge-mid",
+          "legacy": true
+        }
+      }
+    },
+    "chord-edge-hi": {
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9412, 0.9412, 0.9412],
+        "hex": "#f0f0f0"
+      },
+      "$description": "Chord diagram edge high stop.",
+      "$extensions": {
+        "com.microsoft.qdk": {
+          "cssVar": "--qdk-chord-edge-hi",
+          "legacy": true
+        }
+      }
+    }
+  }
+}
