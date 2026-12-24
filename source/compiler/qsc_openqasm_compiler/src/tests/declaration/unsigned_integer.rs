@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use crate::tests::compile_qasm_stmt_to_qsharp;
+use crate::tests::{check_qasm_to_qsharp, compile_qasm_stmt_to_qsharp};
 
 use expect_test::expect;
 use miette::Report;
@@ -244,4 +244,86 @@ fn assigning_uint_to_negative_lit_results_in_semantic_error() {
         r#"Cannot assign a value of Negative Int type to a classical variable of UInt(Some(10), True) type."#
     ]]
     .assert_eq(&errors[0].to_string());
+}
+
+#[test]
+fn decl_with_literal_outside_i64_range_is_an_error() {
+    let source = "
+        uint[64] x = 18446744073709551615;
+    ";
+
+    check_qasm_to_qsharp(
+        source,
+        &expect![[r#"
+            Qdk.Qasm.Lowerer.NotSupported
+
+              x integer literals that do not fit in a signed 64-bit integer are not
+              | supported
+               ,-[Test.qasm:2:22]
+             1 | 
+             2 |         uint[64] x = 18446744073709551615;
+               :                      ^^^^^^^^^^^^^^^^^^^^
+             3 |     
+               `----
+        "#]],
+    );
+}
+
+#[test]
+fn assigning_literal_outside_i64_range_is_an_error() {
+    let source = "
+        uint[64] x;
+        x = 18446744073709551615;
+    ";
+
+    check_qasm_to_qsharp(
+        source,
+        &expect![[r#"
+            Qdk.Qasm.Lowerer.NotSupported
+
+              x integer literals that do not fit in a signed 64-bit integer are not
+              | supported
+               ,-[Test.qasm:3:13]
+             2 |         uint[64] x;
+             3 |         x = 18446744073709551615;
+               :             ^^^^^^^^^^^^^^^^^^^^
+             4 |     
+               `----
+        "#]],
+    );
+}
+
+#[test]
+fn wide_int_decl_with_literal_outside_i64_range_is_an_error() {
+    let source = "
+        int[128] x = 18446744073709551616;
+        uint[64] y = 0xFFFFFFFFFFFFFFFF;
+    ";
+
+    check_qasm_to_qsharp(
+        source,
+        &expect![[r#"
+        Qdk.Qasm.Lowerer.NotSupported
+
+          x integer literals that do not fit in a signed 64-bit integer are not
+          | supported
+           ,-[Test.qasm:2:22]
+         1 | 
+         2 |         int[128] x = 18446744073709551616;
+           :                      ^^^^^^^^^^^^^^^^^^^^
+         3 |         uint[64] y = 0xFFFFFFFFFFFFFFFF;
+           `----
+
+        Qdk.Qasm.Lowerer.NotSupported
+
+          x integer literals that do not fit in a signed 64-bit integer are not
+          | supported
+           ,-[Test.qasm:3:22]
+         2 |         int[128] x = 18446744073709551616;
+         3 |         uint[64] y = 0xFFFFFFFFFFFFFFFF;
+           :                      ^^^^^^^^^^^^^^^^^^
+         4 |     
+           `----
+    "#]],
+    );
 }
