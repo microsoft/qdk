@@ -791,7 +791,6 @@ impl State {
     /// Returns the first error encountered during execution.
     /// # Panics
     /// When returning a value in the middle of execution.
-    #[allow(clippy::too_many_lines)]
     pub fn eval<B: Backend>(
         &mut self,
         globals: &impl PackageStoreLookup,
@@ -801,13 +800,35 @@ impl State {
         breakpoints: &[StmtId],
         step: StepAction,
     ) -> Result<StepResult, (Error, Vec<Frame>)> {
+        self.eval_while(globals, env, sim, out, breakpoints, step, |_, _| true)
+    }
+
+    // Speculative evaluation can stop before executing a node. The normal
+    // path specializes this loop with an unconditional predicate.
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+    fn eval_while<B: Backend>(
+        &mut self,
+        globals: &impl PackageStoreLookup,
+        env: &mut Env,
+        sim: &mut TracingBackend<'_, B>,
+        out: &mut impl Receiver,
+        breakpoints: &[StmtId],
+        step: StepAction,
+        mut allow: impl FnMut(&Self, &ExecGraphNode) -> bool,
+    ) -> Result<StepResult, (Error, Vec<Frame>)> {
         let current_frame = self.current_frame_id();
         while !self.exec_graph_stack.is_empty() {
             let exec_graph = self
                 .exec_graph_stack
                 .last()
                 .expect("should have at least one stack frame");
-            let res = match exec_graph.get(self.idx as usize) {
+            let node = exec_graph.get(self.idx as usize);
+            if let Some(node) = node
+                && !allow(self, node)
+            {
+                return Ok(StepResult::Fail("stopped speculative evaluation".into()));
+            }
+            let res = match node {
                 Some(ExecGraphNode::Bind(pat)) => {
                     self.idx += 1;
                     self.eval_bind(env, globals, *pat);

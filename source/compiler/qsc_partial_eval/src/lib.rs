@@ -204,7 +204,19 @@ pub struct ProgramEntry {
     pub expr: fir::StoreExprId,
 }
 
+// Limit native-stack inlining across the call tree, including siblings.
+// Further scalar calls can use the interpreter's explicit stack.
+const STATIC_CALL_BUDGET: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StaticCallMode {
+    Normal,
+    Retry,
+    Inline(usize),
+}
+
 struct PartialEvaluator<'a> {
+    static_call_mode: StaticCallMode,
     package_store: &'a PackageStore,
     compute_properties: &'a PackageStoreComputeProperties,
     resource_manager: ResourceManager,
@@ -343,6 +355,7 @@ impl<'a> PartialEvaluator<'a> {
             ir_function_constant_outputs: FxHashMap::default(),
             emitted_names: FxHashSet::default(),
             entry_callable_item: resolve_entry_callable_item(package_store, entry),
+            static_call_mode: StaticCallMode::Normal,
             ir_function_emission_depth: 0,
             program,
             entry,
@@ -546,31 +559,54 @@ impl<'a> PartialEvaluator<'a> {
         Ok(self.program)
     }
 
+    // RCA can classify a recursive call with literal arguments as constant
+    // even when IR emission turns its result into a variable. Retry only if
+    // this would let one arm of a runtime branch overwrite an outer binding.
+    fn eval_with_static_fallback(
+        &mut self,
+        package: Option<PackageId>,
+        run: impl Fn(&mut Self) -> Result<EvalControlFlow, Error>,
+    ) -> Result<EvalControlFlow, Error> {
+        let result = run(self);
+        if self.static_call_mode != StaticCallMode::Retry
+            || !matches!(&result, Err(Error::UnexpectedDynamicValue(_)))
+        {
+            return result;
+        }
+
+        // Discard the first attempt, including any already emitted gates.
+        *self = Self::new_internal(
+            self.package_store,
+            self.compute_properties,
+            self.program.config.capabilities,
+            self.entry,
+            package,
+            self.config,
+        );
+        self.static_call_mode = StaticCallMode::Inline(STATIC_CALL_BUDGET);
+        run(self)
+    }
+
     fn eval(mut self) -> Result<Program, Error> {
-        // Evaluate the entry-point expression.
+        let expr = self
+            .entry
+            .expect("should have program entry on call to eval")
+            .expr
+            .expr;
         let ret_val = self
-            .try_eval_expr(
-                self.entry
-                    .expect("should have program entry on call to eval")
-                    .expr
-                    .expr,
-            )?
+            .eval_with_static_fallback(None, |this| this.try_eval_expr(expr))?
             .into_value();
-        let output_ty = &self
-            .get_expr(
-                self.entry
-                    .expect("should have program entry on call to eval")
-                    .expr
-                    .expr,
-            )
-            .ty;
+        let output_ty = &self.get_expr(expr).ty;
         let output_span = self.entry_expr_output_span();
         self.extract_program(ret_val, output_ty, output_span)
     }
 
     fn invoke(mut self, callable: StoreItemId, args: Value) -> Result<Program, Error> {
-        // Evaluate the callalbe.
-        let ret_val = self.eval_global_call(callable, args)?.into_value();
+        let ret_val = self
+            .eval_with_static_fallback(Some(callable.package), move |this| {
+                this.eval_global_call(callable, args.clone())
+            })?
+            .into_value();
         let global = self
             .package_store
             .get_global(callable)
@@ -1747,7 +1783,8 @@ impl<'a> PartialEvaluator<'a> {
         // moved into the call scope; these are used to generate the `Instruction::Call` at the call
         // site instead of inlining the body. Eligible callees only have scalar/qubit leaf
         // parameters, so the operand mapping below cannot encounter composite values.
-        let ir_function_arg_operands = if matches!(self.get_expr_compute_kind(call_expr_id),
+        let initial_mode = self.static_call_mode;
+        let mut ir_function_arg_operands = if matches!(self.get_expr_compute_kind(call_expr_id),
             ComputeKind::Dynamic {runtime_features, ..} if runtime_features.contains(RuntimeFeatureFlags::MustBeInlined))
             || self.in_parallel_expr()
         {
@@ -1805,6 +1842,23 @@ impl<'a> PartialEvaluator<'a> {
                             .any(|operand| matches!(operand, Operand::Variable(_)))
                 })
         };
+        // RCA marks recursive calls as unresolved. Once the small inline
+        // budget runs out, try scalar arithmetic on the interpreter's
+        // explicit stack. Other calls stay in IR.
+        let mut fold = false;
+        if let StaticCallMode::Inline(remaining) = initial_mode
+            && callable_decl.kind == fir::CallableKind::Function
+            && self.is_unresolved_callee_expr(callee_expr_id)
+            && let Some(operands) = &ir_function_arg_operands
+            && operands.iter().all(|op| matches!(op, Operand::Literal(_)))
+        {
+            if remaining == 0 {
+                fold = args.iter().all(Arg::is_scalar_literal);
+            } else {
+                self.static_call_mode = StaticCallMode::Inline(remaining - 1);
+                ir_function_arg_operands = None;
+            }
+        }
         let call_scope = Scope::new(
             store_item_id.package,
             Some((store_item_id.item, functor_app)),
@@ -1849,6 +1903,16 @@ impl<'a> PartialEvaluator<'a> {
             }
             Some(spec_decl) => {
                 if let Some(arg_operands) = ir_function_arg_operands {
+                    if fold
+                        && let Some(value) = qsc_eval::function_evaluator::try_fold(
+                            self.package_store,
+                            store_item_id.package,
+                            spec_decl.exec_graph.clone(),
+                            call_scope.env,
+                        )
+                    {
+                        return Ok(EvalControlFlow::Continue(value));
+                    }
                     self.eval_expr_call_to_ir_function(
                         store_item_id,
                         functor_app,
@@ -1867,6 +1931,10 @@ impl<'a> PartialEvaluator<'a> {
                 }
             }
         };
+        if initial_mode == StaticCallMode::Inline(STATIC_CALL_BUDGET) {
+            // Independent calls must not consume each other's retry budget.
+            self.static_call_mode = initial_mode;
+        }
         Ok(EvalControlFlow::Continue(value))
     }
 
@@ -2727,6 +2795,20 @@ impl<'a> PartialEvaluator<'a> {
             );
         }
 
+        // A runtime condition that RCA considered constant bypassed its
+        // checks for writes to outer locals. Bindings introduced inside the
+        // branch are still safe to update. Restore the enclosing guard below.
+        let previous_guard = (self
+            .program
+            .config
+            .capabilities
+            .contains(TargetCapabilityFlags::CallSupport)
+            && !self.is_variable_expr(condition_expr_id))
+        .then(|| {
+            let span = self.get_expr_package_span(condition_expr_id);
+            let scope = self.eval_context.get_current_scope_mut();
+            scope.protect_outer_locals(span)
+        });
         // At this point the condition value is not classical, so we need to generate a branching instruction.
         // First, we pop the current block node and generate a new one which the new branches will jump to when their
         // instructions end.
@@ -2796,6 +2878,9 @@ impl<'a> PartialEvaluator<'a> {
             continuation_block_node_id
         };
 
+        if let Some(previous) = previous_guard {
+            self.eval_context.get_current_scope_mut().conditional_writes = previous;
+        }
         // Finally, we insert the branch instruction.
         let condition_value_var = condition_value.unwrap_var();
         let condition_rir_var = map_eval_var_to_rir_var(condition_value_var);
@@ -4473,6 +4558,14 @@ impl<'a> PartialEvaluator<'a> {
                 }
             }
         } else {
+            if let Some((span, locals)) = &self.eval_context.get_current_scope().conditional_writes
+                && locals.contains(&local_var_id)
+            {
+                if self.static_call_mode == StaticCallMode::Normal {
+                    self.static_call_mode = StaticCallMode::Retry;
+                }
+                return Err(Error::UnexpectedDynamicValue(*span));
+            }
             self.eval_context
                 .get_current_scope_mut()
                 .update_hybrid_local_value(local_var_id, value);
