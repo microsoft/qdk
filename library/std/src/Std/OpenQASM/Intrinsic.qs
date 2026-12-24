@@ -370,7 +370,7 @@ operation csx(qubit0 : Qubit, qubit1 : Qubit) : Unit is Adj + Ctl {
 /// The simplified Toffoli gate, also referred to as Margolus gate.
 /// `gate rccx a,b,c { u2(0,pi) c; u1(pi/4) c; cx b, c; u1(-pi/4) c; cx a, c; u1(pi/4) c; cx b, c; u1(-pi/4) c; u2(0,pi) c; }`
 operation rccx(ctrl1 : Qubit, ctrl2 : Qubit, target : Qubit) : Unit is Adj + Ctl {
-    u2(ZERO_ANGLE(), PI_ANGLE(), target);
+    h(target);
     u1(PI_OVER_4(), target);
     cx(ctrl2, target);
     u1(NEG_PI_OVER_4(), target);
@@ -378,7 +378,7 @@ operation rccx(ctrl1 : Qubit, ctrl2 : Qubit, target : Qubit) : Unit is Adj + Ctl
     u1(PI_OVER_4(), target);
     cx(ctrl2, target);
     u1(NEG_PI_OVER_4(), target);
-    u2(ZERO_ANGLE(), PI_ANGLE(), target);
+    h(target);
 }
 
 /// c3sx/c3sqrtx: The 3-qubit controlled sqrt-X gate.
@@ -535,11 +535,11 @@ operation c3x(a : Qubit, b : Qubit, c : Qubit, d : Qubit) : Unit is Adj + Ctl {
 /// }
 /// ```
 operation rc3x(a : Qubit, b : Qubit, c : Qubit, d : Qubit) : Unit is Adj + Ctl {
-    u2(ZERO_ANGLE(), PI_ANGLE(), d);
+    h(d);
     u1(PI_OVER_4(), d);
     cx(c, d);
     u1(NEG_PI_OVER_4(), d);
-    u2(ZERO_ANGLE(), PI_ANGLE(), d);
+    h(d);
     cx(a, d);
     u1(PI_OVER_4(), d);
     cx(b, d);
@@ -548,11 +548,11 @@ operation rc3x(a : Qubit, b : Qubit, c : Qubit, d : Qubit) : Unit is Adj + Ctl {
     u1(PI_OVER_4(), d);
     cx(b, d);
     u1(NEG_PI_OVER_4(), d);
-    u2(ZERO_ANGLE(), PI_ANGLE(), d);
+    h(d);
     u1(PI_OVER_4(), d);
     cx(c, d);
     u1(NEG_PI_OVER_4(), d);
-    u2(ZERO_ANGLE(), PI_ANGLE(), d);
+    h(d);
 }
 
 /// XX-YY gate.
