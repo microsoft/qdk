@@ -8,7 +8,6 @@ notebook output.
 import importlib.metadata
 import importlib.util
 import json
-import platform
 import re
 import sys
 from pathlib import Path
@@ -51,9 +50,6 @@ def check() -> None:
     course = json.loads(course_json_path.read_text(encoding="utf-8"))
     env_cfg = course.get("environment", {})
     import_checks = env_cfg.get("importChecks", [])
-    machine = platform.machine()
-    if machine in ("AMD64", "x86_64") or (sys.platform == "darwin" and machine == "arm64"):
-        import_checks.append("deq.runtime")
 
     results: list[tuple[str, str, bool]] = []
     errors: list[str] = []

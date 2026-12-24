@@ -20,11 +20,7 @@ from typing import TYPE_CHECKING
 import qodec
 from qdk import Result, TargetProfile, ec, qsharp
 from qdk.simulation import NoiseConfig, run_qir
-from qdk.simulation.decoders import (
-    ExecutionRejected,
-    prepare_deq_decoder,
-    prepare_syndrome_decoder,
-)
+from qdk.simulation.decoders import prepare_deq_decoder
 
 if TYPE_CHECKING:
     from deq.runtime import Runtime
@@ -34,7 +30,6 @@ _SHOTS_PER_CHUNK = 1_000
 _codec: qodec.Qodec | None = None
 _Sweep = dict[str, list[tuple[float, Counter[str]]]]
 _Pooled = dict[str, dict[float, Counter[str]]]
-HAS_DEQ = importlib.util.find_spec("deq") is not None
 # QDK Brand 2026 chart colors per theme. Series: ink, Medium Purple, Teal.
 _PLOT_THEMES = {
     "light": {"bg": "#ffffff", "fg": "#091f2c", "series": ("#091f2c", "#9568e0", "#297071")},
@@ -443,7 +438,7 @@ def sample_sweep(
     ]
     sweep: _Sweep = {name: [] for name in benchmarks}
     main_file = getattr(sys.modules.get("__main__"), "__file__", None)
-    if HAS_DEQ and workers > 1 and main_file != "<stdin>":
+    if workers > 1 and main_file != "<stdin>":
         with ProcessPoolExecutor(
             max_workers=workers,
             mp_context=multiprocessing.get_context("spawn"),
@@ -556,51 +551,13 @@ def _plot_rates(axis: Axes, pooled: _Pooled, ratio: tuple[str, str], colors: dic
     axis.grid(True, which="both", alpha=0.25)
 
 
-def _prepare_postselect_syndrome_decoder(layer: qodec.Layer):
-    """Reject ambiguous or nonzero syndromes without computing a deq confidence score."""
-    from qdk.simulation._qodec.decoding import SyndromeModel, SyndromeSession, _sign
-    from qdk.simulation._qodec.readout_equations import Parity
-
-    class _PostSelectSession(SyndromeSession):
-        def decode(self, invocation, readouts):
-            gen = super().decode(invocation, readouts)
-            try:
-                while True:
-                    next(gen)
-                    raise ExecutionRejected("Ambiguous syndrome rejected")
-            except StopIteration as stop:
-                decoded = stop.value
-                gadget = invocation.gadget
-                name = gadget.implements.mnemonic
-                codes, _, _ = self.model.gadgets[name]
-                system = self.model.systems[name].copy()
-                for index, value in enumerate(readouts):
-                    if value is not None:
-                        system.add(
-                            Parity(frozenset({("circuit_readout", None, None, None, index)}), bool(value))
-                        )
-                for (boundary, entry), decoder in codes.items():
-                    for idx in range(len(decoder.stabilizers)):
-                        if system.value(_sign(boundary, entry, "stabilizers", idx)):
-                            raise ExecutionRejected("Non-zero stabilizer check rejected")
-                return decoded
-                yield
-
-    base = SyndromeModel(layer)
-    return lambda seed=None: _PostSelectSession(base)
-
-
 def make_decoder(max_readout_score: float | None = None):
-    """Use deq when installed; otherwise use syndrome decoding without confidence scores."""
-    if HAS_DEQ:
-        return partial(
-            prepare_deq_decoder,
-            runtime_factory=partial(_runtime, forced_gap=max_readout_score is not None),
-            max_readout_score=max_readout_score,
-        )
-    if max_readout_score is not None:
-        return _prepare_postselect_syndrome_decoder
-    return prepare_syndrome_decoder
+    """Decode with deq, optionally rejecting shots whose readout scores exceed the threshold."""
+    return partial(
+        prepare_deq_decoder,
+        runtime_factory=partial(_runtime, forced_gap=max_readout_score is not None),
+        max_readout_score=max_readout_score,
+    )
 
 
 def _sample_chunk(chunk: tuple[str, float, int, int, float | None]) -> Counter[str]:

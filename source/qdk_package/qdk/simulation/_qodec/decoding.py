@@ -126,7 +126,7 @@ def prepare_deq_decoder(
 ) -> DecoderFactory:
     """Prepare a circuit-level deq decoder for a Qodec layer.
 
-    Requires ``pip install deq deqagram deq-runtime``. The decoder composes bounded
+    Requires ``qdk[ec]``, which installs deq. The decoder composes bounded
     groups of local Clifford gadgets using the ``run_qir`` noise model and
     deq's window coordinator with relay-BP decoding by default.
 
@@ -193,7 +193,7 @@ def prepare_deq_decoder(
         ):
             raise ImportError(
                 "The deq decoder requires deq, deqagram, and deq-runtime. "
-                "Install them with: pip install deq deqagram deq-runtime"
+                "Install them with: pip install \"qdk[ec]\""
             ) from error
         raise
     return DeqModel(
