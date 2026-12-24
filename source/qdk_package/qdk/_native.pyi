@@ -1286,6 +1286,70 @@ def run_clifford_adaptive(
     """
     ...
 
+class QodecCircuitTraceDict(TypedDict):
+    instructions: List[Tuple[object, ...]]
+    num_qubits: int
+    num_measurements: int
+    noiseless: List[int]
+    events: List[
+        Union[
+            Tuple[Literal["call"], Any, int, int],
+            Tuple[Literal["discard"], Tuple[Any, ...]],
+        ]
+    ]
+    sources: List[Tuple[int, int]]
+    records: List[Any]
+    output_sources: List[Optional[int]]
+
+class QodecGadgetTraceDict(TypedDict):
+    instructions: List[Tuple[object, ...]]
+    num_qubits: int
+    num_measurements: int
+    noiseless: List[int]
+    inputs: List[List[int]]
+    outputs: List[List[int]]
+
+def run_qodec_adaptive(
+    program: Dict[str, Any],
+    sites: List[Tuple[str, List[str], bool]],
+    qodec: str,
+    shots: int,
+    noise: Optional[NoiseConfig],
+    seed: Optional[int],
+    simulator: Literal["stabilizer", "full_state"],
+    on_shot_failure: Literal["discard", "raise", "retry"],
+    max_retries: int,
+    decoders: Optional[List[Tuple[Any, Any]]] = None,
+) -> List[List[object]]:
+    """
+    Run an adaptive profile QIR program on a qodec with the Rust qodec runtime.
+    """
+    ...
+
+def trace_qodec_adaptive(
+    program: Dict[str, Any],
+    sites: List[Tuple[str, List[str], bool]],
+    qodec: str,
+    noise: Optional[NoiseConfig],
+    layer: Any,
+) -> QodecCircuitTraceDict:
+    """
+    Record an adaptive profile QIR program on a single-encoded-layer qodec as a
+    fixed physical circuit for whole-circuit decoders.
+    """
+    ...
+
+def trace_qodec_gadget(
+    qodec: str,
+    mnemonic: str,
+    arguments: Dict[str, Any],
+    noise: Optional[NoiseConfig],
+) -> QodecGadgetTraceDict:
+    """
+    Record the body of a single gadget in a qodec as a fixed physical circuit.
+    """
+    ...
+
 def try_create_gpu_adapter() -> str:
     """
     Checks if a compatible GPU adapter is available on the system.

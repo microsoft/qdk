@@ -1732,6 +1732,10 @@ dependencies = [
  "pyo3",
  "qdk_openqasm",
  "qdk_simulators",
+ "qodec",
+ "qodec_runtime",
+ "qodec_runtime_qir",
+ "qodec_runtime_reader",
  "qre",
  "qsc",
  "rand 0.10.2",
@@ -1820,6 +1824,20 @@ version = "0.0.0"
 dependencies = [
  "qodec_runtime_interface",
  "rustc-hash",
+]
+
+[[package]]
+name = "qodec_runtime_qir"
+version = "0.0.0"
+dependencies = [
+ "qdk_simulators",
+ "qodec",
+ "qodec_runtime",
+ "qodec_runtime_reader",
+ "rand 0.10.2",
+ "rayon",
+ "rustc-hash",
+ "smallvec",
 ]
 
 [[package]]

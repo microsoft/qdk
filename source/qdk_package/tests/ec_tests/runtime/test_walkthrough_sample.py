@@ -257,7 +257,7 @@ def test_walkthrough_serial_example_calls_run_qir_and_matches_the_helper(
 def test_walkthrough_same_qir_uses_scores_without_adding_flags(
     walkthrough, simulation, spam_programs, monkeypatch, basis
 ):
-    from qdk.simulation._qodec.native_batch import CircuitTrace
+    from qdk.simulation._qodec.circuit_trace import CircuitTrace
 
     protocol, _ = walkthrough
     original = protocol.dumps()

@@ -4,7 +4,6 @@
 import os
 from typing import Literal
 
-import pyqir
 import pytest
 from qdk import qsharp
 from qdk.simulation import run_qir
@@ -26,23 +25,19 @@ def backend(request: pytest.FixtureRequest) -> Backend:
             pytest.skip(str(error))
     if name == "qodec":
         pytest.importorskip("qodec")
+        # The repetition fixture's gadgets are written in stim.
+        pytest.importorskip("stim")
     return name
 
 
 def run_one_shot(qir: str, backend: Backend) -> qsharp.Result | int | float:
     if backend != "qodec":
         return run_qir(qir, shots=1, type=backend)[0]
-    from qdk._adaptive_pass import AdaptiveProfilePass, Bytecode
-    from qdk.simulation._qodec.adaptive_runtime import AdaptiveRuntime
-    from qdk.simulation._qodec.execution_pipeline import ExecutionPipeline
-    from qdk.simulation._qodec.quantum_backend import full_state_backend
+    import qodec
+    from ec_tests.runtime import FIXTURES
 
-    program = AdaptiveProfilePass(Bytecode.Bit64).run(
-        pyqir.Module.from_ir(pyqir.Context(), qir)
-    )
-    pipeline = ExecutionPipeline(AdaptiveRuntime(), [], full_state_backend(None, 42))
-    (value,) = pipeline.run(program)
-    return value
+    codec = qodec.Qodec.load(str(FIXTURES / "repetition3.qodec.yaml"))
+    return run_qir(qir, shots=1, seed=42, type="cpu", qodec=codec)[0]
 
 
 def classical_qir(body: str, functions: str, output_type: str = "i64") -> str:

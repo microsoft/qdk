@@ -1,0 +1,25 @@
+[package]
+name = "qodec_runtime_qir"
+description = "Runs Adaptive Profile QIR programs on a qodec runtime."
+
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+qdk_simulators = { path = "../../simulators", default-features = false }
+qodec = { workspace = true }
+qodec_runtime_reader = { path = "../qodec_runtime_reader" }
+qodec_runtime = { path = "../qodec_runtime" }
+rand = { workspace = true }
+rayon = { workspace = true }
+rustc-hash = { workspace = true }
+smallvec = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

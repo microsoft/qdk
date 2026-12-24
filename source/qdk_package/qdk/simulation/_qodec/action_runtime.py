@@ -82,21 +82,6 @@ def _mapped(operator: DensePauli, indices: Mapping[int, int]) -> DensePauli:
     )
 
 
-def temporary_count(instruction: Instruction, boundary_capacity: int) -> int:
-    parameters = {parameter.name for parameter in instruction.parameters}
-    return len(
-        {
-            index
-            for action in instruction.action
-            if isinstance(action, actions.Stabilize)
-            for value in action.operators
-            if value not in parameters
-            for index in pauli(value).support
-            if index >= boundary_capacity
-        }
-    )
-
-
 def prepare_actions(
     instruction: Instruction,
     input_capacity: int,

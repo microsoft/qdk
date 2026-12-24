@@ -36,19 +36,14 @@ from deq.transpiler.loss.model_none import (  # pyright: ignore[reportMissingImp
 
 from qdk import Result
 from .. import NoiseConfig
-from ..._adaptive_pass import AdaptiveProgram
-from ._interpreter import OutputRecordValue
-from .deq_conversion import _GadgetModel, _LibraryBuilder, _noise_key
-from .native_batch import (
+from .circuit_trace import (
     CircuitTrace,
+    OutputRecordValue,
     _CircuitCall,
-    _CircuitRecorder,
     _Discard,
     _Readout,
-    _trace_circuit,
 )
-from .executor import ExecutionPipelineFactory
-from .layer_runtime import LayerPlan
+from .deq_conversion import _GadgetModel, _LibraryBuilder, _noise_key
 from .protocols import (
     BlockReference,
     DecoderSession,
@@ -113,6 +108,9 @@ class _ReadoutPlan:
 
 
 class DeqModel:
+    """A deq decoder for one Qodec layer. It decodes the whole circuit that
+    the Rust runtime records for a program (see ``prepare_circuit``)."""
+
     def __init__(
         self,
         layer: Layer,
@@ -120,7 +118,7 @@ class DeqModel:
         runtime_factory: Callable[[int], Runtime] | None = None,
         max_readout_score: float | None = None,
     ) -> None:
-        self.layer_plan = LayerPlan(layer)
+        self.layer = layer
         self.runtime_factory = (
             partial(_default_runtime, forced_gap=max_readout_score is not None)
             if runtime_factory is None
@@ -128,22 +126,13 @@ class DeqModel:
         )
         self.max_readout_score = max_readout_score
 
-    def record_circuit(
-        self,
-        program: AdaptiveProgram,
-        factory: ExecutionPipelineFactory[AdaptiveProgram, list[OutputRecordValue]],
-    ) -> CircuitTrace | None:
-        return _trace_circuit(
-            program, factory, self.layer_plan, recorder=_CircuitRecorder
-        )
-
     def __call__(self, seed: int | None = None) -> DecoderSession:
         raise NotImplementedError("deq requires a complete native trace")
 
     def prepare_circuit(
         self, trace: CircuitTrace, noise: NoiseConfig | None, /
     ) -> DeqBatch:
-        builder = _LibraryBuilder(self.layer_plan, noise)
+        builder = _LibraryBuilder(self.layer, noise)
         instances, readouts = _connect_gadgets(trace, builder)
         if (
             self.max_readout_score is not None
