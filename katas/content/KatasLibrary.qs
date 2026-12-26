@@ -16,7 +16,8 @@ namespace Microsoft.Quantum.Katas {
         DistinguishStates_MultiQubit,
         BoolArrayAsKetState,
         IntArrayAsStateName,
-        CheckOracleImplementsFunction;
+        CheckOracleImplementsFunction,
+        CheckOracleOnSuperposition;
 }
 
 namespace KatasUtils {
@@ -336,7 +337,8 @@ namespace KatasUtils {
 
     /// # Summary
     /// Given a marking oracle acting on N inputs, and a classical function acting on N bits,
-    /// checks whether the oracle effect matches that of the function on every classical input.
+    /// checks whether the oracle effect matches that of the function on every classical input
+    /// and on inputs in superposition.
     operation CheckOracleImplementsFunction(
         N : Int,
         oracle : (Qubit[], Qubit) => Unit,
@@ -376,6 +378,33 @@ namespace KatasUtils {
                 return false;
             }
         }
-        return true;
+        return CheckOracleOnSuperposition(N, oracle, f);
+    }
+
+    /// # Summary
+    /// Given a marking oracle acting on N inputs, and a classical function acting on N bits,
+    /// checks whether the oracle effect matches that of the function on inputs in superposition.
+    /// Unlike the checks on classical inputs, this detects measurements and relative phases.
+    operation CheckOracleOnSuperposition(
+        N : Int,
+        oracle : (Qubit[], Qubit) => Unit,
+        f : Bool[] -> Bool
+    ) : Bool {
+        let isCorrect = CheckOperationsAreEqual(N + 1, qs => oracle(Most(qs), Tail(qs)), ApplyMarkingOracle(f, _));
+        if not isCorrect {
+            Message("The oracle doesn't act correctly on inputs in superposition.");
+            Message("Make sure that it doesn't use measurements or resets and doesn't introduce relative phases.");
+        }
+        isCorrect
+    }
+
+    // Reference marking oracle for a classical function; the last qubit of the array is the target.
+    internal operation ApplyMarkingOracle(f : Bool[] -> Bool, qs : Qubit[]) : Unit is Adj {
+        let N = Length(qs) - 1;
+        for k in 0..(1 <<< N) - 1 {
+            if f(IntAsBoolArray(k, N)) {
+                ApplyControlledOnInt(k, X, Most(qs), Tail(qs));
+            }
+        }
     }
 }

@@ -57,3 +57,72 @@ fn test_check_solution_is_incorrect() {
     let verification_source = test_cases_dir().join("apply_x").join("Verification.qs");
     test_check_solution(solution_source, verification_source, false);
 }
+
+fn test_oracle_kata(solution_source: impl AsRef<Path>, exercise: &str, expected_result: bool) {
+    let content_dir = Path::new("content");
+    let exercise_dir = content_dir.join(exercise);
+    let mut sources = vec![
+        solution_source.as_ref().to_path_buf(),
+        exercise_dir.join("Verification.qs"),
+        content_dir.join("KatasLibrary.qs"),
+    ];
+    let common = exercise_dir.with_file_name("Common.qs");
+    if common.exists() {
+        sources.push(common);
+    }
+    let sources = sources
+        .iter()
+        .map(|path| {
+            let contents = fs::read_to_string(path).expect("source file should be readable");
+            (path.display().to_string().into(), contents.into())
+        })
+        .collect();
+
+    let mut cursor = Cursor::new(Vec::new());
+    let mut receiver = CursorReceiver::new(&mut cursor);
+    let result = crate::check_solution(sources, &mut receiver);
+    println!("{}", receiver.dump());
+    assert_eq!(
+        result.expect("exercise should run successfully"),
+        expected_result,
+        "exercise result is different than expected"
+    );
+}
+
+#[test]
+fn test_marking_oracle_accepts_reference_solution() {
+    let solution_source = Path::new("content/solving_sat/and/Solution.qs");
+    test_oracle_kata(solution_source, "solving_sat/and", true);
+}
+
+#[test]
+fn test_marking_oracle_rejects_measurement() {
+    let solution_source = test_cases_dir().join("oracle_and").join("Measurement.qs");
+    test_oracle_kata(solution_source, "solving_sat/and", false);
+}
+
+#[test]
+fn test_marking_oracle_rejects_relative_phase() {
+    let solution_source = test_cases_dir().join("oracle_and").join("RelativePhase.qs");
+    test_oracle_kata(solution_source, "solving_sat/and", false);
+}
+
+#[test]
+fn test_coloring_oracle_accepts_reference_solution() {
+    let solution_source = Path::new("content/solving_graph_coloring/vertex_coloring/Solution.qs");
+    test_oracle_kata(
+        solution_source,
+        "solving_graph_coloring/vertex_coloring",
+        true,
+    );
+}
+
+#[test]
+fn test_coloring_oracle_rejects_reset() {
+    let solution_source = test_cases_dir().join("vertex_coloring").join("Reset.qs");
+    test_oracle_kata(
+        solution_source,
+        "solving_graph_coloring/vertex_coloring",
+        false,
+    );
+}

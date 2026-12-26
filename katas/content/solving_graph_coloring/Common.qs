@@ -86,7 +86,19 @@ namespace Kata.Verification {
             }
         }
 
-        true
+        // Check the oracle on a superposition of the same colorings
+        let isCorrect = CheckOracleOnSuperposition(
+            N - 2,
+            (x, y) => {
+                use firstColor = Qubit[2];
+                oracle(V, edges, firstColor + x, y);
+            },
+            bits -> classicalFunction(V, edges, [0] + Mapped(color -> BoolArrayAsInt(Reversed(color)), Chunks(2, bits)))
+        );
+        if not isCorrect {
+            Message($"Incorrect result for V = {V}, edges = {edges}");
+        }
+        isCorrect
     }
 
     function IsWeakColoringValid_OneVertex_Reference(V : Int, edges : (Int, Int)[], colors : Int[], vertex : Int) : Bool {
