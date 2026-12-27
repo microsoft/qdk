@@ -113,10 +113,10 @@ fn test_marking_oracle_rejects_relative_phase() {
 
 #[test]
 fn test_marking_oracle_rejects_occasional_measurement() {
-    let test_cases_dir = test_cases_dir().join("oracle_and");
     let sources = [
-        test_cases_dir.join("OccasionalMeasurement.qs"),
-        test_cases_dir.join("RepeatedVerification.qs"),
+        test_cases_dir()
+            .join("oracle_and")
+            .join("OccasionalMeasurement.qs"),
         Path::new("content").join("KatasLibrary.qs"),
     ];
     test_check_sources(&sources, false);
