@@ -390,7 +390,15 @@ namespace KatasUtils {
         oracle : (Qubit[], Qubit) => Unit,
         f : Bool[] -> Bool
     ) : Bool {
-        let isCorrect = CheckOperationsAreEqual(N + 1, qs => oracle(Most(qs), Tail(qs)), ApplyMarkingOracle(f, _));
+        let applyOracle = qs => oracle(Most(qs), Tail(qs));
+        mutable isCorrect = CheckOperationsAreEqual(N + 1, applyOracle, ApplyMarkingOracle(f, _));
+
+        // An oracle that takes a wrong path only on some calls can pass a single comparison.
+        // A marking oracle applied twice does nothing, so repeat this faster check to sample more calls:
+        // an oracle that is wrong on half of its calls passes all checks with probability at most 1/2048.
+        for _ in 1..10 {
+            set isCorrect = isCorrect and CheckOperationsAreEqual(N + 1, qs => { applyOracle(qs); applyOracle(qs); }, qs => {});
+        }
         if not isCorrect {
             Message("The oracle doesn't act correctly on inputs in superposition.");
             Message("Make sure that it doesn't use measurements or resets and doesn't introduce relative phases.");

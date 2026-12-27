@@ -70,6 +70,10 @@ fn test_oracle_kata(solution_source: impl AsRef<Path>, exercise: &str, expected_
     if common.exists() {
         sources.push(common);
     }
+    test_check_sources(&sources, expected_result);
+}
+
+fn test_check_sources(sources: &[PathBuf], expected_result: bool) {
     let sources = sources
         .iter()
         .map(|path| {
@@ -108,6 +112,17 @@ fn test_marking_oracle_rejects_relative_phase() {
 }
 
 #[test]
+fn test_marking_oracle_rejects_occasional_measurement() {
+    let test_cases_dir = test_cases_dir().join("oracle_and");
+    let sources = [
+        test_cases_dir.join("OccasionalMeasurement.qs"),
+        test_cases_dir.join("RepeatedVerification.qs"),
+        Path::new("content").join("KatasLibrary.qs"),
+    ];
+    test_check_sources(&sources, false);
+}
+
+#[test]
 fn test_coloring_oracle_accepts_reference_solution() {
     let solution_source = Path::new("content/solving_graph_coloring/vertex_coloring/Solution.qs");
     test_oracle_kata(
@@ -120,6 +135,18 @@ fn test_coloring_oracle_accepts_reference_solution() {
 #[test]
 fn test_coloring_oracle_rejects_reset() {
     let solution_source = test_cases_dir().join("vertex_coloring").join("Reset.qs");
+    test_oracle_kata(
+        solution_source,
+        "solving_graph_coloring/vertex_coloring",
+        false,
+    );
+}
+
+#[test]
+fn test_coloring_oracle_rejects_changed_first_color() {
+    let solution_source = test_cases_dir()
+        .join("vertex_coloring")
+        .join("ChangedFirstColor.qs");
     test_oracle_kata(
         solution_source,
         "solving_graph_coloring/vertex_coloring",

@@ -92,6 +92,8 @@ namespace Kata.Verification {
             (x, y) => {
                 use firstColor = Qubit[2];
                 oracle(V, edges, firstColor + x, y);
+                // If the oracle changed these qubits, fail the check instead of releasing them in a non-zero state.
+                ResetAll(firstColor);
             },
             bits -> classicalFunction(V, edges, [0] + Mapped(color -> BoolArrayAsInt(Reversed(color)), Chunks(2, bits)))
         );
