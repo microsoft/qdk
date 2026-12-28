@@ -500,3 +500,152 @@ def test_readout_noise_matches_expected_distribution():
         {"00": 0.24, "01": 0.56, "10": 0.06, "11": 0.14},
         tolerance=0.04,
     )
+
+
+# ---------------------------------------------------------------------------
+# Noise on measurements
+# ---------------------------------------------------------------------------
+
+BELL_QIR = """
+entry:
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__cx__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*))
+  call void @__quantum__qis__{first}__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__{second}__body(%Qubit* inttoptr (i64 1 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+"""
+
+
+def bell_qir(first):
+    # The noise table of `first` applies to every such measurement, so the second
+    # qubit is measured with the other kind to keep it noiseless.
+    second = "mresetz" if first == "mz" else "mz"
+    return BELL_QIR.format(first=first, second=second)
+
+
+# A Z fault does not change a Z measurement, so a Bell pair keeps giving 00 and 11
+# whatever the noise of the measurement is.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("measurement", ["mz", "mresetz"])
+def test_z_fault_on_measurement_keeps_bell_correlation(measurement):
+    noise = NoiseConfig()
+    getattr(noise, measurement).set_pauli_noise("Z", 1.0)
+    shots = 1000
+    counts = get_histogram(
+        bell_qir(measurement),
+        num_qubits=2,
+        num_results=2,
+        noise=noise,
+        shots=shots,
+    )
+    check_histogram(counts, {"00": 0.5, "11": 0.5}, tolerance=0.1)
+
+
+# The noise acts on the qubit just before it is measured, as it does in the
+# non-adaptive path: an X fault flips the reported result.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("measurement", ["mz", "mresetz"])
+@pytest.mark.parametrize("fault", ["X", "Y"])
+def test_flip_fault_reverses_measurement_result(measurement, fault):
+    noise = NoiseConfig()
+    getattr(noise, measurement).set_pauli_noise(fault, 1.0)
+    qir = f"""
+entry:
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__{measurement}__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+"""
+    check_result(qir, "0", noise=noise)
+
+
+# The flipped qubit is what the measurement leaves behind: MZ keeps the reported
+# value, and the second (noiseless) measurement reads it back.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("initial_x, expected", [(False, "11"), (True, "00")])
+def test_flip_fault_on_mz_sets_state_to_reported_value(initial_x, expected):
+    noise = NoiseConfig()
+    noise.mz.set_bitflip(1.0)
+    x = (
+        "  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))\n"
+        if initial_x
+        else ""
+    )
+    qir = (
+        "\nentry:\n"
+        + x
+        + """  call void @__quantum__qis__mz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+"""
+    )
+    check_result(qir, expected, num_results=2, noise=noise)
+
+
+# Flipping one half of a Bell pair before measuring it turns 00/11 into 01/10.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("measurement", ["mz", "mresetz"])
+def test_flip_fault_on_measurement_of_bell_half_anticorrelates(measurement):
+    noise = NoiseConfig()
+    getattr(noise, measurement).set_bitflip(1.0)
+    counts = get_histogram(
+        bell_qir(measurement),
+        num_qubits=2,
+        num_results=2,
+        noise=noise,
+        shots=1000,
+    )
+    check_histogram(counts, {"01": 0.5, "10": 0.5}, tolerance=0.1)
+
+
+# Loss before the measurement is reported as Loss. The measurement reloads the
+# qubit in |0>, so the X after it gives One in the second, noiseless measurement.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+@pytest.mark.parametrize("measurement", ["mz", "mresetz"])
+def test_loss_on_measurement_is_reported_and_qubit_is_reloaded(measurement):
+    noise = NoiseConfig()
+    getattr(noise, measurement).loss = 1.0
+    other = "mresetz" if measurement == "mz" else "mz"
+    qir = f"""
+entry:
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__{measurement}__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__{other}__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+"""
+    check_result(qir, "L1", num_results=2, noise=noise)
+
+
+# Ry(2pi/3)|0> is One with probability 0.75. A flip fault on the MZ reverses what
+# is reported (One 0.25) and leaves the qubit in the reported state, which the
+# second, noiseless measurement reads back.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_flip_fault_on_measurement_of_skewed_state():
+    noise = NoiseConfig()
+    noise.mz.set_bitflip(1.0)
+    qir = """
+entry:
+  call void @__quantum__qis__ry__body(double 2.0943951023931953, %Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+"""
+    counts = get_histogram(
+        qir,
+        extra_decls="declare void @__quantum__qis__ry__body(double, %Qubit*)",
+        num_results=2,
+        noise=noise,
+        shots=2000,
+    )
+    check_histogram(counts, {"00": 0.75, "11": 0.25}, tolerance=0.06)
+
+
+# A qubit that is already lost reports Loss when it is measured, whatever the noise
+# of the measurement samples, and the measurement reloads it.
+@pytest.mark.skipif(not GPU_AVAILABLE, reason=SKIP_REASON)
+def test_measurement_noise_on_lost_qubit_reports_loss():
+    noise = NoiseConfig()
+    noise.x.loss = 1.0
+    noise.mz.set_bitflip(1.0)
+    qir = """
+entry:
+  call void @__quantum__qis__x__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__mz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 1 to %Result*))
+"""
+    check_result(qir, "L0", num_results=2, noise=noise)

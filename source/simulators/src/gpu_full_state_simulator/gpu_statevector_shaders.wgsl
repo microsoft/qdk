@@ -1022,6 +1022,81 @@ fn prep_measure_reset(shot_idx: u32, op_idx: u32, qubit: u32, result_id: u32, is
     shot.op_type = OPID_MRESETZ;
 }
 
+// What the noise attached to a measurement does to a Z-basis measurement of the
+// qubit. A Z fault only changes a phase, so it is no fault here.
+const MEASURE_FAULT_NONE = 0u;
+const MEASURE_FAULT_FLIP = 1u; // X or Y: the qubit is flipped just before it is measured
+const MEASURE_FAULT_LOSS = 2u; // the qubit is lost just before it is measured
+
+// Samples the fault of the 1-qubit Pauli/loss noise op at `noise_idx`, in the
+// same order and with the same random number as `apply_1q_pauli_noise`.
+fn sample_measure_fault(shot_idx: u32, noise_idx: u32) -> u32 {
+    let shot = &shots[shot_idx];
+    let noise_op = &ops[noise_idx];
+    let p_x = noise_op.unitary[0].y;
+    let p_z = noise_op.unitary[1].x;
+    let p_y = noise_op.unitary[1].y;
+    let p_loss = noise_op.unitary[2].x;
+
+    let rand = shot.rand_pauli;
+    if (rand < (p_x + p_y)) {
+        return MEASURE_FAULT_FLIP;
+    }
+    if (rand < (p_x + p_y + p_z)) {
+        return MEASURE_FAULT_NONE;
+    }
+    if (rand < (p_x + p_z + p_y + p_loss)) {
+        return MEASURE_FAULT_LOSS;
+    }
+    return MEASURE_FAULT_NONE;
+}
+
+// Measures `qubit` (and resets it if `resets_to_zero`) with the Pauli/loss noise
+// op at `noise_idx` applied to the qubit just before the measurement, which is
+// what the base path does with the Id + noise ops it puts in front of it.
+//
+// The adaptive interpreter dispatches one quantum op per round, so the noise
+// can't be a separate op ahead of the measurement. Each fault is folded into the
+// measurement instead:
+//  - X or Y flips the qubit first. The reported result r is then the original
+//    state's |1 - r> branch, which is the branch that is kept (and moved to |r>
+//    for a measurement without reset).
+//  - Loss measures and resets the qubit, which is what losing a qubit does to
+//    the state, and reports Loss. Like any measurement of a lost qubit, it
+//    reloads the qubit.
+fn prep_measure_reset_with_noise(shot_idx: u32, op_idx: u32, noise_idx: u32, qubit: u32, result_id: u32, resets_to_zero: bool) {
+    let shot = &shots[shot_idx];
+
+    // A qubit that is already lost reports Loss whatever the noise samples.
+    if shot.qubit_state[qubit].heat == -1.0 {
+        prep_measure_reset(shot_idx, op_idx, qubit, result_id, false, true, resets_to_zero);
+        return;
+    }
+
+    let fault = sample_measure_fault(shot_idx, noise_idx);
+    let flipped = fault == MEASURE_FAULT_FLIP;
+
+    // The result reported to the program, and the branch of the original state
+    // it is taken from.
+    let zero_probability = select(shot.qubit_state[qubit].zero_probability, shot.qubit_state[qubit].one_probability, flipped);
+    let reported = select(1u, 0u, shot.rand_measure < zero_probability);
+    let branch = select(reported, 1u - reported, flipped);
+
+    atomicStore(&results[(shot_idx * RESULT_COUNT) + result_id], select(reported, 2u, fault == MEASURE_FAULT_LOSS));
+
+    // A flipped or lost qubit is moved to |0> from its branch; the reset
+    // instrument does that. A flipped measurement without reset then keeps the
+    // qubit at the reported value instead.
+    prep_measure_reset_instrument(shot_idx, qubit, branch, resets_to_zero || fault != MEASURE_FAULT_NONE);
+    if (flipped && !resets_to_zero && reported == 1u) {
+        shot.unitary[0] = vec2f(0.0, 0.0);
+        shot.unitary[4] = vec2f(1.0, 0.0);
+    }
+
+    shot.op_idx = op_idx;
+    shot.op_type = OPID_MRESETZ;
+}
+
 //#endregion
 
 //#region Unitary construction helpers
@@ -3614,26 +3689,17 @@ fn prepare_op_adaptive_impl(shot_idx: u32) {
             finalize_gate_op(shot_idx, op_idx, q1, q2);
         }
         case 1u { // Measure
-            // Check for noise ops before the measure op
-            // (noise is applied as Id+noise, then original measure, matching non-adaptive pattern)
+            // The op pool has the measure op first, then its noise op, if any.
+            // The noise acts on the qubit just before the measurement, as in the
+            // non-adaptive path, so it is folded into the measurement here.
+            let resets = op.id == OPID_MRESETZ;
             let pauli_op_idx = get_pauli_noise_idx(op_idx);
 
-            if pauli_op_idx != 0u {
-                // Apply noise to the Id gate before measure, then the measure itself
-                // The non-adaptive path inserts Id+noise before measure; here the Id
-                // is at op_idx and the original measure op follows after noise ops
-                if ops[pauli_op_idx].id == OPID_PAULI_NOISE_1Q {
-                    apply_1q_pauli_noise(shot_idx, op_idx, pauli_op_idx, q1);
-                } else {
-                    apply_2q_pauli_noise(shot_idx, op_idx, pauli_op_idx, q1, q2);
-                }
-                shots[shot_idx].interp.status = STATUS_RUNNING;
-                return;
+            if pauli_op_idx != 0u && ops[pauli_op_idx].id == OPID_PAULI_NOISE_1Q {
+                prep_measure_reset_with_noise(shot_idx, op_idx, pauli_op_idx, q1, q2, resets);
+            } else {
+                prep_measure_reset(shot_idx, op_idx, q1, q2, false, true, resets);
             }
-
-            // No noise — standard measure
-            let resets = op.id == OPID_MRESETZ;
-            prep_measure_reset(shot_idx, op_idx, q1, q2, false, true, resets);
         }
         case 2u { // Reset
             prep_measure_reset(shot_idx, op_idx, q1, q2, false, false, true);
