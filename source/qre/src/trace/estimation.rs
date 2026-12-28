@@ -75,7 +75,7 @@ pub fn estimate_parallel<'a>(
             let tx = tx.clone();
             let next_job = &next_job;
             scope.spawn(move || {
-                let mut local_results: Vec<Result<EstimationResult, Error>> = Vec::new();
+                let mut local_results: Vec<(usize, Result<EstimationResult, Error>)> = Vec::new();
                 loop {
                     // Atomically claim the next job.  Relaxed ordering is
                     // sufficient because there is no dependent data between
@@ -96,7 +96,7 @@ pub fn estimate_parallel<'a>(
                             estimation.set_trace_index(trace_idx);
                             estimation
                         });
-                    local_results.push(result);
+                    local_results.push((job, result));
                 }
                 // Send all results from this worker in one batch.
                 let _ = tx.send(local_results);
@@ -107,28 +107,11 @@ pub fn estimate_parallel<'a>(
         drop(tx);
 
         // Collect results from all workers into the shared collection.
-        let mut successful = 0;
-        for local_results in rx {
-            for result in local_results {
-                match result {
-                    Ok(result) => {
-                        collection.record_successful_error(result.error());
-                        if post_process {
-                            collection.push_summary(ResultSummary {
-                                trace_index: result.trace_index().unwrap_or(0),
-                                isa_index: result.isa_index().unwrap_or(0),
-                                qubits: result.qubits(),
-                                runtime: result.runtime(),
-                            });
-                        }
-                        successful += 1;
-                        collection.insert(result);
-                    }
-                    Err(error) => collection.push_error(&error),
-                }
-            }
-        }
-        collection.set_successful_estimates(successful);
+        collect_results(
+            &mut collection,
+            rx.into_iter().flatten().collect(),
+            post_process,
+        );
     });
 
     if collection.successful_estimates() == 0
@@ -155,6 +138,40 @@ pub fn estimate_parallel<'a>(
     collection
 }
 
+/// Inserts the results of all workers, each paired with its job index, into the
+/// collection.
+///
+/// Workers finish in an arbitrary order, so the results are sorted by job index
+/// first.  This way, the collection does not depend on thread scheduling.
+fn collect_results(
+    collection: &mut EstimationCollection,
+    mut results: Vec<(usize, Result<EstimationResult, Error>)>,
+    post_process: bool,
+) {
+    results.sort_by_key(|(job, _)| *job);
+
+    let mut successful = 0;
+    for (_, result) in results {
+        match result {
+            Ok(result) => {
+                collection.record_successful_error(result.error());
+                if post_process {
+                    collection.push_summary(ResultSummary {
+                        trace_index: result.trace_index().unwrap_or(0),
+                        isa_index: result.isa_index().unwrap_or(0),
+                        qubits: result.qubits(),
+                        runtime: result.runtime(),
+                    });
+                }
+                successful += 1;
+                collection.insert(result);
+            }
+            Err(error) => collection.push_error(&error),
+        }
+    }
+    collection.set_successful_estimates(successful);
+}
+
 /// A node in the provenance graph along with pre-computed (space, time) values
 /// for pruning.
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
@@ -171,9 +188,9 @@ struct CombinationEntry {
     node: NodeProfile,
 }
 
-/// Per-slot pruning witnesses: maps a context hash to the `(space, time)`
-/// pairs observed in successful estimations.
-type SlotWitnesses = RwLock<FxHashMap<u64, Vec<(u64, u64)>>>;
+/// Per-slot pruning witnesses: maps a context hash to the `(space, time, job)`
+/// triples observed in successful estimations.
+type SlotWitnesses = RwLock<FxHashMap<u64, Vec<(u64, u64, usize)>>>;
 
 /// Computes a hash of the combination context (all slots except the excluded
 /// one).  Two combinations that agree on every slot except `exclude_idx`
@@ -189,7 +206,8 @@ fn combination_context_hash(combination: &[CombinationEntry], exclude_idx: usize
     hasher.finish()
 }
 
-/// Checks whether a combination is dominated by a previously successful one.
+/// Checks whether a combination is dominated by a previously successful one, and
+/// returns the job index of the latter.
 ///
 /// A combination is prunable if, for any instruction slot, there exists a
 /// successful combination with the same instructions in all other slots and
@@ -205,11 +223,11 @@ fn combination_context_hash(combination: &[CombinationEntry], exclude_idx: usize
 ///
 /// When `runtime_affecting_ids` is non-empty, slots whose instruction ID
 /// appears in that set are skipped entirely during the dominance check.
-fn is_dominated(
+fn find_dominating_job(
     combination: &[CombinationEntry],
     trace_pruning: &[SlotWitnesses],
     runtime_affecting_ids: &FxHashSet<u64>,
-) -> bool {
+) -> Option<usize> {
     for (slot_idx, entry) in combination.iter().enumerate() {
         // Skip dominance check for runtime-affecting slots when factories
         // exist, because shorter gate time can increase factory overhead.
@@ -220,19 +238,20 @@ fn is_dominated(
         let map = trace_pruning[slot_idx]
             .read()
             .expect("Pruning lock poisoned");
-        if map.get(&ctx_hash).is_some_and(|w| {
+        let witness = map.get(&ctx_hash).and_then(|w| {
             w.iter()
-                .any(|&(ws, wt)| ws <= entry.node.space && wt <= entry.node.time)
-        }) {
-            return true;
+                .find(|&&(ws, wt, _)| ws <= entry.node.space && wt <= entry.node.time)
+        });
+        if let Some(&(_, _, job)) = witness {
+            return Some(job);
         }
     }
-    false
+    None
 }
 
 /// Records a successful estimation as a pruning witness for future
 /// combinations.
-fn record_success(combination: &[CombinationEntry], trace_pruning: &[SlotWitnesses]) {
+fn record_success(job: usize, combination: &[CombinationEntry], trace_pruning: &[SlotWitnesses]) {
     for (slot_idx, entry) in combination.iter().enumerate() {
         let ctx_hash = combination_context_hash(combination, slot_idx);
         let mut map = trace_pruning[slot_idx]
@@ -240,8 +259,109 @@ fn record_success(combination: &[CombinationEntry], trace_pruning: &[SlotWitness
             .expect("Pruning lock poisoned");
         map.entry(ctx_hash)
             .or_default()
-            .push((entry.node.space, entry.node.time));
+            .push((entry.node.space, entry.node.time, job));
     }
+}
+
+/// Returns all jobs whose results are on the Pareto frontier, including ties,
+/// together with their qubits and runtime.
+fn frontier_jobs(
+    results: &[(usize, Result<EstimationResult, Error>)],
+) -> FxHashMap<usize, (u64, u64)> {
+    let mut points: Vec<_> = results
+        .iter()
+        .filter_map(|(job, result)| {
+            let result = result.as_ref().ok()?;
+            Some((result.qubits(), result.runtime(), *job))
+        })
+        .collect();
+    points.sort_unstable();
+
+    let mut jobs = FxHashMap::default();
+    let mut last = None;
+    for (qubits, runtime, job) in points {
+        if last.is_none_or(|(_, last_runtime)| runtime < last_runtime) {
+            last = Some((qubits, runtime));
+        }
+        if last == Some((qubits, runtime)) {
+            jobs.insert(job, (qubits, runtime));
+        }
+    }
+    jobs
+}
+
+/// Returns the number of qubits for all copies of a factory that are needed to
+/// produce `count` states within `runtime`, computed as in [`Trace::estimate`],
+/// or `None` if the factory is slower than that.
+fn factory_qubits(factory: NodeProfile, count: u64, runtime: u64) -> Option<u64> {
+    let runs = runtime.checked_div(factory.time)?;
+    (runs > 0).then(|| count.div_ceil(runs).saturating_mul(factory.space))
+}
+
+/// Evaluates the pruned jobs, each paired with the job that dominates it, that
+/// can tie with a result on the Pareto frontier, and returns those that do.
+fn estimate_tied_jobs(
+    traces: &[&Trace],
+    jobs: &[(usize, Vec<CombinationEntry>)],
+    results: &[(usize, Result<EstimationResult, Error>)],
+    pruned: &[(usize, usize)],
+    run_job: impl Fn(usize) -> Result<EstimationResult, Error> + Sync,
+) -> Vec<(usize, Result<EstimationResult, Error>)> {
+    let frontier_jobs = frontier_jobs(results);
+
+    // Jobs that only differ in a factory have the same runtime.  They tie if the
+    // factories need the same number of qubits, which can be checked without
+    // evaluating the job.
+    let can_tie = |job: usize, dominating_job: usize, runtime: u64| {
+        let (trace_idx, combination) = &jobs[job];
+        let resource_states = traces[*trace_idx].get_resource_states();
+        combination
+            .iter()
+            .zip(&jobs[dominating_job].1)
+            .all(|(entry, dominating_entry)| {
+                resource_states
+                    .and_then(|states| states.get(&entry.instruction_id))
+                    .is_none_or(|&count| {
+                        factory_qubits(entry.node, count, runtime)
+                            == factory_qubits(dominating_entry.node, count, runtime)
+                    })
+            })
+    };
+
+    let candidates: Vec<_> = pruned
+        .iter()
+        .filter_map(|&(job, dominating_job)| {
+            let point = *frontier_jobs.get(&dominating_job)?;
+            can_tie(job, dominating_job, point.1).then_some((job, point))
+        })
+        .collect();
+
+    let num_threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let chunk_size = candidates.len().div_ceil(num_threads).max(1);
+    let run_job = &run_job;
+
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = candidates
+            .chunks(chunk_size)
+            .map(|chunk| {
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .filter_map(|&(job, point)| {
+                            let result = run_job(job).ok()?;
+                            (point == (result.qubits(), result.runtime()))
+                                .then_some((job, Ok(result)))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+
+        workers
+            .into_iter()
+            .flat_map(|worker| worker.join().expect("worker should not panic"))
+            .collect()
+    })
 }
 
 #[derive(Default)]
@@ -356,7 +476,7 @@ pub fn estimate_with_graph(
     // algorithm runtime (gate instructions from the trace block structure).
     // When a trace also has resource states (factories), dominance pruning
     // on these slots is unsound because shorter gate time can increase
-    // factory overhead (see `is_dominated` documentation).
+    // factory overhead (see `find_dominating_job` documentation).
     let runtime_affecting_ids: Vec<FxHashSet<u64>> = traces
         .iter()
         .map(|trace| {
@@ -466,11 +586,29 @@ pub fn estimate_with_graph(
     // ISAs to the results collection in a vector with the ISA index addressing
     // that vector.  In order to avoid storing duplicate ISAs we hash the ISA
     // index.
-    let isa_index = Arc::new(RwLock::new(ISAIndex::default()));
+    let isa_index = RwLock::new(ISAIndex::default());
 
     collection.set_total_jobs(total_jobs);
 
-    std::thread::scope(|scope| {
+    let run_job = |job_idx: usize| {
+        let (trace_idx, combination) = &jobs[job_idx];
+
+        let mut isa = ISA::with_graph(graph.clone());
+        for entry in combination {
+            isa.add_node(entry.instruction_id, entry.node.node_index);
+        }
+
+        let mut result = traces[*trace_idx].estimate(&isa, Some(max_error), composition)?;
+        let isa_idx = isa_index
+            .write()
+            .expect("RwLock should not be poisoned")
+            .push(combination, &isa);
+        result.set_isa_index(isa_idx);
+        result.set_trace_index(*trace_idx);
+        Ok(result)
+    };
+
+    let (mut results, pruned) = std::thread::scope(|scope| {
         let num_threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
 
         let (tx, rx) = std::sync::mpsc::sync_channel(num_threads);
@@ -481,9 +619,10 @@ pub fn estimate_with_graph(
             let jobs = &jobs;
             let pruning_witnesses = &pruning_witnesses;
             let runtime_affecting_ids = &runtime_affecting_ids;
-            let isa_index = Arc::clone(&isa_index);
+            let run_job = &run_job;
             scope.spawn(move || {
                 let mut local_results = Vec::new();
+                let mut local_pruned = Vec::new();
                 loop {
                     let job_idx = next_job.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if job_idx >= total_jobs {
@@ -494,67 +633,45 @@ pub fn estimate_with_graph(
 
                     // Dominance pruning: skip if a cheaper instruction at any
                     // slot already succeeded with the same surrounding context.
-                    if is_dominated(
+                    if let Some(dominating_job) = find_dominating_job(
                         combination,
                         &pruning_witnesses[*trace_idx],
                         &runtime_affecting_ids[*trace_idx],
                     ) {
+                        local_pruned.push((job_idx, dominating_job));
                         continue;
                     }
 
-                    let mut isa = ISA::with_graph(graph.clone());
-                    for entry in combination {
-                        isa.add_node(entry.instruction_id, entry.node.node_index);
+                    let result = run_job(job_idx);
+                    if result.is_ok() {
+                        record_success(job_idx, combination, &pruning_witnesses[*trace_idx]);
                     }
-
-                    let result = traces[*trace_idx].estimate(&isa, Some(max_error), composition);
-                    if let Ok(mut result) = result {
-                        let isa_idx = isa_index
-                            .write()
-                            .expect("RwLock should not be poisoned")
-                            .push(combination, &isa);
-                        result.set_isa_index(isa_idx);
-
-                        result.set_trace_index(*trace_idx);
-
-                        local_results.push(Ok(result));
-                        record_success(combination, &pruning_witnesses[*trace_idx]);
-                    } else {
-                        local_results.push(result);
-                    }
+                    local_results.push((job_idx, result));
                 }
-                let _ = tx.send(local_results);
+                let _ = tx.send((local_results, local_pruned));
             });
         }
         drop(tx);
 
-        let mut successful = 0;
-        for local_results in rx {
-            for result in local_results {
-                match result {
-                    Ok(result) => {
-                        collection.record_successful_error(result.error());
-                        if post_process {
-                            collection.push_summary(ResultSummary {
-                                trace_index: result.trace_index().unwrap_or(0),
-                                isa_index: result.isa_index().unwrap_or(0),
-                                qubits: result.qubits(),
-                                runtime: result.runtime(),
-                            });
-                        }
-                        successful += 1;
-                        collection.insert(result);
-                    }
-                    Err(error) => collection.push_error(&error),
-                }
-            }
+        let mut results = Vec::new();
+        let mut pruned = Vec::new();
+        for (local_results, local_pruned) in rx {
+            results.extend(local_results);
+            pruned.extend(local_pruned);
         }
-        collection.set_successful_estimates(successful);
+        (results, pruned)
     });
 
-    let isa_index = Arc::try_unwrap(isa_index)
-        .ok()
-        .expect("all threads joined; Arc refcount should be 1")
+    // Which jobs are pruned depends on thread scheduling, and pruning does not
+    // consider errors.  A pruned job can therefore tie with the job that
+    // dominates it, but have a lower error.  Evaluate those jobs, so that ties
+    // on the frontier are always resolved among the same results.
+    let tied = estimate_tied_jobs(traces, &jobs, &results, &pruned, run_job);
+    results.extend(tied);
+
+    collect_results(&mut collection, results, post_process);
+
+    let isa_index = isa_index
         .into_inner()
         .expect("RwLock should not be poisoned");
 

@@ -205,6 +205,10 @@ impl ParetoItem2D for EstimationResult {
     fn objective2(&self) -> Self::Objective2 {
         self.runtime
     }
+
+    fn wins_tie(&self, other: &Self) -> bool {
+        self.error < other.error
+    }
 }
 
 /// Lightweight summary of a successful estimation, used to identify

@@ -12,6 +12,12 @@ pub trait ParetoItem2D {
 
     fn objective1(&self) -> Self::Objective1;
     fn objective2(&self) -> Self::Objective2;
+
+    /// Whether this item replaces `other` on the frontier when both objectives
+    /// are equal.  By default, the item that was inserted first is kept.
+    fn wins_tie(&self, _other: &Self) -> bool {
+        false
+    }
 }
 
 pub trait ParetoItem3D {
@@ -61,7 +67,10 @@ impl<I: ParetoItem2D> ParetoFrontier<I> {
 
         let pos = match search {
             Ok(i) => {
-                if frontier[i].objective2() <= p.objective2() {
+                let q = &frontier[i];
+                if q.objective2() < p.objective2()
+                    || (q.objective2() == p.objective2() && !p.wins_tie(q))
+                {
                     return;
                 }
                 i

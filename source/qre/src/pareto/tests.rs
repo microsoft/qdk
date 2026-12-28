@@ -193,6 +193,35 @@ fn test_estimation_results() {
 }
 
 #[test]
+fn test_estimation_results_tie_keeps_lower_error() {
+    let results = [(100, 1000, 0.001), (100, 1000, 0.002), (200, 500, 0.003)].map(
+        |(qubits, runtime, error)| {
+            let mut result = EstimationResult::new();
+            result.set_qubits(qubits);
+            result.set_runtime(runtime);
+            result.set_error(error);
+            result
+        },
+    );
+
+    for p in [[0, 1, 2], [2, 1, 0]] {
+        let mut frontier = EstimationCollection::new();
+        for i in p {
+            frontier.insert(results[i].clone());
+        }
+        let retained: Vec<_> = frontier
+            .iter()
+            .map(|r| (r.qubits(), r.runtime(), r.error()))
+            .collect();
+        assert_eq!(
+            retained,
+            [(100, 1000, 0.001), (200, 500, 0.003)],
+            "Wrong items retained for permutation {p:?}",
+        );
+    }
+}
+
+#[test]
 fn test_estimation_results_3d_permutations() {
     // Check that 3D frontier handles strictly dominating points correctly
     // even when first dimension is equal.
