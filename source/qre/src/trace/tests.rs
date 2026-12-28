@@ -641,6 +641,101 @@ fn estimate_with_graph_ignores_base_error_for_some_traces() {
     assert_eq!(collection.errors().len(), 0);
 }
 
+/// A trace that needs `count` T states, and T factories of equal space.  The
+/// estimates tie in qubits and runtime for all factories that can supply the
+/// states in time with one copy, and the slower factories have the lower error
+/// rates.
+fn trace_and_tied_factories(count: u64) -> (Trace, Vec<Instruction>) {
+    let mut trace = Trace::new(1);
+    trace.increment_resource_state(T, count);
+    trace.add_operation(GENERIC, vec![0], vec![]);
+
+    let factories = (1..=64_u32)
+        .map(|i| {
+            let error_rate = 0.01 / f64::from(i);
+            Instruction::fixed_arity(
+                T,
+                Encoding::Logical,
+                1,
+                u64::from(i),
+                Some(50),
+                None,
+                error_rate,
+            )
+        })
+        .collect();
+    (trace, factories)
+}
+
+fn generic_gate() -> Instruction {
+    Instruction::fixed_arity(GENERIC, Encoding::Logical, 1, 1000, Some(200), None, 0.0)
+}
+
+#[test]
+fn estimate_parallel_is_reproducible_for_tied_estimates() {
+    let (trace, factories) = trace_and_tied_factories(1);
+    let isas: Vec<_> = factories
+        .into_iter()
+        .map(|factory| {
+            let mut isa = ISA::new();
+            isa.add_instruction(generic_gate());
+            isa.add_instruction(factory);
+            isa
+        })
+        .collect();
+    // Repeat each ISA so that the lowest error is itself tied.
+    let isas: Vec<_> = isas.iter().chain(&isas).collect();
+
+    for _ in 0..100 {
+        let collection =
+            estimate_parallel(&[&trace], &isas, None, true, ErrorComposition::UnionBound);
+
+        let retained: Vec<_> = collection
+            .iter()
+            .map(|r| (r.qubits(), r.runtime(), r.error(), r.isa_index()))
+            .collect();
+        assert_eq!(retained, [(250, 1000, 0.01 / 64.0, Some(63))]);
+        assert!(
+            collection
+                .all_summaries()
+                .iter()
+                .map(|summary| summary.isa_index)
+                .eq(0..isas.len())
+        );
+    }
+}
+
+#[test]
+fn estimate_with_graph_is_reproducible_for_tied_estimates() {
+    // One copy of any factory is enough for a single state, but 100 states need
+    // more copies of the factories that are slower than the 10th one.
+    for (count, best_factory) in [(1_u32, 64), (100, 10)] {
+        let (trace, factories) = trace_and_tied_factories(u64::from(count));
+        let mut isa = ISA::new();
+        isa.add_instruction(generic_gate());
+        let graph = Arc::clone(isa.graph());
+        {
+            let mut graph = graph.write().expect("Graph lock poisoned");
+            for factory in factories {
+                graph.add_node(factory, 0, &[]);
+            }
+            graph.build_pareto_index();
+        }
+
+        let expected_error = 0.01 / f64::from(best_factory) * f64::from(count);
+        for _ in 0..100 {
+            let collection =
+                estimate_with_graph(&[&trace], &graph, None, false, ErrorComposition::UnionBound);
+
+            let retained: Vec<_> = collection
+                .iter()
+                .map(|r| (r.qubits(), r.runtime(), r.error()))
+                .collect();
+            assert_eq!(retained, [(250, 1000, expected_error)]);
+        }
+    }
+}
+
 #[test]
 fn test_estimate_product_composition() {
     // Ten T gates, each with error rate 0.1. Under the union bound the total
