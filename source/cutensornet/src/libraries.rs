@@ -65,12 +65,10 @@ pub(crate) mod report;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use function_table::{FunctionTable, SymbolResolver};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use loader::{Candidate, OpenLibraryFile, open_library_file};
-#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
-use report::LibraryFault;
+use loader::{Candidate, OpenLibraryFile, open_library_file, open_path};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use report::{AuditedComponent, LibraryReport, LibrarySource, Version};
-#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+use report::{AuditedComponent, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version};
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use std::{ffi::OsString, io::ErrorKind, path::PathBuf};
 
 /// The loaded libraries, each with its function table.
@@ -222,7 +220,7 @@ fn open<L: NativeLibrary>(read_variable: impl Fn(&'static str) -> Option<OsStrin
         versions: Vec::new(),
         faults: Vec::new(),
     };
-    let library = match candidates::<L>(read_variable).and_then(open_library_file) {
+    let library = match open_file::<L>(read_variable) {
         Ok(library) => library,
         Err(fault) => {
             report.faults.push(fault);
@@ -252,45 +250,46 @@ fn inspect<L: NativeLibrary, R: SymbolResolver>(
     functions.filter(|_| report.faults.is_empty())
 }
 
-/// The paths to try for `L`, each with its source: the override that
-/// `read_variable` gives for its variable, alone, or else its file name for
-/// the system loader to search for, then its default paths.
+/// Opens `L`'s file: the override that `read_variable` gives for its
+/// variable, alone, or else the first of its search's candidates that the
+/// system loader opens.
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
+fn open_file<L: NativeLibrary>(
+    read_variable: impl Fn(&'static str) -> Option<OsString>,
+) -> Result<OpenLibraryFile, LibraryFault> {
+    match validate_override_path(L::VARIABLE, read_variable(L::VARIABLE))? {
+        Some(path) => open_override(L::VARIABLE, path),
+        None => open_library_file(search_candidates::<L>()),
+    }
+}
+
+/// The paths to try for `L` without an override, each with its source: its
+/// file name for the system loader to search for, then its default paths.
 ///
 /// The system loader's search comes first, so the user's setup
 /// (`LD_LIBRARY_PATH`, a run path, the loader's cache) decides which copy
 /// loads; the default paths serve an install the search does not reach.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-fn candidates<L: NativeLibrary>(
-    read_variable: impl Fn(&'static str) -> Option<OsString>,
-) -> Result<Vec<Candidate>, LibraryFault> {
+fn search_candidates<L: NativeLibrary>() -> Vec<Candidate> {
     let candidate = |path: &str, source| Candidate {
         path: PathBuf::from(path),
         source,
     };
-    Ok(
-        match validate_override_path(L::VARIABLE, read_variable(L::VARIABLE))? {
-            Some(path) => vec![Candidate {
-                path,
-                source: LibrarySource::Override,
-            }],
-            None => std::iter::once(candidate(L::FILE_NAME, LibrarySource::SystemSearch))
-                .chain(
-                    L::DEFAULTS
-                        .iter()
-                        .map(|path| candidate(path, LibrarySource::DefaultPath)),
-                )
-                .collect(),
-        },
-    )
+    std::iter::once(candidate(L::FILE_NAME, LibrarySource::SystemSearch))
+        .chain(
+            L::DEFAULTS
+                .iter()
+                .map(|path| candidate(path, LibrarySource::DefaultPath)),
+        )
+        .collect()
 }
 
 /// The path an override variable names, if it is set.
 ///
-/// An override is checked before anything is loaded. It must be an absolute
-/// path to a file, or to a symlink to one, so that a mistyped variable fails
-/// with its name instead of loading another library. A path that cannot be
-/// read is told apart from one that does not exist.
-#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
+/// It must be absolute, so that a relative name does not let the system
+/// loader pick any copy on its search path. Whether a file is there is read
+/// only if the loader fails to open it ([`open_override`]).
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn validate_override_path(
     variable: &'static str,
     value: Option<OsString>,
@@ -304,25 +303,51 @@ fn validate_override_path(
             variable,
             path,
             reason: "path must be absolute",
+            loader_message: None,
         });
     }
-    let metadata = std::fs::metadata(&path).map_err(|error| LibraryFault::InvalidOverride {
-        variable,
-        path: path.clone(),
-        reason: match error.kind() {
+    Ok(Some(path))
+}
+
+/// Opens the library at `path`, the override `variable` names.
+///
+/// It is the only path tried, so that a mistyped variable fails with its
+/// name instead of loading another library. The path goes straight to the
+/// system loader. Only if the loader fails is the file system read, to say
+/// which mistake to fix: nothing there, something there that is not a file
+/// (a symlink to a file is followed), or a path the process cannot read is
+/// an invalid override; a file the loader refused failed to load. Either
+/// fault keeps the loader's message.
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
+fn open_override(variable: &'static str, path: PathBuf) -> Result<OpenLibraryFile, LibraryFault> {
+    let message = match open_path(&path) {
+        Ok(library) => return Ok(library),
+        Err(message) => message,
+    };
+    let reason = match std::fs::metadata(&path) {
+        Ok(metadata) if metadata.is_file() => {
+            return Err(LibraryFault::LoadFailed {
+                attempt: LoadAttempt {
+                    path,
+                    source: LibrarySource::Override,
+                    message,
+                },
+                tried_before: Vec::new(),
+            });
+        }
+        Ok(_) => "path must name a file",
+        Err(error) => match error.kind() {
             ErrorKind::NotFound | ErrorKind::NotADirectory => "path does not exist",
             ErrorKind::PermissionDenied => "path cannot be read: permission denied",
             _ => "path cannot be read",
         },
-    })?;
-    if !metadata.is_file() {
-        return Err(LibraryFault::InvalidOverride {
-            variable,
-            path,
-            reason: "path must name a file",
-        });
-    }
-    Ok(Some(path))
+    };
+    Err(LibraryFault::InvalidOverride {
+        variable,
+        path,
+        reason,
+        loader_message: Some(message),
+    })
 }
 
 /// What reading a library's versions found: each version read, and each

@@ -55,6 +55,7 @@ fn a_fault_names_its_path_as_written() {
             variable: "QDK_CUDART_LIBRARY",
             path: path.clone(),
             reason: "path does not exist",
+            loader_message: Some("cannot open shared object file".to_owned()),
         },
         LibraryFault::NotFound {
             attempts: vec![

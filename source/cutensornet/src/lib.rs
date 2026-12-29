@@ -26,7 +26,7 @@ mod discovery;
     )
 )]
 mod libraries;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod test_utils;
 
 pub use discovery::{Availability, discover, error::AvailabilityError, report::AvailabilityReport};

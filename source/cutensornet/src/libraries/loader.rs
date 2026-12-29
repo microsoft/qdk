@@ -11,7 +11,8 @@
 //! `InaccessiblePath` and `LoadFailed`), each with every attempt and the
 //! loader's message. When one opens, the path it reports is the file the
 //! loader opened ([`loaded_file`]), so a library found by the search is
-//! reported where the search found it.
+//! reported where the search found it. [`open_path`] opens one path, as
+//! `libraries` does for an override, the only path tried.
 
 use super::function_table::SymbolResolver;
 use crate::{LibraryFault, LibrarySource, LoadAttempt};
@@ -55,27 +56,9 @@ pub(crate) fn open_library_file(
 ) -> Result<OpenLibraryFile, LibraryFault> {
     let mut attempts = Vec::new();
     for Candidate { path, source } in candidates {
-        // SAFETY: opening a library runs its initializers (and, when it is
-        // closed, its finalizers) as foreign code. The candidate is one of a
-        // `NativeLibrary`'s paths, a fixed name or an absolute path the user
-        // set, whose initializers are trusted. The `Library` lives in the
-        // returned `OpenLibraryFile`, which callers keep while a resolved
-        // pointer is live (`SymbolResolver::resolve`'s contract).
-        let result = unsafe {
-            unix_library::Library::open(
-                Some(path.as_os_str()),
-                unix_library::RTLD_NOW | unix_library::RTLD_LOCAL,
-            )
-        };
-        let message = match result {
-            Ok(opened) => {
-                let (opened, path) = loaded_file(opened, path);
-                return Ok(OpenLibraryFile {
-                    path,
-                    library: opened.into(),
-                });
-            }
-            Err(error) => error.to_string(),
+        let message = match open_path(&path) {
+            Ok(library) => return Ok(library),
+            Err(message) => message,
         };
         let failure = classify_failure(&path);
         let attempt = LoadAttempt {
@@ -100,6 +83,30 @@ pub(crate) fn open_library_file(
         }
     }
     Err(LibraryFault::NotFound { attempts })
+}
+
+/// Asks the system loader to open `path`, an absolute path or a bare file
+/// name it searches for. When it fails, the loader's message, as it gave
+/// it.
+pub(crate) fn open_path(path: &Path) -> Result<OpenLibraryFile, String> {
+    // SAFETY: opening a library runs its initializers (and, when it is
+    // closed, its finalizers) as foreign code. The path is one of a
+    // `NativeLibrary`'s paths, a fixed name or an absolute path the user
+    // set, whose initializers are trusted. The `Library` lives in the
+    // returned `OpenLibraryFile`, which callers keep while a resolved
+    // pointer is live (`SymbolResolver::resolve`'s contract).
+    let opened = unsafe {
+        unix_library::Library::open(
+            Some(path.as_os_str()),
+            unix_library::RTLD_NOW | unix_library::RTLD_LOCAL,
+        )
+    }
+    .map_err(|error| error.to_string())?;
+    let (opened, path) = loaded_file(opened, path.to_path_buf());
+    Ok(OpenLibraryFile {
+        path,
+        library: opened.into(),
+    })
 }
 
 /// A path to give the system loader, and where it comes from, so a failed

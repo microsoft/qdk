@@ -13,12 +13,11 @@
 //! Some tests need a library open, to check what discovery reports of it or
 //! concludes from it. They open the C library instead, on Linux with glibc
 //! only, where it is always present. They, and the loader's tests, rely on
-//! the host's system loader.
+//! the host's system loader. They run on Unix hosts only, as the loader
+//! does.
 
-#[cfg(unix)]
 pub(crate) mod stand_ins;
 
-#[cfg(unix)]
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,10 +35,8 @@ pub(crate) fn unique_temp_path(label: &str) -> PathBuf {
 }
 
 /// Removes a file the test created, even when the test fails.
-#[cfg(unix)]
 pub(crate) struct RemoveFile(pub(crate) PathBuf);
 
-#[cfg(unix)]
 impl Drop for RemoveFile {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -48,7 +45,6 @@ impl Drop for RemoveFile {
 
 /// A file that exists and is not a shared object, removed when the guard
 /// is dropped.
-#[cfg(unix)]
 pub(crate) fn not_a_shared_object(label: &str) -> (PathBuf, RemoveFile) {
     let path = unique_temp_path(label);
     fs::write(&path, b"not an ELF shared object").expect("the temporary directory is writable");

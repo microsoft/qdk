@@ -64,11 +64,18 @@ pub struct Version {
 pub enum LibraryFault {
     /// The library's override variable is not an absolute path to a file
     /// (a symlink to a file is followed), or the path cannot be read.
-    #[error("invalid {variable} override `{}`: {reason}", .path.display())]
+    /// `loader_message` is the system loader's message when the path was
+    /// given to it, which only an absolute path is.
+    #[error(
+        "invalid {variable} override `{}`: {reason}{}",
+        .path.display(),
+        loader_said(.loader_message.as_deref())
+    )]
     InvalidOverride {
         variable: &'static str,
         path: PathBuf,
         reason: &'static str,
+        loader_message: Option<String>,
     },
 
     /// No candidate loaded, and none is a path where something exists.
@@ -214,6 +221,14 @@ fn tried_first(attempts: &[LoadAttempt]) -> String {
     } else {
         format!("; tried first: {}", listed(attempts))
     }
+}
+
+/// The system loader's message about an override, as the end of its
+/// fault's message; nothing when the path was not given to the loader.
+fn loader_said(message: Option<&str>) -> String {
+    message
+        .map(|message| format!(" ({message})"))
+        .unwrap_or_default()
 }
 
 /// The message of a [`LibraryFault::UnsupportedVersion`]: which version, as

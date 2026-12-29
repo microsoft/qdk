@@ -2,33 +2,35 @@
 // Licensed under the MIT License.
 
 //! The rules every library shares, shown on cuTensorNet and the CUDA
-//! Runtime. They are how its paths are chosen (the override variable,
-//! checked before anything is loaded, or else the library's defaults), and
-//! how an open library is checked and reported. Each library's own rules
-//! (its table, probes and versions) are tested in its module's file.
+//! Runtime. They are how its paths are chosen (the override variable, or
+//! else the library's defaults), and how an open library is checked and
+//! reported. Each library's own rules (its table, probes and versions) are
+//! tested in its module's file.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::test_utils::stand_ins::{ALWAYS_PRESENT_LIBRARY, always_present_library};
 #[cfg(unix)]
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_version};
+#[cfg(unix)]
 use crate::test_utils::unique_temp_path;
 #[cfg(unix)]
 use crate::test_utils::{RemoveFile, not_a_shared_object};
 #[cfg(unix)]
 use crate::{
-    AuditedComponent, LibraryReport, LibrarySource, Version,
+    AuditedComponent, LibraryFault, LibraryReport, LibrarySource, Version,
     libraries::{
-        Candidate, NativeLibrary, candidates, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet,
-        inspect,
+        Candidate, NativeLibrary, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
+        open_file, search_candidates,
     },
 };
-use crate::{LibraryFault, libraries::validate_override_path};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::{
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
     libraries::{ProbedVersions, open},
 };
+#[cfg(unix)]
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 /// An empty report of `L`, as discovery starts it once `L` is open.
@@ -42,18 +44,20 @@ fn opened<L: NativeLibrary>() -> LibraryReport {
     }
 }
 
-/// The reason `validate_override_path` gives for refusing `value` as
+/// The reason the CUDA Runtime is refused with `value` as
 /// `QDK_CUDART_LIBRARY`, once the fault is checked to be an invalid
-/// override whose message names the variable and the path as written (on
-/// Windows, with its single backslashes).
+/// override whose message names the variable and the path as set, and
+/// keeps the system loader's message when the path was given to it.
+#[cfg(unix)]
 fn refusal_reason(value: impl Into<OsString>) -> &'static str {
     let value = value.into();
-    let refused = validate_override_path("QDK_CUDART_LIBRARY", Some(value.clone()));
+    let refused = open_file::<CudaRuntime>(|_| Some(value.clone())).map(drop);
     let Err(
         fault @ LibraryFault::InvalidOverride {
             variable: "QDK_CUDART_LIBRARY",
             path,
             reason,
+            loader_message,
         },
     ) = &refused
     else {
@@ -64,34 +68,34 @@ fn refusal_reason(value: impl Into<OsString>) -> &'static str {
     for named in ["QDK_CUDART_LIBRARY", &*path.display().to_string()] {
         assert!(message.contains(named), "{named} is named: {message}");
     }
+    match loader_message {
+        Some(said) => assert!(message.contains(said), "the loader's message: {message}"),
+        None => assert!(
+            path.is_relative(),
+            "an absolute path is given to the loader"
+        ),
+    }
     reason
 }
 
 /// A user sets the variable to the library's path in their installation,
 /// or to a link to it: installations name a library by a link to its
-/// versioned file (`libcudart.so.12` is a link). The path is kept as set.
+/// versioned file (`libcudart.so.12` is a link). Either is loaded.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
-fn an_absolute_path_to_a_file_or_a_link_to_one_is_the_override() {
-    let file = unique_temp_path("override-file");
-    std::fs::write(&file, b"").expect("the temporary directory is writable");
-    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix adds rows"))]
-    let mut overrides = vec![file.clone()];
-    #[cfg(unix)]
-    let link = {
-        let link = unique_temp_path("link-to-file");
-        std::os::unix::fs::symlink(&file, &link).expect("the temporary directory is writable");
-        overrides.push(link.clone());
-        link
-    };
-    let found: Vec<_> = overrides
-        .iter()
-        .map(|path| validate_override_path("QDK_CUDART_LIBRARY", Some(path.clone().into())))
-        .collect();
-    #[cfg(unix)]
-    std::fs::remove_file(&link).expect("the test created the link");
-    std::fs::remove_file(&file).expect("the test created the file");
-    for (path, found) in overrides.into_iter().zip(found) {
-        assert_eq!(found.expect("the path names a file"), Some(path));
+fn an_absolute_path_to_a_library_or_a_link_to_one_is_the_override() {
+    let file = always_present_library().path().to_path_buf();
+    let link = unique_temp_path("link-to-library");
+    std::os::unix::fs::symlink(&file, &link).expect("the temporary directory is writable");
+    let _remove = RemoveFile(link.clone());
+    for path in [file, link] {
+        let read_variable = |_: &'static str| Some(OsString::from(&path));
+        let opened = open_file::<OpenedWithoutItsFunction>(read_variable).map(drop);
+        assert!(
+            opened.is_ok(),
+            "{} is a library: {opened:?}",
+            path.display()
+        );
     }
 }
 
@@ -101,9 +105,9 @@ fn an_absolute_path_to_a_file_or_a_link_to_one_is_the_override() {
 /// folder, a link left behind by an uninstalled library, a path through a
 /// file, or a path that exists but cannot be read. Each kind of mistake has
 /// its own reason. The mistakes that leave no file there share one.
+#[cfg(unix)]
 #[test]
 fn an_invalid_override_is_refused_with_why() {
-    #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix adds rows"))]
     let mut rows = vec![
         (
             "a relative path",
@@ -117,31 +121,28 @@ fn an_invalid_override_is_refused_with_why() {
         ),
         ("a folder", std::env::temp_dir(), "file"),
     ];
-    #[cfg(unix)]
-    let _remove = {
-        let dangling = unique_temp_path("dangling-link");
-        std::os::unix::fs::symlink(unique_temp_path("removed-target"), &dangling)
-            .expect("the temporary directory is writable");
-        rows.push(("a dangling link", dangling.clone(), "does not exist"));
-        let (file, remove_file) = not_a_shared_object("override-parent-file");
+    let dangling = unique_temp_path("dangling-link");
+    std::os::unix::fs::symlink(unique_temp_path("removed-target"), &dangling)
+        .expect("the temporary directory is writable");
+    rows.push(("a dangling link", dangling.clone(), "does not exist"));
+    let _remove_link = RemoveFile(dangling);
+    let (file, _remove_file) = not_a_shared_object("override-parent-file");
+    rows.push((
+        "a path through a file",
+        file.join("libcudart.so.12"),
+        "does not exist",
+    ));
+    let (looping, locked_dir, _remove_unreadable) = unreadable_paths();
+    rows.push(("a symlink loop", looping, "cannot be read"));
+    // Root reads a directory whatever its mode, so the row runs only where
+    // the mode applies.
+    if std::fs::read_dir(&locked_dir).is_err() {
         rows.push((
-            "a path through a file",
-            file.join("libcudart.so.12"),
-            "does not exist",
+            "a file in a directory the user cannot search",
+            locked_dir.join("libcudart.so.12"),
+            "permission denied",
         ));
-        let (looping, locked_dir, guard) = unreadable_paths();
-        rows.push(("a symlink loop", looping, "cannot be read"));
-        // Root reads a directory whatever its mode, so the row runs only
-        // where the mode applies.
-        if std::fs::read_dir(&locked_dir).is_err() {
-            rows.push((
-                "a file in a directory the user cannot search",
-                locked_dir.join("libcudart.so.12"),
-                "permission denied",
-            ));
-        }
-        (RemoveFile(dangling), remove_file, guard)
-    };
+    }
     let mut reasons = Vec::new();
     for (case, path, expected) in rows {
         let reason = refusal_reason(path);
@@ -156,6 +157,32 @@ fn an_invalid_override_is_refused_with_why() {
             );
         }
     }
+}
+
+/// A user whose override names a file the system loader refuses, for
+/// instance a library for another host, reads that it failed to load, with
+/// the loader's message, rather than that the variable is wrong. Nothing
+/// else is tried.
+#[cfg(unix)]
+#[test]
+fn an_override_naming_a_file_the_loader_refuses_failed_to_load() {
+    let (path, _remove) = not_a_shared_object("override-refused");
+    let fault = open_file::<CudaRuntime>(|_| Some(OsString::from(&path)))
+        .map(drop)
+        .expect_err("the file is not a library");
+    let LibraryFault::LoadFailed {
+        attempt,
+        tried_before,
+    } = &fault
+    else {
+        panic!("the loader refused the file: {fault:?}");
+    };
+    assert_eq!(
+        (&attempt.path, attempt.source),
+        (&path, LibrarySource::Override)
+    );
+    assert!(!attempt.message.is_empty(), "the loader's message is kept");
+    assert_eq!(tried_before, &[], "nothing is tried before the override");
 }
 
 /// Two links naming each other, and a directory with no permissions,
@@ -197,22 +224,29 @@ impl Drop for RemoveUnreadable {
 }
 
 /// A user who sets `QDK_CUDART_LIBRARY` changes where the CUDA Runtime is
-/// loaded from, and only that: cuTensorNet is still looked for at its
-/// defaults.
+/// loaded from, and only that: cuTensorNet is still looked for without an
+/// override.
 #[cfg(unix)]
 #[test]
 fn each_library_is_overridden_by_its_own_variable() {
-    let (path, _remove) = not_a_shared_object("override-candidate");
-    let read_variable =
-        |variable: &'static str| (variable == "QDK_CUDART_LIBRARY").then(|| OsString::from(&path));
-    let cudart = candidates::<CudaRuntime>(read_variable).expect("the override names a file");
-    let cutensornet =
-        candidates::<CuTensorNet>(read_variable).expect("no cuTensorNet override is set");
-    assert_eq!(sourced(cudart), [(path.clone(), LibrarySource::Override)]);
+    let read_variable = |variable: &'static str| {
+        (variable == "QDK_CUDART_LIBRARY").then(|| OsString::from("libcudart.so.12"))
+    };
+    let cudart = open_file::<CudaRuntime>(read_variable).map(drop);
     assert!(
-        sourced(cutensornet)
-            .iter()
-            .all(|(candidate, source)| *candidate != path && *source != LibrarySource::Override)
+        matches!(
+            cudart,
+            Err(LibraryFault::InvalidOverride {
+                variable: "QDK_CUDART_LIBRARY",
+                ..
+            })
+        ),
+        "the relative override is refused: {cudart:?}"
+    );
+    let cutensornet = open_file::<CuTensorNet>(read_variable).map(drop);
+    assert!(
+        !matches!(cutensornet, Err(LibraryFault::InvalidOverride { .. })),
+        "no cuTensorNet override is set: {cutensornet:?}"
     );
 }
 
@@ -232,8 +266,8 @@ fn sourced(candidates: Vec<Candidate>) -> Vec<(PathBuf, LibrarySource)> {
 #[cfg(unix)]
 #[test]
 fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
-    let cudart = candidates::<CudaRuntime>(|_| None).expect("no override is set");
-    let cutensornet = candidates::<CuTensorNet>(|_| None).expect("no override is set");
+    let cudart = search_candidates::<CudaRuntime>();
+    let cutensornet = search_candidates::<CuTensorNet>();
     assert_eq!(
         sourced(cudart),
         [

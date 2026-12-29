@@ -60,10 +60,15 @@ recorded in the library's report:
 
 1. Reading its override variable and opening it: `InvalidOverride`,
    `NotFound`, `InaccessiblePath` or `LoadFailed`, which end that library's
-   checks. An override is the only path tried. Otherwise the system loader
-   searches for the library's file name, then each default path is tried
-   in order. Each path goes to the system loader first. When it fails, the
-   file system tells what to do next:
+   checks. An override is the only path tried. It must be absolute, or it
+   is an `InvalidOverride` before anything is loaded. It goes to the system
+   loader, and only when the loader fails is the file system read: a file
+   there is `LoadFailed`; nothing there, something that is not a file, or
+   a path the process cannot read is `InvalidOverride`. Either keeps the
+   loader's message. Without an override, the system loader searches for
+   the library's file name, then each default path is tried in order. Each
+   path goes to the system loader first. When it fails, the file system
+   tells what to do next:
    - the file name, or a path where nothing exists (part of it may be a
      file rather than a directory), is skipped for the next path;
    - a path the process cannot access (behind a directory it lacks the
