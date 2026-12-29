@@ -2,8 +2,8 @@
 // Licensed under the MIT License.
 
 //! The contraction networks the CUDA algebra prepares for its moves of the
-//! centre, and keeps: a move of a shape seen before prepares no network,
-//! and the networks kept are bounded. The move's maths is the contract's,
+//! center, and keeps: a move of a shape seen before prepares no network,
+//! and the networks kept are bounded. The move's math is the contract's,
 //! checked by the conformance kit (`the_cuda_algebra_conforms`).
 
 use crate::engine::{

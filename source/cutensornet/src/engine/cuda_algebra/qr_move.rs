@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! A move of the centre on the GPU: the site the centre leaves, gated if
+//! A move of the center on the GPU: the site the center leaves, gated if
 //! the call says so, factored by one cuTensorNet QR, and its small factor
 //! contracted into the other site.
 //!
@@ -19,7 +19,7 @@
 //! | QR input, A                 | `[l, 2, m]` | `LEFT, P, BOND`      |
 //! | the isometry, the new A     | `[l, 2, k]` | `LEFT, P, NEW_BOND`  |
 //! | the small factor            | `[k, m]`    | `NEW_BOND, BOND`     |
-//! | the new centre, factor · B  | `[k, 2, r]` | `NEW_BOND, Q, RIGHT` |
+//! | the new center, factor · B  | `[k, 2, r]` | `NEW_BOND, Q, RIGHT` |
 //!
 //! | to the left                 | extents     | modes                |
 //! | --------------------------- | ----------- | -------------------- |
@@ -27,7 +27,7 @@
 //! | QR input, B                 | `[m, 2, r]` | `BOND, Q, RIGHT`     |
 //! | the isometry, the new B     | `[k, 2, r]` | `NEW_BOND, Q, RIGHT` |
 //! | the small factor            | `[m, k]`    | `BOND, NEW_BOND`     |
-//! | the new centre, A · factor  | `[l, 2, k]` | `LEFT, P, NEW_BOND`  |
+//! | the new center, A · factor  | `[l, 2, k]` | `LEFT, P, NEW_BOND`  |
 //!
 //! cuTensorNet's QR gives the isometry the input's modes that its
 //! descriptor names, and the small factor the rest. So to the left, B is
@@ -48,7 +48,7 @@ use crate::engine::native_calls::tensor_calls::TensorOperand;
 use canonical_mps::site_algebra::{CentreSide, QrMoveCall};
 use num_complex::Complex64;
 
-/// What a move of the centre returned, before its buffers become tensors.
+/// What a move of the center returned, before its buffers become tensors.
 pub(super) struct MovedSites {
     /// The new left site.
     pub(super) left: DeviceBuffer,
@@ -62,7 +62,7 @@ pub(super) struct MovedSites {
 /// is done.
 ///
 /// It checks that the call's extents are each at least 1 and that A and B
-/// hold their extents' values, then moves the centre the way `call.centre`
+/// hold their extents' values, then moves the center the way `call.centre`
 /// names ([`move_right`], [`move_left`]). It fails if an extent is 0
 /// ([`CudaAlgebraError::InvalidNativeCall`], before any native object), if
 /// an input holds fewer values than its extents, or if a native call
@@ -72,7 +72,7 @@ pub(super) fn qr_move(
     call: &QrMoveCall<'_, DeviceTensor>,
 ) -> Result<MovedSites, CudaAlgebraError> {
     check_nonzero(
-        "a move of the centre",
+        "a move of the center",
         &[
             ("left_extent", call.left_extent),
             ("bond", call.bond),
@@ -114,13 +114,13 @@ impl PairLayouts {
 }
 
 /// The move to the right, the module's first table: A, gated, is factored
-/// into the new A and a small factor, which B absorbs into the new centre.
+/// into the new A and a small factor, which B absorbs into the new center.
 ///
 /// ```text
-///  before:  ─l─ A ─m─ B ─r─       A: the centre, its gate pending
+///  before:  ─l─ A ─m─ B ─r─       A: the center, its gate pending
 ///  QR:      A = I · F             I: the isometry, [l, 2, k];
 ///                                 F: the small factor, [k, m]
-///  after:   ─l─ I ─k─ F·B ─r─     F·B: the new centre
+///  after:   ─l─ I ─k─ F·B ─r─     F·B: the new center
 /// ```
 fn move_right(
     scope: &mut CallScope<'_>,
@@ -141,37 +141,37 @@ fn move_right(
             modes: [NEW_BOND, BOND],
         },
     };
-    let centre = TensorLayout {
+    let center = TensorLayout {
         extents: [new_bond, 2, right],
         modes: [NEW_BOND, Q, RIGHT],
     };
     let site = gated(scope, a, &pair.a, call.gate.as_ref())?;
     let (isometry, small_factor) = factor(scope, site, &qr)?;
-    let centre_data = scope.output(centre.elements()?)?;
+    let center_data = scope.output(center.elements()?)?;
     contract(
         scope,
         &[
             ContractionInput::new(small_factor, &qr.small_factor),
             ContractionInput::new(b, &pair.b),
         ],
-        &centre.modes,
-        centre_data,
+        &center.modes,
+        center_data,
     )?;
     Ok(MovedSites {
         left: isometry,
-        right: centre_data,
+        right: center_data,
         bond: new_bond,
     })
 }
 
 /// The move to the left, the module's second table: B, gated, is factored
-/// into the new B and a small factor, which A absorbs into the new centre.
+/// into the new B and a small factor, which A absorbs into the new center.
 ///
 /// ```text
-///  before:  ─l─ A ─m─ B ─r─       B: the centre, its gate pending
+///  before:  ─l─ A ─m─ B ─r─       B: the center, its gate pending
 ///  QR:      B = F · I             I: the isometry, [k, 2, r];
 ///                                 F: the small factor, [m, k]
-///  after:   ─l─ A·F ─k─ I ─r─     A·F: the new centre
+///  after:   ─l─ A·F ─k─ I ─r─     A·F: the new center
 /// ```
 fn move_left(
     scope: &mut CallScope<'_>,
@@ -192,24 +192,24 @@ fn move_left(
             modes: [BOND, NEW_BOND],
         },
     };
-    let centre = TensorLayout {
+    let center = TensorLayout {
         extents: [left, 2, new_bond],
         modes: [LEFT, P, NEW_BOND],
     };
     let site = gated(scope, b, &pair.b, call.gate.as_ref())?;
     let (isometry, small_factor) = factor(scope, site, &qr)?;
-    let centre_data = scope.output(centre.elements()?)?;
+    let center_data = scope.output(center.elements()?)?;
     contract(
         scope,
         &[
             ContractionInput::new(a, &pair.a),
             ContractionInput::new(small_factor, &qr.small_factor),
         ],
-        &centre.modes,
-        centre_data,
+        &center.modes,
+        center_data,
     )?;
     Ok(MovedSites {
-        left: centre_data,
+        left: center_data,
         right: isometry,
         bond: new_bond,
     })

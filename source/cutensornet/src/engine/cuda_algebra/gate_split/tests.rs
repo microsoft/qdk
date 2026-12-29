@@ -4,7 +4,7 @@
 //! The CUDA algebra's gate split: a report its library could not have made,
 //! and a cutoff its caller may not ask for. The report's check is tested
 //! directly, at each of its edges; a split is tested once, for reading its
-//! report through it. The split's maths, and its factors' lengths at the
+//! report through it. The split's math, and its factors' lengths at the
 //! bond kept, are the contract's, checked by the conformance kit
 //! (`the_cuda_algebra_conforms`). The split's zero extents are refused as
 //! a move's are, tested with them (`cuda_algebra/tests.rs`). The release of

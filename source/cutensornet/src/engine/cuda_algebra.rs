@@ -8,7 +8,7 @@
 //! The canonical-form engine keeps its chain of site tensors in canonical
 //! form and asks its algebra for five operations: store a site, read it,
 //! copy it, split a gated pair of sites by a truncated SVD, and move the
-//! centre across a bond by a QR. This algebra holds each site in a device
+//! center across a bond by a QR. This algebra holds each site in a device
 //! buffer ([`DeviceTensor`]). It runs the two factorizations with
 //! cuTensorNet's `GateSplit` and `TensorQR`, and the contractions around a
 //! QR with cuTensorNet's contraction networks. Its native calls go through
@@ -314,7 +314,7 @@ impl SiteAlgebra for CudaAlgebra {
     /// (`TensorCalls::gate_split`, `cutensornetGateSplit`), set up in
     /// `gate_split.rs`. Its SVD settings (`TensorCalls::configure_svd`,
     /// `cutensornetTensorSVDConfigSetAttribute`) carry the contract's
-    /// truncation, norm and centre; the crate's `docs/engine.md`
+    /// truncation, norm and center; the crate's `docs/engine.md`
     /// ("Numerics") lists them.
     ///
     /// cuTensorNet reports the bond it kept and the weight it discarded. A
@@ -344,15 +344,15 @@ impl SiteAlgebra for CudaAlgebra {
         })
     }
 
-    /// Moves the centre in up to three cuTensorNet calls, each waited for
+    /// Moves the center in up to three cuTensorNet calls, each waited for
     /// before the next (`qr_move.rs`):
     ///
-    /// 1. the one-site gate, if any, contracted into the site the centre
+    /// 1. the one-site gate, if any, contracted into the site the center
     ///    leaves (`TensorCalls::contract`, `cutensornetNetworkContract`);
     /// 2. a QR of that site, which keeps the isometry
     ///    (`TensorCalls::tensor_qr`, `cutensornetTensorQR`);
     /// 3. the QR's small factor contracted into the other site, the new
-    ///    centre (`contract` again).
+    ///    center (`contract` again).
     ///
     /// A QR truncates nothing: the move rewrites the state's representation
     /// without changing the state, apart from its rounding. The algebra

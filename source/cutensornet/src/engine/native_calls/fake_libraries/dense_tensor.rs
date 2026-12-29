@@ -2,10 +2,10 @@
 // Licensed under the MIT License.
 
 //! [`DenseTensor`] and the contraction the fake's tensor API computes with:
-//! one contraction of labelled tensors, which also permutes a tensor's
+//! one contraction of labeled tensors, which also permutes a tensor's
 //! modes. The SVD and the QR come from `dense_linalg`, whose SVD reports a
 //! failure instead of returning wrong factors, so the fake cannot pass a
-//! test its own maths got wrong.
+//! test its own math got wrong.
 
 use num_complex::Complex64;
 use std::collections::BTreeMap;

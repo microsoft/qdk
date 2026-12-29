@@ -73,7 +73,7 @@ pub(super) struct SplitFactors {
 ///               └─ G ─┘
 ///  after:   ─l─ U ─k─ V ─r─      k: the bond the cutoff keeps; the kept
 ///               p     q          singular values go into the factor on
-///                                the centre's side
+///                                the center's side
 /// ```
 ///
 /// It checks the call's arguments ([`check_arguments`]), then describes
@@ -225,7 +225,7 @@ fn describe(
 
 /// The SVD configuration of `split`, destroyed when the call returns: the
 /// algorithm `settings.rs` sets, the kept values normalized, absorbed into
-/// the factor on the centre's side, and truncated at the call's cutoff.
+/// the factor on the center's side, and truncated at the call's cutoff.
 /// These are the only settings the algebra makes, so they stand in one
 /// place.
 fn svd_config(

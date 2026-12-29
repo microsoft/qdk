@@ -276,7 +276,7 @@ impl FakeLibraries {
 
     /// Makes every workspace ask for `bytes` in `slot` once the next QR has
     /// run, as [`set_workspace_slot_bytes`](Self::set_workspace_slot_bytes)
-    /// would then, so that the contraction a move of the centre runs after
+    /// would then, so that the contraction a move of the center runs after
     /// its QR asks for another size than the QR.
     pub(crate) fn set_workspace_slot_bytes_after_the_next_qr(
         &self,

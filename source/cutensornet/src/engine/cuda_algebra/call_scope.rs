@@ -4,7 +4,7 @@
 //! [`CallScope`]: what one call of a [`CudaAlgebra`](super::CudaAlgebra)
 //! creates and lends, released before the call returns.
 //!
-//! A gate split or a move of the centre creates tensor descriptors, an SVD
+//! A gate split or a move of the center creates tensor descriptors, an SVD
 //! configuration and report, and intermediate buffers, and allocates its
 //! outputs. The scope records each as it is made, so every exit of the
 //! call, a failure included, releases them in one place

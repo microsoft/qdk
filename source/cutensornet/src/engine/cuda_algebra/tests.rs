@@ -65,7 +65,7 @@ pub(super) fn one_qubit_split<'v>(a: &'v [Complex64], b: &'v [Complex64]) -> Spl
 }
 
 /// A gate split of `a` and `b`, of extents `[l, 2, m]` and `[m, 2, r]`,
-/// with `gate`, `cutoff`, `max_extent` and `centre`.
+/// with `gate`, `cutoff`, `max_extent` and `center`.
 pub(super) struct Split<'v> {
     pub(super) a: &'v [Complex64],
     pub(super) b: &'v [Complex64],
@@ -75,12 +75,12 @@ pub(super) struct Split<'v> {
     pub(super) gate: [Complex64; 16],
     pub(super) cutoff: f64,
     pub(super) max_extent: usize,
-    pub(super) centre: CentreSide,
+    pub(super) center: CentreSide,
 }
 
 impl<'v> Split<'v> {
     /// A split of `left` and `right`, of extents `[l, 2, m]` and
-    /// `[m, 2, r]`, under a random gate, without truncation, the centre
+    /// `[m, 2, r]`, under a random gate, without truncation, the center
     /// left on the left site.
     pub(super) fn untruncated(
         left: &'v [Complex64],
@@ -96,7 +96,7 @@ impl<'v> Split<'v> {
             gate: random_gate(7),
             cutoff: 0.0,
             max_extent: usize::MAX,
-            centre: CentreSide::Left,
+            center: CentreSide::Left,
         }
     }
 
@@ -124,12 +124,12 @@ impl<'v> Split<'v> {
             gate: self.gate,
             max_extent: self.max_extent,
             cutoff: self.cutoff,
-            centre: self.centre,
+            centre: self.center,
         }
     }
 }
 
-/// A move of the centre across the bond of `a` and `b`, of extents
+/// A move of the center across the bond of `a` and `b`, of extents
 /// `[l, 2, m]` and `[m, 2, r]`, with an optional one-site `gate`.
 pub(super) struct Move<'v> {
     pub(super) a: &'v [Complex64],
@@ -138,11 +138,11 @@ pub(super) struct Move<'v> {
     pub(super) m: usize,
     pub(super) r: usize,
     pub(super) gate: Option<[Complex64; 4]>,
-    pub(super) centre: CentreSide,
+    pub(super) center: CentreSide,
 }
 
 impl<'v> Move<'v> {
-    /// A move of the centre to the right site, across the bond of `left`
+    /// A move of the center to the right site, across the bond of `left`
     /// and `right`, of extents `[l, 2, m]` and `[m, 2, r]`, without a gate.
     pub(super) fn to_the_right(
         left: &'v [Complex64],
@@ -156,7 +156,7 @@ impl<'v> Move<'v> {
             m,
             r,
             gate: None,
-            centre: CentreSide::Right,
+            center: CentreSide::Right,
         }
     }
 
@@ -182,12 +182,12 @@ impl<'v> Move<'v> {
             bond: self.m,
             right_extent: self.r,
             gate: self.gate,
-            centre: self.centre,
+            centre: self.center,
         }
     }
 }
 
-/// A move of the centre to the right without a gate, of the `shape`-th of
+/// A move of the center to the right without a gate, of the `shape`-th of
 /// a sequence of distinct shapes, on random sites of extents `[16, 2, m]`
 /// and `[m, 2, r]`: it contracts one network, of extents `[m, m]` and
 /// `[m, 2, r]` (as `m <= 2 * 16`).
@@ -529,7 +529,7 @@ fn is_foreign(error: &CudaAlgebraError) -> bool {
 type TensorCall<'t> = Box<dyn Fn() -> Result<(), CudaAlgebraError> + 't>;
 
 /// Each of `algebra`'s calls on a pair, named: an untruncated gate split
-/// and a move of the centre to the right without a gate, of `left` and
+/// and a move of the center to the right without a gate, of `left` and
 /// `right` read as of `extents` `[l, m, r]` (`[l, 2, m]` and `[m, 2, r]`).
 fn each_tensor_call<'t>(
     algebra: &'t CudaAlgebra,
@@ -549,7 +549,7 @@ fn each_tensor_call<'t>(
     };
     [
         ("gate split", Box::new(split)),
-        ("move of the centre", Box::new(moved)),
+        ("move of the center", Box::new(moved)),
     ]
 }
 
@@ -557,7 +557,7 @@ fn each_tensor_call<'t>(
 /// on CUDA's legacy default stream, which the algebra's stream does not
 /// wait for, so the duplicate waits for it before it returns. The fake
 /// refuses a tensor call while a copy may still run, here a move of the
-/// centre on the duplicate, right after it. (The conformance kit misses
+/// center on the duplicate, right after it. (The conformance kit misses
 /// this case: it uploads a tensor after each duplicate, and the upload's
 /// wait covers the duplicate's copy.)
 #[test]
@@ -572,7 +572,7 @@ fn a_duplicate_is_ready_for_the_next_call() {
         .expect("the duplicate's copy is done");
 }
 
-/// A move of the centre whose contraction asks for more scratch than its
+/// A move of the center whose contraction asks for more scratch than its
 /// QR was lent, either side, with a gate or not: the move grows the
 /// scratch between its two steps, so it must free the QR's smaller buffer
 /// only once the QR has finished with it. The fake refuses to free a
@@ -580,9 +580,9 @@ fn a_duplicate_is_ready_for_the_next_call() {
 #[test]
 fn a_move_frees_its_qrs_scratch_only_once_the_qr_is_done() {
     let (a, b) = random_pair(1, 1, 1, 41);
-    for centre in [CentreSide::Left, CentreSide::Right] {
+    for center in [CentreSide::Left, CentreSide::Right] {
         for gate in [None, Some(one_qubit_gate(42))] {
-            let case = format!("{centre:?}, gate {}", gate.is_some());
+            let case = format!("{center:?}, gate {}", gate.is_some());
             let (algebra, libraries) = algebra();
             libraries.set_workspace_slot_bytes(WorkspaceSlot::DeviceScratch, 64);
             libraries.set_workspace_slot_bytes_after_the_next_qr(
@@ -596,7 +596,7 @@ fn a_move_frees_its_qrs_scratch_only_once_the_qr_is_done() {
                 m: 1,
                 r: 1,
                 gate,
-                centre,
+                center,
             };
             let grown = moved.on(&algebra).map(drop);
             assert!(grown.is_ok(), "{case}: {grown:?}");
@@ -656,7 +656,7 @@ fn dropping_the_algebra_and_its_tensors_in_either_order_releases_every_native_ob
 
 /// Tensors of `algebra` that leave it holding every resource it keeps: two
 /// uploads, a gate split's after a smaller one (so that the singular
-/// values' buffer grows), and a gated move of the centre's (so that a
+/// values' buffer grows), and a gated move of the center's (so that a
 /// contraction network is prepared).
 fn tensors_holding_every_resource(algebra: &CudaAlgebra) -> Vec<DeviceTensor> {
     let (a, b) = random_pair(2, 3, 2, 5);
@@ -716,7 +716,7 @@ fn every_call_selects_the_algebras_device_first() {
                     .expect("the split"),
             );
         }),
-        ("move of the centre", &|| {
+        ("move of the center", &|| {
             drop(
                 algebra
                     .qr_move(&moved.call(&left, &right))

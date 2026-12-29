@@ -3,7 +3,7 @@
 
 //! The algebra's fixed settings: the device, the SVD algorithm, the
 //! rounding a split's report may carry, and how the contractions of a move
-//! of the centre find and keep their paths. No caller tunes them. The SVD
+//! of the center find and keep their paths. No caller tunes them. The SVD
 //! algorithm was chosen by measurement on an A100, given below. The gate
 //! split's algorithm and the path settings come from the GPU prototype of
 //! this algebra, and were not measured here.

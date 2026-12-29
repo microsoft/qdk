@@ -2,12 +2,12 @@
 // Licensed under the MIT License.
 
 //! [`PreparedContractionNetworks`]: the pairwise contractions of a move of
-//! the centre (a one-site gate into a site, a QR's small factor into the
-//! new centre), each through a contraction network prepared once per shape
+//! the center (a one-site gate into a site, a QR's small factor into the
+//! new center), each through a contraction network prepared once per shape
 //! and kept.
 //!
 //! A network costs a path search and a preparation, and a run's moves of
-//! the centre repeat a few hundred shapes. So the algebra keeps one
+//! the center repeat a few hundred shapes. So the algebra keeps one
 //! prepared network per shape (its inputs' extents and the three tensors'
 //! labels), and gives it new buffers at each contraction. Beyond
 //! `settings::NETWORKS_KEPT` networks, all are released and the cache starts

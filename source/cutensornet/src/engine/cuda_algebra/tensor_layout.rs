@@ -4,7 +4,7 @@
 //! [`TensorLayout`]: a tensor's extents and its modes' labels, the two
 //! lists that a tensor descriptor and a contraction's input take together.
 //!
-//! The gate split and the move of the centre each lay out their tensors
+//! The gate split and the move of the center each lay out their tensors
 //! in a table (their module headers). Each row is one `TensorLayout`, so
 //! the code reads as the table does, and a tensor's extents never part
 //! from its labels.

@@ -81,7 +81,7 @@ fn the_singular_values_buffer_grows_only_when_a_split_needs_more() {
 /// A call that fails at any of its native calls fails with that call's
 /// failure and leaves no object or buffer it made behind. Cases: a gate
 /// split, after two of the same shape that succeeded (so the algebra holds
-/// its scratch already); a move of the centre of a new shape, after one of
+/// its scratch already); a move of the center of a new shape, after one of
 /// another shape (so the algebra holds a network already), which leaves
 /// the networks it prepared, which the algebra keeps (each a network and
 /// its path), and no network half made, so the same move then succeeds.

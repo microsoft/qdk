@@ -5,7 +5,7 @@ The details behind the README's
 phases each `SiteAlgebra` method of the CUDA algebra runs, how and why;
 when each guarantee holds; what
 follows a failure; and the numerics of its gate split and move of the
-centre.
+center.
 
 ## The algebra's terms
 
@@ -85,7 +85,7 @@ bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
 The algebra's implementation of each `SiteAlgebra` method runs the phases
 its row names. Of its arguments, it checks the tensors it reads
 ([`device_tensor.rs`](../src/engine/cuda_algebra/device_tensor.rs)), the
-extents of a gate split or a move of the centre, and a gate split's
+extents of a gate split or a move of the center, and a gate split's
 cutoff.
 
 | `SiteAlgebra` method | Phases                                                                                                 | How                                                                                                                                                                                                | Why                                                                                                                                                                                              |
@@ -94,7 +94,7 @@ cutoff.
 | `read`               | bind; copy                                                                                             | the first `len` elements copied to a host vector; refused when the tensor holds fewer                                                                                                              | the engine contracts on the host the sites a read needs; the check keeps the device from reading memory the tensor does not own                                                                  |
 | `duplicate`          | bind; copy                                                                                             | a new device buffer, the first `len` elements copied into it on the device; refused as `read` is                                                                                                   | a fork's sites change apart from its parent's, with no round trip through the host                                                                                                               |
 | `gate_split`         | bind; describe; copy (the gate); lend; factor; release                                                 | one `GateSplit`, its report checked ([`gate_split.rs`](../src/engine/cuda_algebra/gate_split.rs), [Numerics](#numerics))                                                                           | one native call contracts the gate and splits the pair; a reported bond or discarded weight outside the contract's bounds is `CudaAlgebraError::InvalidNativeResult`, never passed to the engine |
-| `qr_move`            | bind; copy, prepare and contract (a one-site gate); describe; lend; factor; prepare; contract; release | the gate, if any, contracted into the site the centre leaves; one `TensorQR` of that site; its small factor contracted into the other site ([`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs)) | a QR moves the centre without truncating; a network costs a path search and a preparation, so each shape's is made once, as a run's moves repeat their shapes                                    |
+| `qr_move`            | bind; copy, prepare and contract (a one-site gate); describe; lend; factor; prepare; contract; release | the gate, if any, contracted into the site the center leaves; one `TensorQR` of that site; its small factor contracted into the other site ([`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs)) | a QR moves the center without truncating; a network costs a path search and a preparation, so each shape's is made once, as a run's moves repeat their shapes                                    |
 
 Dropping a tensor or the algebra releases what it holds, outside the
 `SiteAlgebra` methods. A `Drop` cannot return an error;
@@ -177,7 +177,7 @@ algorithm, the tensors' extents and $k$. The SVD's settings, each a
 - `NORMALIZATION_L2`: the kept singular values are divided by their L2
   norm, as the contract asks;
 - `PARTITION_US` or `PARTITION_SV`: they are absorbed into $U$ when the
-  centre is on the left, into $V$ when it is on the right;
+  center is on the left, into $V$ when it is on the right;
 - `CONFIG_DISCARDED_WEIGHT_CUTOFF`, the call's cutoff: the smallest
   singular values whose squares sum to at most that share of all the
   squares are dropped.
@@ -198,11 +198,11 @@ may report $w$ just below 0. The upper end is strict: the split keeps at
 least the largest singular value, so a true $w$ is at most $1 - 1/n$ for
 $n$ values.
 
-**A move of the centre** truncates nothing: it rewrites the state's
+**A move of the center** truncates nothing: it rewrites the state's
 representation without changing the state, apart from its rounding. The
-site the centre leaves, gated first if the call says so, is factored by one
+site the center leaves, gated first if the call says so, is factored by one
 `TensorQR`. Its small factor is contracted into the other site, the new
-centre. [`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs) gives the
+center. [`qr_move.rs`](../src/engine/cuda_algebra/qr_move.rs) gives the
 tensors' extents. The gate and the product with the small factor are pairwise
 contractions. Each contraction network is prepared once per shape (its
 inputs' extents and the three tensors' mode labels) and kept, up to the
