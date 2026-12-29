@@ -31,10 +31,11 @@ pub(super) struct Rotation {
 
 impl Rotation {
     /// The rotation that makes the columns `w_p` and `w_q` of `pair`
-    /// orthogonal, their inner product not 0, and the columns in the range
-    /// [`super::svd_by_rotations`] takes, so that `α + β`, `2·|w_p† w_q|`
-    /// and `ζ` stay finite. Columns far apart in scale overflow `ζ` and get
-    /// no turn.
+    /// orthogonal. `α` and `β` are their squared norms. Their inner product
+    /// is not 0, and they are in the range [`super::svd_by_rotations`]
+    /// takes, so that `α + β` and `2·|w_p† w_q|` stay finite. For columns
+    /// far apart in scale, `ζ = (β − α) / (2·|w_p† w_q|)` overflows, the
+    /// tangent is 0, and they get no turn.
     ///
     /// The current implementation puts a phase `φ` on `w_q` that makes the
     /// product real ([`phase_making_product_real`]). The pair is then a

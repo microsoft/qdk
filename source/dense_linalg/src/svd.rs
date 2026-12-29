@@ -83,12 +83,12 @@ impl Svd {
     ///   The reconstruction is evaluated at a common scale: `A` and `S`
     ///   divided by the largest magnitude of `A`'s real and imaginary
     ///   parts. The zero matrix must come back exactly. 50 is the threshold
-    ///   of LAPACK's SVD tests, applied to our own ratios, not LAPACK's
-    ///   (`svd/checks.rs` says how they differ). Otherwise it fails with an
-    ///   [`SvdError`], so it never answers values that are not finite. The
-    ///   bound is for the factors at that scale: values multiplied into a
-    ///   factor at their own, subnormal scale can keep too few bits for it
-    ///   ([`Svd::truncated`] shows the order that keeps it).
+    ///   LAPACK's SVD tests use; the ratios are the crate's own. Otherwise
+    ///   it fails with an [`SvdError`], so it never answers values that are
+    ///   not finite. The bound is for the factors at that scale: values
+    ///   multiplied into a factor at their own, subnormal scale can keep
+    ///   too few bits for it ([`Svd::truncated`] shows the order that keeps
+    ///   it).
     /// - **Only rounding left out.** It leaves out the singular values of
     ///   rounding: those of the rows of the pivoted QR's `R` of smallest
     ///   norm, as many as keep the dropped rows' Frobenius norm within
@@ -135,24 +135,42 @@ impl Svd {
     /// them into a factor itself ([`Matrix::multiply_columns_by`],
     /// [`Matrix::multiply_rows_by`]).
     ///
-    /// Multiply them in at a common scale, as [`Svd::of`]'s checks do:
-    /// divide the values by a nonzero scale, for instance the largest
-    /// value, multiply, and apply the scale last when a matrix at the
-    /// original scale is needed. At subnormal scale, values multiplied in
-    /// directly keep few bits: on `t·[[0, 2], [2, −3]]`, `t` the smallest
-    /// subnormal, the full SVD's product then misses by about 24%.
+    /// Multiply them in at the checks' scale, as [`Svd::of`] states it:
+    /// divide the values by the largest magnitude of `a`'s real and
+    /// imaginary parts (1 for the zero matrix), then multiply. The product
+    /// then keeps the accuracy the checks bound, at that scale.
+    /// Multiplying it by the scale, for a matrix at `a`'s own scale, is
+    /// optional and rounds again: at subnormal scale it can undo the
+    /// truncation. On `a = t·[[0, 2], [2, −3]]`, `t` the smallest
+    /// subnormal, the first value's product times the scale comes back as
+    /// `t·[[−1, 2], [2, −3]]`, of rank 2. Values multiplied in directly
+    /// keep few bits there: the full SVD's product misses `a` by about 24%.
     ///
     /// ```
-    /// # use dense_linalg::{Matrix, Svd};
-    /// # use num_complex::Complex64;
-    /// # let a = Matrix::new(2, 1, vec![Complex64::new(3.0, 0.0); 2]);
-    /// let svd = Svd::of(a.view()).expect("a checked SVD").truncated(1);
-    /// let scale = svd.singular_values[0]; // 0 only for the zero matrix
-    /// let values: Vec<f64> =
-    ///     svd.singular_values.iter().map(|s| s / scale).collect();
-    /// let mut us = svd.u.clone();
-    /// us.multiply_columns_by(&values);
-    /// let a_over_scale = Matrix::product(us.view(), svd.v_adjoint.view());
+    /// use dense_linalg::{Matrix, Svd};
+    /// use num_complex::Complex64;
+    ///
+    /// // `a`'s first `k` values and vectors multiplied out, divided by
+    /// // the checks' scale; and that scale.
+    /// fn truncation_at_scale(a: &Matrix, k: usize) -> (Matrix, f64) {
+    ///     let largest = (a.elements().iter())
+    ///         .map(|x| x.re.abs().max(x.im.abs()))
+    ///         .fold(0.0, f64::max);
+    ///     let scale = if largest > 0.0 { largest } else { 1.0 };
+    ///     let svd = Svd::of(a.view()).expect("a checked SVD").truncated(k);
+    ///     let values: Vec<f64> =
+    ///         svd.singular_values.iter().map(|s| s / scale).collect();
+    ///     let mut us = svd.u;
+    ///     us.multiply_columns_by(&values);
+    ///     (Matrix::product(us.view(), svd.v_adjoint.view()), scale)
+    /// }
+    ///
+    /// // The zero matrix: scale 1, and a zero product.
+    /// let zero = Complex64::new(0.0, 0.0);
+    /// let zero_matrix = Matrix::new(1, 2, vec![zero; 2]);
+    /// let (product, scale) = truncation_at_scale(&zero_matrix, 1);
+    /// assert_eq!(scale, 1.0);
+    /// assert!(product.elements().iter().all(|x| *x == zero));
     /// ```
     ///
     /// # Panics

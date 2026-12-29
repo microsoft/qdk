@@ -30,15 +30,12 @@ pub(crate) fn checked<K: Kernels>(a: MatrixRef<'_>, answer: Option<Svd>) -> Resu
 }
 
 /// The threshold on the test ratios of an SVD, [`reconstructs`]'s and
-/// [`is_orthonormal`]'s: LAPACK's SVD tests (`zdrvbd`) accept ratios below
-/// 50. The ratios are ours, not LAPACK's: each divides by `max(m, n)`, in
-/// the Frobenius norm. LAPACK's divide by one side, in the 1-norm: the
-/// reconstruction's `‖A − U·diag(S)·V†‖₁ / (‖A‖₁ · n · ε)` (`zbdt01`), and
-/// each factor's `‖I − U†U‖₁ / (k · ε)`, `k` the length of its vectors
-/// (`zunt01`). The two need not agree: an error held in one column can
-/// pass ours and fail LAPACK's. The bounds grow with the matrix's size,
-/// and the reconstruction's with `A`'s norm, as a backward-stable SVD's
-/// errors do.
+/// [`is_orthonormal`]'s: 50, the threshold LAPACK's SVD tests use. The
+/// ratios are the crate's own: each divides by `max(m, n)`, in the
+/// Frobenius norm. A ratio in the 1-norm need not agree: an error held in
+/// one column can pass ours and fail it. The bounds grow with the
+/// matrix's size, and the reconstruction's with `A`'s norm, as a
+/// backward-stable SVD's errors do.
 const TEST_RATIO: f64 = 50.0;
 
 /// Whether `svd`'s factors give back `a`: `‖A − U·diag(S)·V†‖_F` at most

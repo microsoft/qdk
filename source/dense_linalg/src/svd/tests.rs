@@ -647,13 +647,16 @@ mod truncation {
         }
     }
 
-    /// The values multiplied into a factor at a common scale keep the
+    /// The values multiplied into a factor at the checks' scale keep the
     /// checked accuracy. `a = t·[[0, 2], [2, −3]]`, `t` the smallest
     /// subnormal, has values `4t` and `t`: multiplied in directly, the
     /// product misses `a` by about 24% (precondition); divided first by
-    /// `4t`, it is within the bound of `a / 4t`, and times `4t` it is `a`.
+    /// `3t`, the largest magnitude of `a`'s parts, it is within the bound
+    /// of `a / 3t`. Times `3t`, the first value's product,
+    /// `t·[[−0.8, 1.6], [1.6, −3.2]]`, rounds to `t·[[−1, 2], [2, −3]]`,
+    /// of rank 2: the doc's warning that the last multiply rounds again.
     #[test]
-    fn values_multiplied_in_at_a_common_scale_keep_the_checked_accuracy() {
+    fn values_multiplied_in_at_the_checks_scale_keep_the_checked_accuracy() {
         let t = f64::from_bits(1);
         let a = Matrix::new(2, 2, [0.0, 2.0, 2.0, -3.0].map(|x| c(x * t, 0.0)).into());
         let svd = Svd::of(a.view()).expect("a checked SVD");
@@ -667,26 +670,34 @@ mod truncation {
                 .collect();
             norm_divided_by(&difference, unit) / norm_divided_by(a.elements(), scale * unit)
         };
-        let multiplied_in = |values: &[f64]| {
+        let multiplied_in = |svd: &Svd, values: &[f64]| {
             let mut us = svd.u.clone();
             us.multiply_columns_by(values);
             naive_product(us.view(), svd.v_adjoint.view())
         };
-        let direct = multiplied_in(&svd.singular_values);
+        let direct = multiplied_in(&svd, &svd.singular_values);
         assert!(
             relative_error(&direct, 1.0, t) > 0.2,
             "precondition: multiplied in directly, the values lose accuracy"
         );
-        let scale = svd.singular_values[0];
-        let values: Vec<f64> = svd.singular_values.iter().map(|s| s / scale).collect();
-        let at_scale = multiplied_in(&values);
+        let scale = 3.0 * t;
+        let over_scale =
+            |svd: &Svd| -> Vec<f64> { svd.singular_values.iter().map(|s| s / scale).collect() };
+        let at_scale = multiplied_in(&svd, &over_scale(&svd));
         let error = relative_error(&at_scale, scale, 1.0);
         assert!(
             error <= 50.0 * 2.0 * f64::EPSILON,
-            "at a common scale: {error:e}"
+            "at the checks' scale: {error:e}"
         );
-        let back = at_scale.elements().iter().map(|x| x * scale).collect();
-        assert_eq!(Matrix::new(2, 2, back), a);
+        let first = svd.truncated(1);
+        let first_at_scale = multiplied_in(&first, &over_scale(&first));
+        let back: Vec<_> = first_at_scale
+            .elements()
+            .iter()
+            .map(|x| x * scale)
+            .collect();
+        let rounded = [-1.0, 2.0, 2.0, -3.0].map(|x| c(x * t, 0.0));
+        assert_eq!(back, rounded, "the last multiply rounds again");
     }
 
     /// Truncating to no value or more than it has panics, naming both

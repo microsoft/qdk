@@ -211,12 +211,14 @@ fn refuses_factors_that_do_not_give_back_the_matrix() {
 }
 
 /// The reconstruction's ratio is ours, `‖E‖_F / (max(m, n) · ε · ‖A‖_F)`,
-/// not LAPACK's `‖E‖₁ / (n · ε · ‖A‖₁)` (`zbdt01`), both against 50.
+/// not a 1-norm ratio `‖E‖₁ / (n · ε · ‖A‖₁)` in the style of LAPACK's
+/// `zbdt01`, both against 50. The matrix is real, so the moduli in the
+/// 1-norm are absolute values.
 /// `A = t·[[M, 0], [3.4·10⁶, 0], [0, M]]`, `t` the smallest subnormal and
 /// `M = 1.2·10¹³`, so that `M·t` keeps about 43 bits. Its larger singular
 /// value, about `(M + 0.48)·t`, is stored as `M·t`, and the error sits in
-/// column 0. Divided by `M·t`, ours is about 42.43 and LAPACK's about 90.
-/// The SVD answers.
+/// column 0. Divided by `M·t`, ours is about 42.43 and the 1-norm ratio
+/// about 90. The SVD answers.
 #[test]
 fn measures_the_reconstruction_in_the_frobenius_norm_over_the_larger_side() {
     let (m, t) = (12_000_000_000_000_f64, f64::from_bits(1));
@@ -228,9 +230,12 @@ fn measures_the_reconstruction_in_the_frobenius_norm_over_the_larger_side() {
     let error = error_at_scale(&a, &svd, scale);
     let ours = norm(error.elements()) / (3.0 * f64::EPSILON * norm_divided_by(a.elements(), scale));
     let a_at_scale = Matrix::new(3, 2, a.elements().iter().map(|x| x / scale).collect());
-    let lapacks = one_norm(&error) / (2.0 * f64::EPSILON * one_norm(&a_at_scale));
+    let one_norm_ratio = one_norm(&error) / (2.0 * f64::EPSILON * one_norm(&a_at_scale));
     assert!((ours - 42.43).abs() < 0.01, "ours: {ours}");
-    assert!((lapacks - 90.0).abs() < 0.01, "LAPACK's: {lapacks}");
+    assert!(
+        (one_norm_ratio - 90.0).abs() < 0.01,
+        "1-norm ratio: {one_norm_ratio}"
+    );
 }
 
 /// `A / scale − U·diag(S / scale)·V†`, the reconstruction's error at a

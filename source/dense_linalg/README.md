@@ -5,7 +5,7 @@ singular values of small dense complex matrices, many thousands of times per
 run, and keep the singular vectors as an orthonormal basis. This crate gives
 them a singular value decomposition (SVD) they can trust, and its
 truncation, with the product, thin QR and LQ decompositions, adjoint and
-norms they also need. Its first user is `canonical_mps`.
+norms they also need. Its intended first consumer is `canonical_mps`.
 [Terms](docs/algorithms.md#terms) defines the words of linear algebra used
 here.
 
@@ -26,20 +26,20 @@ simulator acting on them truncates the wrong state, silently.
 
 [`Svd::of`](src/svd.rs) answers `a = u·diag(s)·v†` with
 `1 ≤ r ≤ min(m, n)` nonincreasing values, or an [`SvdError`](src/svd.rs).
-Its doc states each guarantee exactly:
+Its doc states each guarantee exactly; in short:
 
-- **Checked factors:** with `ε = f64::EPSILON`,
-  `‖A − U·diag(S)·V†‖_F ≤ 50 · max(m, n) · ε · ‖A‖_F`,
-  with `A` and `S` divided by `A`'s largest real or imaginary part, and
-  `‖U†U − I‖_F`, `‖V†V − I‖_F ≤ 50 · max(m, n) · ε`. 50 is the threshold of
-  LAPACK's SVD tests, applied to our own ratios, not LAPACK's.
+- **Checked factors:** the factors give back `a`, and the singular vectors
+  are orthonormal, each to within a bound that grows with the matrix's size,
+  evaluated at the scale [its doc](src/svd.rs) states. The bound's factor,
+  50, is the threshold LAPACK's SVD tests use.
 - **Only rounding left out:** it drops only rows of the pivoted QR's `R`
-  whose joint norm is within `max(m, n) · ε` times its largest row's.
+  whose joint norm is within `max(m, n) · ε` (`ε = f64::EPSILON`) times its
+  largest row's.
 - **Wide range:** it answers down to subnormal entries while its largest
   singular value is in `f64`'s normal range.
 
 `Svd::truncated(k)` keeps the first `k` values and their vectors. A caller
-multiplying the values into a factor does so at a common scale, as
+multiplying the values into a factor does so at the checks' scale, as
 [its doc](src/svd.rs) shows.
 
 The SVD of a matrix of rank 1, whose one singular value is 5 (the crate's

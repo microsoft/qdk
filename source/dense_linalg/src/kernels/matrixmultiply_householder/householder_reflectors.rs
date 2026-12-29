@@ -249,8 +249,9 @@ impl Reflector<'_> {
 /// The squared norms of the columns not yet pivoted, from row `k` down at
 /// step `k`, which pick each step's pivot.
 ///
-/// The current implementation downdates them: after step `k`, each later
-/// column's squared norm loses its entry in row `k` of `R`. A downdate is
+/// The current implementation downdates them: after step `k`, it subtracts
+/// from each later column's squared norm the squared modulus of its entry
+/// in row `k`, now in `R` and eliminated from the rows left. A downdate is
 /// a difference, so once it has fallen to `√ε` times the value last
 /// measured, cancellation has cost it about half its digits, and the
 /// column is measured again. So no column's norm exceeds the pivot's by
