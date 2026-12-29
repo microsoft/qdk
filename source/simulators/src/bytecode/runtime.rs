@@ -14,6 +14,9 @@
     clippy::cast_sign_loss
 )]
 
+#[cfg(test)]
+mod tests;
+
 use crate::{
     MeasurementResult, OutputRecord, QubitID, ResultID, Simulator,
     bytecode::{AdaptiveProgram, Instruction},
@@ -170,8 +173,16 @@ struct CallStackFrame {
     previous_block_id: u64,
     return_pc: u64,
     return_reg: u64,
-    registers: Vec<u64>,
+    /// Length of `Runtime::saved_registers` when the call was made.
+    saved_registers_size: usize,
     memory_size: usize,
+}
+
+/// State of a register before its first write in a call, restored when the call returns.
+struct SavedRegister {
+    reg: usize,
+    value: u64,
+    write_depth: usize,
 }
 
 struct Runtime {
@@ -180,6 +191,12 @@ struct Runtime {
     previous_block_id: u64,
     exit_code: u64,
     registers: Vec<u64>,
+    /// Call depth at which each register was last saved, so that a call saves a
+    /// register at most once however often it writes to it.
+    write_depths: Vec<usize>,
+    saved_registers: Vec<SavedRegister>,
+    /// Scratch space for argument values, reused between calls.
+    args: Vec<u64>,
     call_stack: Vec<CallStackFrame>,
     memory: Vec<u64>,
 }
@@ -194,6 +211,9 @@ impl Runtime {
             previous_block_id: 0,
             exit_code: 0,
             registers: vec![0; num_registers as usize],
+            write_depths: vec![0; num_registers as usize],
+            saved_registers: Vec::new(),
+            args: Vec::new(),
             call_stack: Vec::with_capacity(128),
             memory,
         }
@@ -204,7 +224,25 @@ impl Runtime {
     }
 
     fn write_reg(&mut self, reg: u64, val: u64) {
-        self.registers[reg as usize] = val;
+        let reg = reg as usize;
+        let depth = self.call_stack.len();
+        if self.write_depths[reg] != depth {
+            self.saved_registers.push(SavedRegister {
+                reg,
+                value: self.registers[reg],
+                write_depth: self.write_depths[reg],
+            });
+            self.write_depths[reg] = depth;
+        }
+        self.registers[reg] = val;
+    }
+
+    /// Undoes the register writes made since `saved_registers` had `size` entries.
+    fn restore_registers(&mut self, size: usize) {
+        for saved in self.saved_registers.drain(size..) {
+            self.registers[saved.reg] = saved.value;
+            self.write_depths[saved.reg] = saved.write_depth;
+        }
     }
 
     fn resolve_u64(&self, operand: u64, flags: u64, operand_idx: u64) -> u64 {
@@ -426,23 +464,29 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
                 let arg_offset = instr.aux2 as usize;
                 let func = program.function_table[func_id];
 
+                // Read all arguments before writing any parameter, since the two may overlap.
+                let mut args = std::mem::take(&mut rt.args);
+                args.clear();
+                args.extend(
+                    program.call_args[arg_offset..arg_offset + arg_count]
+                        .iter()
+                        .map(|&reg| rt.read_reg(reg)),
+                );
+
                 rt.call_stack.push(CallStackFrame {
                     block_id: rt.current_block_id,
                     previous_block_id: rt.previous_block_id,
                     return_pc: rt.pc + 1,
                     return_reg: instr.dst,
-                    registers: rt.registers.clone(),
+                    saved_registers_size: rt.saved_registers.len(),
                     memory_size: rt.memory.len(),
                 });
 
                 let param_base = func.param_base_reg;
-                for i in 0..arg_count {
-                    let arg_reg = program.call_args[arg_offset + i];
-                    // Read the saved caller state so overlapping argument registers are safe.
-                    let val = rt.call_stack.last().expect("caller frame exists").registers
-                        [arg_reg as usize];
+                for (i, &val) in args.iter().enumerate() {
                     rt.write_reg(param_base + i as u64, val);
                 }
+                rt.args = args;
 
                 rt.current_block_id = func.entry_block_id;
                 rt.pc = block_pc(program, rt.current_block_id);
@@ -456,7 +500,7 @@ pub fn run_shot<S: Simulator>(program: &AdaptiveProgram<u64>, sim: &mut S) -> Ve
                 rt.current_block_id = frame.block_id;
                 rt.previous_block_id = frame.previous_block_id;
                 rt.pc = frame.return_pc;
-                rt.registers = frame.registers;
+                rt.restore_registers(frame.saved_registers_size);
                 // Retain writes through caller-owned pointers; discard only callee allocations.
                 rt.memory.truncate(frame.memory_size);
                 if let Some(value) = return_value {
