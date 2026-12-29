@@ -12,7 +12,7 @@ build.
 Context: the crate opens the CUDA Runtime and cuTensorNet at run time, so
 neither its build nor its users need NVIDIA's SDK. Calling a library still
 needs Rust declarations of its functions and types. They must match
-NVIDIA's headers exactly: a wrong declaration is undefined behaviour at run
+NVIDIA's headers exactly: a wrong declaration is undefined behavior at run
 time, not a compile error.
 
 What: for each library, bindgen's output for its header in a pinned NVIDIA
