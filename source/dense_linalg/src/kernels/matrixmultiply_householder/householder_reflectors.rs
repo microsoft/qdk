@@ -3,19 +3,15 @@
 
 //! [`HouseholderReflectors`]: the `Q` of a QR decomposition, kept as the
 //! product of Householder reflectors, `Q = H₀·H₁·…`, one per reduced
-//! column, rather than as a matrix. The reflectors fit in the input's own
-//! storage, and `Q` is formed only as far as a caller needs. The module
-//! also holds the two QR decompositions that make it: the thin QR ([`qr`])
-//! and the column-pivoted QR
-//! ([`pivoted_qr`](HouseholderReflectors::pivoted_qr)). Both reduce each
-//! column by one step
-//! ([`reduce_column`](HouseholderReflectors::reduce_column)).
+//! column, in the input's own storage, and formed only as far as a caller
+//! needs; and the two QRs that make it, the thin QR ([`qr`]) and the
+//! column-pivoted QR ([`pivoted_qr`](HouseholderReflectors::pivoted_qr)).
 //!
-//! Step `k` reduces column `k`. A reflector maps the column's rows `k..` to
-//! `(β, 0, …, 0)`, which zeroes the column below the diagonal. The same
-//! reflector is applied to every later column, which gives row `k` of `R`.
-//! The reflector's vector is stored where the zeros would be. Here, step 1
-//! of a 5 × 4 matrix:
+//! The current implementation reduces column `k` at step `k`: a reflector
+//! `H = I − τ·v·v†` (`v[0] = 1`) maps the column's rows `k..` to
+//! `(β, 0, …, 0)`, `|β| = ‖x‖`, and is applied to every later column, which
+//! gives row `k` of `R`. The reflector's vector is stored where the zeros
+//! would be. Here, step 1 of a 5 × 4 matrix:
 //!
 //! ```text
 //!  r: an entry of R, final   v: a reflector's vector   x: not yet reduced
@@ -30,59 +26,17 @@
 //!      column 1               reflector 1's vector, below the diagonal
 //! ```
 //!
-//! A reflector is `H = I − τ·v·v†`, of vector `v` (`v[0] = 1`) and scale
-//! `τ`. It maps a column `x` to `(β, 0, …, 0)`, with `|β| = ‖x‖`
-//! ([`turn_into_reflector`]). Their product is `Q`. It is never formed
-//! beyond the columns asked for:
-//! [`thin_q`](HouseholderReflectors::thin_q) and
-//! [`kept_times`](HouseholderReflectors::kept_times) apply the reflectors,
-//! last first, to the columns they answer.
-//!
-//! The SVD's trim drops the shortest rows of `R`, as many as stay jointly
-//! within rounding. That leaves the rotations a matrix of full rank only
-//! when `R` reveals the matrix's rank. So at each step, the pivot is the
-//! remaining column of largest norm (Businger and Golub's rule, Further
-//! reading). Then, to within the downdate's allowance (below), `|R_kk|` is
-//! at least the norm of every later column of `R` from row `k` on.
-//! The Terms of `docs/algorithms.md` define the words pivot, reflector,
-//! norm, `ε` and cancellation.
-//!
-//! Each step `k` of [`pivoted_qr`](HouseholderReflectors::pivoted_qr):
-//!
-//! 1. picks the pivot, the remaining column of largest norm
-//!    ([`ColumnNorms::largest_from`]), and swaps it into place `k`;
-//! 2. reduces column `k`, giving row `k` of `R`;
-//! 3. updates the later columns' norms for what row `k` took from them
-//!    ([`ColumnNorms::leave_out_row`]), so that the next pivot is picked
-//!    without measuring every column again.
-//!
-//! The thin QR takes step 2 alone.
-//!
-//! Both are unblocked: each step reflects every remaining column at once,
-//! with plain loops. The pivoted QR's column norms are downdated after each
-//! step. They are recomputed once cancellation has eaten into them. So no
-//! other column's norm exceeds the pivot's by more than about `√ε/2`
-//! (7e-9) of it, times a factor that grows with the number of rows. Their
-//! squared norms underflow for entries far below the largest, which they
-//! may then round to 0. The SVD and `Qr::of` call them on scaled input,
-//! where what is lost is far below rounding of the largest entry. Each
-//! reflector scales its column when the column's squared norm is out of
-//! range and, like LAPACK's `zlarfg`, reflects a column with a nonzero
-//! entry below its first even when that entry's square underflows
-//! ([`turn_into_reflector`]). Each reflector's `τ` is computed from its
-//! stored vector, so `Q` stays orthonormal there too.
+//! The SVD's trim leaves the rotations a matrix of full rank only when `R`
+//! reveals the matrix's rank. So the pivoted QR takes as each step's pivot
+//! the remaining column of largest norm (Businger and Golub), from norms
+//! downdated after each step ([`ColumnNorms`]). Both QRs are unblocked.
 //!
 //! # Further reading
 //!
 //! - P. Businger and G. H. Golub, "Linear least squares solutions by
-//!   Householder transformations", Numer. Math. 7:269–276, 1965. It gives
-//!   the column pivoting by largest norm.
-//! - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns
-//!   Hopkins University Press, 2013.
-//!   - §5.1, "Householder and Givens Transformations", covers the
-//!     reflections.
-//!   - §5.4, "Other Orthogonal Factorizations", covers QR with column
-//!     pivoting.
+//!   Householder transformations", Numer. Math. 7:269–276, 1965.
+//! - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., 2013:
+//!   §5.1, the reflections; §5.4, QR with column pivoting.
 
 use super::super::PivotedQr;
 use crate::matrix::{Matrix, MatrixRef};
@@ -91,25 +45,20 @@ use crate::qr::Qr;
 use crate::scaling::PowerOfTwoScaling;
 use num_complex::Complex64;
 
-/// The `Q` of a QR decomposition as its Householder reflectors,
-/// `Q = H₀·H₁·…`, stored in place:
-///
-/// - `R` on and above the diagonal;
-/// - each reflector's vector `v` below it (`v[0] = 1` implied);
-/// - their scales (`τ`).
+/// The `Q` of a QR decomposition as its Householder reflectors, stored in
+/// place: `R` on and above the diagonal, each reflector's vector `v` below
+/// it (`v[0] = 1` implied), and their scales `τ`.
 pub(crate) struct HouseholderReflectors {
     rows: usize,
     cols: usize,
     /// The matrix, reduced in place. The columns not yet reduced hold what
     /// the earlier steps' reflectors left of them.
     in_place: Vec<Complex64>,
-    /// Each reflector's scale, `τ` in `H = I − τ·v·v†` (Golub and Van
-    /// Loan's notation), 0 for the identity.
+    /// Each reflector's `τ`, 0 for the identity.
     reflector_scales: Vec<f64>,
 }
 
-/// `a = Q·R`, thin, for an `a` with elements: the steps of the module
-/// doc without the pivoting, so step 2 alone.
+/// `a = Q·R`, thin, for an `a` with elements.
 pub(crate) fn qr(a: MatrixRef<'_>) -> Qr {
     let mut reflectors = HouseholderReflectors::unreduced(a);
     for k in 0..reflectors.steps() {
@@ -122,10 +71,9 @@ pub(crate) fn qr(a: MatrixRef<'_>) -> Qr {
 }
 
 impl HouseholderReflectors {
-    /// `a·P = Q·R`, thin, for an `a` with elements, by the steps of the
-    /// module doc. The pivot of each step is the remaining column of
-    /// largest norm, the last of those of equal norm. Taking the first
-    /// would keep the rule as well.
+    /// `a·P = Q·R`, thin, for an `a` with elements. The pivot of each step
+    /// is the remaining column of largest norm, the last of those of equal
+    /// norm.
     pub(crate) fn pivoted_qr(a: MatrixRef<'_>) -> PivotedQr<Self> {
         let mut reflectors = Self::unreduced(a);
         let mut forward: Vec<usize> = (0..a.cols()).collect();
@@ -170,8 +118,7 @@ impl HouseholderReflectors {
         left[rows * i..rows * (i + 1)].swap_with_slice(&mut right[..rows]);
     }
 
-    /// Step `k` of the module doc: turns column `k` into reflector `k`,
-    /// which zeroes it below the diagonal, and applies the reflector to
+    /// Step `k`: turns column `k` into reflector `k` and applies it to
     /// every later column. Row `k` of `R` is then final.
     fn reduce_column(&mut self, k: usize) {
         let rows = self.rows;
@@ -197,9 +144,8 @@ impl HouseholderReflectors {
     }
 
     /// The first `min(rows, cols)` columns of `Q`: the reflectors applied,
-    /// last first, to those of the identity. Reflector `k` changes only rows
-    /// `k..`, where the columns before `k` are still zero, so it is applied
-    /// to the columns from `k` on.
+    /// last first, to those of the identity, each only from its own column
+    /// on, where the earlier columns are still zero.
     fn thin_q(&self) -> Matrix {
         let (rows, steps) = (self.rows, self.steps());
         let mut q = Matrix::from_fn(rows, steps, |i, j| {
@@ -212,10 +158,9 @@ impl HouseholderReflectors {
         Matrix::new(rows, steps, q)
     }
 
-    /// `Q_kept·x`. `x` (`kept.len() × rank`) is scattered into the rows
-    /// `kept` of a `rows × rank` zero matrix, then `Q` is applied. The
-    /// reflectors after the last kept row leave that matrix unchanged, so
-    /// they are not applied.
+    /// `Q_kept·x`: `x` (`kept.len() × rank`) scattered into the rows `kept`
+    /// of a `rows × rank` zero matrix, then `Q` applied, skipping the
+    /// reflectors after the last kept row, which leave it unchanged.
     pub(crate) fn kept_times(
         &self,
         kept: &[usize],
@@ -261,13 +206,13 @@ fn scattered_into_rows(
 }
 
 /// One reflector `H = I − τ·v·v†`, as stored. It changes the rows
-/// `first_row..` of a column, and leaves the rows above.
+/// `first_row..` of a column.
 struct Reflector<'a> {
     first_row: usize,
-    /// `v`, as long as the rows it changes. `v[0] = 1` is implied: its
-    /// place holds `R`'s diagonal entry.
+    /// `v`, as long as the rows it changes, `v[0] = 1` implied: its place
+    /// holds `R`'s diagonal entry.
     vector: &'a [Complex64],
-    /// `τ`, the scale, 0 for the identity.
+    /// `τ`, 0 for the identity.
     scale: f64,
 }
 
@@ -302,14 +247,16 @@ impl Reflector<'_> {
 }
 
 /// The squared norms of the columns not yet pivoted, from row `k` down at
-/// step `k`. They pick each step's pivot.
+/// step `k`, which pick each step's pivot.
 ///
-/// After step `k`, each later column's squared norm loses the squared
-/// magnitude of its entry in row `k` of `R` (the *downdate*). That spares
-/// measuring the column again. A downdated value is a difference. Once it
-/// has fallen to `√ε` times the value last measured from the column,
-/// cancellation has cost it about half its digits. It is then measured
-/// again from the column.
+/// The current implementation downdates them: after step `k`, each later
+/// column's squared norm loses its entry in row `k` of `R`. A downdate is
+/// a difference, so once it has fallen to `√ε` times the value last
+/// measured, cancellation has cost it about half its digits, and the
+/// column is measured again. So no column's norm exceeds the pivot's by
+/// more than about `√ε/2` of it, times a factor growing with the rows.
+/// Callers scale their input first, so that squares underflowing to 0
+/// stay far below rounding.
 struct ColumnNorms {
     /// The current squared norms, downdated.
     squared: Vec<f64>,
@@ -343,10 +290,8 @@ impl ColumnNorms {
         self.last_measured.swap(i, j);
     }
 
-    /// The norms of the columns after `k` of `columns`, `rows` long, once step
-    /// `k` has reflected them. Each leaves out its row `k`, now in `R` (the
-    /// downdate). It is measured again from rows `k + 1..` when the
-    /// downdate has lost too many digits.
+    /// The norms of the columns after `k`, once step `k` has reflected
+    /// them, each leaving out its row `k`, now in `R`.
     fn leave_out_row(&mut self, columns: &[Complex64], rows: usize, k: usize) {
         let measure_again_below = f64::EPSILON.sqrt();
         for j in k + 1..self.squared.len() {
@@ -363,22 +308,19 @@ impl ColumnNorms {
 }
 
 /// Makes `x` the reflector `H` that maps it to `β·e₀`, up to rounding of
-/// `‖x‖`. On return,
-/// `x[0] = β` and `x[1..]` holds `v[1..]` (`v[0] = 1`). Returns `τ`, 0
-/// exactly when `x[1..]` is zero, or rounds to zero under the scale-down
-/// below, as in LAPACK's `zlarfg` (then `H = I` and `β = x[0]`). So an
-/// `x[1..]` whose squares underflow is still reflected. Let `θ` be the
-/// phase of `x[0]` (0 when `x[0] = 0`). When `τ ≠ 0`,
-/// `β = −e^{iθ}·‖x‖`. Its sign adds `x[0]` and `‖x‖` in
-/// `v[0] = x[0] − β`, rather than subtract them, which would cancel. `x`
-/// may be subnormal or zero, as what the QR leaves of a column can be.
+/// `‖x‖`: on return, `x[0] = β` and `x[1..]` holds `v[1..]`. Returns `τ`,
+/// 0 exactly when `x[1..]` is zero, or rounds to zero under the
+/// scale-down below, as in LAPACK's `zlarfg` (then `H = I` and
+/// `β = x[0]`); an `x[1..]` whose squares underflow is still reflected.
+/// When `τ ≠ 0`, `β = −e^{iθ}·‖x‖`, `θ` the phase of `x[0]` (0 for 0): that
+/// sign adds `x[0]` and `‖x‖` in `v[0] = x[0] − β` rather than cancel. `x`
+/// may be subnormal or zero.
 ///
-/// `‖x‖²` is summed as it is when that is in range; otherwise `x` is
-/// first scaled by the power of two that brings its largest entry near 1
-/// ([`PowerOfTwoScaling`]), and `β` is scaled back. A scale-down can round
-/// an entry far below the largest, even to zero; that does not arise under
-/// [`Qr::of`](crate::Qr::of), [`Lq::of`](crate::Lq::of) and
-/// [`Svd::of`](crate::Svd::of), because they scale the matrix first.
+/// The current implementation sums `‖x‖²` as it is when that is in range;
+/// otherwise it first scales `x` by a power of two that brings its largest
+/// entry near 1 ([`PowerOfTwoScaling`]), and scales `β` back. A scale-down
+/// can round an entry far below the largest, even to zero; callers scale
+/// the matrix first, so that does not arise under them.
 fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
     // From `2⁻²⁰⁰` up, the at most `2⁻¹⁰⁷⁵` that each real or imaginary
     // part's square loses to underflow is far below rounding of `‖x‖²`, at
@@ -401,9 +343,8 @@ fn turn_into_reflector(x: &mut [Complex64]) -> f64 {
     scale
 }
 
-/// [`turn_into_reflector`]'s steps once `x`'s squared norms are in range,
-/// or when `x` is zero or not finite: `tail = ‖x[1..]‖²` and
-/// `squared = ‖x‖²`.
+/// [`turn_into_reflector`]'s steps on squared norms in range, or on an `x`
+/// zero or not finite: `tail = ‖x[1..]‖²` and `squared = ‖x‖²`.
 fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) -> f64 {
     // A tail whose squares underflow to 0 is not zero, and is reflected:
     // `‖x‖` is then `|x[0]|`, to rounding.

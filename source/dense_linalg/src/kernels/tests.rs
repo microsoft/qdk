@@ -1,13 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the contract of [`Kernels`] that the SVD relies on beyond
-//! the public product and QR: the column-pivoted QR, `A·P = Q·R` with its
-//! permutation `forward` and its pivot rule, and the product of `Q`'s
-//! chosen columns, run on the implementation the crate ships. The parts of
-//! that implementation, each called directly, have their tests beside
-//! them: the column norms that pick the pivots (`ColumnNorms`) and the
-//! reflectors (`turn_into_reflector`).
+//! The tests of the contract of [`Kernels`] beyond the public product and
+//! QR, on the implementation the crate ships: the column-pivoted QR and
+//! the product of `Q`'s kept columns.
 
 use crate::test_utils::{SHAPES, adjoint, c, distance, identity, matrix, naive_product};
 use crate::{
@@ -16,19 +12,17 @@ use crate::{
 };
 use num_complex::Complex64;
 
-/// `Q`, thin, of `qr`: its first `min(rows, cols)` columns times the
-/// identity.
+/// The thin `Q` of `qr`.
 fn thin_q(qr: &PivotedQr<<DefaultKernels as Kernels>::Q>, rows: usize, k: usize) -> Matrix {
     let kept: Vec<usize> = (0..k).collect();
     let q = DefaultKernels::q_kept_times(qr, &kept, identity(k).elements(), k);
     Matrix::new(rows, k, q)
 }
 
-/// Matrices for the pivoted QR, named: random ones, tall, wide, square and
-/// a single row; and those whose pivoting an MPS simulation tests, two
-/// equal columns, a zero column, ranks 1 and 5 with the columns graded
-/// over nine orders of magnitude, singular values graded over three, and a
-/// subnormal entry beside 1.
+/// Matrices for the pivoted QR, named: random of each shape, and the
+/// pivoting cases an MPS simulation meets (equal columns, a zero column,
+/// low rank with graded columns, graded singular values, a subnormal
+/// entry beside 1).
 fn pivoted_qr_cases() -> Vec<(String, Matrix)> {
     let mut cases: Vec<(String, Matrix)> = (1..)
         .zip(SHAPES.iter().chain(&[(5, 9)]))
@@ -53,10 +47,9 @@ fn pivoted_qr_cases() -> Vec<(String, Matrix)> {
     cases
 }
 
-/// The 2 × 2 matrix of columns `[t + it, 1]ᵀ` and zero, `t` the smallest
-/// subnormal `f64`, as a gate may leave on a product state. A QR that took
-/// the phase of `t + it` to be `1 + i`, of modulus `√2`, gave an `R` that
-/// does not give the matrix back.
+/// Columns `[t + it, 1]ᵀ` and zero, `t` the smallest subnormal: a QR that
+/// took the phase of `t + it` to be `1 + i` gave an `R` that does not give
+/// the matrix back.
 fn with_a_subnormal_entry_beside_one() -> Matrix {
     let t = f64::from_bits(1);
     Matrix::new(2, 2, vec![c(t, t), c(1.0, 0.0), c(0.0, 0.0), c(0.0, 0.0)])
@@ -106,16 +99,11 @@ fn with_graded_singular_values() -> Matrix {
     naive_product(u_s.view(), adjoint(&v).view())
 }
 
-/// The column-pivoted QR of each of [`pivoted_qr_cases`], and of the
-/// scales the SVD's scaling leaves (a largest entry of `2⁻¹⁰⁰` or `2¹⁰⁰`,
-/// and a column `1e-125` times smaller, whose squared norm is subnormal,
-/// or `1e-170` times, whose squared norm underflows):
-///
-/// - `R` is upper trapezoidal, `min(rows, cols) × cols`;
-/// - `Q` has orthonormal columns;
-/// - `forward` is a permutation;
-/// - up to rounding of `A`'s largest entry, column `j` of `Q·R` is column
-///   `forward[j]` of `A`.
+/// The column-pivoted QR, on each of [`pivoted_qr_cases`] and at the
+/// scales the SVD's scaling leaves: `R` is upper trapezoidal,
+/// `min(rows, cols) × cols`; `Q` has orthonormal columns; `forward` is a
+/// permutation; and column `j` of `Q·R` is column `forward[j]` of `A`, up
+/// to rounding of `A`'s largest entry.
 #[test]
 fn a_pivoted_qr_gives_back_the_permuted_matrix_with_orthonormal_q() {
     let cases = pivoted_qr_cases().into_iter().chain(at_extreme_scales());
@@ -139,9 +127,9 @@ fn a_pivoted_qr_gives_back_the_permuted_matrix_with_orthonormal_q() {
     }
 }
 
-/// A random 6 × 4 matrix at the scales the SVD's scaling leaves: a
-/// largest entry of `2⁻¹⁰⁰` or `2¹⁰⁰`, and, at `2⁻¹⁰⁰`, a column `1e-125`
-/// or `1e-170` times smaller.
+/// A random 6 × 4 matrix with a largest entry of `2⁻¹⁰⁰` or `2¹⁰⁰`, and,
+/// at `2⁻¹⁰⁰`, a column `1e-125` times smaller (squared norm subnormal) or
+/// `1e-170` (squared norm underflows).
 fn at_extreme_scales() -> Vec<(String, Matrix)> {
     let a = matrix(6, 4, 17);
     let mut cases = Vec::new();
@@ -177,12 +165,10 @@ fn is_permutation_of(forward: &[usize], cols: usize) -> bool {
     sorted == (0..cols).collect::<Vec<_>>()
 }
 
-/// The pivot of each step is the remaining column of largest norm. So, to
-/// within about `√ε/2` of the pivot, times a factor that grows with the
-/// number of rows, `|R_kk|` is at least the norm of every later column of
-/// `R` from row `k` on. The SVD's trim reads the rank from `R`. The cases
-/// are [`pivoted_qr_cases`]. How the remaining norms are kept, and when
-/// they are measured again, is tested with `ColumnNorms`.
+/// The pivot of each step is the remaining column of largest norm: to
+/// within about `√ε/2`, times a factor growing with the rows, `|R_kk|` is
+/// at least the norm of every later column of `R` from row `k` on. The
+/// SVD's trim reads the rank from `R`.
 #[test]
 fn pivots_on_the_remaining_column_of_largest_norm() {
     for (name, a) in pivoted_qr_cases() {
@@ -194,15 +180,14 @@ fn pivots_on_the_remaining_column_of_largest_norm() {
             let pivot = qr.r.elements()[k + qr.r.rows() * k].norm();
             for j in k + 1..cols {
                 let rest = norm_from_row(&qr.r, k, j);
-                // A downdated squared norm errs by rounding on the one last
-                // computed, about `rows · ε` of it, and the recompute rule
-                // keeps it above `√ε` times that: its relative error stays
-                // below about `rows · √ε`, half that on the norm, by which a
-                // pivot may lose to a column. These cases, at most 33 rows
-                // and random, stay within `1e-8`.
+                // A downdated squared norm errs by about `rows · ε` of the
+                // one last measured, kept above `√ε` of it: about
+                // `rows · √ε` relative, half on the norm. At most 33
+                // random rows stay within `1e-8`.
                 assert!(
                     rest <= pivot * (1.0 + 1e-8) + rounding,
-                    "{name}: column {j} of R from row {k} has norm {rest}, above the pivot {pivot}"
+                    "{name}: column {j} of R from row {k} has norm {rest}, \
+                     above the pivot {pivot}"
                 );
             }
         }
@@ -228,8 +213,7 @@ fn norm_from_row(r: &Matrix, k: usize, j: usize) -> f64 {
 }
 
 /// `Q_kept·x` is the product of `Q`'s columns `kept` with `x`, whichever
-/// columns are kept: not contiguous and short of the last (0, 2 and 3 of
-/// 5), the last alone, all of them, and two of a wide matrix's `Q`.
+/// are kept: not contiguous, the last alone, all, and two of a wide `Q`.
 #[test]
 fn multiplies_the_kept_columns_of_q() {
     let cases: [(usize, usize, &[usize]); 4] = [

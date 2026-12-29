@@ -1,19 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`Kernels`]: the steps that set the crate's speed. They sit behind one
-//! trait, so replacing their implementation changes none of the SVD's
-//! rules.
-//!
-//! The SVD's rules are the crate's own, computed once on top of these
-//! steps: the checks, the trim's choice of rows, the scaling (the thin
-//! QR's too) and the one-sided Jacobi rotations. The kernels bring:
-//!
-//! - the product;
-//! - the thin QR;
-//! - the column-pivoted QR, and the application of its `Q`.
-//!
-//! [`DefaultKernels`] is the implementation the public API computes with.
+//! [`Kernels`]: the steps that set the crate's speed (the product, the thin
+//! QR, the column-pivoted QR and the application of its `Q`), behind one
+//! trait, so that replacing their implementation changes none of the SVD's
+//! rules, which are computed on top of them.
 
 mod matrixmultiply_householder;
 
@@ -35,23 +26,21 @@ pub(crate) trait Kernels {
     fn product(a: MatrixRef<'_>, b: MatrixRef<'_>) -> Matrix;
 
     /// The thin QR decomposition of `a`, each column to rounding of its own
-    /// norm ([`Qr::of`] says for which columns). It holds at the scales
-    /// [`Qr::of`]'s scaling leaves. `a` has elements, so its dimensions are
-    /// at most its element count. [`Qr::of`] answers an empty matrix
-    /// itself.
+    /// norm ([`Qr::of`] says for which columns), at the scales [`Qr::of`]'s
+    /// scaling leaves. `a` has elements.
     fn qr(a: MatrixRef<'_>) -> Qr;
 
     /// Up to rounding, the thin column-pivoted QR decomposition `a·P = Q·R`
-    /// of `a`. It holds at the scales the SVD's scaling leaves
+    /// of `a`, at the scales the SVD's scaling leaves
     /// ([`PowerOfTwoScaling`]): entries far below the largest may be
-    /// rounded to 0. The pivot of each step is the remaining column of
-    /// largest norm. So, to within about `√ε/2` of the pivot times a factor
-    /// that grows with the number of rows (the allowance a norm downdate
-    /// may need), `|R_kk| ≥ ‖R[k.., j]‖` for every `j > k`.
-    /// Columns whose squared norms underflow to 0 or to a subnormal, far
-    /// below rounding at those scales, may come in any order among
-    /// themselves.
-    /// The SVD's trim reads the rank from `R`. `a` has elements.
+    /// rounded to 0. `a` has elements.
+    ///
+    /// The SVD's trim reads the rank from `R`, so the pivot of each step is
+    /// the remaining column of largest norm: `|R_kk| ≥ ‖R[k.., j]‖` for
+    /// every `j > k`, to within about `√ε/2` of the pivot times a factor
+    /// growing with the rows (the allowance a norm downdate may need).
+    /// Columns whose squared norms underflow, far below rounding at those
+    /// scales, may come in any order among themselves.
     ///
     /// [`PowerOfTwoScaling`]: crate::scaling::PowerOfTwoScaling
     fn pivoted_qr(a: MatrixRef<'_>) -> PivotedQr<Self::Q>;
@@ -68,13 +57,11 @@ pub(crate) trait Kernels {
 }
 
 /// A thin column-pivoted QR decomposition `A·P = Q·R` of a `rows × cols`
-/// matrix `A`. `R` is `min(rows, cols) × cols`, upper trapezoidal (upper
-/// triangular when square or tall).
+/// matrix `A`, `R` being `min(rows, cols) × cols`, upper trapezoidal.
 pub(crate) struct PivotedQr<Q> {
     /// `R`.
     pub(crate) r: Matrix,
-    /// The permutation. Column `j` of `R` is column `forward[j]` of `A`,
-    /// so `(R·Pᵀ)[i, forward[j]] = R[i, j]`.
+    /// The permutation: column `j` of `R` is column `forward[j]` of `A`.
     pub(crate) forward: Vec<usize>,
     /// What [`Kernels::q_kept_times`] needs of `Q`.
     pub(crate) q: Q,

@@ -1,10 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of `Rotation` (`svd::jacobi::rotation`), on hand-made pairs:
-//! at any coupling, a subnormal or an infinite one included, a rotation's
-//! phase makes the pair's inner product real and positive, and the
-//! rotation is unitary.
+//! The tests of `Rotation`, on hand-made pairs.
 
 use super::{ColumnPair, Rotation, phase_making_product_real};
 use crate::scaling::largest_part;
@@ -21,15 +18,11 @@ fn pair_with_product(re: f64, im: f64) -> ColumnPair {
     }
 }
 
-/// A rotation's phase `φ` makes the pair's inner product `z = w_p† w_q`
-/// real and positive, and the rotation is unitary, whatever the coupling
-/// it was found from. Both read `φ`: `z·φ` must be `|z|`, and, applied to
-/// the one-entry columns `w_p = 0`, `w_q = 1`, the rotation leaves
-/// `|φ|²`, which must be 1, each to rounding. Rows, by the coupling `|z|`:
-///
-/// - normal: `1 + i`;
-/// - subnormal: `t + it` and `3t + it`, `t` the smallest subnormal;
-/// - overflowing to infinity: `m + im`, `m = 0.8·f64::MAX`.
+/// A rotation's phase `φ` makes the pair's inner product `z` real and
+/// positive (`z·φ = |z|`), and the rotation is unitary (applied to
+/// `w_p = 0`, `w_q = 1`, it leaves `|φ|² = 1`), to rounding, at any
+/// coupling. The rows: normal (`1 + i`); subnormal (`t + it`, `3t + it`);
+/// overflowing to infinity (`m + im`, `m = 0.8·f64::MAX`).
 #[test]
 fn a_rotation_makes_the_product_real_and_is_unitary_at_any_coupling() {
     let t = f64::from_bits(1);

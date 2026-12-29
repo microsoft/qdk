@@ -1,19 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of `NormedColumns` (`svd::jacobi::normed_columns`), on
-//! hand-made columns.
-//!
-//! - The threshold below which a pair of columns needs no rotation. A pair
-//!   is rotated only when the cosine of its angle,
-//!   `|w_p† w_q| / (‖w_p‖·‖w_q‖)`, exceeds `√n · ε` for columns of length
-//!   `n`: at the threshold, the pair is orthogonal; the product's modulus
-//!   counts, not its real part; the threshold scales with both norms; a
-//!   NaN column is never rotated.
-//! - A squared norm updated by a rotation is kept until the update has lost
-//!   half of it, then measured again (`updated_norm_sqr`).
-//! - A rotation that leaves a column small keeps its measured norm, not
-//!   the update, whose digits cancellation took.
+//! The tests of `NormedColumns`, on hand-made columns.
 
 use super::{NormedColumns, updated_norm_sqr};
 use crate::Matrix;
@@ -22,21 +10,18 @@ use crate::svd::jacobi::tests::split_columns;
 use crate::test_utils::c;
 use num_complex::Complex64;
 
-/// Columns `w_p = a·e₀` and `w_q = b·(e₁ + z·e₀)` of length 4, whose
-/// product `w_p† w_q = a·b·z` and norms `a` and `b` (`|z|²` is lost to
-/// rounding) are exact for `a` and `b` powers of two. The threshold is
-/// `√4 · ε = 2ε`, so the pair is rotated when `|z|` exceeds `2ε`. Each
-/// case: `a`, `b`, `z`, and whether it is rotated:
+/// A pair is rotated only when the cosine of its angle exceeds `√n · ε`.
+/// Columns `w_p = a·e₀` and `w_q = b·(e₁ + z·e₀)` of length 4 have the
+/// exact product `a·b·z` and norms `a` and `b`, so the pair is rotated
+/// when `|z|` exceeds `2ε`. The rows:
 ///
-/// - `3ε` is above the threshold, as `n · ε` (`4ε`) would not have it.
-///   A threshold of `n · ε` left a degenerate pair of a 64 × 64 matrix
-///   coupled by `30ε` unrotated, its values `15ε` off;
-/// - `2ε` is at the threshold, so the pair is orthogonal;
-/// - `3ε·i` is above: the product's modulus counts, not its real part;
-/// - the threshold scales with both norms, `2³⁰` and `2⁻³⁰` either way
-///   round, and both large or small;
-/// - a NaN column is never rotated, so that the rotations end (and the
-///   SVD's checks refuse the result).
+/// - `3ε`, above, where `n · ε` (`4ε`) would not rotate: that threshold
+///   left a degenerate 64 × 64 pair coupled by `30ε`, its values `15ε` off;
+/// - `2ε`, at the threshold: orthogonal;
+/// - `3ε·i`: the product's modulus counts, not its real part;
+/// - `2³⁰` and `2⁻³⁰` norms, either way round or alike: the threshold
+///   scales with both;
+/// - a NaN column, never rotated, so that the rotations end.
 #[test]
 fn rotates_a_pair_only_above_the_threshold() {
     let eps = f64::EPSILON;
@@ -72,15 +57,9 @@ fn two_columns(a: f64, b: f64, z: Complex64) -> NormedColumns {
     NormedColumns::new(SplitComplexColumns::new(4, 2, split_columns(&m)))
 }
 
-/// A squared norm of 4 before a rotation. The update is kept while it is at
-/// least half of that, 2, and replaced by the measured norm (here 7, to
-/// tell it apart) below it, or when it is NaN. Each case: the update, and
-/// the norm kept:
-///
-/// - 5, an increase, is kept;
-/// - 2, exactly half, is kept;
-/// - 1.9, below half, is measured again;
-/// - NaN is measured again.
+/// An updated squared norm is kept while it is at least half the one
+/// before (4), and measured again (7, to tell it apart) below that or
+/// when NaN. The rows: 5 (kept), 2 (exactly half, kept), 1.9 and NaN.
 #[test]
 fn measures_a_norm_again_once_its_update_has_lost_half_of_it() {
     let measured = 7.0;
@@ -99,16 +78,13 @@ fn measures_a_norm_again_once_its_update_has_lost_half_of_it() {
     }
 }
 
-/// Columns `w_p = e₀` and `w_q = e₀ + δ·e₁`, nearly parallel, for `δ` of
-/// 1e-6, 1e-7 and 1e-8. Their Gram matrix `[[1, 1], [1, 1 + δ²]]` has the
-/// eigenvalues `λ₊ = (2 + δ² + √(4 + δ⁴)) / 2` and `λ₋ = δ² / λ₊`
-/// (their product is the determinant, `δ²`). The rotation that makes them
-/// orthogonal leaves `w_p` of squared norm `λ₋`, about `δ²/2`, and `w_q` of
-/// `λ₊`. The rotation moves a squared norm of about `1 − δ²/2` from `w_p`
-/// to `w_q`, so the update of `w_p`'s, 1 less that, keeps only the digits
-/// of `λ₋` above `ε`: none at 1e-8. The rotated `w_p`'s entries, about `δ`,
-/// err by about `ε` each: its measured norm is within a relative `ε/δ`, at
-/// most about 2e-8, of `λ₋`. The norms kept are within `1e-6` of `λ₋` and `λ₊`.
+/// A rotation that leaves a column small keeps its measured norm, not the
+/// update, whose digits cancellation took. `w_p = e₀` and
+/// `w_q = e₀ + δ·e₁`, for `δ` of 1e-6 to 1e-8, rotate to squared norms
+/// `λ₋ ≈ δ²/2` and `λ₊`, the Gram matrix's eigenvalues
+/// (`λ₊ = (2 + δ² + √(4 + δ⁴)) / 2`, `λ₋ = δ² / λ₊`). The update of
+/// `w_p`'s keeps only `λ₋`'s digits above `ε` (none at 1e-8); its measured
+/// norm is within about `ε/δ` (2e-8). Both are checked to `1e-6`.
 #[test]
 fn a_rotation_that_leaves_a_column_small_keeps_its_measured_norm() {
     for delta in [1e-6, 1e-7, 1e-8] {

@@ -2,23 +2,10 @@
 // Licensed under the MIT License.
 
 //! [`checked`]: the checks every SVD answer passes before [`Svd::of`]
-//! returns it.
-//!
-//! [`Svd::of`] answers no SVD unchecked ([`Svd`]'s module says why). That
-//! includes the rotations' answer, which passes through the kernels' QR and
-//! products. So each answer is checked against the matrix. [`Svd::of`]
-//! fails with an [`SvdError`] rather than answer any of these:
-//!
-//! - values that are not finite;
-//! - factors whose product is not the matrix;
-//! - singular vectors that are not orthonormal.
-//!
-//! The bounds use the threshold of LAPACK's SVD tests ([`TEST_RATIO`] says
-//! how the ratios differ), in the Frobenius norm (`docs/algorithms.md`'s
-//! Terms). They hold at any scale: the reconstruction is measured relative
-//! to the matrix's largest entry, and the zero matrix must come back
-//! exactly. The checks cost three more products, each at most of the
-//! matrix's size.
+//! returns it, whose doc states them. The rotations' answer passes
+//! through the kernels' QR and products, so it is checked against the
+//! matrix itself. The checks cost three more products, each at most of
+//! the matrix's size.
 //!
 //! [`Svd::of`]: crate::Svd::of
 
@@ -28,15 +15,10 @@ use crate::norms::norm_divided_by;
 use crate::scaling::largest_part;
 use crate::svd::{Svd, SvdError, is_zero_matrix};
 
-/// The SVD `answer` of `a`, when all three hold:
-///
-/// - it is one (the rotations report a failure with `None`);
-/// - its factors give back `a` ([`reconstructs`], which also refuses
-///   factors that are not finite);
-/// - its singular vectors are orthonormal ([`is_orthonormal`]).
-///
-/// Else [`SvdError::DidNotConverge`] for `None`, and
-/// [`SvdError::FailedChecks`] otherwise. The products are `K`'s.
+/// The SVD `answer` of `a` when it is one, its factors give back `a`
+/// ([`reconstructs`]) and its singular vectors are orthonormal
+/// ([`is_orthonormal`]). Else [`SvdError::DidNotConverge`] for `None`, and
+/// [`SvdError::FailedChecks`] otherwise.
 pub(crate) fn checked<K: Kernels>(a: MatrixRef<'_>, answer: Option<Svd>) -> Result<Svd, SvdError> {
     let (rows, cols) = (a.rows(), a.cols());
     let svd = answer.ok_or(SvdError::DidNotConverge { rows, cols })?;
@@ -54,22 +36,17 @@ pub(crate) fn checked<K: Kernels>(a: MatrixRef<'_>, answer: Option<Svd>) -> Resu
 /// reconstruction's `‖A − U·diag(S)·V†‖₁ / (‖A‖₁ · n · ε)` (`zbdt01`), and
 /// each factor's `‖I − U†U‖₁ / (k · ε)`, `k` the length of its vectors
 /// (`zunt01`). The two need not agree: an error held in one column can
-/// pass ours and fail LAPACK's.
-/// A backward-stable SVD is the exact SVD of a matrix within rounding of
-/// `A`. Its errors grow with the matrix's size, and its reconstruction
-/// error grows with `A`'s norm. So the bounds scale with both.
+/// pass ours and fail LAPACK's. The bounds grow with the matrix's size,
+/// and the reconstruction's with `A`'s norm, as a backward-stable SVD's
+/// errors do.
 const TEST_RATIO: f64 = 50.0;
 
 /// Whether `svd`'s factors give back `a`: `‖A − U·diag(S)·V†‖_F` at most
-/// [`TEST_RATIO`] `· max(m, n) · ε · ‖A‖_F`. Never when a factor is not
-/// finite, since the error is then NaN or infinite. Both sides are
-/// computed on `A` and `S` divided by `A`'s largest entry, the largest of
-/// its real and imaginary parts. So `‖A‖_F²`, divided, is at most
-/// `2·m·n`, and at least 1: it neither underflows to 0 nor overflows,
-/// where the test would refuse or take any factors. The zero matrix has
-/// no largest entry, and its bound is 0: as LAPACK's `zbdt01` does, it is
-/// given back only by a product whose every entry is exactly zero, since
-/// the squares in `‖U·diag(S)·V†‖_F` may underflow to 0 when it is not.
+/// [`TEST_RATIO`] `· max(m, n) · ε · ‖A‖_F`, never when a factor is not
+/// finite. Both sides are computed on `A` and `S` divided by `A`'s largest
+/// real or imaginary part, so that `‖A‖_F²` lies in `[1, 2·m·n]` and
+/// neither underflows nor overflows. The zero matrix, as in LAPACK's
+/// `zbdt01`, needs a product exactly zero: its squares could underflow.
 fn reconstructs<K: Kernels>(a: MatrixRef<'_>, svd: &Svd) -> bool {
     let scale = largest_part_or_one(a);
     let us = u_times_values(svd, scale);
@@ -89,8 +66,7 @@ fn largest_part_or_one(a: MatrixRef<'_>) -> f64 {
     if largest > 0.0 { largest } else { 1.0 }
 }
 
-/// `U·diag(S / scale)`, `svd`'s left singular vectors times its singular
-/// values divided by `scale`.
+/// `U·diag(S / scale)`.
 fn u_times_values(svd: &Svd, scale: f64) -> Matrix {
     let (rows, rank) = (svd.u.rows(), svd.singular_values.len());
     let u = svd.u.elements();
@@ -109,17 +85,16 @@ fn distance(a: MatrixRef<'_>, product: &Matrix, scale: f64) -> f64 {
         .sqrt()
 }
 
-/// [`TEST_RATIO`] `· max(m, n) · ε` for the `m × n` matrix `a`: the
-/// relative error the checks allow.
+/// [`TEST_RATIO`] `· max(m, n) · ε` for the `m × n` matrix `a`.
 fn rounding_bound(a: MatrixRef<'_>) -> f64 {
     #[expect(clippy::cast_precision_loss, reason = "a matrix dimension")]
     let size = a.rows().max(a.cols()) as f64;
     TEST_RATIO * size * f64::EPSILON
 }
 
-/// Whether `svd`'s singular vectors, of `a`, are orthonormal: `‖U†U − I‖_F`
-/// and `‖V†V − I‖_F` each at most [`TEST_RATIO`] `· max(m, n) · ε`. Never
-/// when a vector is not finite.
+/// Whether `svd`'s singular vectors are orthonormal: `‖U†U − I‖_F` and
+/// `‖V†V − I‖_F` each at most [`rounding_bound`], never when a vector is
+/// not finite.
 fn is_orthonormal<K: Kernels>(a: MatrixRef<'_>, svd: &Svd) -> bool {
     let bound = rounding_bound(a);
     let u = svd.u.view();

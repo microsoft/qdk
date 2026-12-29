@@ -4,13 +4,9 @@
 //! The norm of a vector, or the Frobenius norm of a matrix, from its
 //! elements: [`squared_norm`], [`norm`], and [`norm_divided_by`], which
 //! stays in range given a positive divisor near the largest modulus (1
-//! for the zero vector). `docs/algorithms.md`'s Terms define the
-//! norms. [`phase_of`], a complex number divided by its modulus, stays in
-//! range the same way; the reflectors and the rotations use it.
-//!
-//! Each of the three norms sums the squares from the first element to the
-//! last. Summed in one fixed order, a norm has the same bits on every run
-//! and target.
+//! for the zero vector). Each sums the squares from the first element to
+//! the last, so a norm has the same bits on every run and target.
+//! [`phase_of`] is a complex number divided by its modulus.
 
 use num_complex::Complex64;
 
@@ -37,16 +33,12 @@ pub fn norm(x: &[Complex64]) -> f64 {
 }
 
 /// `‖x‖ / divisor`, computed as `‖x / divisor‖`: each element is divided
-/// by `divisor` before it is squared, and the squares are summed from the
-/// first to the last. With `divisor` about the largest modulus of `x`, the
-/// largest squares are near 1. So, at any scale, their sum neither
-/// overflows nor underflows, where `norm(x) / divisor` would give infinity
-/// or 0, or lose digits. A far smaller element's square may still
-/// underflow, far below the sum's rounding. It is `+0.0` when `x` is
-/// empty.
-///
-/// The caller passes a positive `divisor`, for instance 1 for the zero
-/// vector.
+/// by `divisor` before it is squared. With a positive `divisor` near the
+/// largest modulus of `x` (1 for the zero vector), the largest squares are
+/// near 1, so at any scale their sum neither overflows nor underflows,
+/// where `norm(x) / divisor` would give infinity or 0, or lose digits. A
+/// far smaller element's square may still underflow, far below the sum's
+/// rounding. It is `+0.0` when `x` is empty.
 #[inline]
 #[must_use]
 pub fn norm_divided_by(x: &[Complex64], divisor: f64) -> f64 {

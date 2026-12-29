@@ -1,23 +1,15 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the rotations (`svd::jacobi`): they report a failure when
-//! the last sweep allowed still rotates, and, at each pair, settle an
-//! orthogonal pair, rotate a coupled one and unsettle the pairs of its
-//! columns, and skip a settled one (`Orthogonalization`, on hand-made
-//! columns). Their parts, each called directly on hand-made columns, have
-//! their tests beside them: the threshold below which a pair needs no
-//! rotation and the norms a rotation keeps (`NormedColumns`), the pairs a
-//! sweep skips (`SettledPairs`), and a rotation's unitarity at any
-//! coupling (`Rotation`).
+//! The tests of the rotations and of one step of a sweep
+//! (`Orthogonalization`), on hand-made columns.
 
 use super::{MAX_SWEEPS, Orthogonalization, SplitComplexColumns, svd_by_rotations};
 use crate::Matrix;
 use crate::test_utils::{c, matrix};
 
 /// The columns of `m` stored as `[re…, im…]`, as the rotations take
-/// them. Here, in the rotations' module, because the tests of
-/// `NormedColumns` use it too.
+/// them; the tests of `NormedColumns` use it too.
 pub(super) fn split_columns(m: &Matrix) -> Vec<f64> {
     let rows = m.rows();
     let elements = m.elements();
@@ -32,13 +24,9 @@ pub(super) fn split_columns(m: &Matrix) -> Vec<f64> {
         .collect()
 }
 
-/// The rotations of the columns of a 6 × 4 matrix of full rank converge
-/// after a few sweeps; allowed one sweep fewer than they take, they
-/// report a failure rather than return columns that are not yet
-/// orthogonal.
-/// This pins that the last sweep allowed reports a failure, not how many
-/// sweeps the cap allows: `needed` is found by the same rotations, so a
-/// cap one sweep off shifts it too.
+/// Allowed one sweep fewer than they take, the rotations report a failure
+/// rather than return columns not yet orthogonal. `needed` is found by the
+/// same rotations, so this pins the failure, not the cap.
 #[test]
 fn fails_when_the_last_sweep_allowed_still_rotates() {
     let w = split_columns(&matrix(6, 4, 3));
@@ -50,9 +38,8 @@ fn fails_when_the_last_sweep_allowed_still_rotates() {
     assert!(rotations_only(needed - 1).is_none());
 }
 
-/// Three columns of length 3: `w₀ = e₀`, orthogonal to the others, and
-/// `w₁ = e₁ + e₂`, `w₂ = e₁`, coupled. Rotating `(w₁, w₂)` keeps both in
-/// the plane of `e₁` and `e₂`, still orthogonal to `w₀`.
+/// `w₀ = e₀`, orthogonal to `w₁ = e₁ + e₂` and `w₂ = e₁`, which are
+/// coupled; rotating them keeps both orthogonal to `w₀`.
 fn one_coupled_pair() -> Orthogonalization {
     let columns = Matrix::from_fn(3, 3, |i, j| match (i, j) {
         (0, 0) | (1, 1 | 2) | (2, 1) => c(1.0, 0.0),
@@ -61,8 +48,7 @@ fn one_coupled_pair() -> Orthogonalization {
     Orthogonalization::of(SplitComplexColumns::new(3, 3, split_columns(&columns)))
 }
 
-/// `(w₀, w₁)` is orthogonal: the step leaves it as it is, and settles it,
-/// so that the next sweeps skip it.
+/// An orthogonal pair is left as it is, and settled.
 #[test]
 fn settles_an_orthogonal_pair_without_rotating_it() {
     let mut orthogonalization = one_coupled_pair();
@@ -70,9 +56,8 @@ fn settles_an_orthogonal_pair_without_rotating_it() {
     assert!(orthogonalization.settled.contains(0, 1));
 }
 
-/// `(w₀, w₁)` and `(w₀, w₂)` settled, the step rotates the coupled pair
-/// `(w₁, w₂)`, which makes it orthogonal, and unsettles the pairs of `w₁`
-/// and `w₂`: their products changed, so the next sweep tests them again.
+/// A coupled pair is rotated to orthogonal, and the pairs of its columns
+/// are unsettled, since their products changed.
 #[test]
 fn rotates_a_coupled_pair_and_unsettles_the_pairs_of_its_columns() {
     let mut orthogonalization = one_coupled_pair();
@@ -88,10 +73,7 @@ fn rotates_a_coupled_pair_and_unsettles_the_pairs_of_its_columns() {
     }
 }
 
-/// A settled pair is skipped, even when its columns are coupled: the step
-/// neither tests nor rotates it. (A pair is settled only when found
-/// orthogonal; settling the coupled pair by hand shows that it is not
-/// tested again.)
+/// A settled pair is skipped, even when coupled (settled here by hand).
 #[test]
 fn skips_a_settled_pair() {
     let mut orthogonalization = one_coupled_pair();

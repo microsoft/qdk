@@ -2,24 +2,13 @@
 // Licensed under the MIT License.
 
 //! [`MatrixmultiplyHouseholder`]: the [`Kernels`] on matrixmultiply's
-//! product and the crate's own Householder QRs.
-//!
-//! - The product: matrixmultiply's complex `zgemm`. matrixmultiply is
-//!   already in the QDK's dependency tree, under ndarray's products.
-//! - The thin QR, the column-pivoted QR and the application of its `Q`:
-//!   the crate's own Householder reflections
-//!   ([`mod@householder_reflectors`]). They are the crate's own for two
-//!   rules: the reflector takes the phase of a subnormal entry without
-//!   losing its modulus, and the pivoted QR keeps every pivot's `|R_kk|`
-//!   at least the norm of every later column's remaining rows, to within
-//!   the allowance [`Kernels::pivoted_qr`] states, so that `R` reveals the
-//!   rank the SVD's trim reads.
-//!
-//! Each step is pure Rust, so the crate builds for WebAssembly too. The
-//! product is tuned for larger matrices than, for instance, an MPS
-//! simulation's. The QRs and the pivoted QR's `Q` are unblocked. The SVD
-//! checks its answer, so a wrong pivoted QR or `Q` cannot pass silently.
-//! The thin QR is unchecked.
+//! complex `zgemm` (already in the QDK's dependency tree, under ndarray)
+//! and the crate's own unblocked Householder QRs
+//! ([`mod@householder_reflectors`]). The QRs are the crate's own because
+//! the reflector must take the phase of a subnormal entry without losing
+//! its modulus, and the pivoted QR must reveal the rank within the
+//! allowance [`Kernels::pivoted_qr`] states. All are pure Rust, so the
+//! crate builds for WebAssembly.
 
 mod householder_reflectors;
 
@@ -55,8 +44,6 @@ impl Kernels for MatrixmultiplyHouseholder {
         HouseholderReflectors::pivoted_qr(a)
     }
 
-    /// The reflectors applied to `x` scattered into the rows `kept` of a
-    /// `rows × rank` zero matrix.
     fn q_kept_times(
         qr: &PivotedQr<Self::Q>,
         kept: &[usize],
@@ -74,8 +61,7 @@ impl Kernels for MatrixmultiplyHouseholder {
 ///
 /// Unless `a` and `b` agree on the inner dimension, `elements` holds
 /// `a.rows()·b.cols()` elements, and neither the inner dimension nor
-/// `elements` is empty. [`MatrixmultiplyHouseholder::product`] answers the
-/// empty products before calling it. The checks run once per product.
+/// `elements` is empty.
 fn multiply_into(a: MatrixRef<'_>, b: MatrixRef<'_>, elements: &mut [Complex64]) {
     let (rows, inner, cols) = (a.rows(), a.cols(), b.cols());
     assert!(

@@ -1,12 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the thin LQ (`lq`): it gives back the matrix, with `L`
-//! lower trapezoidal and orthonormal rows in `Q`, at each scale from
-//! subnormal entries to entries near the top of the normal range, and for
-//! an empty matrix of any size. It keeps each row to rounding of its own
-//! norm, even far below the largest entry. On an entry that is not finite,
-//! it still answers factors of the thin shapes rather than panic.
+//! The tests of the thin LQ.
 
 use crate::test_utils::{
     adjoint, c, columns_far_below_the_largest, distance, identity,
@@ -46,11 +41,8 @@ fn check_lq(a: &Matrix, scenario: &str) {
 
 /// A thin LQ gives back its matrix, with `L` lower trapezoidal and
 /// orthonormal rows in `Q`, in each of the [`scenarios_at_each_scale`]
-/// and in its adjoint: from subnormal entries to entries near the top of
-/// the normal range.
-/// The LQ of `a` is the QR of `a†`, so a scenario's adjoint (a row
-/// `2⁻⁵³³` times the others, `[t + it, 1]`) meets that QR as the scenario
-/// itself.
+/// and its adjoint: the LQ of `a` is the QR of `a†`, so the adjoint meets
+/// that QR as the scenario itself.
 #[test]
 fn a_thin_lq_gives_back_the_matrix_with_orthonormal_rows_at_each_scale() {
     for (scenario, matrices) in &scenarios_at_each_scale() {
@@ -61,11 +53,8 @@ fn a_thin_lq_gives_back_the_matrix_with_orthonormal_rows_at_each_scale() {
     }
 }
 
-/// A thin LQ keeps each row to rounding of its own norm, not only of the
-/// matrix's largest entry, in the adjoint of each of
-/// [`columns_far_below_the_largest`]: the LQ of `a` is the QR of `a†`,
-/// which meets the scenario itself. The rows of `l·q` are the columns of
-/// its adjoint.
+/// A thin LQ keeps each row to rounding of its own norm, in the adjoint
+/// of each of [`columns_far_below_the_largest`].
 #[test]
 fn keeps_each_row_to_rounding_of_its_own_norm() {
     for (scenario, a_adjoint) in columns_far_below_the_largest() {
@@ -77,8 +66,7 @@ fn keeps_each_row_to_rounding_of_its_own_norm() {
 }
 
 /// A matrix without elements has empty factors of the thin shapes, even
-/// with a dimension of `2⁶³` (`2³¹` on 32 bits), which no matrix with
-/// elements can have.
+/// with a dimension of `2⁶³`.
 #[test]
 fn decomposes_an_empty_matrix_of_any_size() {
     let huge = 1 << (usize::BITS - 1);
@@ -88,9 +76,8 @@ fn decomposes_an_empty_matrix_of_any_size() {
     }
 }
 
-/// A matrix with an entry that is not finite has no LQ decomposition, and
-/// its factors are unspecified; the LQ still answers, with the thin
-/// shapes, rather than panic.
+/// On an entry that is not finite, the LQ answers factors of the thin
+/// shapes, unspecified, rather than panic.
 #[test]
 fn an_entry_that_is_not_finite_gives_thin_factors_not_a_panic() {
     for x in [f64::NAN, f64::INFINITY] {

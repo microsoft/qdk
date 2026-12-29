@@ -34,22 +34,20 @@ pub(crate) fn matrix(rows: usize, cols: usize, seed: u64) -> Matrix {
     Matrix::from_fn(rows, cols, |_, _| c(next(), next()))
 }
 
-/// The reference `SplitMix64` (Steele, Lea and Flood, 2014; Vigna's
-/// `splitmix64.c`): the stream of 64-bit values, and of uniforms in
-/// [0, 1), that a `u64` seed gives. Copied, so that the tests of a linear
-/// algebra crate depend on no simulator crate; the paper fixes the
-/// stream, so the copies cannot drift.
+/// The reference `SplitMix64` (Steele, Lea and Flood, 2014): copied, so
+/// that the tests of a linear algebra crate depend on no simulator crate;
+/// the paper fixes the stream, so the copies cannot drift.
 struct SplitMix64 {
     state: u64,
 }
 
 impl SplitMix64 {
-    /// The start of the stream that `seed` gives; any `u64` is a seed.
+    /// The start of the stream that `seed` gives.
     fn new(seed: u64) -> Self {
         Self { state: seed }
     }
 
-    /// The next 64-bit value of the stream, any `u64`.
+    /// The next 64-bit value of the stream.
     fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.state;
@@ -88,9 +86,8 @@ pub(crate) fn distance(a: &Matrix, b: &Matrix) -> f64 {
 }
 
 /// The largest error of a column of `computed`, relative to the norm of
-/// the same column of `a`: `‖computed_j − a_j‖ / ‖a_j‖`, each norm
-/// computed in range at any scale. NaN when any is NaN. `a` has no zero
-/// column.
+/// the same column of `a` (which has no zero column), at any scale; NaN
+/// when any is NaN.
 pub(crate) fn largest_error_relative_to_each_column(computed: &Matrix, a: &Matrix) -> f64 {
     assert_eq!((computed.rows(), computed.cols()), (a.rows(), a.cols()));
     let rows = a.rows();
@@ -189,23 +186,18 @@ fn zero_of_each_shape() -> Vec<Matrix> {
 }
 
 /// The scenarios, each named, that a QR must decompose from subnormal
-/// entries to entries near the top of the normal range, as it scales by
-/// the largest entry. Each holds a matrix of each of [`SHAPES`], except
-/// the last two, which hold one matrix each:
+/// entries to entries near the top of the normal range. Each holds a
+/// matrix of each of [`SHAPES`], but the last two, one each:
 ///
 /// - random entries;
-/// - the zero matrix, which has no largest entry to scale by, and
-///   decomposes with `R = 0`;
-/// - random entries with one column `2⁻⁵³³` times the others, which the
-///   QR does not scale. With more than one row, its reflector at step 1
-///   scales that column, whose squared norm, about `2⁻¹⁰⁶⁶`, is subnormal;
+/// - the zero matrix, with no largest entry to scale by (`R = 0`);
+/// - a column `2⁻⁵³³` times the others, whose reflector at step 1 scales
+///   a column of subnormal squared norm (about `2⁻¹⁰⁶⁶`);
 /// - entries all subnormal, about `2⁻¹⁰²⁶`;
 /// - entries about `2¹⁰¹⁹`, whose squares overflow;
-/// - `[t + it, 1]ᵀ`, `t` the smallest subnormal `f64`, which needs no
-///   scaling. A reflector that took the phase of `t + it` to be `1 + i`
-///   gave back `4/3` in place of the `1`;
-/// - the 2 × 2 of entries `0.9·2¹⁰²³`, whose columns' norm is about
-///   `0.64·f64::MAX`: entries near the top of the range.
+/// - `[t + it, 1]ᵀ`, `t` the smallest subnormal: a reflector that took
+///   the phase of `t + it` to be `1 + i` gave back `4/3` for the `1`;
+/// - the 2 × 2 of `0.9·2¹⁰²³`, column norms about `0.64·f64::MAX`.
 pub(crate) fn scenarios_at_each_scale() -> [(&'static str, Vec<Matrix>); 7] {
     let t = f64::from_bits(1);
     let beside_one = vec![Matrix::new(2, 1, vec![c(t, t), c(1.0, 0.0)])];
@@ -239,22 +231,19 @@ fn with_a_column_apart() -> Vec<Matrix> {
 }
 
 /// The scenarios, each named, where a column is far below the matrix's
-/// largest entry, and a QR must keep it to rounding of its own norm. Its
-/// reflector sees the column's rows from the diagonal down:
+/// largest entry, and a QR must keep it to rounding of its own norm. By
+/// what its reflector sees from the diagonal down:
 ///
-/// - `[1, 0; 0, 2⁻⁵⁴⁰; 0, 2⁻⁵⁴⁰]`: column 1's, `[2⁻⁵⁴⁰, 2⁻⁵⁴⁰]`, whose
-///   squared norm underflows to 0;
-/// - `[(0.3 + 0.4i)·z, 1; (0.8 − 0.6i)·z, 1]`, `z = 2⁻⁵³⁷`: column 0, whose
-///   squared norm is subnormal, with few bits;
-/// - `[2⁻⁵⁰⁰, 1; 2⁻⁵³⁸, 1]`: column 0, whose squared norm is normal, but
-///   whose entry below the diagonal, `2⁻³⁸` of its norm, squares to 0;
-/// - `[2⁻⁶⁰⁰, 1; 0, 1]`: column 0, already reduced, whose diagonal entry
-///   `R` keeps;
-/// - `[2⁶⁰⁰, 0; 0, 2⁻⁴⁰⁰; 0, 2⁻⁴⁰⁰]`, which the QR scales by `2⁻⁶⁰⁰`:
-///   column 1's, then `[2⁻¹⁰⁰⁰, 2⁻¹⁰⁰⁰]`;
-/// - `[2¹⁰⁰⁰, 0; 0, y; 0, y]`, `y = 2⁻²⁰/1.5`, whose column 1 is just
-///   above the limit `Qr::of` states: scaled by `2⁻¹⁰⁰⁰`, its entries stay
-///   just above `f64::MIN_POSITIVE`.
+/// - `[1, 0; 0, 2⁻⁵⁴⁰; 0, 2⁻⁵⁴⁰]`: a squared norm that underflows to 0;
+/// - `[(0.3 + 0.4i)·z, 1; (0.8 − 0.6i)·z, 1]`, `z = 2⁻⁵³⁷`: a subnormal
+///   squared norm;
+/// - `[2⁻⁵⁰⁰, 1; 2⁻⁵³⁸, 1]`: a normal squared norm whose entry below the
+///   diagonal squares to 0;
+/// - `[2⁻⁶⁰⁰, 1; 0, 1]`: a column already reduced;
+/// - `[2⁶⁰⁰, 0; 0, 2⁻⁴⁰⁰; 0, 2⁻⁴⁰⁰]`: scaled by `2⁻⁶⁰⁰`, column 1 becomes
+///   `[2⁻¹⁰⁰⁰, 2⁻¹⁰⁰⁰]`;
+/// - `[2¹⁰⁰⁰, 0; 0, y; 0, y]`, `y = 2⁻²⁰/1.5`: column 1 just above the
+///   limit `Qr::of` states, scaled to just above `f64::MIN_POSITIVE`.
 pub(crate) fn columns_far_below_the_largest() -> [(&'static str, Matrix); 6] {
     let real = |x: f64| c(x, 0.0);
     let p = |exponent| 2_f64.powi(exponent);

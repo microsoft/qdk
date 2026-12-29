@@ -1,27 +1,19 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of `svd`. The SVD's guarantees, through
-//! [`Svd::of`](crate::Svd::of): accuracy on the matrices an MPS simulation
-//! meets, leaving out only rounding, the scales it answers at, the errors,
-//! and the truncation. The steps it is built of, each called directly: the
-//! trim's choice of rows of `R`, and the factoring of the rows kept. The
-//! checks and the rotations have their tests beside them.
+//! The tests of `svd`.
 
 /// The SVD gives back the matrix with orthonormal factors and
-/// nonincreasing values, on random matrices of every shape and on the
-/// rank-deficient ones an MPS simulation meets all the time, and leaves
-/// out only the values of rounding.
+/// nonincreasing values, and leaves out only the values of rounding.
 mod decomposition {
     use crate::test_utils::{SHAPES, check_svd, matrix, naive_product};
     use crate::{Matrix, Qr, Svd};
     use num_complex::Complex64;
 
-    /// Random matrices, tall, wide, square, a single row, and up to
-    /// 128 × 128, complex and one real; those of 48 columns or rows and
-    /// more are full rank and far from orthogonal, as the splits of deep
-    /// circuits are. The SVD gives back each, with orthonormal U and V and
-    /// nonincreasing values, one per column of the smaller side.
+    /// Random matrices of every shape up to 128 × 128, complex and one
+    /// real, come back with one value per column of the smaller side. From
+    /// 48 columns or rows, they are full rank and far from orthogonal, as
+    /// the splits of deep circuits are.
     #[test]
     fn gives_back_every_shape_with_orthonormal_factors() {
         let larger = [(128, 128), (64, 128), (96, 48), (48, 96), (2, 2)];
@@ -40,19 +32,12 @@ mod decomposition {
         }
     }
 
-    /// Rank-deficient matrices, with repeated and zero singular values,
-    /// as an MPS simulation meets them all the time. A wrong singular value
-    /// on one of them, as a general SVD has returned, misleads a caller
-    /// truncating by the values. The SVD gives back each,
-    /// with exactly `rank` values: on `U·diag(√½, …, √½, 0, …)·V`, the
-    /// value √½ `rank` times, and on a product of random `rows × rank` and
-    /// `rank × cols` factors, `rank` values; the trim leaves out the rows of
-    /// `R` that the pivoting leaves at rounding's size. Among the products,
-    /// a 128 × 128 one of rank 64, the size of a split of an MPS at bond
-    /// 64. The zero matrix gives one value, exactly 0: the trim would keep
-    /// none of its rows. A 4 × 4 matrix of rank 2 whose columns 0 and 1
-    /// carry parts of size 1e-8 that are not rounding
-    /// ([`with_small_genuine_entries`]) gives √½ twice, where a count of
+    /// Rank-deficient matrices, as an MPS simulation meets them all the
+    /// time, come back with exactly `rank` values: `U·diag(√½, …, 0, …)·V`
+    /// gives √½ `rank` times; a product of `rows × rank` and `rank × cols`
+    /// factors gives `rank` values (128 × 128 of rank 64: a split at bond
+    /// 64); the zero matrix gives one value, 0; and
+    /// [`with_small_genuine_entries`] gives √½ twice, where a count of
     /// elimination pivots finds rank 3.
     #[test]
     fn gives_back_a_rank_deficient_matrix_with_exactly_its_rank_values() {
@@ -99,14 +84,10 @@ mod decomposition {
         }
     }
 
-    /// The SVD leaves out only the values of rounding: those within
-    /// `max(m, n) · ε` times the largest, at any scale it answers at. On a
-    /// diagonal 6 × 5 matrix of values 1 and one small value, the tolerance
-    /// is `6ε`: a small value of 0.9 times it is left out, and one of 1.1
-    /// times is kept. The same at a scale of 1e-100 or 1e100, which the SVD
-    /// scales near 1 before its trim. At scale 1, the factors are checked
-    /// too. How the trim counts several small values against the tolerance
-    /// is its own rule (`trim`).
+    /// The SVD leaves out only the values within `max(m, n) · ε` times the
+    /// largest, at any scale: on a diagonal 6 × 5 matrix of values 1 and
+    /// one small value, 0.9 · 6ε is left out and 1.1 · 6ε kept, at scales
+    /// 1, 1e-100 and 1e100.
     #[test]
     fn leaves_out_small_values_only_within_the_tolerance() {
         let tolerance = 6.0 * f64::EPSILON;
@@ -148,13 +129,12 @@ mod decomposition {
         naive_product(naive_product(u.view(), diagonal.view()).view(), v.view())
     }
 
-    /// `(u₁·v₁ᵀ + u₂·v₂ᵀ)/√2`, 4 × 4, with `u₁ = (.36, .48, .48, .64)`,
-    /// `u₂ = (−.8, 0, .6, 0)`, `v₁ = (.6, .8, 0, 0)` and
-    /// `v₂ = (−.8t, .6t, √(1 − t²), 0)`: both pairs orthonormal, so its
-    /// singular values are √½ twice and 0 twice. With `t` = 1e-8, Gaussian
-    /// elimination with partial pivoting down its columns meets a genuine
-    /// pivot of −9.4e-9, which magnifies rounding into a third pivot of
-    /// about 3e-9: a count of the pivots above 1e-10 finds rank 3.
+    /// `(u₁·v₁ᵀ + u₂·v₂ᵀ)/√2`, 4 × 4, with orthonormal pairs
+    /// `u₁ = (.36, .48, .48, .64)`, `u₂ = (−.8, 0, .6, 0)`,
+    /// `v₁ = (.6, .8, 0, 0)` and `v₂ = (−.8t, .6t, √(1 − t²), 0)`: singular
+    /// values √½ twice and 0 twice. With `t` = 1e-8, elimination with
+    /// partial pivoting meets a genuine pivot of −9.4e-9, which magnifies
+    /// rounding into a third pivot of about 3e-9.
     fn with_small_genuine_entries(t: f64) -> Matrix {
         let left = [[0.36, 0.48, 0.48, 0.64], [-0.8, 0.0, 0.6, 0.0]];
         let right = [
@@ -169,16 +149,13 @@ mod decomposition {
     }
 }
 
-/// What [`Svd::of`](crate::Svd::of) refuses, and how its errors
-/// read.
+/// What [`Svd::of`](crate::Svd::of) refuses, and how its errors read.
 mod errors {
     use crate::test_utils::{matrix, panic_message};
     use crate::{Matrix, Svd, SvdError};
     use num_complex::Complex64;
 
-    /// The errors name the matrix's shape and what went wrong, for a
-    /// caller that reports them: each names the shape, and each its own
-    /// failure, the rotations' convergence or the factors' checks.
+    /// Each error names the matrix's shape and its own failure.
     #[test]
     fn errors_name_the_shape_and_the_failure() {
         let did_not_converge = SvdError::DidNotConverge { rows: 6, cols: 4 }.to_string();
@@ -208,11 +185,9 @@ mod errors {
         }
     }
 
-    /// A matrix with a NaN or an infinite entry, in its real or imaginary
-    /// part, has no SVD to rounding: the SVD fails, its error saying that
-    /// the factors failed the checks, rather than answer factors that are
-    /// not finite. Tall, wide, square up to 64 × 64, and 1 × 1, and zero
-    /// but for the entry, whose largest finite entry is 0.
+    /// A NaN or infinite entry, real or imaginary, first or last, fails
+    /// the checks, on matrices of every shape and on one zero but for the
+    /// entry (largest finite entry 0).
     #[test]
     fn fails_on_a_matrix_with_an_entry_that_is_not_finite() {
         let not_finite = [
@@ -253,14 +228,11 @@ mod accuracy {
     use crate::{Matrix, Qr};
     use num_complex::Complex64;
 
-    /// A degenerate pair, as an MPS simulation meets them (its singular
-    /// values come in degenerate pairs): the upper bidiagonal
-    /// `[[1, 0, 0], [0, d, ε], [0, 0, d + ulp]]`, with `d` = 0.928…, a pair
-    /// one ulp apart, coupled by `ε`. faer 0.24.4's QR algorithm reported
-    /// that it does not converge on it, and its divide and conquer took the
-    /// same QR algorithm at this size. The SVD gives the pair to rounding,
-    /// and so with a phase on each row, which leaves the singular values as
-    /// they are and makes the products of the pair's columns complex.
+    /// A degenerate pair, as an MPS simulation meets them: the upper
+    /// bidiagonal `[[1, 0, 0], [0, d, ε], [0, 0, d + ulp]]`, `d` = 0.928…,
+    /// on which faer 0.24.4's QR algorithm reported no convergence. The SVD
+    /// gives the pair to rounding, with and without a phase on each row
+    /// (which keeps the values and makes the products complex).
     #[test]
     fn decomposes_degenerate_pairs_to_rounding() {
         let (d, d_next) = (9.282_350_173_388_935e-1, 9.282_350_173_388_936e-1);
@@ -281,8 +253,7 @@ mod accuracy {
     }
 
     /// The `n × n` matrix of these `(row, column, value)` entries, row `r`
-    /// times the phase `e^{i·phase·r}`, which leaves its singular values as
-    /// they are.
+    /// times `e^{i·phase·r}`.
     fn with_row_phases(n: usize, entries: &[(usize, usize, f64)], phase: f64) -> Matrix {
         let mut elements = vec![Complex64::new(0.0, 0.0); n * n];
         for &(row, col, value) in entries {
@@ -300,10 +271,10 @@ mod accuracy {
         [f64::midpoint(sum, difference), (sum - difference) / 2.0]
     }
 
-    /// `U·diag(s)·V†` of size 128 with `s` from 1 down to 1e-14 geometrically:
-    /// a one-sided Jacobi without the pivoted-QR trim does not converge in
-    /// 30 sweeps on it. The SVD gives every value to rounding of the
-    /// largest; those it leaves out are rounding's.
+    /// `U·diag(s)·V†` of size 128 with `s` from 1 down to 1e-14
+    /// geometrically, on which a one-sided Jacobi without the trim does not
+    /// converge in 30 sweeps: every value comes back to rounding of the
+    /// largest.
     #[test]
     fn decomposes_a_graded_spectrum_down_to_1e_14() {
         let n = 128;
@@ -331,28 +302,21 @@ mod accuracy {
     }
 }
 
-/// The pivoted-QR trim's steps, called on hand-made `R` matrices and row
-/// norms: it measures each row of `R` by its norm, measures its tolerance
-/// against the largest row, leaves out the shortest rows while they fit
-/// jointly within it, and keeps the others wherever the pivoting put them.
+/// The pivoted-QR trim's steps, on hand-made `R` matrices and row norms.
 mod trim {
     use crate::Matrix;
     use crate::svd::{count_within_tolerance, row_norms, rows_kept_by_trim, trim_tolerance};
     use crate::test_utils::c;
 
-    /// A 3 × 4 `R`, as the pivoted QR of a 3 × 4 matrix gives, whose row
-    /// 2 has a smaller diagonal entry than row 1 but a larger norm:
+    /// Each row of `R` is measured by its norm from the diagonal on, not
+    /// by its diagonal entry: row 2 has the smaller pivot but the larger
+    /// norm.
     ///
     /// ```text
     ///   row 0   3    4i    0     0      norm √(9 + 16)       = 5
     ///   row 1   0    0.75  0     0      norm                 = 0.75
     ///   row 2   0    0     0.6   0.8    norm √(0.36 + 0.64)  = 1
     /// ```
-    ///
-    /// Each row is measured by its norm from the diagonal on, the squared
-    /// moduli of its complex entries summed, not by its diagonal entry. So,
-    /// of rows 1 and 2, the trim would leave out row 1 first, though row
-    /// 2's pivot is the smaller.
     #[test]
     fn measures_a_row_by_its_norm_not_its_pivot() {
         let r = Matrix::from_fn(3, 4, |i, j| match (i, j) {
@@ -372,25 +336,19 @@ mod trim {
         }
     }
 
-    /// Rows of norms 1, 4 and 2, from a matrix whose larger side is 6:
-    /// the tolerance is `6 · ε` times the largest norm, 4, so `24ε`
-    /// (exact, a power of two times 6), wherever the largest row sits.
+    /// The tolerance is `max(m, n) · ε` times the largest row norm,
+    /// wherever that row sits: norms 1, 4 and 2 with larger side 6 give
+    /// `24ε` (exact).
     #[test]
     fn measures_the_trims_tolerance_against_the_largest_row() {
         assert_eq!(trim_tolerance(&[1.0, 4.0, 2.0], 6), 24.0 * f64::EPSILON);
     }
 
-    /// The shortest rows are left out while their joint norm, the
-    /// Frobenius norm of the rows left out so far, stays within the
-    /// tolerance, here 1 (0 for the zero rows). Each case: the row norms,
-    /// shortest first, and how many the trim leaves out:
-    ///
-    /// - 0.9 is within 1, and 1.1 is not;
-    /// - two rows of 0.8, each within 1, have a joint norm of 1.13: one is
-    ///   left out;
-    /// - four rows of 0.5 have a joint norm of exactly 1 (their squares
-    ///   are exact): within, so all four are left out;
-    /// - rows that are exactly zero are left out even at a tolerance of 0.
+    /// The shortest rows are left out while their joint (Frobenius) norm
+    /// stays within the tolerance. The rows partition the cases: one row
+    /// within (0.9) or not (1.1) a tolerance of 1; two rows each within but
+    /// jointly not (0.8 twice, 1.13); four rows jointly at exactly 1 (0.5
+    /// four times, exact squares); zero rows at a tolerance of 0.
     #[test]
     fn leaves_out_the_shortest_rows_while_jointly_within_the_tolerance() {
         let cases: [(&[f64], f64, usize); 5] = [
@@ -410,13 +368,11 @@ mod trim {
         }
     }
 
-    /// A diagonal 4 × 4 `R` with its pivots in the order a blocked pivoting
-    /// gave on a matrix from an MPS simulation of H₂: a pivot of rounding's
-    /// size, 1.9e-16, before one of 1.3e-9, then 0. The tolerance is `4ε`
-    /// (8.9e-16), so the trim leaves out rows 1 and 3, of joint norm
-    /// 1.9e-16, and keeps row 2, behind the row left out. It answers the
-    /// rows kept in increasing order, as the columns of `Q` they select
-    /// are read: `[0, 2]`.
+    /// The trim leaves out the shortest rows wherever the pivoting put
+    /// them, and answers the rows kept in increasing order. The diagonal
+    /// is in the order a blocked pivoting gave on an MPS simulation of H₂:
+    /// 1.9e-16 (rounding) before 1.3e-9, then 0; the tolerance `4ε`
+    /// (8.9e-16) leaves out rows 1 and 3.
     #[test]
     fn leaves_out_the_shortest_rows_wherever_the_pivoting_put_them() {
         let diagonal = [1.0, 1.9e-16, 1.3e-9, 0.0];
@@ -425,8 +381,7 @@ mod trim {
     }
 }
 
-/// The factoring of the rows the trim keeps: the matrix the rotations
-/// take, and the factors carried back to the matrix decomposed.
+/// The factoring of the rows the trim keeps.
 mod factor {
     use crate::kernels::{Kernels, PivotedQr};
     use crate::svd::{adjoint_of_kept_rows, factor};
@@ -434,18 +389,15 @@ mod factor {
     use crate::{Matrix, MatrixRef, Qr};
     use num_complex::Complex64;
 
-    /// A 3 × 3 `R` whose column `j` is column `forward[j]` of the matrix
-    /// (`forward = [2, 0, 1]`), the trim keeping rows 0 and 2:
+    /// `W` is the adjoint of the kept rows of `R·Pᵀ`, in the matrix's
+    /// column order, stored split complex. Here `forward = [2, 0, 1]`, rows
+    /// 0 and 2 kept, giving the columns `[2, −3i, 1−i]` and `[0, 6+i, 0]`:
     ///
     /// ```text
     ///   R = [ 1+i  2   3i  ]     R·Pᵀ, row 0 = [ 2  3i   1+i ]
     ///       [ 0    4   5   ]     R·Pᵀ, row 2 = [ 0  6−i  0   ]
     ///       [ 0    0   6−i ]
     /// ```
-    ///
-    /// `W` is the adjoint of those two rows of `R·Pᵀ`, in the matrix's
-    /// column order: the columns `[2, −3i, 1−i]` and `[0, 6+i, 0]`, each
-    /// stored as `[re…, im…]`, as the rotations read them.
     #[test]
     fn puts_the_kept_rows_in_the_matrixs_column_order_as_adjoint_columns() {
         let r = Matrix::new(
@@ -471,11 +423,9 @@ mod factor {
         assert_eq!(w, expected.concat());
     }
 
-    /// A fake of the [`Kernels`] whose column-pivoted QR answers its upper
-    /// triangular input as its own `R`, with `Q` and `P` the identity. The
-    /// matrix [`factor`] decomposes is then `R` itself, so the trim's choice
-    /// of rows shows in the factors directly. `factor` takes no other
-    /// kernel.
+    /// A fake of the [`Kernels`] whose column-pivoted QR answers its input
+    /// as `R`, with `Q` and `P` the identity, so that the trim's choice of
+    /// rows shows in [`factor`]'s factors directly.
     struct FakeKernels;
 
     impl Kernels for FakeKernels {
@@ -497,8 +447,7 @@ mod factor {
             }
         }
 
-        /// `x` in the rows `kept` of a zero matrix: `Q_kept·x` for
-        /// `Q = I`.
+        /// `Q_kept·x` for `Q = I`.
         fn q_kept_times(
             qr: &PivotedQr<()>,
             kept: &[usize],
@@ -516,13 +465,10 @@ mod factor {
         }
     }
 
-    /// A 3 × 3 upper triangular `B`, factored with [`FakeKernels`], so
-    /// that `B = R`. Its row 1, of norm `1.4e-20`, is within the trim's
-    /// tolerance (`3ε` times row 0's norm, 1.15), and its rows 0 and 2
-    /// are not. The factors give back `B` with row 1 zero, to rounding:
-    /// the left vectors are the columns of `Q` of the rows kept, 0 and 2,
-    /// times the rotations' right vectors, though a row is left out before
-    /// the last row kept.
+    /// The factors give back `B = R` less the rows the trim leaves out,
+    /// even one before the last row kept: row 1, of norm `1.4e-20`, is
+    /// within the tolerance (`3ε` times row 0's norm, 1.15); rows 0 and 2
+    /// are not.
     #[test]
     fn gives_back_the_matrix_less_the_rows_the_trim_leaves_out() {
         let rows = [
@@ -545,20 +491,17 @@ mod factor {
 
 /// The SVD answers at any scale while its largest singular value is in
 /// `f64`'s normal range, short of rounding at its top, and beyond it
-/// refuses values whose rounding takes `u·diag(s)·v†` beyond the checks'
-/// bound. The scaling of subnormal entries and the phase of a subnormal
-/// entry are the QR's and the kernels' rules, pinned in their tests.
+/// refuses values whose rounding breaks the checks' bound.
 mod scale {
     use crate::test_utils::{
         c, check_svd, check_svd_of, matrix, naive_product, times_power_of_two,
     };
     use crate::{Matrix, Svd, SvdError};
 
-    /// Matrices whose entries are near 1e-300, 1e-160, 1e160 or 1e300, as
-    /// no MPS simulation meets but a caller's matrix may hold: their
-    /// squared column norms would underflow or overflow. The SVD answers,
-    /// and its factors, its values scaled back by the same power of two,
-    /// are an SVD of the matrix at scale 1, with its values.
+    /// Matrices whose entries are near 1e-300, 1e-160, 1e160 or 1e300,
+    /// whose squared column norms would underflow or overflow: the
+    /// factors, with the values scaled back by the same power of two, are
+    /// an SVD of the matrix at scale 1.
     #[test]
     fn decomposes_matrices_at_extreme_scales() {
         let rank_3 = naive_product(matrix(8, 3, 5).view(), matrix(3, 8, 6).view());
@@ -580,9 +523,8 @@ mod scale {
         }
     }
 
-    /// The singular values of `a` times `2^exponent`, scaled back by
-    /// `2^-exponent`, once its factors and those values are checked to be
-    /// an SVD of `a`.
+    /// The singular values of `a` times `2^exponent`, scaled back, once
+    /// checked with the factors to be an SVD of `a`.
     fn values_scaled_back(a: &Matrix, exponent: i32, case: &str) -> Vec<f64> {
         let svd = Svd::of(times_power_of_two(a, exponent).view())
             .unwrap_or_else(|_| panic!("{case}, 2^{exponent}: SVD"));
@@ -596,20 +538,12 @@ mod scale {
         )
     }
 
-    /// The SVD answers while its largest singular value is in `f64`'s
-    /// normal range, and refuses values that rounding beyond it has
-    /// spoiled. Rows, each with finite entries and the outcomes it may
-    /// have (the one value answered, or the error):
-    ///
-    /// - inside, at the bottom: subnormal entries, `(1+i)·2⁻¹⁰²³`, whose
-    ///   value is normal: answered;
-    /// - outside, at the bottom: values far into the subnormals, of a
-    ///   2 × 2 and of a random 6 × 4 matrix: refused;
-    /// - inside, at the top: `[2¹⁰²³, 2¹⁰²³]`: answered;
-    /// - at the edge: a value of `2¹⁰²⁴` to within `ε`, just above
-    ///   `f64::MAX`: answered as `f64::MAX` or refused, as rounding goes;
-    /// - outside, at the top: a random 6 × 4 matrix whose largest value
-    ///   overflows: refused.
+    /// The rows partition finite matrices by where the largest value
+    /// falls: inside at the bottom (subnormal entries `(1+i)·2⁻¹⁰²³`,
+    /// normal value: answered); outside at the bottom (values far into
+    /// the subnormals: refused); inside at the top (`[2¹⁰²³, 2¹⁰²³]`:
+    /// answered); at the edge (`2¹⁰²⁴` to within `ε`: `f64::MAX` or
+    /// refused, as rounding goes); outside at the top (refused).
     #[test]
     fn answers_while_the_largest_value_is_normal_and_refuses_values_beyond_the_checks_bound() {
         // The outcomes a scenario may have: its one value, or the error.
@@ -673,17 +607,14 @@ mod scale {
     }
 }
 
-/// A truncated SVD keeps its first values and their vectors, and refuses
-/// to keep none, or more than it has.
+/// A truncated SVD keeps its first values and their vectors.
 mod truncation {
     use crate::test_utils::{c, matrix, naive_product, panic_message};
     use crate::{Matrix, Svd, norm_divided_by};
 
-    /// Truncated to each `k` of its 4 values, the SVD of a random 5 × 4
-    /// matrix keeps `u`'s first `k` columns, the first `k` values and
-    /// `v†`'s first `k` rows, each element as it was. So, to rounding,
-    /// their product leaves out of the matrix `√(s_k² + ⋯ + s_3²)` in the
-    /// Frobenius norm.
+    /// Truncated to each `k`, the SVD keeps `u`'s first `k` columns, the
+    /// first `k` values and `v†`'s first `k` rows, unchanged, so that their
+    /// product leaves out `√(s_k² + ⋯)` in the Frobenius norm.
     #[test]
     fn keeps_the_first_values_and_their_vectors() {
         let a = matrix(5, 4, 1);
@@ -717,12 +648,10 @@ mod truncation {
     }
 
     /// The values multiplied into a factor at a common scale keep the
-    /// checked accuracy, `50 · max(m, n) · ε` relative to `‖a‖_F`.
-    /// `a = t·[[0, 2], [2, −3]]`, `t` the smallest subnormal, has values `4t`
-    /// and `t`. Multiplied into `u` directly, they keep few bits, and the
-    /// product misses `a` by about 24% (precondition). Divided first by the
-    /// largest value, `4t`, they give a product within the bound of `a / 4t`;
-    /// times `4t`, rounded to multiples of `t`, it is `a`.
+    /// checked accuracy. `a = t·[[0, 2], [2, −3]]`, `t` the smallest
+    /// subnormal, has values `4t` and `t`: multiplied in directly, the
+    /// product misses `a` by about 24% (precondition); divided first by
+    /// `4t`, it is within the bound of `a / 4t`, and times `4t` it is `a`.
     #[test]
     fn values_multiplied_in_at_a_common_scale_keep_the_checked_accuracy() {
         let t = f64::from_bits(1);
@@ -760,8 +689,8 @@ mod truncation {
         assert_eq!(Matrix::new(2, 2, back), a);
     }
 
-    /// Truncating the SVD of a random 5 × 4 matrix, of 4 values, to none or
-    /// to 5 panics, naming both counts.
+    /// Truncating to no value or more than it has panics, naming both
+    /// counts.
     #[test]
     fn truncating_to_no_value_or_more_than_it_has_panics() {
         for k in [0, 5] {

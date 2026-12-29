@@ -4,18 +4,11 @@
 //! [`SettledPairs`]: the pairs of columns a sweep may skip, because they
 //! were found orthogonal and neither column has turned since.
 
-/// The pairs of columns whose product `w_p† w_q` was found below the
-/// threshold and has not changed since, because neither column has rotated.
-/// A sweep skips them rather than compute the product again.
-///
-/// It keeps three clocks:
-///
-/// - one that counts the rotations;
-/// - the clock at each column's last rotation;
-/// - the clock at which each pair was settled (0: never).
-///
-/// So a rotation unsettles the pairs of its two columns at the cost of two
-/// writes, not one per pair.
+/// The pairs of columns found orthogonal and unchanged since. It keeps a
+/// clock counting the rotations, the clock at each column's last rotation,
+/// and the clock at which each pair was settled (0: never). So a rotation
+/// unsettles the pairs of its two columns at the cost of two writes, not
+/// one per pair.
 pub(super) struct SettledPairs {
     /// The number of columns.
     cols: usize,

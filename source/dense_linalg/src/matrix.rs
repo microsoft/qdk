@@ -65,17 +65,15 @@ impl Matrix {
 
     /// The product `a·b`, each entry up to rounding error that grows
     /// modestly with `a.cols()`, relative to the moduli of its terms
-    /// `Σₖ |a_ik|·|b_kj|` plus `f64::MIN_POSITIVE`, not to the entry: where
-    /// the terms cancel, the entry may be rounding alone. The
-    /// `f64::MIN_POSITIVE` covers terms rounded below the normal range.
-    /// Near `f64::MAX`, a term can overflow.
+    /// `Σₖ |a_ik|·|b_kj|` plus `f64::MIN_POSITIVE` (for terms rounded below
+    /// the normal range), not to the entry: where the terms cancel, the
+    /// entry may be rounding alone. Near `f64::MAX`, a term can overflow.
     ///
     /// # Panics
     ///
-    /// When `a.cols()` differs from `b.rows()`. Also when
-    /// `a.rows()·b.cols()` overflows `usize`, as [`Matrix::new`] would for
-    /// the product's shape. Empty operands can have such dimensions:
-    /// `2⁶³ × 0` times `0 × 2`.
+    /// When `a.cols()` differs from `b.rows()`, or `a.rows()·b.cols()`
+    /// overflows `usize` (empty operands can have such dimensions:
+    /// `2⁶³ × 0` times `0 × 2`).
     #[must_use]
     pub fn product(a: MatrixRef<'_>, b: MatrixRef<'_>) -> Self {
         assert_eq!(
@@ -124,8 +122,7 @@ impl Matrix {
     }
 
     /// Multiplies column `j` by `values[j]`, in place: a matrix `m`
-    /// becomes `m·diag(values)`. For instance, `u·diag(s)` of an
-    /// [`Svd`](crate::Svd).
+    /// becomes `m·diag(values)`.
     ///
     /// # Panics
     ///
@@ -150,8 +147,7 @@ impl Matrix {
     }
 
     /// Multiplies row `i` by `values[i]`, in place: a matrix `m` becomes
-    /// `diag(values)·m`. For instance, `diag(s)·v†` of an
-    /// [`Svd`](crate::Svd).
+    /// `diag(values)·m`.
     ///
     /// # Panics
     ///
@@ -236,8 +232,8 @@ impl<'a> MatrixRef<'a> {
 ///
 /// # Panics
 ///
-/// When it overflows `usize`. Unchecked, in a build without overflow
-/// checks, it would wrap to a count that a shorter `elements` could match.
+/// When it overflows `usize`, rather than wrap to a count that a shorter
+/// `elements` could match.
 fn element_count(rows: usize, cols: usize) -> usize {
     let Some(count) = rows.checked_mul(cols) else {
         panic!("a {rows} × {cols} matrix has more elements than `usize` counts");

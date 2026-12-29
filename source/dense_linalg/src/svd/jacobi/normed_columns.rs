@@ -2,16 +2,13 @@
 // Licensed under the MIT License.
 
 //! [`NormedColumns`]: the columns being made orthogonal, with their squared
-//! norms, which each rotation updates rather than measures again. It tells
-//! whether a pair needs a rotation, and reads the SVD off the columns once
-//! all are orthogonal.
+//! norms, which each rotation updates rather than measures again.
 
 use super::ColumnMajorSvd;
 use super::rotation::{ColumnPair, Rotation};
 use super::split_complex_columns::SplitComplexColumns;
 
-/// The columns `w_j` being orthogonalized, with their squared norms, which
-/// each rotation updates rather than recomputes.
+/// The columns `w_j` being orthogonalized, with their squared norms.
 pub(super) struct NormedColumns {
     columns: SplitComplexColumns,
     norms_sqr: Vec<f64>,
@@ -50,8 +47,7 @@ impl NormedColumns {
         .then(|| Rotation::making_orthogonal(&pair))
     }
 
-    /// The columns `p` and `q`, as a rotation reads them: their squared
-    /// norms as kept, and their inner product.
+    /// The columns `p` and `q`, as a rotation reads them.
     fn pair(&self, p: usize, q: usize) -> ColumnPair {
         let (re, im) = self.columns.inner_product(p, q);
         ColumnPair {
@@ -75,12 +71,9 @@ impl NormedColumns {
     }
 
     /// The SVD the orthogonal columns give, `W = U·diag(S)·V†` with `V`
-    /// the accumulated `rotations`:
-    ///
-    /// - the singular values are the column norms, in nonincreasing order,
-    ///   recomputed once rather than read from their updates;
-    /// - `U` holds the columns divided by their norms, in that order;
-    /// - `V` holds the rotations' columns, in that order.
+    /// the accumulated `rotations`: the column norms, recomputed once and
+    /// sorted nonincreasing, the columns divided by them, and the
+    /// rotations' columns, in that order.
     pub(super) fn into_svd(self, rotations: &SplitComplexColumns) -> ColumnMajorSvd {
         let norms_sqr = self.columns.norms_sqr();
         let order = longest_first(&norms_sqr);
@@ -100,27 +93,20 @@ fn longest_first(norms_sqr: &[f64]) -> Vec<usize> {
     order
 }
 
-/// Whether two columns are still too far from orthogonal and must be
-/// rotated. Their squared norms are `alpha` and `beta`, and their product
-/// has magnitude `coupling = |w_p† w_q|`. They must be rotated when the
-/// cosine of their angle, `coupling / (‖w_p‖·‖w_q‖)`, exceeds `tolerance`.
-/// That is `√n · ε`, with `n` the length of a column: about the rounding
-/// error of the product of two unit columns of that length. Below it, the
-/// pair is orthogonal to rounding. Rotating it would change nothing that
-/// matters.
-///
-/// False when `coupling` is NaN too, so that the iteration ends (and the
-/// checks of the parent module refuse the result).
+/// Whether two columns, of squared norms `alpha` and `beta`, must still be
+/// rotated: when the cosine of their angle, `coupling / (‖w_p‖·‖w_q‖)`,
+/// exceeds `tolerance`, `√n · ε` for columns of length `n`, about the
+/// rounding error of the product of two unit columns. False when
+/// `coupling` is NaN too, so that the iteration ends (and the checks
+/// refuse the result).
 fn is_coupled(coupling: f64, alpha: f64, beta: f64, tolerance: f64) -> bool {
     coupling > tolerance * alpha.sqrt() * beta.sqrt()
 }
 
-/// A column's squared norm after a rotation. It is `updated`, the norm
-/// `before` plus or minus the squared norm the rotation moved, which saves a
-/// pass over the column. Or it is `recomputed()` when the update lost half of
-/// `before` (or is NaN). Such an update is the difference of two close
-/// numbers, so it has lost accuracy. The next pairs' tests and angles would
-/// read a wrong norm.
+/// A column's squared norm after a rotation: `updated`, which saves a pass
+/// over the column, or `recomputed()` when the update lost half of
+/// `before` (or is NaN): such an update has canceled, and the next pairs
+/// would read a wrong norm.
 fn updated_norm_sqr(before: f64, updated: f64, recomputed: impl FnOnce() -> f64) -> f64 {
     if updated >= 0.5 * before {
         updated

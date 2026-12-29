@@ -1,20 +1,15 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the checks every SVD answer passes (`svd::checks`): an
-//! answer that is not finite, does not give back the matrix or has singular
-//! vectors that are not orthonormal fails the SVD, at any scale, and one
-//! within the bounds, rounding's, is taken. The answers are a real SVD's,
-//! spoiled.
+//! The tests of the checks every SVD answer passes, on real SVDs spoiled.
 
 use crate::test_utils::{matrix, naive_product, times_power_of_two};
 use crate::{Matrix, MatrixRef, Svd, SvdError, kernels::DefaultKernels, svd::checks::checked};
 use crate::{norm, norm_divided_by};
 use num_complex::Complex64;
 
-/// The SVD of `a` with its first entry of one factor (U, the singular
-/// values, or V†, by `factor`) made NaN, the others finite: in a
-/// vector's entry, its real part, or its `imaginary` part.
+/// The SVD of `a` with the first entry of one factor (U, the values or
+/// V†, by `factor`) made NaN in its real or `imaginary` part.
 fn spoiled(a: MatrixRef<'_>, factor: usize, imaginary: bool) -> Svd {
     let Svd {
         u,
@@ -42,11 +37,9 @@ fn spoiled(a: MatrixRef<'_>, factor: usize, imaginary: bool) -> Svd {
     }
 }
 
-/// The SVD of `a` with its largest singular value raised by `scale`
-/// times the bound of an SVD's reconstruction error, LAPACK's ratio of
-/// 50 written out rather than read from the module, so that a change of
-/// the bound shows: the factors stay finite and orthonormal, and the
-/// product's error is that much.
+/// The SVD of `a` with its largest value raised by `scale` times the
+/// reconstruction's bound. The 50 is written out, not read from the
+/// module, so that a change of the bound shows.
 fn off_by(a: MatrixRef<'_>, scale: f64) -> Svd {
     let mut svd = Svd::of(a).expect("SVD");
     let norm = a
@@ -61,11 +54,9 @@ fn off_by(a: MatrixRef<'_>, scale: f64) -> Svd {
     svd
 }
 
-/// The SVD of `a` with U's columns (or, when `on_v_adjoint`, V†'s rows)
-/// scaled by `s` and the singular values divided by `s`, so the product
-/// is still `a`, up to rounding, but `‖U†U − I‖` (or `‖V†V − I‖`) is
-/// `scale` times the bound of an SVD's orthonormality test, LAPACK's
-/// ratio of 50 written out rather than read from the module.
+/// The SVD of `a` with U's columns (or V†'s rows) times `s` and the values
+/// divided by `s`: the product is still `a`, but `‖U†U − I‖` (or
+/// `‖V†V − I‖`) is `scale` times the orthonormality bound, 50 written out.
 fn not_orthonormal(a: MatrixRef<'_>, on_v_adjoint: bool, scale: f64) -> Svd {
     let Svd {
         u,
@@ -88,14 +79,11 @@ fn not_orthonormal(a: MatrixRef<'_>, on_v_adjoint: bool, scale: f64) -> Svd {
     }
 }
 
-/// The SVD of `a` with U's first two columns (or, when `on_v_adjoint`,
-/// V†'s first two rows) mixed by `M = I + δ·K`, with
-/// `K = i·[[0, 1], [−1, 0]]` when `imaginary`, else `[[0, 1], [1, 0]]`,
-/// so that `U†U − I` (or `V†V − I`), `M†M − I`, is `2δ·K` to first
-/// order: off the diagonal, imaginary or real, of norm `scale` times the
-/// bound of an SVD's orthonormality test, LAPACK's ratio of 50 written
-/// out. The product moves by `δ·√(s₀² + s₁²)`, under half the
-/// reconstruction's bound at `scale` 1.25.
+/// The SVD of `a` with U's (or V†'s) first two vectors mixed by
+/// `M = I + δ·K`, `K = i·[[0, 1], [−1, 0]]` when `imaginary`, else
+/// `[[0, 1], [1, 0]]`: `M†M − I` is `2δ·K` to first order, of norm `scale`
+/// times the orthonormality bound, 50 written out. The product moves by
+/// `δ·√(s₀² + s₁²)`, under half the reconstruction's bound at `scale` 1.25.
 fn skewed(a: MatrixRef<'_>, on_v_adjoint: bool, scale: f64, imaginary: bool) -> Svd {
     let Svd {
         u,
@@ -128,8 +116,7 @@ fn skewed(a: MatrixRef<'_>, on_v_adjoint: bool, scale: f64, imaginary: bool) -> 
     }
 }
 
-/// `U·M` on the `rows`-row column-major `u`: adds `to_first` times column
-/// 1 to column 0, and `to_second` times column 0 to column 1.
+/// `U·M` on the column-major `u`.
 fn mix_first_two_columns(
     u: &mut [Complex64],
     rows: usize,
@@ -143,8 +130,7 @@ fn mix_first_two_columns(
     }
 }
 
-/// `M·V†` on the `rows`-row column-major `v`: adds `to_first` times row 1
-/// to row 0, and `to_second` times row 0 to row 1, in each column.
+/// `M·V†` on the column-major `v`.
 fn mix_first_two_rows(v: &mut [Complex64], rows: usize, to_first: Complex64, to_second: Complex64) {
     for column in v.chunks_exact_mut(rows) {
         let (first, second) = (column[0], column[1]);
@@ -163,17 +149,16 @@ fn values_times_power_of_two(svd: Svd, exponent: i32) -> Svd {
     }
 }
 
-/// A 5 × 3 matrix of norm about 1600, far from 1, so that a bound
-/// that drops its scale by the norm shows.
+/// A 5 × 3 matrix of norm about 1600, so that a bound that drops its
+/// scale by the norm shows.
 fn large() -> Matrix {
     let a = matrix(5, 3, 7);
     let elements = a.elements().iter().map(|x| x * 1000.0).collect();
     Matrix::new(5, 3, elements)
 }
 
-/// An SVD with a NaN in one factor, in an entry's real or imaginary
-/// part, as faer 0.24's own SVD returned on some finite matrices: the
-/// SVD fails rather than answer it.
+/// An SVD with a NaN in one factor, as faer 0.24's SVD returned on some
+/// finite matrices, is refused.
 #[test]
 fn refuses_an_svd_that_is_not_finite() {
     let a = matrix(5, 3, 7);
@@ -188,14 +173,11 @@ fn refuses_an_svd_that_is_not_finite() {
     }
 }
 
-/// An SVD whose factors are finite but whose product is not the
-/// matrix, as faer 0.24's divide and conquer returned without reporting
-/// it: the SVD fails, its error saying that the factors failed the
-/// checks. An error just under the bound, rounding's of a large matrix,
-/// is taken. The same at 2^-700 (entries near 1e-208) and 2^700 (near
-/// 5e213), where `‖A‖²` underflows to 0 or overflows, of a complex
-/// matrix, of its real part, and of its real part times `i`: the check
-/// is relative to the largest entry, whichever part holds it.
+/// Finite factors whose product is not the matrix, as faer 0.24's divide
+/// and conquer returned unreported, are refused; an error just under the
+/// bound is taken. The same at 2^-700 and 2^700, where `‖A‖²` underflows
+/// or overflows, for a complex matrix, its real part, and its real part
+/// times `i`: the check is relative to the largest part.
 #[test]
 fn refuses_factors_that_do_not_give_back_the_matrix() {
     type Part = fn(Complex64) -> Complex64;
@@ -274,11 +256,9 @@ fn one_norm(m: &Matrix) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// An SVD whose factors give back the matrix but whose U or V† is not
-/// orthonormal. A caller keeping them as a basis relies on it. The
-/// deviation of `U†U − I` (or `V†V − I`) is real on the diagonal, or
-/// imaginary or real off it. The SVD fails rather than take it. A
-/// deviation just under the bound, rounding's, is taken.
+/// Singular vectors that are not orthonormal, which a caller keeping them
+/// as a basis relies on, are refused; a deviation just under the bound is
+/// taken. The deviations: real on the diagonal; imaginary or real off it.
 #[test]
 fn refuses_singular_vectors_that_are_not_orthonormal() {
     type Deviation = fn(MatrixRef<'_>, bool, f64) -> Svd;
@@ -314,8 +294,7 @@ fn refuses_singular_vectors_that_are_not_orthonormal() {
 }
 
 /// An SVD that reports a failure, as the rotations do when they still
-/// turn after their last sweep: the SVD fails, its error saying that it
-/// did not converge.
+/// turn after their last sweep, did not converge.
 #[test]
 fn fails_when_the_svd_reports_a_failure() {
     let a = matrix(5, 3, 7);
@@ -356,9 +335,8 @@ fn takes_only_an_exactly_zero_product_for_the_zero_matrix() {
 }
 
 /// A largest value stored as `f64::MAX` is taken when the factors give
-/// back the matrix; stored as infinity, it is refused. Rows: `[f64::MAX]`,
-/// whose value is exact, and four `2¹⁰²³`, whose value, `2¹⁰²⁴`, is just
-/// above `f64::MAX`; the factors are exact.
+/// back the matrix; as infinity, refused. Rows: `[f64::MAX]` (exact), and
+/// four `2¹⁰²³`, whose value `2¹⁰²⁴` is just above `f64::MAX`.
 #[test]
 fn takes_a_value_stored_as_the_largest_f64_and_refuses_infinity() {
     let top = 2_f64.powi(1023);

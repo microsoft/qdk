@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the matrices (`matrix`): column-major, holding exactly
-//! `rows·cols` elements, with their product and adjoint.
+//! The tests of the matrices.
 
 use crate::test_utils::{SHAPES, c, distance, matrix, naive_product, panic_message};
 use crate::{Matrix, MatrixRef};
@@ -25,15 +24,12 @@ fn from_fn_lays_entries_out_column_major() {
 }
 
 /// A matrix holds exactly `rows·cols` elements, and every way to make one
-/// that does not is refused, naming the shape and the fault. One row per
-/// way:
-///
-/// - five elements, owned or borrowed, are not a 2 × 3 matrix;
-/// - `2⁶³ × 2` on a 64-bit target (`2³¹ × 2` on 32 bits) has more elements
-///   than `usize` counts: owned or borrowed, built element by element
-///   (before its first element is computed), or as the product of two
-///   empty matrices, `2⁶³ × 0` and `0 × 2`. Unchecked, the count would
-///   wrap to 0, which an empty vector matches.
+/// that does not is refused, naming the shape and the fault. The rows:
+/// five elements for 2 × 3, owned or borrowed; and `2⁶³ × 2` (`2³¹ × 2`
+/// on 32 bits), more than `usize` counts, owned, borrowed, built element
+/// by element (before the first element), or as the product of
+/// `2⁶³ × 0` and `0 × 2`. Unchecked, that count would wrap to 0, which an
+/// empty vector matches.
 #[test]
 fn a_matrix_is_refused_unless_it_holds_rows_times_cols_elements() {
     type Row = (&'static str, fn(), Vec<String>);
@@ -96,9 +92,7 @@ fn a_matrix_is_refused_unless_it_holds_rows_times_cols_elements() {
     }
 }
 
-/// The product of two matrices sums each row of the first times each column
-/// of the second, as the naive product does, to rounding, on tall, wide,
-/// square and single-row shapes.
+/// A product matches the naive product, to rounding, on each of the shapes.
 #[test]
 fn a_product_sums_rows_times_columns() {
     for (seed, &(rows, cols)) in (1..).zip(&SHAPES) {
@@ -109,24 +103,18 @@ fn a_product_sums_rows_times_columns() {
     }
 }
 
-/// Each entry of a product is within rounding of its terms' moduli, even
-/// where they cancel; the test's bound is `2n·ε·(Σₖ |a_ik|·|b_kj| +
-/// f64::MIN_POSITIVE)` for `n` terms. Each row is a row times a column,
-/// with its exact product:
+/// Each entry of a product is within `2n·ε·(Σₖ |a_ik|·|b_kj| +
+/// f64::MIN_POSITIVE)` of exact, even where its terms cancel. The rows,
+/// each a row times a column:
 ///
-/// - large terms that cancel: `[x, x]·[x, −x]ᵀ`, `x = 2⁵¹¹`; 0;
-/// - large terms of one sign, the product just below `f64::MAX`:
-///   `[2⁵¹², 2⁵¹²]·[y, y]ᵀ`, `y = (1 − 2⁻⁴⁰)·2⁵¹¹`;
-/// - entries whose squares overflow, terms `±1`:
-///   `[2¹⁰⁰⁰, 2¹⁰⁰⁰]·[2⁻¹⁰⁰⁰, −2⁻¹⁰⁰⁰]ᵀ`; 0;
-/// - many large complex terms that cancel: 32 entries `t·(1 + 0.1i)`,
-///   `t² = f64::MAX / 128`, of alternating signs in the column; 0;
-/// - a subnormal product: `[2⁻⁵²⁰]·[2⁻⁵²⁰]`;
-/// - subnormal terms that cancel to a subnormal:
-///   `[2⁻⁵²⁰, 2⁻⁵²⁰]·[(1 + 2⁻³⁰)·2⁻⁵²⁰, −2⁻⁵²⁰]ᵀ`;
-/// - terms rounded to the smallest subnormal's grid:
-///   `[2⁻⁵³⁷, 2⁻⁵³⁷]·[1.5·2⁻⁵³⁷, 3.5·2⁻⁵³⁷]ᵀ`, within the bound only by its
-///   `f64::MIN_POSITIVE` term.
+/// - large terms that cancel (`x = 2⁵¹¹`), to 0;
+/// - large terms of one sign, the product just below `f64::MAX`;
+/// - entries whose squares overflow, terms `±1`, to 0;
+/// - 32 large complex terms, `t² = f64::MAX / 128`, that cancel to 0;
+/// - a subnormal product, `2⁻⁵²⁰·2⁻⁵²⁰`;
+/// - subnormal terms that cancel to a subnormal;
+/// - terms rounded to the smallest subnormal's grid, within the bound only
+///   by its `f64::MIN_POSITIVE` term.
 #[test]
 fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
     let row_times_column = |row: Vec<Complex64>, column: Vec<Complex64>| {
@@ -206,8 +194,7 @@ fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
     }
 }
 
-/// A 2 × 3 matrix cannot multiply a 2 × 3 matrix: the product panics
-/// rather than read past the first one's columns, naming both shapes.
+/// A product of mismatched shapes panics, naming both.
 #[test]
 fn a_product_of_mismatched_shapes_panics() {
     let message = panic_message(|| {
@@ -223,12 +210,8 @@ fn a_product_of_mismatched_shapes_panics() {
 }
 
 /// A matrix without elements stays empty, whatever its dimensions, and
-/// returns at once: each row's result and its shape. The product of
-/// `0 × 2⁶³` and `2⁶³ × 0` is `0 × 0`, and of `2⁶³ × 0` and `0 × 0` is
-/// `2⁶³ × 0`; built element by element, `0 × 2⁶³` visits none of its
-/// columns; the adjoint of `2⁶³ × 0` has `2⁶³` empty columns; the columns
-/// of `0 × 3`, and the rows of `0 × 2⁶³`, multiplied by values, have no
-/// element to multiply.
+/// returns at once: products, `from_fn`, the adjoint, and columns or rows
+/// multiplied by values, with a dimension of `2⁶³` where one is allowed.
 #[test]
 fn an_empty_matrix_of_any_size_stays_empty() {
     let huge = 1 << (usize::BITS - 1);
@@ -293,10 +276,8 @@ fn multiplied(mut m: Matrix, multiply: impl FnOnce(&mut Matrix)) -> Matrix {
     m
 }
 
-/// Multiplying the columns by values multiplies column `j` by `values[j]`
-/// (`m·diag(values)`), and multiplying the rows multiplies row `i` by
-/// `values[i]` (`diag(values)·m`), each element exactly once. On a 2 × 3
-/// matrix, its columns by 2, 3 and 5, its rows by 7 and 11.
+/// Multiplying the columns by values multiplies column `j` by `values[j]`,
+/// and the rows, row `i` by `values[i]`, each element exactly once.
 #[test]
 fn multiplying_columns_or_rows_by_values_multiplies_each_by_its_own() {
     let (column_values, row_values) = ([2.0, 3.0, 5.0], [7.0, 11.0]);
@@ -313,9 +294,8 @@ fn multiplying_columns_or_rows_by_values_multiplies_each_by_its_own() {
     }
 }
 
-/// Multiplying the columns or rows of a 2 × 3 matrix by a number of values
-/// other than its columns or rows panics, naming the shape and the count,
-/// rather than leave some unmultiplied.
+/// Multiplying by a count of values other than the columns or rows
+/// panics, naming the shape and the count.
 #[test]
 fn multiplying_by_a_value_count_other_than_the_columns_or_rows_panics() {
     let rows: [(&str, fn(), &str); 2] = [

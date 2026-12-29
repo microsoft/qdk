@@ -1,12 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the thin QR (`qr`): it gives back the matrix, with
-//! orthonormal columns in `Q` and `R` upper trapezoidal, at each scale
-//! from subnormal entries to entries near the top of the normal range, and
-//! for an empty matrix of any size. It keeps each column to rounding of its
-//! own norm, even far below the largest entry. On an entry that is not
-//! finite, it still answers factors of the thin shapes rather than panic.
+//! The tests of the thin QR.
 
 use crate::test_utils::{
     adjoint, c, columns_far_below_the_largest, distance, identity,
@@ -45,10 +40,7 @@ fn check_qr(a: &Matrix, scenario: &str) {
 }
 
 /// A thin QR gives back its matrix, with orthonormal columns in `Q` and
-/// `R` upper trapezoidal, in each of the [`scenarios_at_each_scale`]: on
-/// tall, wide, square and single-row shapes, from subnormal entries to
-/// entries near the top of the normal range, as it scales by the largest
-/// entry.
+/// `R` upper trapezoidal, in each of the [`scenarios_at_each_scale`].
 #[test]
 fn a_thin_qr_gives_back_the_matrix_with_orthonormal_q_at_each_scale() {
     for (scenario, matrices) in &scenarios_at_each_scale() {
@@ -58,8 +50,7 @@ fn a_thin_qr_gives_back_the_matrix_with_orthonormal_q_at_each_scale() {
     }
 }
 
-/// A thin QR keeps each column to rounding of its own norm, not only of
-/// the matrix's largest entry, in each of
+/// A thin QR keeps each column to rounding of its own norm, in each of
 /// [`columns_far_below_the_largest`].
 #[test]
 fn keeps_each_column_to_rounding_of_its_own_norm() {
@@ -72,8 +63,7 @@ fn keeps_each_column_to_rounding_of_its_own_norm() {
 }
 
 /// A matrix without elements has empty factors of the thin shapes, even
-/// with a dimension of `2⁶³` (`2³¹` on 32 bits), which no matrix with
-/// elements can have.
+/// with a dimension of `2⁶³`.
 #[test]
 fn decomposes_an_empty_matrix_of_any_size() {
     let huge = 1 << (usize::BITS - 1);
@@ -83,9 +73,8 @@ fn decomposes_an_empty_matrix_of_any_size() {
     }
 }
 
-/// A matrix with an entry that is not finite has no QR decomposition, and
-/// its factors are unspecified; the QR still answers, with the thin
-/// shapes, rather than panic.
+/// On an entry that is not finite, the QR answers factors of the thin
+/// shapes, unspecified, rather than panic.
 #[test]
 fn an_entry_that_is_not_finite_gives_thin_factors_not_a_panic() {
     for x in [f64::NAN, f64::INFINITY] {

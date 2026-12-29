@@ -1,32 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`Rotation`]: the turn of two columns, in their own plane, that makes
-//! them orthogonal, found from what it reads of them ([`ColumnPair`]).
-//!
-//! A rotation mixes the two columns `w_p` and `w_q` of its pair, `p < q`.
-//! Every other column stays as it is. Here the pair is `(1, 3)`:
-//!
-//! ```text
-//!  columns:  w₀   w₁   w₂   w₃
-//!                 │         │
-//!                 └────┬────┘
-//!                      ▼
-//!        w₁ ← c·w₁ − s·φ·w₃       c, s: the angle's cosine and sine
-//!        w₃ ← s·w₁ + c·φ·w₃       φ: the phase on w₃ that makes
-//!                                  w₁†(φ·w₃) real
-//! ```
-//!
-//! [`Rotation::making_orthogonal`] finds the turn in three steps:
-//!
-//! 1. the phase `φ` on `w_q` that makes the inner product `w_p†(φ·w_q)`
-//!    real ([`phase_making_product_real`]);
-//! 2. the tangent `t` of the angle that turns the pair orthogonal
-//!    ([`tangent_of_turn`]);
-//! 3. the cosine and sine from `t`. The turn moves `t·|w_p† w_q|` of
-//!    squared norm from `w_p` to `w_q`.
-//!
-//! For instance, on two real columns of length 2:
+//! [`Rotation`]: the turn of two columns `w_p` and `w_q`, `p < q`, in their
+//! own plane, that makes them orthogonal, found from what it reads of them
+//! ([`ColumnPair`]). For instance, on two real columns of length 2:
 //!
 //! ```text
 //!  w_p = (1, 0), w_q = (1, 1)   ‖w_p‖² = 1, ‖w_q‖² = 2, w_p† w_q = 1
@@ -54,21 +31,17 @@ pub(super) struct Rotation {
 
 impl Rotation {
     /// The rotation that makes the columns `w_p` and `w_q` of `pair`
-    /// orthogonal. Their squared norms are `α` and `β`. Their inner product
-    /// is not 0. The columns are in the range [`super::svd_by_rotations`]
-    /// takes.
+    /// orthogonal, their inner product not 0, and the columns in the range
+    /// [`super::svd_by_rotations`] takes, so that `α + β`, `2·|w_p† w_q|`
+    /// and `ζ` stay finite. Columns far apart in scale overflow `ζ` and get
+    /// no turn.
     ///
-    /// That range matters because the current implementation forms `ζ`
-    /// (below) and moves squared norm between the columns, so `α + β`,
-    /// `2·|w_p† w_q|` and `ζ` must stay finite. Columns far apart in scale
-    /// overflow `ζ` and get no turn.
-    ///
-    /// A phase `φ` on `w_q` first makes the product real, `|w_p† w_q|`. The
-    /// pair is then a real problem in the plane of the two columns. Rotating
-    /// it by an angle of tangent `t` makes it orthogonal when `t` solves
-    /// `t² + 2ζt − 1 = 0`, `ζ = (β − α) / (2·|w_p† w_q|)`. That is the 2 × 2
-    /// symmetric Schur decomposition of the pair's Gram matrix (Golub and
-    /// Van Loan, §8.5).
+    /// The current implementation puts a phase `φ` on `w_q` that makes the
+    /// product real ([`phase_making_product_real`]). The pair is then a
+    /// real problem in its plane, solved by the 2 × 2 symmetric Schur
+    /// decomposition of its Gram matrix (Golub and Van Loan, §8.5;
+    /// [`tangent_of_turn`]). The turn moves `t·|w_p† w_q|` of squared norm
+    /// from `w_p` to `w_q`.
     pub(super) fn making_orthogonal(pair: &ColumnPair) -> Self {
         let phase = phase_making_product_real(pair);
         let tangent = tangent_of_turn(pair);
@@ -82,11 +55,10 @@ impl Rotation {
     }
 
     /// `[x_p, x_q] ← [cos·x_p − sin·φ·x_q, sin·x_p + cos·φ·x_q]` on the
-    /// columns `p < q` of `columns` (`rows` long, `[re…, im…]`, column-major).
+    /// columns `p < q` of `columns` (`rows` long, `[re…, im…]`).
     ///
     /// Kept out of line: inlined into the sweep, its loop ran slower (an MPS
-    /// simulation bench took 38% longer), and out of line it compiles on its
-    /// own, as fast as before.
+    /// simulation bench took 38% longer).
     #[inline(never)]
     pub(super) fn apply(&self, columns: &mut [f64], rows: usize, p: usize, q: usize) {
         let (head, tail) = columns.split_at_mut(2 * rows * q);
@@ -116,18 +88,14 @@ pub(super) struct ColumnPair {
     pub(super) q_norm_sqr: f64,
     /// `w_p† w_q`, as `(re, im)`.
     pub(super) inner_product: (f64, f64),
-    /// `|w_p† w_q|`: how far the pair is from orthogonal, before its norms
-    /// are taken into account.
+    /// `|w_p† w_q|`.
     pub(super) coupling: f64,
 }
 
-/// The phase `φ = (w_p† w_q)* / |w_p† w_q|`. On `w_q`, it makes the inner
-/// product of the pair real and positive: `w_p† (φ·w_q) = |w_p† w_q|`.
-///
-/// The current implementation divides by the coupling already computed
-/// while that is normal. A subnormal coupling keeps too few digits, and an
-/// infinite one gives 0, so then it takes [`phase_of`], which scales the
-/// product first.
+/// The phase `φ = (w_p† w_q)* / |w_p† w_q|`, which makes
+/// `w_p† (φ·w_q) = |w_p† w_q|`. A subnormal coupling keeps too few digits
+/// to divide by, and an infinite one gives 0, so those take [`phase_of`],
+/// which scales the product first.
 fn phase_making_product_real(pair: &ColumnPair) -> Complex64 {
     let (re, im) = pair.inner_product;
     if pair.coupling.is_normal() {

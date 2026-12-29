@@ -1,10 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of the norms (`norms`): the square root of the squared
-//! moduli summed from the first element to the last, the norm divided
-//! by a divisor, in range at any scale, and the phase, of modulus 1 at
-//! any scale.
+//! The tests of the norms.
 
 use crate::norms::phase_of;
 use crate::test_utils::c;
@@ -12,9 +9,8 @@ use crate::{norm, norm_divided_by, squared_norm};
 use num_complex::Complex64;
 
 /// `[1, h, h, h, h]` with `|h|² = 2⁻⁵³`, half of 1's ulp: summed from the
-/// first to the last, each `2⁻⁵³` rounds away against the 1 (a tie, to
-/// even), and the sum is 1. From the last to the first, the four make
-/// `2⁻⁵¹`, which 1 keeps, and so does the square root: `1 + 2⁻⁵²`.
+/// first, each rounds away against the 1 (a tie, to even), giving 1; from
+/// the last, the four make `2⁻⁵¹`, which 1 keeps.
 fn one_then_four_halves_of_an_ulp() -> Vec<Complex64> {
     let h = 2_f64.powi(-27);
     let mut x = vec![c(h, h); 5];
@@ -22,11 +18,10 @@ fn one_then_four_halves_of_an_ulp() -> Vec<Complex64> {
     x
 }
 
-/// The squared norm sums the elements' squared moduli from the first to
-/// the last, and the norm is its square root. One row per scenario, with the
-/// squared norm expected, bit for bit: no elements, `+0.0` (not `-0.0`);
-/// `[3, 4i]`, of norm 5; and [`one_then_four_halves_of_an_ulp`], whose sum
-/// is 1 in that order only.
+/// The squared norm sums the squared moduli from the first element to the
+/// last, and the norm is its square root, bit for bit. The rows: no
+/// elements (`+0.0`, not `-0.0`); `[3, 4i]`; and
+/// [`one_then_four_halves_of_an_ulp`], 1 in that order only.
 #[test]
 fn the_norm_sums_the_squared_moduli_from_the_first_element_to_the_last() {
     let rows: [(&str, Vec<Complex64>, f64); 3] = [
@@ -49,17 +44,12 @@ fn the_norm_sums_the_squared_moduli_from_the_first_element_to_the_last() {
     }
 }
 
-/// The norm divided by a divisor about the largest modulus is exact where
-/// the squares of the elements themselves would overflow or vanish. One
-/// row per scenario, each `‖x‖ / divisor` exact, bit for bit:
-///
-/// - no elements, divided by 1: `+0.0` (not `-0.0`);
-/// - `[3, 4i]` divided by 2: 2.5;
-/// - `[3, 4i]·2¹⁰⁰⁰` divided by `2¹⁰⁰⁰`: 5, where the squares overflow;
-/// - `[3, 4i]·2⁻¹⁰⁶⁰`, subnormal, divided by `2⁻¹⁰⁶⁰`: 5, where the
-///   squares vanish;
-/// - [`one_then_four_halves_of_an_ulp`] divided by 1: 1, summed from the
-///   first element to the last.
+/// The norm divided by a divisor about the largest modulus is exact, bit
+/// for bit, where the elements' own squares would overflow or vanish. The
+/// rows: no elements over 1 (`+0.0`); `[3, 4i]` over 2; `[3, 4i]·2¹⁰⁰⁰`
+/// over `2¹⁰⁰⁰` (squares overflow); `[3, 4i]·2⁻¹⁰⁶⁰` over `2⁻¹⁰⁶⁰`
+/// (squares vanish); [`one_then_four_halves_of_an_ulp`] over 1, summed
+/// from the first.
 #[test]
 fn the_norm_divided_by_stays_in_range_at_any_scale() {
     let three_four = |scale: f64| vec![c(3.0 * scale, 0.0), c(0.0, 4.0 * scale)];
@@ -87,15 +77,10 @@ fn the_norm_divided_by_stays_in_range_at_any_scale() {
     }
 }
 
-/// The phase `z / |z|` is `z`'s direction, of modulus 1, at any scale,
-/// and 1 for zero. One row per scenario, with the phase expected to
-/// within `4ε`:
-///
-/// - zero: 1, the phase the reflectors and rotations take for it;
-/// - `3 + 4i`: `0.6 + 0.8i`;
-/// - subnormal: `t + it` and `3t + it`, `t` the smallest subnormal:
-///   `(1 + i)/√2` and `(3 + i)/√10`;
-/// - `(1 + i)·2¹⁰²³`: `(1 + i)/√2`, near the top of the range.
+/// The phase `z / |z|` has modulus 1 at any scale, and is 1 for zero (the
+/// phase the reflectors and rotations take for it), within `4ε`. The
+/// rows: zero; `3 + 4i`; subnormal `t + it` and `3t + it`; and
+/// `(1 + i)·2¹⁰²³`.
 #[test]
 fn the_phase_has_modulus_one_at_any_scale() {
     let t = f64::from_bits(1);

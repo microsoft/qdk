@@ -1,18 +1,12 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The tests of `SettledPairs` (`svd::jacobi::settled_pairs`): the pairs a
-//! sweep skips, those found orthogonal until one of their columns rotates.
-//!
-//! - A rotation unsettles every pair of its two columns, and no other.
-//! - A pair found orthogonal after its rotation is settled.
+//! The tests of `SettledPairs`.
 
 use super::SettledPairs;
 
-/// Four columns, every pair settled, then columns 1 and 2 rotate
-/// together. Every pair holding column 1 or 2, as its first column or
-/// its second, is unsettled, the rotated pair included; the pair
-/// (0, 3), whose columns did not rotate, stays settled.
+/// A rotation of columns 1 and 2 unsettles every pair holding either, the
+/// rotated pair included, and no other.
 #[test]
 fn unsettles_every_pair_of_a_rotated_column_and_no_other() {
     let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)];
@@ -26,9 +20,7 @@ fn unsettles_every_pair_of_a_rotated_column_and_no_other() {
     }
 }
 
-/// Columns 0 and 1 of three rotate, then are found orthogonal: the
-/// pair is settled from then on, though nothing has happened since
-/// its rotation.
+/// A pair found orthogonal after its rotation is settled.
 #[test]
 fn settles_a_pair_found_orthogonal_after_its_rotation() {
     let mut settled = SettledPairs::new(3);

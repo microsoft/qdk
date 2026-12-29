@@ -1,29 +1,22 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`SplitComplexColumns`]: the columns the rotations turn, stored so that
-//! their loops vectorize, with the inner product and the squared norm.
-//!
-//! Each column is stored as its real parts, then its imaginary parts
-//! (*split complex*). Here, 2 rows and 3 columns, `x_ij` in row `i` and
-//! column `j`:
+//! [`SplitComplexColumns`]: the columns the rotations turn, each stored as
+//! its real parts, then its imaginary parts (*split complex*), so that the
+//! products and rotations are loops on `f64` that the compiler
+//! vectorizes. Here, 2 rows and 3 columns, `x_ij` in row `i` and column
+//! `j`:
 //!
 //! ```text
 //!  entries = [ re x₀₀, re x₁₀, im x₀₀, im x₁₀,   re x₀₁, re x₁₁, … ]
 //!              └──────────── column 0 ───────┘   └─── column 1 ───…
 //! ```
-//!
-//! So the products and rotations are loops on `f64` that the compiler
-//! vectorizes. They multiply and add without fused multiply-add (see
-//! [`dot`]).
 
 use super::rotation::Rotation;
 use num_complex::Complex64;
 
-/// The columns of a complex matrix, one column after the other. Each is
-/// stored as its real parts then its imaginary parts, `[re…, im…]` (split
-/// complex). Its loops (here, and [`Rotation::apply`]) vectorize that
-/// layout.
+/// The columns of a complex matrix, one column after the other, each as
+/// `[re…, im…]`.
 pub(super) struct SplitComplexColumns {
     /// The length of a column.
     pub(super) rows: usize,
@@ -72,7 +65,7 @@ impl SplitComplexColumns {
     }
 
     /// The columns `order`, in that order, each divided by its `divisor`,
-    /// as complex numbers, column-major.
+    /// column-major.
     pub(super) fn divided_in_order(&self, order: &[usize], divisors: &[f64]) -> Vec<Complex64> {
         let mut columns = Vec::with_capacity(self.rows * order.len());
         for (&j, &divisor) in order.iter().zip(divisors) {
@@ -105,12 +98,10 @@ impl SplitComplexColumns {
 /// `x† y` as `(re, im)`, with four accumulators of each part, so that the
 /// additions do not wait on each other.
 ///
-/// These loops (`dot`, [`norm_sqr`] and the rotations) multiply and add
-/// without fused multiply-add, which some targets lack. So these loops
-/// round alike on every target. The rotations' cosine and tangent may not:
-/// they come from `f64::hypot`, which is the platform's. The products
-/// ([`Kernels`](crate::kernels::Kernels)) may use fused multiply-add where
-/// the target has it.
+/// These loops (`dot`, [`norm_sqr`] and the rotations) use no fused
+/// multiply-add, which some targets lack, so they round alike on every
+/// target. The rotations' cosine and tangent may not: they come from the
+/// platform's `f64::hypot`.
 fn dot(x: &[f64], y: &[f64]) -> (f64, f64) {
     let len = x.len() / 2;
     let (x_re, x_im) = x.split_at(len);

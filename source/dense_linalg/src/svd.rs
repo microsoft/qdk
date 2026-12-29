@@ -1,57 +1,19 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`Svd`]: the thin singular value decomposition (SVD) of a dense complex
-//! matrix, checked, and its truncation; [`SvdError`], why it failed. Thin:
-//! only the `r ≤ min(rows, cols)` values and vectors that give back the
-//! matrix (`docs/algorithms.md`'s Terms).
+//! [`Svd`]: the checked thin singular value decomposition (SVD) of a dense
+//! complex matrix, and its truncation; [`SvdError`], why it failed.
 //!
-//! A caller that truncates a matrix by its singular values trusts them. One
-//! that keeps factors as an orthonormal basis trusts the singular vectors.
-//! The matrices met when simulating matrix product states are
-//! rank-deficient most of the time (they have fewer nonzero singular values
-//! than their smaller side), with repeated values. General SVDs have
-//! returned wrong factors on such matrices without reporting a failure:
+//! General SVDs have answered wrong factors, unreported, on the
+//! rank-deficient matrices with repeated singular values that MPS
+//! simulations meet (nalgebra 0.35's missed one from H₂ by about 330 times
+//! the checks' bound; faer 0.24's failed too). So [`Svd::of`] checks every
+//! answer ([`checks`]).
 //!
-//! - nalgebra 0.35's: finite and orthonormal factors whose product missed
-//!   a 56 × 72 matrix by about 330 times the checks' bound. The matrix
-//!   came from an MPS simulation of H₂, a chemistry instance the QDK
-//!   simulates;
-//! - faer 0.24's, on degenerate and rank-deficient matrices;
-//! - t4a-faer's default method, divide and conquer, on a 128 × 128 matrix
-//!   from an MPS simulation of a polyene's chain, another such instance.
-//!
-//! So [`Svd::of`] checks every answer, and its doc states what it
-//! guarantees. It runs these steps in order ([`trimmed_thin_svd`], then the
-//! checks, [`checks`]):
-//!
-//! 1. The zero matrix gets one value, 0, and the first unit vectors
-//!    ([`zero_matrix_svd`]). It has no rank for the trim to keep, and no
-//!    largest entry to scale by.
-//! 2. A wide matrix is factored through its adjoint, so that the rotated
-//!    columns have length `min(m, n)` ([`tall_and_in_range`]).
-//! 3. A matrix whose largest entry is far from 1 is scaled by a power of
-//!    two ([`PowerOfTwoScaling`]). Then the largest squared column norms
-//!    neither overflow nor underflow. A far smaller column's may
-//!    underflow, far below rounding of the largest. Its singular values
-//!    are scaled back at the end ([`trimmed_thin_svd`] says when that
-//!    rounds).
-//! 4. The trim ([`rows_kept_by_trim`]): a column-pivoted QR of the matrix
-//!    `B` that steps 2 and 3 give, `B·P = Q·R`.
-//!    It drops the rows of `R` of smallest norm, as many as keep the
-//!    dropped rows' Frobenius norm within `max(m, n) · ε` times the largest
-//!    row's norm. So the trim changes the matrix by no more than rounding
-//!    does, whatever its size. The factorization after it sees full rank.
-//!    The rows are chosen by their norms ([`rows_kept_by_trim`] says why).
-//!    Preparing a matrix for the rotations by a pivoted QR is Drmač and
-//!    Veselić's preconditioning (Further reading).
-//! 5. The rotations: `W`, the adjoint of the kept rows of `R·Pᵀ`
-//!    ([`adjoint_of_kept_rows`]), is factored by the one-sided Jacobi
-//!    rotations ([`jacobi`]).
-//! 6. The left singular vectors are the kept columns of `Q` times `W`'s
-//!    right ones ([`Kernels::q_kept_times`]).
-//!
-//! The same steps as a pipeline, for an `m × n` matrix `A`:
+//! The current implementation trims the matrix by a column-pivoted QR and
+//! factors what is left by one-sided Jacobi rotations
+//! ([`trimmed_thin_svd`]), as Drmač and Veselić do. For an `m × n` matrix
+//! `A`:
 //!
 //! ```text
 //!   A ── all zero? ──yes──▶ one value, 0, first unit vectors        step 1
@@ -72,18 +34,14 @@
 //!   A = U·S·V†, then checked
 //! ```
 //!
-//! The Terms of `docs/algorithms.md` define the terms: singular value,
-//! orthonormal, adjoint, Frobenius norm, `ε`, subnormal, pivoted QR, trim,
-//! rotation.
+//! `docs/algorithms.md` says why each step is there.
 //!
 //! # Further reading
 //!
-//! - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns
-//!   Hopkins University Press, 2013. §8.6, "Computing the SVD", says what
-//!   the SVD is and the usual ways to compute it.
+//! - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., 2013,
+//!   §8.6, "Computing the SVD".
 //! - Z. Drmač and K. Veselić, "New fast and accurate Jacobi SVD algorithm.
-//!   I", SIAM J. Matrix Anal. Appl. 29(4):1322–1342, 2008. It puts a
-//!   column-pivoted QR before the Jacobi rotations, as steps 4 and 5 do.
+//!   I", SIAM J. Matrix Anal. Appl. 29(4):1322–1342, 2008: steps 4 and 5.
 
 mod checks;
 mod jacobi;
@@ -104,8 +62,8 @@ pub struct Svd {
     pub u: Matrix,
     /// The `r` singular values, nonincreasing.
     pub singular_values: Vec<f64>,
-    /// The adjoint of the right singular vectors, the vectors as rows. It
-    /// is `r × cols`, orthonormal.
+    /// The adjoint of the right singular vectors, as rows: `r × cols`,
+    /// orthonormal.
     pub v_adjoint: Matrix,
 }
 
@@ -127,32 +85,23 @@ impl Svd {
     ///   parts. The zero matrix must come back exactly. 50 is the threshold
     ///   of LAPACK's SVD tests, applied to our own ratios, not LAPACK's
     ///   (`svd/checks.rs` says how they differ). Otherwise it fails with an
-    ///   [`SvdError`]. So it never answers values that are not finite. The
+    ///   [`SvdError`], so it never answers values that are not finite. The
     ///   bound is for the factors at that scale: values multiplied into a
     ///   factor at their own, subnormal scale can keep too few bits for it
     ///   ([`Svd::truncated`] shows the order that keeps it).
     /// - **Only rounding left out.** It leaves out the singular values of
-    ///   rounding. Those are the values of the rows of the pivoted QR's `R`
-    ///   of smallest norm, as many as keep the dropped rows' Frobenius norm
-    ///   within `max(m, n) · ε` times the largest row's. Rows that are
-    ///   exactly zero are always among them. Take a matrix whose `R` has `r`
-    ///   rows each above that bound, and the others jointly within it. It
-    ///   gets exactly `r` values. For instance, a product of random factors
-    ///   with `r` columns has rank `r`. The zero matrix gets one value, 0.
+    ///   rounding: those of the rows of the pivoted QR's `R` of smallest
+    ///   norm, as many as keep the dropped rows' Frobenius norm within
+    ///   `max(m, n) · ε` times the largest row's. Rows that are exactly zero
+    ///   are always among them. So a matrix whose `R` has `r` rows each
+    ///   above that bound, and the others jointly within it, gets exactly
+    ///   `r` values. The zero matrix gets one value, 0.
     /// - **Wide range.** It answers down to subnormal entries while its
     ///   largest singular value is in `f64`'s normal range, short of
-    ///   rounding at its top. Beyond the range, the checks judge the stored
-    ///   values as any others. At the top, the SVD's rounding, which grows
-    ///   with the matrix, can carry a value across `f64::MAX` either way:
-    ///   one just below can come back infinite, and is refused; one just
-    ///   above can come back finite, at or just below `f64::MAX`, and is
-    ///   answered when the factors pass. Below `f64::MIN_POSITIVE`, a
-    ///   value keeps fewer bits the smaller it is, and is refused once that
-    ///   loss takes `u·diag(s)·v†` beyond the checks' bound.
-    ///
-    /// The Terms of `docs/algorithms.md` define the terms: singular value,
-    /// orthonormal, Frobenius norm, `ε`, subnormal, normal range, pivoted
-    /// QR, trim.
+    ///   rounding at its top. Beyond it, the checks judge the stored values:
+    ///   one rounded to infinity is refused, and one below
+    ///   `f64::MIN_POSITIVE` keeps fewer bits the smaller it is, until the
+    ///   factors fail the checks.
     ///
     /// # Errors
     ///
@@ -179,14 +128,12 @@ impl Svd {
         checked::<DefaultKernels>(a, trimmed_thin_svd::<DefaultKernels>(a))
     }
 
-    /// The SVD's first `k` values and their vectors: `u`'s first `k`
-    /// columns, the `k` largest values, and `v†`'s first `k` rows, each
-    /// element as it was. To rounding, their product is a closest matrix of
-    /// rank at most `k` to the decomposed one: it leaves out
-    /// `√(s_k² + s_{k+1}² + ⋯)` in the Frobenius norm (`docs/algorithms.md`'s
-    /// Terms, under SVD). The values are kept apart: a caller that wants
-    /// them in a factor multiplies them in itself
-    /// ([`Matrix::multiply_columns_by`], [`Matrix::multiply_rows_by`]).
+    /// The SVD's first `k` values and their vectors, each element as it
+    /// was. To rounding, their product is a closest matrix of rank at most
+    /// `k` to the decomposed one: it leaves out `√(s_k² + s_{k+1}² + ⋯)` in
+    /// the Frobenius norm. The values are kept apart; a caller multiplies
+    /// them into a factor itself ([`Matrix::multiply_columns_by`],
+    /// [`Matrix::multiply_rows_by`]).
     ///
     /// Multiply them in at a common scale, as [`Svd::of`]'s checks do:
     /// divide the values by a nonzero scale, for instance the largest
@@ -208,15 +155,9 @@ impl Svd {
     /// let a_over_scale = Matrix::product(us.view(), svd.v_adjoint.view());
     /// ```
     ///
-    /// ```text
-    ///   u (m × r) · diag(s) (r) · v† (r × n)
-    ///      → u's columns 0..k, s[0..k], v†'s rows 0..k
-    /// ```
-    ///
     /// # Panics
     ///
-    /// When `k` is 0 or more than the SVD's number of values: a truncation
-    /// keeps at least one value, and has no more to keep.
+    /// When `k` is 0 or more than the SVD's number of values.
     #[must_use]
     pub fn truncated(self, k: usize) -> Self {
         let r = self.singular_values.len();
@@ -238,8 +179,7 @@ impl Svd {
     }
 }
 
-/// Why the crate's checked singular value decomposition (SVD),
-/// [`Svd::of`], failed. `docs/algorithms.md` gives its checks.
+/// Why [`Svd::of`] failed.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SvdError {
     /// The SVD's one-sided Jacobi rotations still rotated after their last
@@ -263,22 +203,9 @@ pub enum SvdError {
     },
 }
 
-/// The thin SVD of `a` (not empty) after a pivoted-QR trim, by the
-/// rotations. `None` when their last sweep allowed ([`MAX_SWEEPS`]) still
+/// The thin SVD of `a` (not empty), unchecked: the module doc's steps 1
+/// to 6. `None` when the rotations' last sweep ([`MAX_SWEEPS`]) still
 /// rotates a pair.
-///
-/// It returns `r` values, `1 ≤ r ≤ min(m, n)` for a finite matrix, one for
-/// each row the trim keeps. The values left out are rounding's (the zero
-/// matrix gives one value, 0). This function does not check the result;
-/// the caller does ([`checks::checked`]).
-///
-/// The scaling ([`PowerOfTwoScaling`], step 3 of the module doc) rounds
-/// only the entries it takes below the normal range. It rounds them by far
-/// less than the checks allow. Scaled back, a singular value whose
-/// rounded value is above `f64::MAX` is infinite, whether its exact value
-/// is just above or just below `f64::MAX`, and one below
-/// `f64::MIN_POSITIVE` is subnormal or zero: the checks judge both
-/// ([`Svd::of`]'s "Wide range").
 pub(crate) fn trimmed_thin_svd<K: Kernels>(a: MatrixRef<'_>) -> Option<Svd> {
     let (rows, cols) = (a.rows(), a.cols());
     if is_zero_matrix(a) {
@@ -316,8 +243,7 @@ fn is_zero_matrix(a: MatrixRef<'_>) -> bool {
     a.elements().iter().all(|x| *x == zero)
 }
 
-/// Undoes step 3 of the module doc on the singular values of the scaled
-/// matrix.
+/// Undoes step 3 of the module doc on the singular values.
 fn scale_back(singular_values: &mut [f64], scaling: &PowerOfTwoScaling) {
     for value in singular_values {
         *value = scaling.scaled_back(*value);
@@ -325,8 +251,8 @@ fn scale_back(singular_values: &mut [f64], scaling: &PowerOfTwoScaling) {
 }
 
 /// The SVD of the `rows × cols` zero matrix: one value, 0, and the first
-/// unit vectors. It is answered apart. The trim would keep no row (its
-/// tolerance is 0), and the matrix has no largest entry to scale by.
+/// unit vectors. The trim would keep no row (its tolerance is 0), and the
+/// matrix has no largest entry to scale by.
 fn zero_matrix_svd(rows: usize, cols: usize) -> Svd {
     let first = |n| {
         Matrix::from_fn(n, 1, |i, _| {
@@ -341,14 +267,8 @@ fn zero_matrix_svd(rows: usize, cols: usize) -> Svd {
 }
 
 /// The matrix [`factor`] reads in place of `a` (steps 2 and 3 of the
-/// module doc):
-///
-/// - its adjoint when `a` is `wide`, so that the rotated columns are the
-///   shorter side;
-/// - multiplied by `scaling` when there is one, so that its largest
-///   squared norms neither overflow nor underflow.
-///
-/// `None` when `a` needs neither, and is read as it is.
+/// module doc): its adjoint when `a` is `wide`, times `scaling` when there
+/// is one. `None` when `a` needs neither.
 fn tall_and_in_range(
     a: MatrixRef<'_>,
     wide: bool,
@@ -367,19 +287,9 @@ fn tall_and_in_range(
     })
 }
 
-/// The SVD of `tall`, the module doc's `B`: `B = U·S·V†`, or `None` when
-/// the rotations do not converge. Its steps:
-///
-/// 1. the column-pivoted QR `B·P = Q·R`;
-/// 2. the trim of `R`'s shortest rows, jointly within rounding
-///    ([`rows_kept_by_trim`]);
-/// 3. the rotations on the adjoint of the rows kept
-///    ([`adjoint_of_kept_rows`], [`svd_by_rotations`]);
-/// 4. `U` from the columns of `Q` kept.
-///
-/// The caller passes `B` with `rows ≥ cols` for speed alone, so that the
-/// rotated columns are the shorter side. A wide `B` gives the same factors
-/// at more cost.
+/// The SVD of `tall`, the module doc's `B`, by its steps 4 to 6. `None`
+/// when the rotations do not converge. `B` is tall for speed alone: a wide
+/// `B` gives the same factors at more cost.
 fn factor<K: Kernels>(tall: MatrixRef<'_>) -> Option<ColumnMajorSvd> {
     let cols = tall.cols();
     let qr = K::pivoted_qr(tall);
@@ -403,25 +313,14 @@ fn factor<K: Kernels>(tall: MatrixRef<'_>) -> Option<ColumnMajorSvd> {
 
 /// The trim (step 4 of the module doc): the rows of `r` it keeps, in
 /// increasing order. It drops the rows of smallest norm, as many as keep
-/// the dropped rows' Frobenius norm within `larger_side · ε` times the
-/// largest row's norm. So what it drops is no more than rounding could have
-/// put there. `larger_side` is the larger dimension of the matrix `r`
-/// comes from.
+/// their Frobenius norm within `larger_side · ε` times the largest row's,
+/// `larger_side` the larger dimension of the matrix `r` comes from.
 ///
-/// The rows are chosen by their norms, not by their diagonal entries and
-/// not as a prefix, for these reasons:
-///
-/// - The choice then does not rest on `|R_ii|` being nonincreasing.
-///   [`Kernels::pivoted_qr`]'s pivoting keeps it so only to within about
-///   `√ε/2` of the pivot, times a factor that grows with the number of
-///   rows.
-/// - A blocked pivoting need not keep it at all. On a 4 × 4 matrix from an
-///   MPS simulation of H₂, t4a-faer's put a pivot of 1.9e-16 before one of
-///   1.3e-9, as faer 0.24's did.
-/// - A row's norm may exceed its diagonal entry.
-///
-/// For instance, rows of norms 3.1, 0.8, 3e-16 and 1e-16, with
-/// `larger_side` 4, give a tolerance of `4 · ε · 3.1 ≈ 2.8e-15`:
+/// The rows are chosen by their norms, not as a prefix: the pivoted QR
+/// keeps `|R_ii|` nonincreasing only to within about `√ε/2`, and a row's
+/// norm may exceed its diagonal entry. For instance, rows of norms 3.1,
+/// 0.8, 3e-16 and 1e-16, with `larger_side` 4, give a tolerance of
+/// `4 · ε · 3.1 ≈ 2.8e-15`:
 ///
 /// ```text
 ///   shortest first   row 3    row 2    row 1    row 0
@@ -429,8 +328,6 @@ fn factor<K: Kernels>(tall: MatrixRef<'_>) -> Option<ColumnMajorSvd> {
 ///   dropped so far   1e-16    3.2e-16  0.8
 ///   within 2.8e-15?  yes      yes      no: stop
 /// ```
-///
-/// It drops rows 3 and 2, and keeps rows 0 and 1.
 fn rows_kept_by_trim(r: &Matrix, larger_side: usize) -> Vec<usize> {
     let row_norms = row_norms(r);
     let tolerance = trim_tolerance(&row_norms, larger_side);
@@ -442,8 +339,7 @@ fn rows_kept_by_trim(r: &Matrix, larger_side: usize) -> Vec<usize> {
 }
 
 /// The norm of each row of the upper trapezoidal `r`, from its diagonal
-/// on: the measure by which the trim chooses rows, not the diagonal entry
-/// alone.
+/// on.
 fn row_norms(r: &Matrix) -> Vec<f64> {
     let (r_rows, cols, r) = (r.rows(), r.cols(), r.elements());
     let at = |i: usize, j: usize| r[i + r_rows * j];
@@ -452,8 +348,7 @@ fn row_norms(r: &Matrix) -> Vec<f64> {
         .collect()
 }
 
-/// The trim's tolerance, how much the dropped rows' Frobenius norm may
-/// reach: `larger_side · ε` times the largest row's norm.
+/// The trim's tolerance on the dropped rows' Frobenius norm.
 #[expect(clippy::cast_precision_loss, reason = "a matrix dimension")]
 fn trim_tolerance(row_norms: &[f64], larger_side: usize) -> f64 {
     let largest = row_norms.iter().copied().fold(0.0, f64::max);
@@ -468,8 +363,7 @@ fn shortest_first(row_norms: &[f64]) -> Vec<usize> {
 }
 
 /// How many of the `shortest_first` rows fit, together, within
-/// `tolerance`: the length of the longest prefix whose Frobenius norm is at
-/// most `tolerance`. The trim drops that many.
+/// `tolerance`: the trim drops that many.
 fn count_within_tolerance(shortest_first: &[usize], row_norms: &[f64], tolerance: f64) -> usize {
     let mut dropped_norm_sqr = 0.0;
     shortest_first
@@ -482,10 +376,7 @@ fn count_within_tolerance(shortest_first: &[usize], row_norms: &[f64], tolerance
 }
 
 /// `W = (R_kept·Pᵀ)†`, `cols × kept.len()`, the matrix the rotations
-/// factor (step 5 of the module doc). It is the rows `kept` of `r`, put back
-/// in the matrix's own column order (`(R·Pᵀ)[i, forward[j]] = R[i, j]`), and
-/// conjugated and transposed. Each column is stored as `[re…, im…]`, as the
-/// rotations read it.
+/// factor (step 5 of the module doc), each column as `[re…, im…]`.
 fn adjoint_of_kept_rows(r: &Matrix, forward: &[usize], kept: &[usize]) -> Vec<f64> {
     let (r_rows, cols, r) = (r.rows(), r.cols(), r.elements());
     let at = |i: usize, j: usize| r[i + r_rows * j];
@@ -501,8 +392,7 @@ fn adjoint_of_kept_rows(r: &Matrix, forward: &[usize], kept: &[usize]) -> Vec<f6
     w
 }
 
-/// The first `count` columns of `matrix`. Column-major, they are its first
-/// `rows·count` elements, kept in place.
+/// The first `count` columns of `matrix`, kept in place.
 fn first_columns(matrix: Matrix, count: usize) -> Matrix {
     let rows = matrix.rows();
     let mut elements = matrix.into_elements();
