@@ -35,6 +35,8 @@ pub(crate) mod error_strings;
 pub(crate) mod memory;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod stream;
+#[cfg(all(test, unix))]
+mod tests;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod versions;
 
@@ -214,6 +216,3 @@ fn probe_version(
         message,
     })
 }
-
-#[cfg(all(test, unix))]
-mod tests;

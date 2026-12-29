@@ -61,6 +61,8 @@ pub(crate) mod function_table;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod loader;
 pub(crate) mod report;
+#[cfg(test)]
+mod tests;
 
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use function_table::{FunctionTable, SymbolResolver};
@@ -402,6 +404,3 @@ impl ProbedVersions {
         });
     }
 }
-
-#[cfg(test)]
-mod tests;

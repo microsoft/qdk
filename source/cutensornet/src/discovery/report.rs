@@ -10,6 +10,9 @@
 //! [`AvailabilityError::Unusable`](crate::AvailabilityError::Unusable) when
 //! one is not. Each entry is a [`LibraryReport`].
 
+#[cfg(test)]
+mod tests;
+
 use crate::{LibraryFault, LibraryReport};
 
 /// What [`discover`](crate::discover) found: one [`LibraryReport`] per
@@ -39,6 +42,3 @@ impl AvailabilityReport {
             .flat_map(|library| library.faults.iter().map(move |fault| (library, fault)))
     }
 }
-
-#[cfg(test)]
-mod tests;

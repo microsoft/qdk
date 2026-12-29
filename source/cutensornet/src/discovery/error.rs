@@ -7,6 +7,9 @@
 //! back to the CPU. Off Linux x86-64 the error says so. Otherwise it holds
 //! discovery's report, which lists every fault of every library.
 
+#[cfg(test)]
+mod tests;
+
 use crate::AvailabilityReport;
 use thiserror::Error;
 
@@ -39,6 +42,3 @@ fn faults_message(report: &AvailabilityReport) -> String {
         .collect::<Vec<_>>()
         .join("; ")
 }
-
-#[cfg(test)]
-mod tests;

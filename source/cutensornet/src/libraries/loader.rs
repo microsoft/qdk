@@ -18,6 +18,9 @@
 //! [`open_path`] opens one path, as `libraries` does for an override, the
 //! only path tried.
 
+#[cfg(all(test, unix))]
+mod tests;
+
 use super::function_table::SymbolResolver;
 use crate::{FoundAtPath, LibraryFault, LibrarySource, LoadAttempt};
 use libloading::{Library, os::unix as unix_library};
@@ -221,6 +224,3 @@ struct LinkMapPrefix {
 fn loaded_file(library: unix_library::Library) -> (unix_library::Library, Option<PathBuf>) {
     (library, None)
 }
-
-#[cfg(all(test, unix))]
-mod tests;

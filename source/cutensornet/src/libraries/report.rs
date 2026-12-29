@@ -14,6 +14,9 @@
 //! an override's file the system loader refused, or a search in which every
 //! path failed to load) stops the checks of that library.
 
+#[cfg(test)]
+mod tests;
+
 use std::path::PathBuf;
 use thiserror::Error;
 
@@ -292,6 +295,3 @@ impl VersionEncoding {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

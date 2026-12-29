@@ -16,6 +16,9 @@
 //! address and does not call it. It returns every missing required
 //! function, so that one discovery reports them all.
 
+#[cfg(all(test, unix))]
+mod tests;
+
 use crate::LibraryFault;
 
 /// Where a table's functions are looked up. It is a trait so that a table
@@ -142,6 +145,3 @@ pub(crate) fn resolve_optional<R: SymbolResolver, T: Copy>(
     // SAFETY: as in `resolve_required`.
     unsafe { resolver.resolve(symbol) }
 }
-
-#[cfg(all(test, unix))]
-mod tests;

@@ -39,6 +39,8 @@ pub(crate) mod handle;
 pub(crate) mod network;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod tensor;
+#[cfg(all(test, unix))]
+mod tests;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod versions;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
@@ -193,6 +195,3 @@ super::function_table::function_table! {
         optional versions::cutensornetGetCudartVersion,
     }
 }
-
-#[cfg(all(test, unix))]
-mod tests;

@@ -21,6 +21,8 @@
 
 pub(crate) mod error;
 pub(crate) mod report;
+#[cfg(test)]
+mod tests;
 
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use crate::libraries::{CheckLibrary, InstalledLibraries, LoadedLibraries, Opening};
@@ -120,6 +122,3 @@ fn availability_of<C: CheckLibrary>(checker: C) -> Result<Availability, Availabi
         None => Err(AvailabilityError::Unusable(report)),
     }
 }
-
-#[cfg(test)]
-mod tests;
