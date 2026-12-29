@@ -87,7 +87,9 @@ recorded in the library's report:
    lists the paths tried, each with its source (`LibrarySource`) and the
    system loader's message. A library that opens is reported at the file
    the system loader opened, as an absolute path: for its file name, where
-   the search found it, which needs glibc. Its report keeps the paths that
+   the search found it, which needs glibc, and none when the loader names
+   it only relative to a directory it does not record (a relative
+   `LD_LIBRARY_PATH` entry). Its report keeps the paths that
    failed before it, with their messages, so a broken copy the search
    found is not silent.
 

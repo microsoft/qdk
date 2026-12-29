@@ -28,7 +28,8 @@ pub struct LibraryReport {
     pub name: &'static str,
     /// The path of the file the system loader opened. `None` when it was
     /// not loaded, or when the loader's search found it and does not say
-    /// where: only glibc's loader does.
+    /// where as an absolute path: only glibc's loader does, and not for a
+    /// relative `LD_LIBRARY_PATH` entry.
     pub path: Option<PathBuf>,
     /// The candidates the system loader failed to open before it opened
     /// this library's file, in order, each with its message: for instance

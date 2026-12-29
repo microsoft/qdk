@@ -121,7 +121,7 @@ pub(crate) fn open_path(path: &Path) -> Result<OpenLibraryFile, String> {
     .map_err(|error| error.to_string())?;
     let (opened, named) = loaded_file(opened);
     Ok(OpenLibraryFile {
-        path: loaded_path(named, path, || std::env::current_dir().ok()),
+        path: loaded_path(named, path),
         library: opened.into(),
     })
 }
@@ -129,19 +129,17 @@ pub(crate) fn open_path(path: &Path) -> Result<OpenLibraryFile, String> {
 /// The path of the file the loader opened for `requested`, from the name
 /// the loader gives it (`named`), if any.
 ///
-/// A relative name is resolved against the current directory, read right
-/// after the load, as the loader resolved it. Without a name, an absolute
-/// `requested` is the file opened; a bare file name found by the search is
-/// unresolved (`None`), rather than presented as a file.
-fn loaded_path(
-    named: Option<PathBuf>,
-    requested: &Path,
-    current_dir: impl FnOnce() -> Option<PathBuf>,
-) -> Option<PathBuf> {
+/// An absolute name is the file opened. A relative name (from a relative
+/// `LD_LIBRARY_PATH` entry) counts as none: the directory it was found
+/// from is not recorded, and a library already loaded keeps that name
+/// after the current directory changes, so no directory read now can
+/// resolve it. Otherwise, an absolute `requested` is the file opened; a
+/// bare file name found by the search is unresolved (`None`), rather than
+/// presented as a file.
+fn loaded_path(named: Option<PathBuf>, requested: &Path) -> Option<PathBuf> {
     match named {
         Some(name) if name.is_absolute() => Some(name),
-        Some(name) => current_dir().map(|directory| directory.join(name)),
-        None => requested.is_absolute().then(|| requested.to_path_buf()),
+        _ => requested.is_absolute().then(|| requested.to_path_buf()),
     }
 }
 
