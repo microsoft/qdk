@@ -7,7 +7,8 @@
 //! No NVIDIA library is opened: the libraries are files that are not shared
 //! objects, or paths and names with no file the process can see.
 
-use crate::test_utils::{not_a_shared_object, unique_temp_path};
+use crate::libraries::tests::{RemoveUnreadable, unreadable_paths};
+use crate::test_utils::{RemoveDir, RemoveFile, not_a_shared_object, unique_temp_path};
 use crate::{
     FoundAtPath, LibraryFault, LibrarySource, LoadAttempt,
     libraries::loader::{Candidate, loaded_path, open_first, open_library_file},
@@ -39,126 +40,142 @@ fn in_order(paths: &[&PathBuf]) -> Vec<Candidate> {
         .collect()
 }
 
-/// The path and source of each of `attempts`, in order.
-fn attempted(attempts: &[LoadAttempt]) -> Vec<(&Path, LibrarySource)> {
+/// The path, source and what was found at the path of each of `attempts`,
+/// in order.
+fn summary(attempts: &[LoadAttempt]) -> Vec<(&Path, LibrarySource, Option<FoundAtPath>)> {
     attempts
         .iter()
-        .map(|attempt| (attempt.path.as_path(), attempt.source))
+        .map(|attempt| (attempt.path.as_path(), attempt.source, attempt.found))
         .collect()
+}
+
+/// An absolute candidate and what the file system shows at its path.
+struct AtPath {
+    /// What is at the path, in words, to label a failed row.
+    case: &'static str,
+    path: PathBuf,
+    /// What a failed attempt at `path` records.
+    found: FoundAtPath,
+}
+
+/// The removal guards of [`what_can_be_at_a_path`]'s files and
+/// directories: the paths exist until they are dropped.
+type AtPathCleanup = (RemoveFile, RemoveDir, RemoveUnreadable);
+
+/// One absolute candidate per case of what can be at its path. The cases
+/// partition what the file system shows:
+/// - nothing: no path, or a path through a regular file;
+/// - something: a file that is not a shared object, or a directory;
+/// - a path that cannot be inspected: a symlink loop, or a file in a
+///   directory the process cannot search. Root searches a directory
+///   whatever its mode, so that row is there only where the mode applies.
+fn what_can_be_at_a_path() -> (Vec<AtPath>, AtPathCleanup) {
+    let (file, remove_file) = not_a_shared_object("not-a-library");
+    let directory = unique_temp_path("directory");
+    std::fs::create_dir(&directory).expect("the temporary directory is writable");
+    let remove_directory = RemoveDir(directory.clone());
+    let (looping, locked_dir, remove_unreadable) = unreadable_paths();
+    let mut rows = vec![
+        AtPath {
+            case: "no path",
+            path: unique_temp_path("absent"),
+            found: FoundAtPath::Nothing,
+        },
+        AtPath {
+            case: "a path through a regular file",
+            path: file.join("libcudart.so.12"),
+            found: FoundAtPath::Nothing,
+        },
+        AtPath {
+            case: "a file that is not a shared object",
+            path: file,
+            found: FoundAtPath::Something,
+        },
+        AtPath {
+            case: "a directory",
+            path: directory,
+            found: FoundAtPath::Something,
+        },
+        AtPath {
+            case: "a symlink loop",
+            path: looping,
+            found: FoundAtPath::CannotInspect,
+        },
+    ];
+    if std::fs::read_dir(&locked_dir).is_err() {
+        rows.push(AtPath {
+            case: "a file in a directory the process cannot search",
+            path: locked_dir.join("libcudart.so.12"),
+            found: FoundAtPath::CannotInspect,
+        });
+    }
+    (rows, (remove_file, remove_directory, remove_unreadable))
+}
+
+/// The attempts kept by a search that fails at its file name
+/// ([`absent_bare_name`]) and at `middle`, then loads its last candidate,
+/// with the system loader stood in so that the last one loads.
+fn search_failing_at(middle: &Path) -> Vec<LoadAttempt> {
+    let last = unique_temp_path("loading-default");
+    let ((), attempts) = open_first(
+        in_order(&[&absent_bare_name(), &middle.to_path_buf(), &last]),
+        loader_finding_a_broken_copy(Some(last.clone())),
+    )
+    .unwrap_or_else(|fault| panic!("the last candidate loads: {fault:?}"));
+    attempts
 }
 
 /// A candidate that fails to load never ends the search: the next one is
 /// tried, and the one that loads keeps each failed attempt with what was
-/// at its path. The rows partition what can be at an absolute candidate:
-/// nothing (no path, or a path through a regular file), something (a file
-/// that is not a shared object, a directory), and a path that cannot be
-/// inspected (a symlink loop, a file in a directory the process cannot
-/// search). A bare file name's attempt records nothing at a path. The
-/// system loader stands in so that the last candidate loads.
+/// at its path, whatever is there ([`what_can_be_at_a_path`]). A bare
+/// file name's attempt records nothing at a path.
 #[test]
 fn a_candidate_that_fails_to_load_does_not_end_the_search() {
-    let (file, _remove) = not_a_shared_object("refused-default");
-    let directory = unique_temp_path("directory-default");
-    std::fs::create_dir(&directory).expect("the temporary directory is writable");
-    let (looping, locked_dir, _remove_unreadable) = crate::libraries::tests::unreadable_paths();
-    let mut rows = vec![
-        (
-            "no path",
-            unique_temp_path("absent-default"),
-            FoundAtPath::Nothing,
-        ),
-        (
-            "a path through a regular file",
-            file.join("libcudart.so.12"),
-            FoundAtPath::Nothing,
-        ),
-        (
-            "a file that is not a shared object",
-            file.clone(),
-            FoundAtPath::Something,
-        ),
-        ("a directory", directory.clone(), FoundAtPath::Something),
-        ("a symlink loop", looping, FoundAtPath::CannotInspect),
-    ];
-    // Root reads a directory whatever its mode, so the row runs only where
-    // the mode applies.
-    if std::fs::read_dir(&locked_dir).is_err() {
-        rows.push((
-            "a file in a directory the process cannot search",
-            locked_dir.join("libcudart.so.12"),
-            FoundAtPath::CannotInspect,
-        ));
-    }
     let first = absent_bare_name();
-    let last = unique_temp_path("loading-default");
-    let results: Vec<_> = rows
-        .iter()
-        .map(|(_, middle, _)| {
-            open_first(
-                in_order(&[&first, middle, &last]),
-                loader_finding_a_broken_copy(Some(last.clone())),
-            )
-        })
-        .collect();
-    std::fs::remove_dir(&directory).expect("the test created the directory");
-    for ((case, middle, found), result) in rows.iter().zip(results) {
-        let ((), attempts) = result.unwrap_or_else(|fault| panic!("{case}: {fault:?}"));
+    let (rows, _cleanup) = what_can_be_at_a_path();
+    for row in rows {
+        let attempts = search_failing_at(&row.path);
         assert_eq!(
-            attempted(&attempts),
+            summary(&attempts),
             [
-                (first.as_path(), LibrarySource::SystemSearch),
-                (middle.as_path(), LibrarySource::DefaultPath)
+                (first.as_path(), LibrarySource::SystemSearch, None),
+                (
+                    row.path.as_path(),
+                    LibrarySource::DefaultPath,
+                    Some(row.found)
+                )
             ],
-            "{case}"
-        );
-        assert_eq!(
-            attempts
-                .iter()
-                .map(|attempt| attempt.found)
-                .collect::<Vec<_>>(),
-            [None, Some(*found)],
-            "{case}"
+            "{}",
+            row.case
         );
     }
 }
 
 /// The fault when every candidate fails to load: every candidate tried, in
 /// order, file names included, each with its source, the loader's message,
-/// which names it, and what was at its path. The system loader is the real
-/// one.
+/// which names it, and what was at its path ([`what_can_be_at_a_path`]).
+/// The system loader is the real one.
 #[test]
 fn a_search_in_which_every_candidate_fails_reports_every_attempt() {
     let name = absent_bare_name();
-    let absent = unique_temp_path("absent-library");
-    let (refused, _remove) = not_a_shared_object("refused-library");
-    let (looping, _, _remove_unreadable) = crate::libraries::tests::unreadable_paths();
-    let fault = open_library_file(in_order(&[&name, &absent, &refused, &looping]))
+    let (rows, _cleanup) = what_can_be_at_a_path();
+    let mut candidates = vec![&name];
+    candidates.extend(rows.iter().map(|row| &row.path));
+    let fault = open_library_file(in_order(&candidates))
         .err()
         .expect("no candidate loads");
     let LibraryFault::NoCandidateLoaded { attempts } = fault else {
         panic!("no candidate loads: {fault:?}");
     };
-    assert_eq!(
-        attempted(&attempts),
-        [
-            (name.as_path(), LibrarySource::SystemSearch),
-            (absent.as_path(), LibrarySource::DefaultPath),
-            (refused.as_path(), LibrarySource::DefaultPath),
-            (looping.as_path(), LibrarySource::DefaultPath)
-        ]
-    );
-    assert_eq!(
-        attempts
-            .iter()
-            .map(|attempt| attempt.found)
-            .collect::<Vec<_>>(),
-        [
-            None,
-            Some(FoundAtPath::Nothing),
-            Some(FoundAtPath::Something),
-            Some(FoundAtPath::CannotInspect)
-        ]
-    );
+    let mut expected = vec![(name.as_path(), LibrarySource::SystemSearch, None)];
+    expected.extend(rows.iter().map(|row| {
+        (
+            row.path.as_path(),
+            LibrarySource::DefaultPath,
+            Some(row.found),
+        )
+    }));
+    assert_eq!(summary(&attempts), expected);
     for attempt in &attempts {
         let name = attempt
             .path
@@ -215,10 +232,14 @@ fn a_copy_the_search_finds_but_cannot_load_does_not_end_the_search() {
         panic!("no candidate loads: {fault:?}");
     };
     assert_eq!(
-        attempted(&attempts),
+        summary(&attempts),
         [
-            (name.as_path(), LibrarySource::SystemSearch),
-            (default.as_path(), LibrarySource::DefaultPath)
+            (name.as_path(), LibrarySource::SystemSearch, None),
+            (
+                default.as_path(),
+                LibrarySource::DefaultPath,
+                Some(FoundAtPath::Nothing)
+            )
         ]
     );
     assert_eq!(attempts[0].message, MISSING_DEPENDENCY);

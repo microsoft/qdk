@@ -43,6 +43,15 @@ impl Drop for RemoveFile {
     }
 }
 
+/// Removes an empty directory the test created, even when the test fails.
+pub(crate) struct RemoveDir(pub(crate) PathBuf);
+
+impl Drop for RemoveDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
 /// A file that exists and is not a shared object, removed when the guard
 /// is dropped.
 pub(crate) fn not_a_shared_object(label: &str) -> (PathBuf, RemoveFile) {
