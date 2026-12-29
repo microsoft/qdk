@@ -38,8 +38,8 @@ fn spoiled(a: MatrixRef<'_>, factor: usize, imaginary: bool) -> Svd {
 }
 
 /// The SVD of `a` with its largest value raised by `scale` times the
-/// reconstruction's bound. The 50 is written out, not read from the
-/// module, so that a change of the bound shows.
+/// reconstruction's bound. `TEST_RATIO`'s 50 is written out, not read from
+/// the module, so that a change of the threshold fails these tests.
 fn off_by(a: MatrixRef<'_>, scale: f64) -> Svd {
     let mut svd = Svd::of(a).expect("SVD");
     let norm = a
@@ -56,7 +56,8 @@ fn off_by(a: MatrixRef<'_>, scale: f64) -> Svd {
 
 /// The SVD of `a` with U's columns (or V†'s rows) times `s` and the values
 /// divided by `s`: the product is still `a`, but `‖U†U − I‖` (or
-/// `‖V†V − I‖`) is `scale` times the orthonormality bound, 50 written out.
+/// `‖V†V − I‖`) is `scale` times the orthonormality bound, `TEST_RATIO`'s
+/// 50 written out, as in [`off_by`].
 fn not_orthonormal(a: MatrixRef<'_>, on_v_adjoint: bool, scale: f64) -> Svd {
     let Svd {
         u,
@@ -82,7 +83,8 @@ fn not_orthonormal(a: MatrixRef<'_>, on_v_adjoint: bool, scale: f64) -> Svd {
 /// The SVD of `a` with U's (or V†'s) first two vectors mixed by
 /// `M = I + δ·K`, `K = i·[[0, 1], [−1, 0]]` when `imaginary`, else
 /// `[[0, 1], [1, 0]]`: `M†M − I` is `2δ·K` to first order, of norm `scale`
-/// times the orthonormality bound, 50 written out. The product moves by
+/// times the orthonormality bound, `TEST_RATIO`'s 50 written out, as in
+/// [`off_by`]. The product moves by
 /// `δ·√(s₀² + s₁²)`, under half the reconstruction's bound at `scale` 1.25.
 fn skewed(a: MatrixRef<'_>, on_v_adjoint: bool, scale: f64, imaginary: bool) -> Svd {
     let Svd {

@@ -7,11 +7,11 @@
 //! needs; and the two QRs that make it, the thin QR ([`qr`]) and the
 //! column-pivoted QR ([`pivoted_qr`](HouseholderReflectors::pivoted_qr)).
 //!
-//! The current implementation reduces column `k` at step `k`: a reflector
-//! `H = I − τ·v·v†` (`v[0] = 1`) maps the column's rows `k..` to
-//! `(β, 0, …, 0)`, `|β| = ‖x‖`, and is applied to every later column, which
-//! gives row `k` of `R`. The reflector's vector is stored where the zeros
-//! would be. Here, step 1 of a 5 × 4 matrix:
+//! Step `k` reduces column `k`. A reflector maps the column's rows `k..` to
+//! `(β, 0, …, 0)`, which zeroes the column below the diagonal. The same
+//! reflector is applied to every later column, which gives row `k` of `R`.
+//! The reflector's vector is stored where the zeros would be. Here, step 1
+//! of a 5 × 4 matrix:
 //!
 //! ```text
 //!  r: an entry of R, final   v: a reflector's vector   x: not yet reduced
@@ -26,10 +26,27 @@
 //!      column 1               reflector 1's vector, below the diagonal
 //! ```
 //!
+//! A reflector is `H = I − τ·v·v†`, of vector `v` (`v[0] = 1`) and scale
+//! `τ`. It maps a column `x` to `(β, 0, …, 0)`, with `|β| = ‖x‖`
+//! ([`turn_into_reflector`]). Their product is `Q`. It is never formed
+//! beyond the columns asked for:
+//! [`thin_q`](HouseholderReflectors::thin_q) and
+//! [`kept_times`](HouseholderReflectors::kept_times) apply the reflectors,
+//! last first, to the columns they answer.
+//!
 //! The SVD's trim leaves the rotations a matrix of full rank only when `R`
 //! reveals the matrix's rank. So the pivoted QR takes as each step's pivot
-//! the remaining column of largest norm (Businger and Golub), from norms
-//! downdated after each step ([`ColumnNorms`]). Both QRs are unblocked.
+//! the remaining column of largest norm (Businger and Golub). Each step `k`
+//! of [`pivoted_qr`](HouseholderReflectors::pivoted_qr):
+//!
+//! 1. picks the pivot, the remaining column of largest norm
+//!    ([`ColumnNorms::largest_from`]), and swaps it into place `k`;
+//! 2. reduces column `k`, giving row `k` of `R`;
+//! 3. updates the later columns' norms for what row `k` took from them
+//!    ([`ColumnNorms::leave_out_row`]), so that the next pivot is picked
+//!    without measuring every column again.
+//!
+//! The thin QR takes step 2 alone. Both QRs are unblocked.
 //!
 //! # Further reading
 //!
