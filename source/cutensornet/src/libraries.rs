@@ -212,26 +212,39 @@ impl<F: Fn(&'static str) -> Option<OsString>> CheckLibrary for InstalledLibrarie
 
 /// Opens `L` and checks it, with the override read by `read_variable`.
 ///
-/// A fault before the library is open (an invalid override, or a library
-/// not found, at a path the process cannot access, or refused by the system
-/// loader) is its only fault. Once it is open, every missing function and
+/// A fault before the library is open (an invalid override, no candidate
+/// loaded, a path the process cannot access, or a file the system loader
+/// refused) is its only fault. Once it is open, every missing function and
 /// every version fault is reported.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn open<L: NativeLibrary>(read_variable: impl Fn(&'static str) -> Option<OsString>) -> Checked<L> {
+    check_opened::<L>(open_file::<L>(read_variable))
+}
+
+/// Checks `L` once its file was opened, or reports why it was not:
+/// `opened` is the open file with the attempts that failed before it, or
+/// the fault that ended the search. The report keeps those attempts, so a
+/// copy that failed to load before the one in use is not silent.
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
+fn check_opened<L: NativeLibrary>(
+    opened: Result<(OpenLibraryFile, Vec<LoadAttempt>), LibraryFault>,
+) -> Checked<L> {
     let mut report = LibraryReport {
         name: L::NAME,
         path: None,
+        attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
     };
-    let library = match open_file::<L>(read_variable) {
-        Ok(library) => library,
+    let (library, attempts_before_load) = match opened {
+        Ok(opened) => opened,
         Err(fault) => {
             report.faults.push(fault);
             return (report, None);
         }
     };
     report.path = library.path().map(Path::to_path_buf);
+    report.attempts_before_load = attempts_before_load;
     let functions = inspect::<L, _>(&library, &mut report);
     let bound = functions.map(|functions| BoundLibrary { functions, library });
     (report, bound)
@@ -256,13 +269,13 @@ fn inspect<L: NativeLibrary, R: SymbolResolver>(
 
 /// Opens `L`'s file: the override that `read_variable` gives for its
 /// variable, alone, or else the first of its search's candidates that the
-/// system loader opens.
+/// system loader opens, with the attempts that failed before it.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn open_file<L: NativeLibrary>(
     read_variable: impl Fn(&'static str) -> Option<OsString>,
-) -> Result<OpenLibraryFile, LibraryFault> {
+) -> Result<(OpenLibraryFile, Vec<LoadAttempt>), LibraryFault> {
     match validate_override_path(L::VARIABLE, read_variable(L::VARIABLE))? {
-        Some(path) => open_override(L::VARIABLE, path),
+        Some(path) => open_override(L::VARIABLE, path).map(|library| (library, Vec::new())),
         None => open_library_file(search_candidates::<L>()),
     }
 }

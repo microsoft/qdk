@@ -11,6 +11,7 @@ fn not_opened(name: &'static str) -> LibraryReport {
     LibraryReport {
         name,
         path: None,
+        attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
     }

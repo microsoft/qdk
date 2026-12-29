@@ -59,9 +59,10 @@ library goes through them whatever the other's faults. Each fault is
 recorded in the library's report:
 
 1. Reading its override variable and opening it: `InvalidOverride`,
-   `NotFound`, `InaccessiblePath` or `LoadFailed`, which end that library's
-   checks. An override is the only path tried. It must be absolute, or it
-   is an `InvalidOverride` before anything is loaded. It goes to the system
+   `NoCandidateLoaded`, `InaccessiblePath` or `LoadFailed`, which end that
+   library's checks. An override is the only path tried. It must be
+   absolute, or it is an `InvalidOverride` before anything is loaded. It
+   goes to the system
    loader, and only when the loader fails is the file system read: a file
    there is `LoadFailed`; nothing there, something that is not a file, or
    a path the process cannot read is `InvalidOverride`. Either keeps the
@@ -69,19 +70,26 @@ recorded in the library's report:
    the library's file name, then each default path is tried in order. Each
    path goes to the system loader first. When it fails, the file system
    tells what to do next:
-   - the file name, or a path where nothing exists (part of it may be a
-     file rather than a directory), is skipped for the next path;
+   - the file name is skipped for the next path whatever the loader's
+     message, as no path tells why the search failed: no copy found, or
+     a copy found that does not load, for instance one whose own
+     dependencies are missing;
+   - a path where nothing exists (part of it may be a file rather than a
+     directory) is skipped for the next path;
    - a path the process cannot access (behind a directory it lacks the
      permission to search, or at a symlink loop) is `InaccessiblePath`;
    - anything else there, such as a file that is not a library for this
      host, a library whose own dependencies are missing, or a directory,
      is `LoadFailed`.
 
-   When every path is skipped, the fault is `NotFound`. Each fault lists
-   the paths tried, each with its source (`LibrarySource`) and the system
-   loader's message. A library that opens is reported at the file the
-   system loader opened, as an absolute path: for its file name, where the
-   search found it, which needs glibc.
+   When every path is skipped, the fault is `NoCandidateLoaded`. It claims
+   no cause for the file name: the loader's message tells. Each fault
+   lists the paths tried, each with its source (`LibrarySource`) and the
+   system loader's message. A library that opens is reported at the file
+   the system loader opened, as an absolute path: for its file name, where
+   the search found it, which needs glibc. Its report keeps the paths that
+   failed before it, with their messages, so a broken copy the search
+   found is not silent.
 
 2. Looking up its functions: `MissingRequiredSymbol`, one per missing
    function. Looking a function up stores its address; it does not call

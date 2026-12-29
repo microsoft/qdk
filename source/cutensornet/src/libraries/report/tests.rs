@@ -15,6 +15,7 @@ fn a_version_is_found_by_its_component() {
     let cutensornet = LibraryReport {
         name: "cuTensorNet",
         path: None,
+        attempts_before_load: Vec::new(),
         versions: vec![
             Version {
                 component: "cuTensorNet",
@@ -57,7 +58,7 @@ fn a_fault_names_its_path_as_written() {
             reason: "path does not exist",
             loader_message: Some("cannot open shared object file".to_owned()),
         },
-        LibraryFault::NotFound {
+        LibraryFault::NoCandidateLoaded {
             attempts: vec![
                 attempt("libcudart.so.12", "not found"),
                 attempt(path.clone(), "not found"),
@@ -84,17 +85,17 @@ fn a_fault_names_its_path_as_written() {
 /// A user whose library was not loaded reads every candidate tried, each
 /// with the system loader's message, so they see why each one failed: all
 /// of them when none loaded, and those tried before the one at fault when a
-/// candidate stopped the search. The rows are a library not found, one
-/// refused or inaccessible after a candidate failed, and one refused at
-/// once, whose message lists nothing tried before.
+/// candidate stopped the search. The rows are a library no candidate
+/// loaded, one refused or inaccessible after a candidate failed, and one
+/// refused at once, whose message lists nothing tried before.
 #[test]
 fn a_fault_lists_every_attempt_with_the_loaders_message() {
     let searched = attempt("libcudart.so.12", "no such file");
     let refused = attempt("/opt/cuda/libcudart.so.12", "wrong ELF class");
     let rows = [
         (
-            "not found",
-            LibraryFault::NotFound {
+            "no candidate loaded",
+            LibraryFault::NoCandidateLoaded {
                 attempts: vec![searched.clone(), refused.clone()],
             },
             vec![&searched, &refused],

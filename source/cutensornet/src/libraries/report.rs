@@ -10,10 +10,9 @@
 //!
 //! Each library at fault lists every fault its checks could find: the
 //! variable, path, function or version at fault. So one discovery reports
-//! them all. Only a fault before the library is open (an
-//! invalid override, or a library not found, at a path the process cannot
-//! access, or refused by the system loader) stops the checks of that
-//! library.
+//! them all. Only a fault before the library is open (an invalid override,
+//! no candidate loaded, a path the process cannot access, or a file the
+//! system loader refused) stops the checks of that library.
 
 use std::path::PathBuf;
 use thiserror::Error;
@@ -31,6 +30,12 @@ pub struct LibraryReport {
     /// not loaded, or when the loader's search found it and does not say
     /// where: only glibc's loader does.
     pub path: Option<PathBuf>,
+    /// The candidates the system loader failed to open before it opened
+    /// this library's file, in order, each with its message: for instance
+    /// a copy its search found that failed to load, before a default path
+    /// loaded. Empty when the first candidate loaded, or when none did: the
+    /// fault then lists them.
+    pub attempts_before_load: Vec<LoadAttempt>,
     /// The versions it reports, in the order they are read.
     pub versions: Vec<Version>,
     /// Every fault found, in the order found; empty when it is usable.
@@ -80,13 +85,15 @@ pub enum LibraryFault {
         loader_message: Option<String>,
     },
 
-    /// No candidate loaded, and none is a path where something exists.
-    /// Each attempt keeps the system loader's message. For a bare file
-    /// name, that message says whether no file of that name was found, or
-    /// one was found and failed to load (docs/loading.md, "The steps of
-    /// discovery").
-    #[error("not found; tried {}", listed(.attempts))]
-    NotFound { attempts: Vec<LoadAttempt> },
+    /// No candidate loaded: the system loader failed to open each, and
+    /// nothing exists at any of their absolute paths. Each attempt keeps
+    /// its source and the system loader's message. For a file name the
+    /// loader searched for, only that message says whether it found no file
+    /// or found one that failed to load (a library it needs missing, for
+    /// instance), so this fault claims neither (docs/loading.md, "The steps
+    /// of discovery").
+    #[error("no candidate loaded; tried {}", listed(.attempts))]
+    NoCandidateLoaded { attempts: Vec<LoadAttempt> },
 
     /// A candidate path the process cannot access to see whether a file is
     /// there, for instance through a directory the process lacks the
@@ -145,8 +152,9 @@ pub enum LibraryFault {
     },
 }
 
-/// A candidate the system loader failed to open, in a [`LibraryFault`]
-/// that lists the candidates tried.
+/// A candidate the system loader failed to open: in a [`LibraryFault`]
+/// that lists the candidates tried, or among a loaded library's
+/// [`LibraryReport::attempts_before_load`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LoadAttempt {
     /// The path, or the bare file name, given to the system loader.

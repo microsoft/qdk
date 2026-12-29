@@ -31,6 +31,7 @@ pub(crate) fn always_present_library() -> OpenLibraryFile {
         source: LibrarySource::SystemSearch,
     }])
     .expect("the C library is loaded in every glibc process")
+    .0
 }
 
 unsafe extern "C" fn stand_in_function() {}

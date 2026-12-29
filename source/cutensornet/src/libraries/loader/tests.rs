@@ -10,7 +10,7 @@
 use crate::test_utils::{not_a_shared_object, unique_temp_path};
 use crate::{
     LibraryFault, LibrarySource, LoadAttempt,
-    libraries::loader::{Candidate, loaded_path, open_library_file},
+    libraries::loader::{Candidate, loaded_path, open_first, open_library_file},
 };
 use std::path::{Path, PathBuf};
 
@@ -142,17 +142,17 @@ fn a_path_the_process_cannot_access_is_reported() {
     }
 }
 
-/// The fault when the library is not installed: every candidate tried, in
-/// order, file names included, each with its source and the loader's
-/// message, which names it.
+/// The fault when no candidate loads: every candidate tried, in order, file
+/// names included, each with its source and the loader's message, which
+/// names it.
 #[test]
-fn a_library_found_nowhere_reports_every_attempt() {
+fn a_library_no_candidate_loads_reports_every_attempt() {
     let name = absent_bare_name();
     let path = unique_temp_path("absent-library");
     let fault = open_library_file(in_order(&[&name, &path]))
         .err()
         .expect("no candidate exists");
-    let LibraryFault::NotFound { attempts } = fault else {
+    let LibraryFault::NoCandidateLoaded { attempts } = fault else {
         panic!("no candidate exists: {fault:?}");
     };
     assert_eq!(
@@ -173,6 +173,80 @@ fn a_library_found_nowhere_reports_every_attempt() {
             "the loader's message names its candidate: {attempt:?}"
         );
     }
+}
+
+/// What glibc's loader says when the copy its search found needs a library
+/// that is missing: the message names the missing library, not the copy.
+const MISSING_DEPENDENCY: &str = "libcublasLt.so.12: cannot open shared \
+                                  object file: No such file or directory";
+
+/// A system loader whose search for a file name finds a copy that fails to
+/// load, a library it needs being missing, and that opens only `loads`.
+/// It stands in for the real one, which would need a library built with a
+/// missing dependency and an `LD_LIBRARY_PATH` set before the process
+/// starts.
+fn loader_finding_a_broken_copy(loads: Option<PathBuf>) -> impl FnMut(&Path) -> Result<(), String> {
+    move |path| {
+        if Some(path) == loads.as_deref() {
+            Ok(())
+        } else if path.is_absolute() {
+            Err(format!(
+                "{}: cannot open shared object file: No such file or directory",
+                path.display()
+            ))
+        } else {
+            Err(MISSING_DEPENDENCY.to_owned())
+        }
+    }
+}
+
+/// A copy the system loader's search finds but cannot load, for instance
+/// one whose own dependency is missing, does not end the search: the
+/// default paths are tried. With nothing there either, the one fault lists
+/// both attempts, the search's with the loader's message as it gave it,
+/// and claims no cause that only the message could tell.
+#[test]
+fn a_copy_the_search_finds_but_cannot_load_does_not_end_the_search() {
+    let name = PathBuf::from("libcudart.so.12");
+    let default = unique_temp_path("absent-default");
+    let fault = open_first(
+        in_order(&[&name, &default]),
+        loader_finding_a_broken_copy(None),
+    )
+    .err();
+    let Some(LibraryFault::NoCandidateLoaded { attempts }) = fault else {
+        panic!("no candidate loads: {fault:?}");
+    };
+    assert_eq!(
+        attempted(&attempts),
+        [
+            (name.as_path(), LibrarySource::SystemSearch),
+            (default.as_path(), LibrarySource::DefaultPath)
+        ]
+    );
+    assert_eq!(attempts[0].message, MISSING_DEPENDENCY);
+}
+
+/// A library that loads from a default path after the search found a copy
+/// it could not load keeps that attempt, with the loader's message, so the
+/// broken copy the user's setup points to is not silent.
+#[test]
+fn a_library_loaded_after_failed_candidates_keeps_their_attempts() {
+    let name = PathBuf::from("libcudart.so.12");
+    let default = PathBuf::from("/opt/cuda/libcudart.so.12");
+    let ((), attempts) = open_first(
+        in_order(&[&name, &default]),
+        loader_finding_a_broken_copy(Some(default.clone())),
+    )
+    .expect("the default path loads");
+    assert_eq!(
+        attempts,
+        [LoadAttempt {
+            path: name,
+            source: LibrarySource::SystemSearch,
+            message: MISSING_DEPENDENCY.to_owned(),
+        }]
+    );
 }
 
 /// A library found by the system loader's search is reported with the path

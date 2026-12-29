@@ -25,8 +25,9 @@ use crate::{
 };
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::{
+    LoadAttempt,
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
-    libraries::{ProbedVersions, open},
+    libraries::{ProbedVersions, check_opened, open},
 };
 #[cfg(unix)]
 use std::ffi::OsString;
@@ -39,6 +40,7 @@ fn opened<L: NativeLibrary>() -> LibraryReport {
     LibraryReport {
         name: L::NAME,
         path: Some(PathBuf::from("/fixture/library.so")),
+        attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
     }
@@ -531,4 +533,23 @@ fn an_opened_library_at_fault_is_reported_with_its_path() {
             symbol: "qdk_cutensornet_test_absent_function"
         }]
     );
+}
+
+/// The report of a library opened after failed candidates keeps their
+/// attempts beside the path it was opened from, so a broken copy the
+/// system loader's search found is not silent.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn an_opened_library_keeps_the_attempts_before_it() {
+    let failed = LoadAttempt {
+        path: PathBuf::from("libcudart.so.12"),
+        source: LibrarySource::SystemSearch,
+        message: "libcublasLt.so.12: cannot open shared object file".to_owned(),
+    };
+    let (report, _) = check_opened::<OpenedWithoutItsFunction>(Ok((
+        always_present_library(),
+        vec![failed.clone()],
+    )));
+    assert_eq!(report.path.as_deref(), always_present_library().path());
+    assert_eq!(report.attempts_before_load, [failed]);
 }

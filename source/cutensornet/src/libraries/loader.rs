@@ -6,14 +6,17 @@
 //! [`open_library_file`] opens a library from the first of its candidate
 //! paths the system loader opens. A candidate is an absolute path, or a
 //! bare file name the system loader searches for. When none opens, it tells
-//! apart a library not found, one at a path the process cannot access, and
-//! one the system loader refused ([`LibraryFault`]'s `NotFound`,
-//! `InaccessiblePath` and `LoadFailed`), each with every attempt and the
-//! loader's message. When one opens, the path it reports is the file the
-//! loader opened ([`loaded_path`]), so a library found by the search is
-//! reported where the search found it, which needs glibc's loader to say.
-//! [`open_path`] opens one path, as `libraries` does for an override, the
-//! only path tried.
+//! apart a file the system loader refused at an absolute path, a path the
+//! process cannot access, and candidates that all failed with nothing at
+//! their absolute paths ([`LibraryFault`]'s `LoadFailed`, `InaccessiblePath`
+//! and `NoCandidateLoaded`), each with every attempt and the loader's
+//! message. Why a bare file name failed (no file found, or one found that
+//! failed to load) only that message says, so no fault claims it. When one
+//! opens, the attempts before it are kept, and the path it reports is the
+//! file the loader opened ([`loaded_path`]): a library found by the search
+//! is reported where the search found it, which needs glibc's loader to
+//! say. [`open_path`] opens one path, as `libraries` does for an override,
+//! the only path tried.
 
 use super::function_table::SymbolResolver;
 use crate::{LibraryFault, LibrarySource, LoadAttempt};
@@ -48,19 +51,30 @@ impl SymbolResolver for OpenLibraryFile {
 }
 
 /// Opens the first of `candidates`, a library's paths in order, that the
-/// system loader opens.
+/// system loader opens, with the attempts that failed before it.
 ///
 /// Each candidate goes straight to the system loader; the file system is
 /// read only after the loader fails, to tell what to do next
 /// ([`classify_failure`]). The loader's message is kept with each failed
-/// candidate, never read: a library at fault lists every attempt.
+/// candidate, never read: a library at fault lists every attempt, and a
+/// library that opens keeps those before it, so a copy that failed to load
+/// is not silent.
 pub(crate) fn open_library_file(
     candidates: Vec<Candidate>,
-) -> Result<OpenLibraryFile, LibraryFault> {
+) -> Result<(OpenLibraryFile, Vec<LoadAttempt>), LibraryFault> {
+    open_first(candidates, open_path)
+}
+
+/// [`open_library_file`] with `open` as the system loader, so the search's
+/// rules can be checked against any answer a loader gives.
+fn open_first<T>(
+    candidates: Vec<Candidate>,
+    mut open: impl FnMut(&Path) -> Result<T, String>,
+) -> Result<(T, Vec<LoadAttempt>), LibraryFault> {
     let mut attempts = Vec::new();
     for Candidate { path, source } in candidates {
-        let message = match open_path(&path) {
-            Ok(library) => return Ok(library),
+        let message = match open(&path) {
+            Ok(library) => return Ok((library, attempts)),
             Err(message) => message,
         };
         let failure = classify_failure(&path);
@@ -85,7 +99,7 @@ pub(crate) fn open_library_file(
             }
         }
     }
-    Err(LibraryFault::NotFound { attempts })
+    Err(LibraryFault::NoCandidateLoaded { attempts })
 }
 
 /// Asks the system loader to open `path`, an absolute path or a bare file

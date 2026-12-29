@@ -85,6 +85,7 @@ fn usable<L: NativeLibrary>() -> Checked<L> {
     let report = LibraryReport {
         name: L::NAME,
         path: library.path().map(Path::to_path_buf),
+        attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
     };
@@ -93,14 +94,15 @@ fn usable<L: NativeLibrary>() -> Checked<L> {
     (report, Some(BoundLibrary { functions, library }))
 }
 
-/// A library that was not found.
+/// A library no candidate loaded.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn not_found<L: NativeLibrary>() -> Checked<L> {
+fn not_loaded<L: NativeLibrary>() -> Checked<L> {
     let report = LibraryReport {
         name: L::NAME,
         path: None,
+        attempts_before_load: Vec::new(),
         versions: Vec::new(),
-        faults: vec![LibraryFault::NotFound {
+        faults: vec![LibraryFault::NoCandidateLoaded {
             attempts: vec![LoadAttempt {
                 path: PathBuf::from("libabsent.so"),
                 source: LibrarySource::SystemSearch,
@@ -111,8 +113,8 @@ fn not_found<L: NativeLibrary>() -> Checked<L> {
     (report, None)
 }
 
-/// Every library usable, except the one named `at_fault`, which is not
-/// found.
+/// Every library usable, except the one named `at_fault`, which no
+/// candidate loaded.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 struct StandIns {
     at_fault: Option<&'static str>,
@@ -122,7 +124,7 @@ struct StandIns {
 impl CheckLibrary for StandIns {
     fn check<L: NativeLibrary>(&self) -> Checked<L> {
         if self.at_fault == Some(L::NAME) {
-            not_found()
+            not_loaded()
         } else {
             usable()
         }

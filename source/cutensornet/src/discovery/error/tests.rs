@@ -19,12 +19,14 @@ fn message_of(cuda_faults: Vec<LibraryFault>, cutensornet_faults: Vec<LibraryFau
             LibraryReport {
                 name: "CUDA Runtime",
                 path: Some(PathBuf::from(CUDA_PATH)),
+                attempts_before_load: Vec::new(),
                 versions: Vec::new(),
                 faults: cuda_faults,
             },
             LibraryReport {
                 name: "cuTensorNet",
                 path: Some(PathBuf::from(CUTENSORNET_PATH)),
+                attempts_before_load: Vec::new(),
                 versions: Vec::new(),
                 faults: cutensornet_faults,
             },
@@ -111,8 +113,9 @@ fn a_library_not_opened_is_named_without_a_path() {
         libraries: vec![LibraryReport {
             name: "CUDA Runtime",
             path: None,
+            attempts_before_load: Vec::new(),
             versions: Vec::new(),
-            faults: vec![LibraryFault::NotFound {
+            faults: vec![LibraryFault::NoCandidateLoaded {
                 attempts: vec![LoadAttempt {
                     path: PathBuf::from("libcudart.so.12"),
                     source: LibrarySource::SystemSearch,
@@ -122,7 +125,7 @@ fn a_library_not_opened_is_named_without_a_path() {
         }],
     };
     let message = AvailabilityError::Unusable(report).to_string();
-    for part in ["CUDA Runtime", "not found", "libcudart.so.12"] {
+    for part in ["CUDA Runtime", "no candidate loaded", "libcudart.so.12"] {
         assert!(message.contains(part), "{part} is named: {message}");
     }
     assert!(
