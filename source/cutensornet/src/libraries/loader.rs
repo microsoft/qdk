@@ -29,7 +29,8 @@ use std::path::{Path, PathBuf};
 /// A library file the system loader opened, and the file's path when known.
 /// Dropping it closes the library.
 pub(crate) struct OpenLibraryFile {
-    /// `None` when the loader's search found it and no one says where.
+    /// `None` when the system loader found the file by its bare name and gave
+    /// no absolute path for it (`dlinfo` failed, or named it relatively).
     path: Option<PathBuf>,
     library: Library,
 }
