@@ -55,6 +55,9 @@
 //!
 //! [`apply_window`]: CanonicalMpsEngine::apply_window
 
+#[cfg(test)]
+mod tests;
+
 use super::{
     CanonicalMpsEngine, CanonicalMpsError, chain::Chain, gate_products,
     gate_products::ONE_SITE_IDENTITY,
@@ -307,6 +310,3 @@ fn gate_including_pending_gates<T>(chain: &mut Chain<T>, window: &Window) -> [Co
     let operator = gate_products::product_on_same_sites(&window.operator, &pending);
     std::array::from_fn(|at| operator[at])
 }
-
-#[cfg(test)]
-mod tests;

@@ -11,6 +11,9 @@
 //! state is unspecified, as [`MpsEngine`] says, and the caller drops it.
 //! [`MpsEngineError::refusal`] tells a refusal from a failure.
 
+#[cfg(test)]
+mod tests;
+
 use tensornet::sampling::SampleOutOfMemory;
 use tensornet::{MpsEngineError, Refusal};
 
@@ -127,6 +130,3 @@ impl<E: std::error::Error + 'static> MpsEngineError for CanonicalMpsError<E> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

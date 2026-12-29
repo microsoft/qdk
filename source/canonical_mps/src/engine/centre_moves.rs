@@ -25,6 +25,9 @@
 //! fixes fails with [`CanonicalMpsError::BondOutOfRange`], before anything
 //! is stored.
 
+#[cfg(test)]
+mod tests;
+
 use super::chain::{Chain, check_reported_bond};
 use super::{CanonicalMpsEngine, CanonicalMpsError};
 use crate::site_algebra::{CentreSide, QrMoveCall, QrMoveOutcome, SiteAlgebra};
@@ -167,6 +170,3 @@ fn next_cut_toward(centre: usize, to: usize) -> (usize, CentreSide) {
         (centre - 1, CentreSide::Left)
     }
 }
-
-#[cfg(test)]
-mod tests;

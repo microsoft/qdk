@@ -37,6 +37,9 @@
 //! leaves out the rows of rounding's size (`Svd::of`). So only a matrix
 //! whose pivoted QR hides a value that small could bring one.
 
+#[cfg(test)]
+mod tests;
+
 /// Which singular values a split keeps, from [`Truncation::of`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Truncation {
@@ -160,6 +163,3 @@ fn count_kept_by_cutoff(values: &[f64], largest: f64, allowed: f64) -> usize {
 fn scaled_square(value: f64, largest: f64) -> f64 {
     (value / largest) * (value / largest)
 }
-
-#[cfg(test)]
-mod tests;

@@ -28,6 +28,9 @@
 //! a small bound, which its preconditions check. The module needs the
 //! `conformance` feature.
 
+#[cfg(test)]
+mod tests;
+
 use crate::site_algebra::SiteAlgebra;
 use crate::{CanonicalMpsEngine, CanonicalMpsState};
 use num_complex::Complex64;
@@ -441,6 +444,3 @@ pub(super) fn mixed_string() -> PauliSum {
     )
     .expect("an observable")
 }
-
-#[cfg(test)]
-mod tests;

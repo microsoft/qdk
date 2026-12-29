@@ -5,6 +5,9 @@
 //! [`CanonicalMpsEngine`](super::CanonicalMpsEngine), which holds its chain
 //! of site tensors.
 
+#[cfg(test)]
+mod tests;
+
 use super::chain::Chain;
 use super::statistics::CanonicalMpsStatistics;
 use crate::site_algebra::SiteAlgebra;
@@ -50,6 +53,3 @@ impl<A: SiteAlgebra> std::fmt::Debug for CanonicalMpsState<A> {
         debug.finish_non_exhaustive()
     }
 }
-
-#[cfg(test)]
-mod tests;

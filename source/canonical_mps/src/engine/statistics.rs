@@ -5,6 +5,9 @@
 //! counts its splits, moves of the centre and MPO applications as they
 //! happen.
 
+#[cfg(test)]
+mod tests;
+
 /// What a state's history cost in the backend's factorisations and in
 /// bonds. The figures show a caller whether the capacity's `χ` or the
 /// cutoff bounded a run.
@@ -70,6 +73,3 @@ impl CanonicalMpsStatistics {
         self.largest_transient_bond.max(1)
     }
 }
-
-#[cfg(test)]
-mod tests;

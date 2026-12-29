@@ -22,6 +22,9 @@
 //! A value's weight sums the runs of that value. A gate mixes each element
 //! with the one a run away, which differs only in the qubit's value.
 
+#[cfg(test)]
+mod tests;
+
 use super::{CanonicalMpsEngine, CanonicalMpsError, chain::Chain};
 use crate::scaling::{largest_part, power_of_two_at_most};
 use crate::site_algebra::SiteAlgebra;
@@ -219,6 +222,3 @@ fn gate_times(gate: &[Complex64; 4], (zero, one): (Complex64, Complex64)) -> [Co
         gate[2] * zero + gate[3] * one,
     ]
 }
-
-#[cfg(test)]
-mod tests;

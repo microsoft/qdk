@@ -3,6 +3,9 @@
 
 //! A window's operator factored into one MPO tensor per window site.
 
+#[cfg(test)]
+mod tests;
+
 use super::mpo_site::MpoSite;
 use crate::engine::cutoffs::operator_rank_cutoff;
 use dense_linalg::{MatrixRef, Svd, SvdError};
@@ -156,6 +159,3 @@ fn kept_operator_bond(values: &[f64], rank_cutoff: f64) -> usize {
         .count()
         .max(1)
 }
-
-#[cfg(test)]
-mod tests;

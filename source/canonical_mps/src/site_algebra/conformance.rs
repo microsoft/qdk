@@ -100,6 +100,8 @@ pub(crate) mod inputs;
 mod pair_tensors;
 mod qr_move;
 mod storage;
+#[cfg(test)]
+mod tests;
 
 use super::SiteAlgebra;
 use num_complex::Complex64;
@@ -273,6 +275,3 @@ fn read<A: SiteAlgebra>(
         ))
     }
 }
-
-#[cfg(test)]
-mod tests;

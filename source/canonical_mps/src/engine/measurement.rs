@@ -60,6 +60,9 @@
 //!   P(s)      = weight(s) / (weight(0) + weight(1))
 //! ```
 
+#[cfg(test)]
+mod tests;
+
 use super::host_site::HostSite;
 use super::{CanonicalMpsEngine, CanonicalMpsError, CanonicalMpsState, chain::Chain};
 use crate::site_algebra::SiteAlgebra;
@@ -155,6 +158,3 @@ fn value_probabilities(centre: &HostSite<'_>) -> [f64; 2] {
         + weights[1].scaled * relative[1] * relative[1];
     [0, 1].map(|value| weights[value].scaled / total * relative[value] * relative[value])
 }
-
-#[cfg(test)]
-mod tests;

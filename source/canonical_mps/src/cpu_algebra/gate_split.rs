@@ -41,6 +41,8 @@
 //! Its part `truncation` ([`truncation::Truncation`]) is the rule that
 //! decides which values the split keeps.
 
+#[cfg(test)]
+mod tests;
 pub(super) mod truncation;
 
 use super::site_matrices::SiteMatrices;
@@ -213,6 +215,3 @@ fn add_scaled(target: &mut [Complex64], factor: Complex64, source: &[Complex64])
         *sum += factor * value;
     }
 }
-
-#[cfg(test)]
-mod tests;

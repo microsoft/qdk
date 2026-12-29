@@ -70,6 +70,8 @@
 
 mod mpo_site;
 mod operator_mpo;
+#[cfg(test)]
+mod tests;
 
 use super::{
     CanonicalMpsEngine, CanonicalMpsError,
@@ -342,6 +344,3 @@ impl Span {
         self.low..self.high
     }
 }
-
-#[cfg(test)]
-mod tests;

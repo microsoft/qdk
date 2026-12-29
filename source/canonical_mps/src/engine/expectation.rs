@@ -111,6 +111,8 @@
 
 mod environment;
 mod term;
+#[cfg(test)]
+mod tests;
 
 use super::{CanonicalMpsEngine, CanonicalMpsError, chain::Chain};
 use crate::site_algebra::SiteAlgebra;
@@ -304,6 +306,3 @@ impl<'h> Walk<'h> {
         environment.grown_over_with_pauli(&self.span, factor.pauli)
     }
 }
-
-#[cfg(test)]
-mod tests;

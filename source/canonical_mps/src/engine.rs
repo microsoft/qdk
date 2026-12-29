@@ -87,6 +87,8 @@ mod mpo;
 mod splits;
 mod state;
 mod statistics;
+#[cfg(test)]
+mod tests;
 
 pub use canonical_mps_error::CanonicalMpsError;
 pub use cutoffs::DEFAULT_CUTOFF;
@@ -385,6 +387,3 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
         Ok(chain.retained_weight)
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -36,6 +36,8 @@ mod cpu_algebra_error;
 mod gate_split;
 mod qr_move;
 mod site_matrices;
+#[cfg(test)]
+mod tests;
 
 pub use cpu_algebra_error::CpuAlgebraError;
 
@@ -181,6 +183,3 @@ fn site_elements(tensor: &[Complex64], len: usize) -> &[Complex64] {
         )
     })
 }
-
-#[cfg(test)]
-mod tests;
