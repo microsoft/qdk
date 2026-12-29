@@ -5,9 +5,7 @@
 //! names a path and a version.
 
 use super::VersionEncoding;
-use crate::{
-    AuditedComponent, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
-};
+use crate::{AuditedComponent, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version};
 use std::path::PathBuf;
 
 /// A caller reads which CUDA Runtime cuTensorNet was built against by its
