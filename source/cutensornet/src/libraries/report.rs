@@ -27,7 +27,9 @@ use thiserror::Error;
 pub struct LibraryReport {
     /// The library's name, for instance `cuTensorNet`.
     pub name: &'static str,
-    /// The path it was loaded from; `None` when it was not loaded.
+    /// The path of the file the system loader opened. `None` when it was
+    /// not loaded, or when the loader's search found it and does not say
+    /// where: only glibc's loader does.
     pub path: Option<PathBuf>,
     /// The versions it reports, in the order they are read.
     pub versions: Vec<Version>,

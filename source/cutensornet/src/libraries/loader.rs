@@ -10,27 +10,30 @@
 //! one the system loader refused ([`LibraryFault`]'s `NotFound`,
 //! `InaccessiblePath` and `LoadFailed`), each with every attempt and the
 //! loader's message. When one opens, the path it reports is the file the
-//! loader opened ([`loaded_file`]), so a library found by the search is
-//! reported where the search found it. [`open_path`] opens one path, as
-//! `libraries` does for an override, the only path tried.
+//! loader opened ([`loaded_path`]), so a library found by the search is
+//! reported where the search found it, which needs glibc's loader to say.
+//! [`open_path`] opens one path, as `libraries` does for an override, the
+//! only path tried.
 
 use super::function_table::SymbolResolver;
 use crate::{LibraryFault, LibrarySource, LoadAttempt};
 use libloading::{Library, os::unix as unix_library};
 use std::path::{Path, PathBuf};
 
-/// A library file the system loader opened, and the file's path. Dropping
-/// it closes the library.
+/// A library file the system loader opened, and the file's path when known.
+/// Dropping it closes the library.
 pub(crate) struct OpenLibraryFile {
-    path: PathBuf,
+    /// `None` when the loader's search found it and no one says where.
+    path: Option<PathBuf>,
     library: Library,
 }
 
 impl OpenLibraryFile {
     /// The path of the file the system loader opened: for a bare file name,
-    /// where its search found it.
-    pub(crate) fn path(&self) -> &Path {
-        &self.path
+    /// where its search found it, which only glibc's loader tells; `None`
+    /// when it does not.
+    pub(crate) fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
     }
 }
 
@@ -102,11 +105,30 @@ pub(crate) fn open_path(path: &Path) -> Result<OpenLibraryFile, String> {
         )
     }
     .map_err(|error| error.to_string())?;
-    let (opened, path) = loaded_file(opened, path.to_path_buf());
+    let (opened, named) = loaded_file(opened);
     Ok(OpenLibraryFile {
-        path,
+        path: loaded_path(named, path, || std::env::current_dir().ok()),
         library: opened.into(),
     })
+}
+
+/// The path of the file the loader opened for `requested`, from the name
+/// the loader gives it (`named`), if any.
+///
+/// A relative name is resolved against the current directory, read right
+/// after the load, as the loader resolved it. Without a name, an absolute
+/// `requested` is the file opened; a bare file name found by the search is
+/// unresolved (`None`), rather than presented as a file.
+fn loaded_path(
+    named: Option<PathBuf>,
+    requested: &Path,
+    current_dir: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    match named {
+        Some(name) if name.is_absolute() => Some(name),
+        Some(name) => current_dir().map(|directory| directory.join(name)),
+        None => requested.is_absolute().then(|| requested.to_path_buf()),
+    }
 }
 
 /// A path to give the system loader, and where it comes from, so a failed
@@ -155,20 +177,17 @@ fn classify_failure(candidate: &Path) -> FailedCandidate {
     }
 }
 
-/// The file the system loader opened for `requested`, so a report names the
-/// copy in use: a bare file name becomes the path the loader's search found
+/// The name the system loader gives the file it opened, so a report names
+/// the copy in use: for a bare file name, the path the loader's search found
 /// (from `LD_LIBRARY_PATH`, the loader's cache, or a system directory).
 ///
 /// The current implementation asks glibc's `dlinfo` for the library's entry
 /// in the loader's link map, the list of loaded objects, whose `l_name` is
-/// the path the loader opened. If glibc gives no name, it keeps `requested`.
-/// The handle leaves `library` for the call and returns to it, because
-/// `libloading` lends no raw handle otherwise.
+/// the path the loader opened; an empty name is none. The handle leaves
+/// `library` for the call and returns to it, because `libloading` lends no
+/// raw handle otherwise.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn loaded_file(
-    library: unix_library::Library,
-    requested: PathBuf,
-) -> (unix_library::Library, PathBuf) {
+fn loaded_file(library: unix_library::Library) -> (unix_library::Library, Option<PathBuf>) {
     use std::{ffi::CStr, os::unix::ffi::OsStrExt};
 
     let handle = library.into_raw();
@@ -197,10 +216,9 @@ fn loaded_file(
     };
     // SAFETY: `handle` came from `into_raw` above and was not closed.
     let library = unsafe { unix_library::Library::from_raw(handle) };
-    let path = match name {
-        Some(name) if !name.is_empty() => PathBuf::from(std::ffi::OsStr::from_bytes(&name)),
-        _ => requested,
-    };
+    let path = name
+        .filter(|name| !name.is_empty())
+        .map(|name| PathBuf::from(std::ffi::OsStr::from_bytes(&name)));
     (library, path)
 }
 
@@ -216,13 +234,10 @@ struct LinkMapPrefix {
     l_name: *const std::ffi::c_char,
 }
 
-/// Without glibc's `dlinfo`, the path as requested.
+/// Without glibc's `dlinfo`, no name.
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-fn loaded_file(
-    library: unix_library::Library,
-    requested: PathBuf,
-) -> (unix_library::Library, PathBuf) {
-    (library, requested)
+fn loaded_file(library: unix_library::Library) -> (unix_library::Library, Option<PathBuf>) {
+    (library, None)
 }
 
 #[cfg(all(test, unix))]

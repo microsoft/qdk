@@ -69,7 +69,11 @@ use loader::{Candidate, OpenLibraryFile, open_library_file, open_path};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use report::{AuditedComponent, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use std::{ffi::OsString, io::ErrorKind, path::PathBuf};
+use std::{
+    ffi::OsString,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 /// The loaded libraries, each with its function table.
 ///
@@ -227,7 +231,7 @@ fn open<L: NativeLibrary>(read_variable: impl Fn(&'static str) -> Option<OsStrin
             return (report, None);
         }
     };
-    report.path = Some(library.path().to_path_buf());
+    report.path = library.path().map(Path::to_path_buf);
     let functions = inspect::<L, _>(&library, &mut report);
     let bound = functions.map(|functions| BoundLibrary { functions, library });
     (report, bound)

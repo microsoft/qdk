@@ -10,7 +10,7 @@
 use crate::test_utils::{not_a_shared_object, unique_temp_path};
 use crate::{
     LibraryFault, LibrarySource, LoadAttempt,
-    libraries::loader::{Candidate, open_library_file},
+    libraries::loader::{Candidate, loaded_path, open_library_file},
 };
 use std::path::{Path, PathBuf};
 
@@ -184,7 +184,7 @@ fn a_library_found_by_the_search_is_reported_at_its_file() {
     use crate::test_utils::stand_ins::{ALWAYS_PRESENT_LIBRARY, always_present_library};
 
     let library = always_present_library();
-    let path = library.path();
+    let path = library.path().expect("glibc's loader names the file");
     assert!(
         path.is_absolute() && path.is_file(),
         "the loader opened a file: {path:?}"
@@ -193,4 +193,68 @@ fn a_library_found_by_the_search_is_reported_at_its_file() {
         path.file_name(),
         Some(std::ffi::OsStr::new(ALWAYS_PRESENT_LIBRARY))
     );
+}
+
+/// The path reported for an opened library is a file the loader opened, as
+/// an absolute path, or none, never a name that is not where the file is.
+/// The rows partition what the loader may say: an absolute name; a relative
+/// name (a relative `LD_LIBRARY_PATH` entry), resolved against the current
+/// directory, or none when that cannot be read; and no name, where an
+/// absolute request is the file opened and a bare file name is unresolved.
+#[test]
+fn an_opened_library_is_reported_at_an_absolute_path_or_none() {
+    /// A name the loader gives, what was requested, the current directory
+    /// if it can be read, and the path reported.
+    struct Row {
+        case: &'static str,
+        named: Option<&'static str>,
+        requested: &'static str,
+        current_dir: Option<&'static str>,
+        reported: Option<&'static str>,
+    }
+    let rows = [
+        Row {
+            case: "an absolute name",
+            named: Some("/lib/libcudart.so.12"),
+            requested: "libcudart.so.12",
+            current_dir: Some("/work"),
+            reported: Some("/lib/libcudart.so.12"),
+        },
+        Row {
+            case: "a relative name",
+            named: Some("lib/libcudart.so.12"),
+            requested: "libcudart.so.12",
+            current_dir: Some("/work"),
+            reported: Some("/work/lib/libcudart.so.12"),
+        },
+        Row {
+            case: "a relative name, no current directory",
+            named: Some("lib/libcudart.so.12"),
+            requested: "libcudart.so.12",
+            current_dir: None,
+            reported: None,
+        },
+        Row {
+            case: "no name, an absolute request",
+            named: None,
+            requested: "/opt/cuda/libcudart.so.12",
+            current_dir: Some("/work"),
+            reported: Some("/opt/cuda/libcudart.so.12"),
+        },
+        Row {
+            case: "no name, a bare file name",
+            named: None,
+            requested: "libcudart.so.12",
+            current_dir: Some("/work"),
+            reported: None,
+        },
+    ];
+    for row in rows {
+        let reported = loaded_path(
+            row.named.map(PathBuf::from),
+            Path::new(row.requested),
+            || row.current_dir.map(PathBuf::from),
+        );
+        assert_eq!(reported, row.reported.map(PathBuf::from), "{}", row.case);
+    }
 }

@@ -80,7 +80,7 @@ flowchart TD
 - Its [`AvailabilityReport`](src/discovery/report.rs) has a
   [`LibraryReport`](src/libraries/report.rs) per library, in the order they
   are opened: its name, the file the system loader opened (where its search
-  found it, for a library found by file name), the
+  found it, for a library found by file name, which needs glibc), the
   [`Version`](src/libraries/report.rs)s it reports, and its faults.
 - [`AvailabilityError`](src/discovery/error.rs) is `UnsupportedPlatform` off
   Linux x86-64, or else `Unusable` with the report, whose

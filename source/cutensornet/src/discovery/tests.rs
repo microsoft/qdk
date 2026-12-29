@@ -21,7 +21,7 @@ use crate::{
 #[cfg(unix)]
 use std::ffi::OsString;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn assert_send_sync<T: Send + Sync>() {}
 
@@ -84,7 +84,7 @@ fn usable<L: NativeLibrary>() -> Checked<L> {
     let library = always_present_library();
     let report = LibraryReport {
         name: L::NAME,
-        path: Some(library.path().to_path_buf()),
+        path: library.path().map(Path::to_path_buf),
         versions: Vec::new(),
         faults: Vec::new(),
     };

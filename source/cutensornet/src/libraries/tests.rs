@@ -84,7 +84,10 @@ fn refusal_reason(value: impl Into<OsString>) -> &'static str {
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
 fn an_absolute_path_to_a_library_or_a_link_to_one_is_the_override() {
-    let file = always_present_library().path().to_path_buf();
+    let file = always_present_library()
+        .path()
+        .expect("glibc's loader names the file")
+        .to_path_buf();
     let link = unique_temp_path("link-to-library");
     std::os::unix::fs::symlink(&file, &link).expect("the temporary directory is writable");
     let _remove = RemoveFile(link.clone());
@@ -521,10 +524,7 @@ impl NativeLibrary for OpenedWithoutItsFunction {
 fn an_opened_library_at_fault_is_reported_with_its_path() {
     let (report, bound) = open::<OpenedWithoutItsFunction>(|_| None);
     assert!(bound.is_none(), "the library lacks a required function");
-    assert_eq!(
-        report.path.as_deref(),
-        Some(always_present_library().path())
-    );
+    assert_eq!(report.path.as_deref(), always_present_library().path());
     assert_eq!(
         report.faults,
         [LibraryFault::MissingRequiredSymbol {
