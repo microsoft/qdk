@@ -6,9 +6,9 @@ run, and keep the singular vectors as an orthonormal basis.
 [Terms](docs/algorithms.md#terms) defines each word of linear algebra used
 here. This crate gives the simulators a singular value decomposition (SVD)
 they can trust, and its truncation, with the product, thin QR and LQ
-decompositions, adjoint and norms they also need. Today `canonical_mps` uses
-it, for its CPU backend's operations and its engine's computations on the
-host. It has three parts:
+decompositions, adjoint and norms they also need. Its first user is
+`canonical_mps`, for its CPU backend's operations and its engine's
+computations on the host. It has three parts:
 
 - **[The checked SVD](#the-checked-svd):** [`Svd::of`](src/svd.rs) either
   answers factors checked against the matrix, or reports a failure
@@ -44,9 +44,13 @@ SVD's steps and the kernels.
 [`Svd::of`](src/svd.rs) answers `a = u·diag(s)·v†` with `r` values,
 `1 ≤ r ≤ min(rows, cols)`, nonincreasing. It guarantees:
 
-- **Checked factors.** `u·diag(s)·v†` gives back `a`, and `u` and `v` are
-  orthonormal, each test's ratio below the threshold of LAPACK's SVD tests
-  ([`svd/checks.rs`](src/svd/checks.rs) says how the ratios differ).
+- **Checked factors.** For an `m × n` matrix, with `ε` the machine
+  epsilon, the factors pass, as computed,
+  `‖A − U·diag(S)·V†‖_F ≤ 50 · max(m, n) · ε · ‖A‖_F`, evaluated with `A`
+  and `S` divided by `A`'s largest real or imaginary part, and
+  `‖U†U − I‖_F`, `‖V†V − I‖_F ≤ 50 · max(m, n) · ε`. 50 is the threshold
+  of LAPACK's SVD tests, applied to our own ratios, not LAPACK's
+  ([`svd/checks.rs`](src/svd/checks.rs) says how they differ).
   Otherwise it fails with an [`SvdError`](src/svd.rs). A matrix with an
   entry that is not finite fails before any work.
 - **Only rounding left out.** The values left out
@@ -63,7 +67,9 @@ SVD's steps and the kernels.
 `Svd::truncated(k)` keeps the first `k` values, `u`'s first `k` columns and
 `v†`'s first `k` rows, each element as it was: for instance, the
 truncation an MPS simulator applies between two sites. It panics unless
-`1 ≤ k ≤ r`.
+`1 ≤ k ≤ r`. A caller that multiplies the values into a factor does so at
+a common scale, as the checks do and [its doc](src/svd.rs) shows: at
+subnormal scale, values multiplied in directly keep few bits.
 
 The SVD of a matrix of rank 1, whose one singular value is 5 (the crate's
 doctest):
@@ -107,8 +113,9 @@ assert!((svd.singular_values[0] - 5.0).abs() < 1e-14);
   not check its answer.
 - [`norm`, `squared_norm` and `norm_divided_by`](src/norms.rs) give a
   vector's norm, or a matrix's Frobenius norm, from its elements, summed
-  from the first to the last. `norm_divided_by` stays in range at any
-  scale.
+  from the first to the last. `norm_divided_by` stays in range when its
+  divisor is positive and near the largest modulus (1 for the zero
+  vector).
 
 ## The kernels
 

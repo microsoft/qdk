@@ -676,8 +676,8 @@ mod scale {
 /// A truncated SVD keeps its first values and their vectors, and refuses
 /// to keep none, or more than it has.
 mod truncation {
-    use crate::test_utils::{matrix, naive_product, panic_message};
-    use crate::{Matrix, Svd};
+    use crate::test_utils::{c, matrix, naive_product, panic_message};
+    use crate::{Matrix, Svd, norm_divided_by};
 
     /// Truncated to each `k` of its 4 values, the SVD of a random 5 × 4
     /// matrix keeps `u`'s first `k` columns, the first `k` values and
@@ -714,6 +714,50 @@ mod truncation {
             let dropped = svd.singular_values[k..].iter().map(|s| s * s).sum::<f64>();
             assert!((left_out - dropped.sqrt()).abs() < 1e-13, "k = {k}");
         }
+    }
+
+    /// The values multiplied into a factor at a common scale keep the
+    /// checked accuracy, `50 · max(m, n) · ε` relative to `‖a‖_F`.
+    /// `a = t·[[0, 2], [2, −3]]`, `t` the smallest subnormal, has values `4t`
+    /// and `t`. Multiplied into `u` directly, they keep few bits, and the
+    /// product misses `a` by about 24% (precondition). Divided first by the
+    /// largest value, `4t`, they give a product within the bound of `a / 4t`;
+    /// times `4t`, rounded to multiples of `t`, it is `a`.
+    #[test]
+    fn values_multiplied_in_at_a_common_scale_keep_the_checked_accuracy() {
+        let t = f64::from_bits(1);
+        let a = Matrix::new(2, 2, [0.0, 2.0, 2.0, -3.0].map(|x| c(x * t, 0.0)).into());
+        let svd = Svd::of(a.view()).expect("a checked SVD");
+        assert_eq!(svd.singular_values, [4.0 * t, t]);
+        // `‖a / scale − product‖_F / ‖a / scale‖_F`, each norm divided by
+        // `unit`, the size of `a / scale`'s entries, so its squares stay
+        // normal.
+        let relative_error = |product: &Matrix, scale: f64, unit: f64| {
+            let difference: Vec<_> = (a.elements().iter().zip(product.elements()))
+                .map(|(x, y)| x / scale - y)
+                .collect();
+            norm_divided_by(&difference, unit) / norm_divided_by(a.elements(), scale * unit)
+        };
+        let multiplied_in = |values: &[f64]| {
+            let mut us = svd.u.clone();
+            us.multiply_columns_by(values);
+            naive_product(us.view(), svd.v_adjoint.view())
+        };
+        let direct = multiplied_in(&svd.singular_values);
+        assert!(
+            relative_error(&direct, 1.0, t) > 0.2,
+            "precondition: multiplied in directly, the values lose accuracy"
+        );
+        let scale = svd.singular_values[0];
+        let values: Vec<f64> = svd.singular_values.iter().map(|s| s / scale).collect();
+        let at_scale = multiplied_in(&values);
+        let error = relative_error(&at_scale, scale, 1.0);
+        assert!(
+            error <= 50.0 * 2.0 * f64::EPSILON,
+            "at a common scale: {error:e}"
+        );
+        let back = at_scale.elements().iter().map(|x| x * scale).collect();
+        assert_eq!(Matrix::new(2, 2, back), a);
     }
 
     /// Truncating the SVD of a random 5 × 4 matrix, of 4 values, to none or

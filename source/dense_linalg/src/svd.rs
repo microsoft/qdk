@@ -113,12 +113,24 @@ impl Svd {
     /// The thin SVD of `a`, checked: `r` values in nonincreasing order,
     /// `1 ≤ r ≤ min(rows, cols)`. It guarantees:
     ///
-    /// - **Checked factors.** Up to rounding that grows with the matrix's
-    ///   size, `u·diag(s)·v†` gives back `a`, and `u` and `v` are
-    ///   orthonormal: each test's ratio is below the threshold of LAPACK's
-    ///   SVD tests (`svd/checks.rs` says how the ratios differ). Otherwise
-    ///   it fails with an [`SvdError`]. So it never answers values that are
-    ///   not finite, nor factors whose product is not the matrix.
+    /// - **Checked factors.** For an `m × n` matrix `a`, with `ε` the
+    ///   machine epsilon (`f64::EPSILON`), the factors pass, as computed:
+    ///
+    ///   ```text
+    ///   ‖A − U·diag(S)·V†‖_F ≤ 50 · max(m, n) · ε · ‖A‖_F
+    ///   ‖U†U − I‖_F ≤ 50 · max(m, n) · ε
+    ///   ‖V†V − I‖_F ≤ 50 · max(m, n) · ε
+    ///   ```
+    ///
+    ///   The reconstruction is evaluated at a common scale: `A` and `S`
+    ///   divided by the largest magnitude of `A`'s real and imaginary
+    ///   parts. The zero matrix must come back exactly. 50 is the threshold
+    ///   of LAPACK's SVD tests, applied to our own ratios, not LAPACK's
+    ///   (`svd/checks.rs` says how they differ). Otherwise it fails with an
+    ///   [`SvdError`]. So it never answers values that are not finite. The
+    ///   bound is for the factors at that scale: values multiplied into a
+    ///   factor at their own, subnormal scale can keep too few bits for it
+    ///   ([`Svd::truncated`] shows the order that keeps it).
     /// - **Only rounding left out.** It leaves out the singular values of
     ///   rounding. Those are the values of the rows of the pivoted QR's `R`
     ///   of smallest norm, as many as keep the dropped rows' Frobenius norm
@@ -175,6 +187,26 @@ impl Svd {
     /// Terms, under SVD). The values are kept apart: a caller that wants
     /// them in a factor multiplies them in itself
     /// ([`Matrix::multiply_columns_by`], [`Matrix::multiply_rows_by`]).
+    ///
+    /// Multiply them in at a common scale, as [`Svd::of`]'s checks do:
+    /// divide the values by a nonzero scale, for instance the largest
+    /// value, multiply, and apply the scale last when a matrix at the
+    /// original scale is needed. At subnormal scale, values multiplied in
+    /// directly keep few bits: on `t·[[0, 2], [2, −3]]`, `t` the smallest
+    /// subnormal, the full SVD's product then misses by about 24%.
+    ///
+    /// ```
+    /// # use dense_linalg::{Matrix, Svd};
+    /// # use num_complex::Complex64;
+    /// # let a = Matrix::new(2, 1, vec![Complex64::new(3.0, 0.0); 2]);
+    /// let svd = Svd::of(a.view()).expect("a checked SVD").truncated(1);
+    /// let scale = svd.singular_values[0]; // 0 only for the zero matrix
+    /// let values: Vec<f64> =
+    ///     svd.singular_values.iter().map(|s| s / scale).collect();
+    /// let mut us = svd.u.clone();
+    /// us.multiply_columns_by(&values);
+    /// let a_over_scale = Matrix::product(us.view(), svd.v_adjoint.view());
+    /// ```
     ///
     /// ```text
     ///   u (m × r) · diag(s) (r) · v† (r × n)

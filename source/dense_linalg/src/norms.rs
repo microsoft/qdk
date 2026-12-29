@@ -3,7 +3,8 @@
 
 //! The norm of a vector, or the Frobenius norm of a matrix, from its
 //! elements: [`squared_norm`], [`norm`], and [`norm_divided_by`], which
-//! stays in range at any scale. `docs/algorithms.md`'s Terms define the
+//! stays in range given a positive divisor near the largest modulus (1
+//! for the zero vector). `docs/algorithms.md`'s Terms define the
 //! norms. [`phase_of`], a complex number divided by its modulus, stays in
 //! range the same way; the reflectors and the rotations use it.
 //!

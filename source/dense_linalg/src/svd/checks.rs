@@ -47,15 +47,14 @@ pub(crate) fn checked<K: Kernels>(a: MatrixRef<'_>, answer: Option<Svd>) -> Resu
     }
 }
 
-/// The bound on the test ratios of an SVD, [`reconstructs`]'s and
-/// [`is_orthonormal`]'s. LAPACK's SVD tests (`zdrvbd`) accept ratios
-/// below 50, in the 1-norm: the reconstruction's
-/// `‖A − U·diag(S)·V†‖ / (‖A‖ · n · ε)`, `n` the number of columns
-/// (`zbdt01`), and each factor's `‖I − U†U‖ / (k · ε)`, `k` the length of
-/// its vectors, `m` for `U` and `n` for `V` (`zunt01`). Here every ratio
-/// divides by `max(m, n)`, in the Frobenius norm. So where LAPACK divides
-/// by the shorter side, the check allows up to `max(m, n) / min(m, n)`
-/// times LAPACK's error.
+/// The threshold on the test ratios of an SVD, [`reconstructs`]'s and
+/// [`is_orthonormal`]'s: LAPACK's SVD tests (`zdrvbd`) accept ratios below
+/// 50. The ratios are ours, not LAPACK's: each divides by `max(m, n)`, in
+/// the Frobenius norm. LAPACK's divide by one side, in the 1-norm: the
+/// reconstruction's `‖A − U·diag(S)·V†‖₁ / (‖A‖₁ · n · ε)` (`zbdt01`), and
+/// each factor's `‖I − U†U‖₁ / (k · ε)`, `k` the length of its vectors
+/// (`zunt01`). The two need not agree: an error held in one column can
+/// pass ours and fail LAPACK's.
 /// A backward-stable SVD is the exact SVD of a matrix within rounding of
 /// `A`. Its errors grow with the matrix's size, and its reconstruction
 /// error grows with `A`'s norm. So the bounds scale with both.

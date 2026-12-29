@@ -7,8 +7,9 @@
 //! within the bounds, rounding's, is taken. The answers are a real SVD's,
 //! spoiled.
 
-use crate::test_utils::{matrix, times_power_of_two};
+use crate::test_utils::{matrix, naive_product, times_power_of_two};
 use crate::{Matrix, MatrixRef, Svd, SvdError, kernels::DefaultKernels, svd::checks::checked};
+use crate::{norm, norm_divided_by};
 use num_complex::Complex64;
 
 /// The SVD of `a` with its first entry of one factor (U, the singular
@@ -225,6 +226,52 @@ fn refuses_factors_that_do_not_give_back_the_matrix() {
             );
         }
     }
+}
+
+/// The reconstruction's ratio is ours, `‖E‖_F / (max(m, n) · ε · ‖A‖_F)`,
+/// not LAPACK's `‖E‖₁ / (n · ε · ‖A‖₁)` (`zbdt01`), both against 50.
+/// `A = t·[[M, 0], [3.4·10⁶, 0], [0, M]]`, `t` the smallest subnormal and
+/// `M = 1.2·10¹³`, so that `M·t` keeps about 43 bits. Its larger singular
+/// value, about `(M + 0.48)·t`, is stored as `M·t`, and the error sits in
+/// column 0. Divided by `M·t`, ours is about 42.43 and LAPACK's about 90.
+/// The SVD answers.
+#[test]
+fn measures_the_reconstruction_in_the_frobenius_norm_over_the_larger_side() {
+    let (m, t) = (12_000_000_000_000_f64, f64::from_bits(1));
+    let entries = [m, 3_400_000.0, 0.0, 0.0, 0.0, m].map(|x| Complex64::new(x * t, 0.0));
+    let a = Matrix::new(3, 2, entries.into());
+    let svd = Svd::of(a.view()).expect("our ratio is under 50");
+    assert_eq!(svd.singular_values, [m * t, m * t]);
+    let scale = m * t;
+    let error = error_at_scale(&a, &svd, scale);
+    let ours = norm(error.elements()) / (3.0 * f64::EPSILON * norm_divided_by(a.elements(), scale));
+    let a_at_scale = Matrix::new(3, 2, a.elements().iter().map(|x| x / scale).collect());
+    let lapacks = one_norm(&error) / (2.0 * f64::EPSILON * one_norm(&a_at_scale));
+    assert!((ours - 42.43).abs() < 0.01, "ours: {ours}");
+    assert!((lapacks - 90.0).abs() < 0.01, "LAPACK's: {lapacks}");
+}
+
+/// `A / scale − U·diag(S / scale)·V†`, the reconstruction's error at a
+/// common scale.
+fn error_at_scale(a: &Matrix, svd: &Svd, scale: f64) -> Matrix {
+    let mut us = svd.u.clone();
+    let values: Vec<f64> = svd.singular_values.iter().map(|s| s / scale).collect();
+    us.multiply_columns_by(&values);
+    let product = naive_product(us.view(), svd.v_adjoint.view());
+    let elements = a.elements().iter().zip(product.elements());
+    Matrix::new(
+        a.rows(),
+        a.cols(),
+        elements.map(|(x, y)| x / scale - y).collect(),
+    )
+}
+
+/// `‖m‖₁`, the largest sum of moduli of a column.
+fn one_norm(m: &Matrix) -> f64 {
+    let columns = m.elements().chunks(m.rows());
+    columns
+        .map(|column| column.iter().map(|x| x.norm()).sum::<f64>())
+        .fold(0.0, f64::max)
 }
 
 /// An SVD whose factors give back the matrix but whose U or V† is not
