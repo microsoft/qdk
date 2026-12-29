@@ -93,7 +93,7 @@ export function registerLearningCommands(
         }
 
         const confirmed = await vscode.window.showWarningMessage(
-          "Reset this unit to its original state? Your current work in this unit will be lost.",
+          "Reset this unit's notebook to its original state? Your notebook edits and progress, including saved quiz answers, will be lost.",
           { modal: true },
           "Reset",
         );
@@ -101,29 +101,12 @@ export function registerLearningCommands(
           return;
         }
 
-        await service.resetUnit(
-          location ? { unitId: location.unitId } : undefined,
-          location ? "tree" : "notebook",
-        );
+        await service.resetUnit(location ? "tree" : "notebook");
 
         // Unit reset is notebook-only and closes the workbook, so re-open the
         // fresh copy at the top.
         await openCourseNotebook(service, { reveal: "top" });
         vscode.window.showInformationMessage("Unit has been reset.");
-      },
-    ),
-
-    // Used by the chat tool to re-open a notebook it closed during a reset.
-    vscode.commands.registerCommand(
-      "qsharp-vscode.learningOpenNotebook",
-      async () => {
-        if (
-          !service.initialized ||
-          !isNotebookCourse(service.getActiveCourseInfo())
-        ) {
-          return;
-        }
-        await openCourseNotebook(service, { reveal: "top" });
       },
     ),
 

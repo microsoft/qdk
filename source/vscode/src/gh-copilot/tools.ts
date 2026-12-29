@@ -188,19 +188,18 @@ const toolDefinitions: {
       confirmationMessages: {
         title: "Reset Activity",
         message:
-          "Reset the current activity to its starter code? Your code will be lost.",
+          "Reset this exercise or code activity to its starter code and clear its completion? Your code in this activity will be lost.",
       },
     }),
   },
   {
     name: "qdk-learning-reset-unit",
-    tool: async (input) => await learningTools!.resetUnit(input),
-    confirm: (input: { unitId?: string }): vscode.PreparedToolInvocation => ({
+    tool: async () => await learningTools!.resetUnit(),
+    confirm: (): vscode.PreparedToolInvocation => ({
       confirmationMessages: {
         title: "Reset Unit",
-        message: input?.unitId
-          ? `Reset unit "${input.unitId}" to its original state? All of your work in this unit will be lost.`
-          : "Reset the current unit to its original state? All of your work in this unit will be lost.",
+        message:
+          "Reset the current unit's notebook to its original state? Your notebook edits and progress, including saved quiz answers, will be lost.",
       },
     }),
   },

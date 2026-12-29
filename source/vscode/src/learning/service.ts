@@ -1260,7 +1260,9 @@ export class LearningService {
         !activity ||
         (activity.type !== "exercise" && activity.type !== "code-cell")
       ) {
-        throw new Error("The current activity has no code cell to reset.");
+        throw new Error(
+          "Only authored exercises and ordinary code activities can be reset individually.",
+        );
       }
       const notebook = vscode.window.activeNotebookEditor?.notebook;
       if (
@@ -1341,13 +1343,12 @@ export class LearningService {
   }
 
   /**
-   * Reset an entire unit: recopy its notebook from the course original and
-   * clear completion for all of its activities. Notebook courses only — a Q#
+   * Reset the current unit: recopy its notebook from the course original and
+   * clear its completions and saved quiz answers. Notebook courses only — a Q#
    * unit is a folder of separate `.qs` files that are reset individually via
-   * {@link resetActivity}. Defaults to the current unit.
+   * {@link resetActivity}.
    */
   async resetUnit(
-    input?: { unitId?: string },
     source?: TelemetrySource,
   ): Promise<{ unitId: string; unitTitle: string }> {
     const course = this.activeCourse;
@@ -1356,8 +1357,7 @@ export class LearningService {
         "Resetting a whole unit is only supported for notebook courses. Reset Q# exercises one at a time instead.",
       );
     }
-    const unitId = input?.unitId ?? this.position.unitId;
-    const unit = this.findCourseUnit(course, unitId);
+    const unit = this.findCourseUnit(course, this.position.unitId);
     // Close any open notebook tab first. If the learner cancels a
     // save-on-close prompt, abort — otherwise the still-open editor could
     // later save stale content back over the reset.

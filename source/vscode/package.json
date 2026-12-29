@@ -361,10 +361,6 @@
           "when": "false"
         },
         {
-          "command": "qsharp-vscode.learningOpenNotebook",
-          "when": "false"
-        },
-        {
           "command": "qsharp-vscode.learningShowActivity",
           "when": "false"
         },
@@ -780,12 +776,6 @@
         "title": "Reset Unit",
         "category": "QDK Learning",
         "icon": "$(discard)"
-      },
-      {
-        "command": "qsharp-vscode.learningOpenNotebook",
-        "title": "Open Course Notebook",
-        "category": "QDK Learning",
-        "icon": "$(notebook)"
       },
       {
         "command": "qsharp-vscode.learningShowActivity",
@@ -1693,7 +1683,7 @@
         ],
         "toolReferenceName": "qdkLearningReset",
         "displayName": "QDK Learning: Reset",
-        "modelDescription": "Reset only the current activity to its original starter code and clear its completion. For python-notebook courses this restores just the current cell (an exercise cell or a plain code cell), leaving the learner's other cells intact; to reset the whole notebook use qdk-learning-reset-unit. For Q# courses this restores the current exercise's .qs file and is only valid on exercises. Destructive — requires confirmation.",
+        "modelDescription": "Restore starter code for the current exercise or ordinary code activity and clear only its completion. For notebook courses, reset the selected authored code cell without navigating or changing the saved position. Quiz, Markdown, and learner-added cells are not supported. Q# courses support exercise files only. To reset the whole notebook, use qdk-learning-reset-unit. Destructive — requires confirmation.",
         "canBeReferencedInPrompt": true,
         "icon": "./resources/file-icon-light.svg",
         "inputSchema": {
@@ -1712,17 +1702,12 @@
         ],
         "toolReferenceName": "qdkLearningResetUnit",
         "displayName": "QDK Learning: Reset Unit",
-        "modelDescription": "Reset an entire unit's notebook: re-copy it from the course original, discarding all of the learner's edits across every cell and clearing completion for the unit. Python-notebook courses only — Q# courses have no unit reset, so reset their exercises one at a time with qdk-learning-reset. Destructive — all of the user's work in the unit is lost — requires confirmation. Defaults to the current unit; pass unitId from list-units or get-state to reset a different unit in the active course.",
+        "modelDescription": "Reset the current notebook unit: restore its authored notebook, discard notebook edits, and clear the unit's completions and saved quiz answers. Reopens the workbook at the top. Notebook courses only — Q# exercises reset individually with qdk-learning-reset. Cannot target a different unit. Destructive — requires confirmation.",
         "canBeReferencedInPrompt": true,
         "icon": "./resources/file-icon-light.svg",
         "inputSchema": {
           "type": "object",
-          "properties": {
-            "unitId": {
-              "type": "string",
-              "description": "ID of the unit to reset (e.g. 'superposition'). Defaults to the current unit."
-            }
-          },
+          "properties": {},
           "required": [],
           "additionalProperties": false
         }
