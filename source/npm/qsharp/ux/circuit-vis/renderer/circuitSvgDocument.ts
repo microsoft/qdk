@@ -173,7 +173,6 @@ export class CircuitSvgExport implements RenderTarget {
     }
     svg.append(...elements);
     if (options.inlineStyles) {
-      svg.style.backgroundColor = BACKGROUND;
       inlineStyles(svg, style.textContent);
       if (!keepsText) {
         style.remove();

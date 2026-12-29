@@ -646,13 +646,13 @@ test("renderer export preserves the current expansion state", async () => {
   });
 });
 
-test("notebook snapshots keep glyphs and colors without a stylesheet", async () => {
+test("notebook SVGs keep a transparent canvas, glyphs and colors without a stylesheet", async () => {
   await withDom(async (document) => {
     const { renderer } = drawCircuit(document, representativeCircuit());
     const svg = parseSvg(renderer.exportSvg({ inlineStyles: true }));
     assert.equal(svg.querySelector("style, text"), null);
     assert.ok(svg.querySelector(".qs-qubit-label use"));
-    assert.equal(svg.style.backgroundColor, "rgb(255, 255, 255)");
+    assert.equal(svg.style.backgroundColor, "");
     assert.equal(svg.querySelector(".qubit-wire").style.stroke, "currentcolor");
     assert.equal(
       svg.querySelector(".gate-measure").style.fill,
