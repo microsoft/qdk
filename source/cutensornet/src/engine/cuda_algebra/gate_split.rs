@@ -32,6 +32,9 @@
 //! U's and V's extents to the reduced one, so a descriptor would not serve
 //! the next call.
 
+#[cfg(test)]
+mod tests;
+
 use super::call_scope::CallScope;
 use super::device_tensor::DeviceTensor;
 use super::extents::check_nonzero;
@@ -293,6 +296,3 @@ fn checked_truncation(
     }
     Ok((bond, discarded_weight.max(0.0)))
 }
-
-#[cfg(test)]
-mod tests;

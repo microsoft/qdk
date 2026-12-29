@@ -13,6 +13,9 @@
 //! `settings::NETWORKS_KEPT` networks, all are released and the cache starts
 //! again.
 
+#[cfg(test)]
+mod tests;
+
 use super::call_scope::CallScope;
 use super::extents::native_extents;
 use super::settings;
@@ -213,6 +216,3 @@ fn prepare(
         Err(error) => combine_execution_and_cleanup(Err(error), prepared.release(calls)),
     }
 }
-
-#[cfg(test)]
-mod tests;

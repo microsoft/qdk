@@ -31,6 +31,8 @@
 mod cuda_algebra;
 mod cuda_algebra_error;
 mod native_calls;
+#[cfg(test)]
+mod tests;
 
 pub use cuda_algebra::{CudaAlgebra, DeviceTensor};
 pub use cuda_algebra_error::CudaAlgebraError;
@@ -94,6 +96,3 @@ impl TryFrom<&crate::Availability> for CudaMpsEngine {
         CudaAlgebra::new(availability).map(Self::new)
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -18,6 +18,9 @@
 //! contract asks. It writes only the buffers it allocates and the
 //! algebra's own (its scratch, the gate's buffer).
 
+#[cfg(test)]
+mod tests;
+
 use super::algebra_session::{AlgebraSession, NativeObject, Retired};
 use super::device_session::DeviceSession;
 use super::device_tensor::DeviceTensor;
@@ -350,6 +353,3 @@ fn debug_assert_aliases_no_input(inputs: &[&DeviceTensor], buffer: DeviceBuffer)
          never to hand out a live allocation"
     );
 }
-
-#[cfg(test)]
-mod tests;

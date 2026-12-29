@@ -27,6 +27,9 @@
 //! network its inputs and its output, and `mode_count`, which descriptors
 //! and networks share.
 
+#[cfg(test)]
+mod tests;
+
 use crate::engine::cuda_algebra_error::{CudaAlgebraError, combine_execution_and_cleanup};
 use crate::engine::native_calls::{
     NativePointer,
@@ -669,6 +672,3 @@ native_pointer! {
     /// created and destroyed inside `optimize_contraction`.
     ContractionOptimizerConfig
 }
-
-#[cfg(test)]
-mod tests;

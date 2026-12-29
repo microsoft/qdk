@@ -22,15 +22,15 @@
 //! and lent the memory each slot asks for (`MemoryCalls::set_workspace`).
 //! Its results are ready once the caller synchronizes the stream.
 
+mod contraction;
+mod gate_split;
+
 use super::{
     memory_calls::{DeviceBuffer, MemoryCalls, WorkspaceDescriptor},
     native_pointer,
     session_calls::{CuTensorNetHandle, CudaStream},
 };
 use crate::engine::CudaAlgebraError;
-
-mod contraction;
-mod gate_split;
 
 pub(crate) use contraction::{
     ContractionOptimizerInfo, NativeContractionNetwork, NetworkDescriptor,

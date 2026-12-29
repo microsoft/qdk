@@ -65,6 +65,8 @@ mod resources;
 mod scratch;
 mod settings;
 mod tensor_layout;
+#[cfg(test)]
+mod tests;
 
 pub use device_tensor::DeviceTensor;
 
@@ -376,6 +378,3 @@ impl SiteAlgebra for CudaAlgebra {
         })
     }
 }
-
-#[cfg(test)]
-mod tests;

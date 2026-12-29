@@ -20,6 +20,9 @@
 //! - A slot that asks for a negative size fails the call before its tensor
 //!   work runs, as a result the library may not give.
 
+#[cfg(test)]
+mod tests;
+
 use super::device_session::DeviceSession;
 use crate::engine::cuda_algebra_error::{CudaAlgebraError, first_failure};
 use crate::engine::native_calls::{
@@ -235,6 +238,3 @@ fn size_i64(bytes: usize) -> Result<i64, CudaAlgebraError> {
         resource: "workspace",
     })
 }
-
-#[cfg(test)]
-mod tests;

@@ -25,6 +25,10 @@
 //!   first (`libraries::cuda_runtime::CudaFunctions`,
 //!   `libraries::cutensornet::CuTensorNetFunctions`).
 
+mod memory_calls;
+mod session_calls;
+mod tensor_calls;
+
 use crate::engine::CudaAlgebraError;
 use crate::engine::native_calls::NativePointer;
 use crate::libraries::{LoadedLibraries, cuda_runtime::cudart_12, cutensornet::v2_13};
@@ -32,10 +36,6 @@ use std::{
     ffi::{CStr, c_void},
     ptr::NonNull,
 };
-
-mod memory_calls;
-mod session_calls;
-mod tensor_calls;
 
 impl LoadedLibraries {
     /// CUDA's description of `status` (`cudaGetErrorString`).
