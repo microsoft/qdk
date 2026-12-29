@@ -6,6 +6,8 @@
 """Generates the crate's Rust declarations of NVIDIA's C APIs, which are
 checked in. For each library in src/libraries/ whose folder has a
 bindings.toml, it writes the bindings to that folder's generated/ folder.
+It is run by hand when the audited versions change, never by CI or the
+build.
 
 Context: the crate opens the CUDA Runtime and cuTensorNet at run time, so
 neither its build nor its users need NVIDIA's SDK. Calling a library still
@@ -23,7 +25,7 @@ Why a script: every input that can change the declarations is pinned, so
 the checked-in files can be reproduced, and a reviewer checks the pins,
 not the declarations. The pins are the archives, checked by hash; bindgen,
 the libclang it parses with and rustfmt, checked by version; and the target
-and the Rust edition, given to them. The build never runs the script.
+and the Rust edition, given to them.
 
 The pins shared by every library are in scripts/generate_bindings.toml.
 Each library's own pins are in the bindings.toml of its folder,
@@ -43,9 +45,10 @@ NVIDIA's archives.
     # the rustfmt pinned in generate_bindings.toml, through rustup; then:
     cargo install bindgen-cli --version 0.72.1 --locked
 
-Download the archives of generate_bindings.toml (each `file`, from its
-`url`) into one folder. The script downloads nothing, and reports each
-missing archive with its URL. Then, from the repository's root:
+Put the archives of generate_bindings.toml, NVIDIA's redistributable
+archives of the CUDA Toolkit and cuQuantum, into one folder, each named as
+its `file`. The script downloads nothing, and reports each missing archive.
+Then, from the repository's root:
 
     python3.11 source/cutensornet/scripts/generate_bindings.py --archives DIR --check
     python3.11 source/cutensornet/scripts/generate_bindings.py --archives DIR
@@ -149,8 +152,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         epilog=(
             "Needs Python 3.11 or later, and the bindgen and libclang pinned "
             "in generate_bindings.toml; this script's docstring says how to "
-            "install them. Downloads nothing: a missing archive is reported "
-            "with its URL."
+            "install them. Downloads nothing: a missing archive is reported."
         ),
     )
     parser.add_argument(
@@ -195,10 +197,9 @@ class Toolchain:
 
 @dataclass(frozen=True)
 class Archive:
-    """An NVIDIA archive, downloaded by hand from `url` as `file`."""
+    """An NVIDIA archive, put by hand in the archives folder as `file`."""
 
     file: str
-    url: str
     sha256: str
 
 
@@ -302,7 +303,7 @@ def check_toolchain(toolchain: Toolchain) -> None:
 def locate_archives(config: Config, folder: Path) -> dict[str, Path]:
     """The archives the libraries include, found in `folder` by their pinned
     file names and checked against their pinned hashes. Every missing or
-    differing archive is reported, a missing one with its URL."""
+    differing archive is reported."""
     needed = dict.fromkeys(
         name for library in config.libraries for name in library.includes
     )
@@ -311,7 +312,7 @@ def locate_archives(config: Config, folder: Path) -> dict[str, Path]:
         archive = config.archives[name]
         path = folder / archive.file
         if not path.is_file():
-            faults.append(f"missing {path}; download it from {archive.url}")
+            faults.append(f"missing {path}")
         elif (digest := sha256(path)) != archive.sha256:
             faults.append(f"{path}: SHA-256 {digest}, expected {archive.sha256}")
         else:

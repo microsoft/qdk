@@ -127,7 +127,8 @@ written by hand, and the crate is checked against them:
   [`scripts/generate_bindings.toml`](../scripts/generate_bindings.toml) pins
   the tools and NVIDIA's archives. A library's `bindings.toml`, as
   [cuTensorNet's](../src/libraries/cutensornet/bindings.toml), says what its
-  bindings are made of. The script binds every library that has one.
+  bindings are made of. The script binds every library that has one. It is
+  run by hand when the audited versions change, never by CI or the build.
 - **In a `generated/` folder beside the library they declare**, as
   [`cutensornet/generated/v2_13.rs`](../src/libraries/cutensornet/generated/v2_13.rs).
   The folder holds only the script's output, never edited by hand.
