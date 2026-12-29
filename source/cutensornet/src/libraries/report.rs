@@ -30,9 +30,9 @@ pub struct LibraryReport {
     /// The library's name, for instance `cuTensorNet`.
     pub name: &'static str,
     /// The path of the file the system loader opened. `None` when it was
-    /// not loaded, or when the loader's search found it and does not say
-    /// where as an absolute path: only glibc's loader does, and not for a
-    /// relative `LD_LIBRARY_PATH` entry.
+    /// not loaded, or when the system loader found the file by its bare
+    /// name and gave no absolute path for it (`dlinfo` failed, or named it
+    /// relatively).
     pub path: Option<PathBuf>,
     /// The candidates the system loader failed to open before it opened
     /// this library's file, in order, each with its message: for instance

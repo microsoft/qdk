@@ -36,9 +36,10 @@ pub(crate) struct OpenLibraryFile {
 }
 
 impl OpenLibraryFile {
-    /// The path of the file the system loader opened: for a bare file name,
-    /// where its search found it, which only glibc's loader tells; `None`
-    /// when it does not.
+    /// The path of the file the system loader opened: an absolute path as
+    /// requested, or, for a bare file name, the absolute path the loader
+    /// gives for the file it found. `None` when it gives none (`dlinfo`
+    /// failed, or named the file relatively).
     pub(crate) fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }

@@ -84,10 +84,11 @@ recorded in the library's report:
    loads, the one fault is `NoCandidateLoaded`, which lists every path
    tried, each with its source (`LibrarySource`), the system loader's
    message and what was there. A library that opens is reported at the
-   file the system loader opened, as an absolute path: for its file name,
-   where the search found it, which needs glibc, and none when the loader
-   names it only relative to a directory it does not record (a relative
-   `LD_LIBRARY_PATH` entry). Its report keeps the paths that failed before
+   file the system loader opened, as an absolute path. For its file name,
+   that path is the one the loader gives for the file its search found
+   (`dlinfo`). There is none when `dlinfo` fails or names the file
+   relatively, as for a relative `LD_LIBRARY_PATH` entry, whose directory
+   is not recorded. Its report keeps the paths that failed before
    it, so a broken copy at an earlier path is not silent.
 
 2. Looking up its functions: `MissingRequiredSymbol`, one per missing
