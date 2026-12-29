@@ -4,7 +4,7 @@
 //! Opening a native library file.
 //!
 //! [`open_library_file`] opens a library from the first of its candidate
-//! paths where something exists. A candidate is an absolute path, or a
+//! paths the system loader opens. A candidate is an absolute path, or a
 //! bare file name the system loader searches for. It tells apart a library
 //! not found, one at a path the process cannot access, and one the system
 //! loader refused ([`LibraryFault`]'s `NotFound`, `InaccessiblePath` and
@@ -39,14 +39,15 @@ impl SymbolResolver for OpenLibraryFile {
     }
 }
 
-/// Opens the first of `paths`, a library's candidates in order, where
-/// something exists.
+/// Opens the first of `paths`, a library's candidates in order, that the
+/// system loader opens.
 ///
-/// An absolute path where nothing exists is skipped, including one that
-/// passes through a regular file as if it were a directory. Anything else
-/// there, a directory for instance, is opened, and the loader's refusal is
-/// the library's [`LibraryFault::LoadFailed`]. A path the process cannot
-/// access is not skipped but is the library's
+/// Each candidate goes straight to the system loader; the file system is
+/// read only after the loader fails, to tell why. An absolute path where
+/// nothing exists is skipped, including one that passes through a regular
+/// file as if it were a directory. A path where something exists, a
+/// directory for instance, is the library's [`LibraryFault::LoadFailed`].
+/// A path the process cannot access is not skipped but is the library's
 /// [`LibraryFault::InaccessiblePath`]. Behind a directory the process lacks
 /// the permission to search, a file is perhaps there; a symlink loop is a
 /// link, not nothing.
@@ -55,21 +56,6 @@ impl SymbolResolver for OpenLibraryFile {
 /// Any other failure is the library's.
 pub(crate) fn open_library_file(paths: Vec<PathBuf>) -> Result<OpenLibraryFile, LibraryFault> {
     for path in &paths {
-        if path.is_absolute() {
-            match path.try_exists() {
-                Ok(true) => {}
-                Ok(false) => continue,
-                // `try_exists` already reads `NotFound` as `Ok(false)`.
-                Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => continue,
-                Err(error) => {
-                    return Err(LibraryFault::InaccessiblePath {
-                        path: path.clone(),
-                        message: error.to_string(),
-                    });
-                }
-            }
-        }
-
         // SAFETY: opening a library runs its initialisers (and, when it is
         // closed, its finalisers) as foreign code. The candidate is one of a
         // `NativeLibrary`'s paths, a fixed name or an absolute path the user
@@ -82,25 +68,48 @@ pub(crate) fn open_library_file(paths: Vec<PathBuf>) -> Result<OpenLibraryFile, 
                 unix_library::RTLD_NOW | unix_library::RTLD_LOCAL,
             )
         };
-        match result {
+        let message = match result {
             Ok(opened) => {
                 return Ok(OpenLibraryFile {
                     path: path.clone(),
                     library: opened.into(),
                 });
             }
-            Err(error) => {
-                let message = error.to_string();
-                if path.is_absolute() || !no_file_of_that_name(path, &message) {
-                    return Err(LibraryFault::LoadFailed {
-                        path: path.clone(),
-                        message,
-                    });
-                }
-            }
+            Err(error) => error.to_string(),
+        };
+        if let Some(fault) = failure_fault(path, message) {
+            return Err(fault);
         }
     }
     Err(LibraryFault::NotFound { attempted: paths })
+}
+
+/// The library's fault when the system loader failed to open `path` with
+/// `message`, or `None` when nothing is there to open, so the next
+/// candidate is tried.
+///
+/// It reads the file system only now, after the loader failed, so a
+/// candidate the loader opens costs no other call.
+fn failure_fault(path: &Path, message: String) -> Option<LibraryFault> {
+    if !path.is_absolute() {
+        return (!no_file_of_that_name(path, &message)).then(|| LibraryFault::LoadFailed {
+            path: path.to_path_buf(),
+            message,
+        });
+    }
+    match path.try_exists() {
+        // `try_exists` already reads `NotFound` as `Ok(false)`.
+        Ok(false) => None,
+        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => None,
+        Ok(true) => Some(LibraryFault::LoadFailed {
+            path: path.to_path_buf(),
+            message,
+        }),
+        Err(error) => Some(LibraryFault::InaccessiblePath {
+            path: path.to_path_buf(),
+            message: error.to_string(),
+        }),
+    }
 }
 
 /// Whether the system loader's `message`, on failing to open the bare file
