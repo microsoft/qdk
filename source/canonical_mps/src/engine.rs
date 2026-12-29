@@ -15,8 +15,7 @@
 //! The crate's `docs/engine.md` gives the phases each method runs, how and
 //! why, the backend operations each phase calls, where each method leaves
 //! the center, and the numerics of the truncations and reads. The crate
-//! README's Concepts define the words the engine's modules use, for a reader
-//! new to tensor networks.
+//! README's Concepts define the words the engine's modules use.
 //!
 //! **The canonical form** keeps every site but the center an isometry
 //! towards it. An isometry multiplied by its own adjoint gives the

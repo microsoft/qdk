@@ -21,8 +21,7 @@
 //! The crate's `docs/site_algebra.md` writes each operation's rules as
 //! formulas, with pictures of the layout and of each call, and says how
 //! the conformance kit checks them. The crate README's Concepts define the
-//! words this module uses (site, bond, isometry, SVD, truncation, QR), for
-//! an implementer new to tensor networks.
+//! words this module uses (site, bond, isometry, SVD, truncation, QR).
 //!
 //! The module's parts:
 //!

@@ -62,17 +62,6 @@
 //!     .expect("a possible condition");
 //! assert!((given - 1.0).abs() < 1e-12);
 //! ```
-//!
-//! Each item's documentation states its contract. The crate's documents
-//! give the rest:
-//!
-//! - `README.md`: an overview, and in its Platforms, where the crate
-//!   builds and which platforms are tested;
-//! - `docs/engine.md`: how the engine implements each method, its backend
-//!   calls, how it applies gates on distant sites (and why not by routing
-//!   them together by SWAPs), and its numerics;
-//! - `docs/site_algebra.md`: the backend contract's layout and formulas,
-//!   and how the conformance kit checks them.
 
 mod cpu_algebra;
 mod engine;

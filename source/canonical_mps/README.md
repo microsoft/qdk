@@ -299,7 +299,6 @@ once, with background in [Further reading](#further-reading):
 [`MpsEngine`](../tensornet/src/engine.rs) over any
 [`SiteAlgebra`](src/site_algebra.rs). What the trait requires is in
 [`tensornet`'s README](../tensornet/README.md) and the trait's rustdoc.
-This section says how this engine meets it, and why.
 
 Two kinds of method meet here. An _MPS simulation method_ is the
 algorithm that runs a program's gates, measurements and shots on an MPS.

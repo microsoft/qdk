@@ -2,16 +2,12 @@
 // Licensed under the MIT License.
 
 //! [`CpuAlgebra`]: the [`SiteAlgebra`] of the host CPU, the backend that
-//! runs the engine on any machine, without a GPU. CI has none, so the
-//! engine's tests run on it.
+//! runs the engine on any machine, without a GPU.
 //!
 //! Each operation is computed directly from its contract. It passes the
-//! conformance kit (`conformance`).
-//!
-//! - It keeps each site tensor in a vector in the host's memory.
-//! - It computes its two factorizations, the gate split and the move, with
-//!   `dense_linalg`'s product, thin QR and LQ, and SVD (which checks its
-//!   own factors) and its truncation.
+//! conformance kit (`conformance`). It computes its two factorizations,
+//! the gate split and the move, with `dense_linalg`'s product, thin QR and
+//! LQ, and SVD (which checks its own factors) and its truncation.
 //!
 //! Its parts:
 //!
