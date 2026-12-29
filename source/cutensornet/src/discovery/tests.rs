@@ -114,8 +114,8 @@ fn not_loaded<L: NativeLibrary>() -> Checked<L> {
     (report, None)
 }
 
-/// Every library usable, except the one named `at_fault`, which no
-/// candidate loaded.
+/// Every library usable, except the one named `at_fault`, which did not
+/// load.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 struct StandIns {
     at_fault: Option<&'static str>,

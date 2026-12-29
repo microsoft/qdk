@@ -50,11 +50,11 @@ fn attempted(attempts: &[LoadAttempt]) -> Vec<(&Path, LibrarySource)> {
 /// A candidate that fails to load never ends the search: the next one is
 /// tried, and the one that loads keeps each failed attempt with what was
 /// at its path. The rows partition what can be at an absolute candidate:
-/// nothing (no path, or a path through a regular file), something the
-/// loader refuses (a file that is not a shared object, a directory), and a
-/// path that cannot be inspected (a symlink loop, a file in a directory the
-/// process cannot search). A bare file name's attempt records nothing at a
-/// path. The system loader stands in so that the last candidate loads.
+/// nothing (no path, or a path through a regular file), something (a file
+/// that is not a shared object, a directory), and a path that cannot be
+/// inspected (a symlink loop, a file in a directory the process cannot
+/// search). A bare file name's attempt records nothing at a path. The
+/// system loader stands in so that the last candidate loads.
 #[test]
 fn a_candidate_that_fails_to_load_does_not_end_the_search() {
     let (file, _remove) = not_a_shared_object("refused-default");

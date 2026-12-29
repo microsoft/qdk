@@ -169,7 +169,7 @@ The unit tests, each in a `tests.rs` beside its module (for instance
 without NVIDIA's libraries:
 
 - On any Unix host: libraries that did not load, whatever each path held
-  (nothing, a file the loader refuses, a path that cannot be inspected),
+  (nothing, a file that is not a library, a path that cannot be inspected),
   missing functions, failed version probes, refused versions, and bad
   override variables, each reported with the others. A stand-in for the
   system loader drives a copy its search finds but cannot load, as a real

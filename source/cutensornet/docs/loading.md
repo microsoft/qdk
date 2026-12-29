@@ -72,9 +72,9 @@ recorded in the library's report:
    message and, for a default path, what the file system shows there
    (`FoundAtPath`):
    - nothing (part of the path may be a file rather than a directory);
-   - something the loader refused, such as a file that is not a library
-     for this host, a library whose own dependencies are missing, or a
-     directory;
+   - something existed at the path when it was inspected after the failed
+     load (a file or a directory, for instance); the loader's message says
+     why the load failed;
    - a path that cannot be inspected (behind a directory the process lacks
      the permission to search, or at a symlink loop).
 

@@ -162,9 +162,9 @@ pub enum FoundAtPath {
     /// Nothing: the path does not exist, or passes through a regular file
     /// as if it were a directory.
     Nothing,
-    /// Something the loader refused: a file that is not a library for this
-    /// host, one whose own dependencies are missing, or a directory, for
-    /// instance.
+    /// Something existed at the path when it was inspected after the
+    /// failed load: a file or a directory, for instance. The loader's
+    /// message, not this value, says why the load failed.
     Something,
     /// The path cannot be inspected, so whether something is there is not
     /// known: for instance behind a directory the process lacks the
