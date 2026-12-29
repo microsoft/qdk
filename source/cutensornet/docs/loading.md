@@ -133,8 +133,7 @@ written by hand, and the crate is checked against them:
   [`scripts/generate_bindings.toml`](../scripts/generate_bindings.toml) pins
   the tools and NVIDIA's archives. A library's `bindings.toml`, as
   [cuTensorNet's](../src/libraries/cutensornet/bindings.toml), says what its
-  bindings are made of. The script binds every library that has one. It is
-  run by hand when the audited versions change, never by CI or the build.
+  bindings are made of. The script binds every library that has one.
 - **In a `generated/` folder beside the library they declare**, as
   [`cutensornet/generated/v2_13.rs`](../src/libraries/cutensornet/generated/v2_13.rs).
   The folder holds only the script's output, never edited by hand.
@@ -153,8 +152,7 @@ module: the bindings already declare it. The row is its symbol, with its
 function-pointer type declared under that name in the file of its family.
 To bind another library, follow the top of
 [`src/libraries.rs`](../src/libraries.rs). To bind a new release, follow the
-top of [`scripts/generate_bindings.py`](../scripts/generate_bindings.py),
-which says how to run it and audit the release.
+top of [`scripts/generate_bindings.py`](../scripts/generate_bindings.py).
 
 NVIDIA's headers, archives and libraries are not stored in this repository.
 Their terms are those of the licenses distributed with NVIDIA's archives.

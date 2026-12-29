@@ -6,8 +6,7 @@
 # src/libraries/<library>/, has a bindings.toml. That file pins the
 # library's own inputs. Every input that can change a generated file is
 # pinned, with its hash or exact version, so that a run on another machine
-# reproduces the checked-in files. The script is run by hand when the audited
-# versions change, never by CI or the build; its docstring says how.
+# reproduces the checked-in files.
 #
 # The versions are those of the libraries the crate accepts at run time:
 # cuTensorNet 2.13.0 built for CUDA 12, and the CUDA Runtime 12.9. The CUDA

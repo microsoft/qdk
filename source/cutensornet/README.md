@@ -194,7 +194,5 @@ it has run. Anything else is expected to work, but not verified.
   and other releases of the libraries, CUDA 13 among them. Each needs its
   bindings generated and audited.
 
-The bindings generator is run by hand when the audited versions change,
-never by CI or the build. It has requirements of its own (Ubuntu 22.04's
-libclang), which
-[`scripts/generate_bindings.py`](scripts/generate_bindings.py) states.
+To generate and audit the bindings of another release, follow the top of
+[`scripts/generate_bindings.py`](scripts/generate_bindings.py).

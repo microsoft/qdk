@@ -151,8 +151,8 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         ),
         epilog=(
             "Needs Python 3.11 or later, and the bindgen and libclang pinned "
-            "in generate_bindings.toml; this script's docstring says how to "
-            "install them. Downloads nothing: a missing archive is reported."
+            "in generate_bindings.toml. Downloads nothing: a missing archive "
+            "is reported."
         ),
     )
     parser.add_argument(
