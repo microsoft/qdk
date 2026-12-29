@@ -1683,7 +1683,26 @@
         ],
         "toolReferenceName": "qdkLearningReset",
         "displayName": "QDK Learning: Reset",
-        "modelDescription": "Reset the current exercise to its placeholder code and clear its completion. Destructive — requires confirmation. Only valid on exercises.",
+        "modelDescription": "Restore starter code for the current exercise or ordinary code activity and clear only its completion. For notebook courses, reset the selected authored code cell without navigating or changing the saved position. Quiz, Markdown, and learner-added cells are not supported. Q# courses support exercise files only. To reset the whole notebook, use qdk-learning-reset-unit. Destructive — requires confirmation.",
+        "canBeReferencedInPrompt": true,
+        "icon": "./resources/file-icon-light.svg",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "qdk-learning-reset-unit",
+        "tags": [
+          "qdk",
+          "qdk-learning",
+          "quantum-katas"
+        ],
+        "toolReferenceName": "qdkLearningResetUnit",
+        "displayName": "QDK Learning: Reset Unit",
+        "modelDescription": "Reset the current notebook unit: restore its authored notebook, discard notebook edits, and clear the unit's completions and saved quiz answers. Reopens the workbook at the top. Notebook courses only — Q# exercises reset individually with qdk-learning-reset. Cannot target a different unit. Destructive — requires confirmation.",
         "canBeReferencedInPrompt": true,
         "icon": "./resources/file-icon-light.svg",
         "inputSchema": {

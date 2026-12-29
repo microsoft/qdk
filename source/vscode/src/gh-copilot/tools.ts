@@ -183,12 +183,23 @@ const toolDefinitions: {
   },
   {
     name: "qdk-learning-reset",
-    tool: async () => await learningTools!.resetExercise(),
-    confirm: () => ({
+    tool: async () => await learningTools!.resetActivity(),
+    confirm: (): vscode.PreparedToolInvocation => ({
       confirmationMessages: {
-        title: "Reset Exercise",
+        title: "Reset Activity",
         message:
-          "Reset the current exercise to the original placeholder? Your code will be lost.",
+          "Reset this exercise or code activity to its starter code and clear its completion? Your code in this activity will be lost.",
+      },
+    }),
+  },
+  {
+    name: "qdk-learning-reset-unit",
+    tool: async () => await learningTools!.resetUnit(),
+    confirm: (): vscode.PreparedToolInvocation => ({
+      confirmationMessages: {
+        title: "Reset Unit",
+        message:
+          "Reset the current unit's notebook to its original state? Your notebook edits and progress, including saved quiz answers, will be lost.",
       },
     }),
   },

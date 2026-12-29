@@ -330,16 +330,52 @@ export class LearningTools {
   }
 
   /**
-   * Reset the current exercise to its original placeholder code
+   * Reset the current activity to its original starter code
    * and clear its completion status.
+   * Notebook activities reset in place; Q# exercises reveal the Lesson panel.
    */
-  async resetExercise(): Promise<StateSnapshot> {
+  async resetActivity(): Promise<StateSnapshot> {
     await this.ensureInitialized();
-    this.throwIfNotQSharpCourse();
     return this.invoke(async () => {
-      await this.service.resetExercise("chat");
-      await this.showActivity();
-      return { state: this.serializeState() }; // Q# only
+      const editor = vscode.window.activeNotebookEditor;
+      const cell = this.selectedNotebookCell();
+      const selected = cell ? this.notebookLearningState(cell) : undefined;
+      // Unlike a context read, reset must not fall back from an unidentified notebook cell.
+      if (
+        !selected &&
+        (this.service.getActiveCourseInfo().kind === "python-notebook" ||
+          (editor && this.service.isCourseWorkbook(editor.notebook.uri)))
+      ) {
+        throw new Error(
+          "Select a code activity in a learning notebook to reset.",
+        );
+      }
+      const state = selected ?? this.service.getState();
+      await this.service.resetActivity(state.position.location, "chat");
+      if (state.course.kind === "qsharp") {
+        await this.showActivity();
+      }
+      return { state: this.serializeState(this.selectedNotebookCell()) };
+    });
+  }
+
+  /**
+   * Reset the current notebook unit, clearing its completions and quiz answers.
+   */
+  async resetUnit(): Promise<
+    { unitId: string; unitTitle: string } & StateSnapshot
+  > {
+    await this.ensureInitialized();
+    return this.invoke(async () => {
+      const activeNotebook = vscode.window.activeNotebookEditor?.notebook.uri;
+      if (activeNotebook) {
+        await this.service.syncToWorkbook(activeNotebook);
+      }
+
+      const { unitId, unitTitle } = await this.service.resetUnit("chat");
+      await this.showActivity("top");
+
+      return { unitId, unitTitle, state: this.serializeState() };
     });
   }
 
