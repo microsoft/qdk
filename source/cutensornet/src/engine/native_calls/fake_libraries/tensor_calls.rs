@@ -62,7 +62,13 @@
 //! output label no input has, which has no extent to take.
 //!
 //! This file holds the calls, as `loaded_libraries/tensor_calls.rs` does.
-//! What they keep and check is in its folder.
+//! What they keep and check is in its folder:
+//!
+//! - a descriptor's shape (`tensor_shape.rs`);
+//! - a factorization's two outputs (`sides.rs`);
+//! - the gate split's SVD (`gate_split.rs`);
+//! - the call a workspace is sized for (`workspace_sizing.rs`);
+//! - a contraction network's lookups (`contraction_network.rs`).
 
 mod contraction_network;
 pub(super) mod gate_split;

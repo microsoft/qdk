@@ -10,10 +10,12 @@
 //! `InvalidNativeCall`). The CUDA algebra (`cuda_algebra/`) and its native
 //! calls (`native_calls/`) both make it.
 //!
-//! The file also holds the cleanup helpers: `combine_execution_and_cleanup`
-//! keeps both failures of an operation and its cleanup, `first_failure`
-//! attempts every release, and `report_failed_release` logs what a drop
-//! failed to release.
+//! When an operation and the cleanup after it both fail, both errors are
+//! kept (`combine_execution_and_cleanup`), so a cleanup never hides the
+//! cause. A cleanup attempts every release and returns the first failure
+//! (`first_failure`). A failed release's object is leaked, never retried;
+//! a drop, which cannot return an error, logs it
+//! (`report_failed_release`).
 
 use thiserror::Error;
 
