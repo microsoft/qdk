@@ -64,14 +64,17 @@ fn pauli_product() {
 }
 
 #[test]
-fn lowercase_prefixes_are_identifiers() {
+fn lowercase_pauli_targets_require_a_qubit_index() {
     check(
-        "x0 y1 z2 l3",
+        "x0 y1 z2 l3 x x_error x1foo",
         &expect![[r#"
-            instruction_name(x0) [0-2]
-            instruction_name(y1) [3-5]
-            instruction_name(z2) [6-8]
-            instruction_name(l3) [9-11]"#]],
+            pauli(x0) [0-2]
+            pauli(y1) [3-5]
+            pauli(z2) [6-8]
+            instruction_name(l3) [9-11]
+            instruction_name(x) [12-13]
+            instruction_name(x_error) [14-21]
+            instruction_name(x1foo) [22-27]"#]],
     );
 }
 
