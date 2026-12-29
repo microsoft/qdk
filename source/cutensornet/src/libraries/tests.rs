@@ -108,7 +108,7 @@ fn an_absolute_path_to_a_library_or_a_link_to_one_is_the_override() {
 /// which mistake to fix: a relative path (`libcudart.so.12` would let the
 /// system loader pick any copy on its search path), a mistyped path, a
 /// folder, a link left behind by an uninstalled library, a path through a
-/// file, or a path that exists but cannot be read. Each kind of mistake has
+/// file, or a path that cannot be inspected. Each kind of mistake has
 /// its own reason. The mistakes that leave no file there share one.
 #[cfg(unix)]
 #[test]
@@ -138,7 +138,7 @@ fn an_invalid_override_is_refused_with_why() {
         "does not exist",
     ));
     let (looping, locked_dir, _remove_unreadable) = unreadable_paths();
-    rows.push(("a symlink loop", looping, "cannot be read"));
+    rows.push(("a symlink loop", looping, "cannot be inspected"));
     // Root reads a directory whatever its mode, so the row runs only where
     // the mode applies.
     if std::fs::read_dir(&locked_dir).is_err() {
@@ -164,25 +164,42 @@ fn an_invalid_override_is_refused_with_why() {
     }
 }
 
-/// A user whose override names a file the system loader refuses, for
-/// instance a library for another host, reads that it failed to load, with
-/// the loader's message, rather than that the variable is wrong. Nothing
-/// else is tried.
+/// A user whose override names a file the system loader refuses reads that
+/// it failed to load, with the loader's message, rather than that the
+/// variable is wrong. Nothing else is tried. The rows are a file that is
+/// not a library for this host, and a file the process cannot read, whose
+/// path can be inspected.
 #[cfg(unix)]
 #[test]
 fn an_override_naming_a_file_the_loader_refuses_failed_to_load() {
-    let (path, _remove) = not_a_shared_object("override-refused");
-    let fault = open_file::<CudaRuntime>(|_| Some(OsString::from(&path)))
-        .map(drop)
-        .expect_err("the file is not a library");
-    let LibraryFault::LoadFailed { attempt } = &fault else {
-        panic!("the loader refused the file: {fault:?}");
-    };
-    assert_eq!(
-        (&attempt.path, attempt.source, attempt.found),
-        (&path, LibrarySource::Override, Some(FoundAtPath::Something))
-    );
-    assert!(!attempt.message.is_empty(), "the loader's message is kept");
+    use std::os::unix::fs::PermissionsExt;
+    let (not_a_library, _remove) = not_a_shared_object("override-refused");
+    let (unreadable, _remove_unreadable) = not_a_shared_object("override-unreadable");
+    std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000))
+        .expect("the test created the file");
+    let mut rows = vec![("a file that is not a library", not_a_library)];
+    // Root reads a file whatever its mode, so the row runs only where the
+    // mode applies.
+    if std::fs::File::open(&unreadable).is_err() {
+        rows.push(("a file the process cannot read", unreadable));
+    }
+    for (case, path) in rows {
+        let fault = open_file::<CudaRuntime>(|_| Some(OsString::from(&path)))
+            .map(drop)
+            .expect_err("the file is not a library");
+        let LibraryFault::LoadFailed { attempt } = &fault else {
+            panic!("{case}: the loader refused the file: {fault:?}");
+        };
+        assert_eq!(
+            (&attempt.path, attempt.source, attempt.found),
+            (&path, LibrarySource::Override, Some(FoundAtPath::Something)),
+            "{case}"
+        );
+        assert!(
+            !attempt.message.is_empty(),
+            "{case}: the loader's message is kept"
+        );
+    }
 }
 
 /// Two links naming each other, and a directory with no permissions,

@@ -334,9 +334,10 @@ fn validate_override_path(
 /// name instead of loading another library. The path goes straight to the
 /// system loader. Only if the loader fails is the file system read, to say
 /// which mistake to fix: nothing there, something there that is not a file
-/// (a symlink to a file is followed), or a path the process cannot read is
-/// an invalid override; a file the loader refused failed to load. Either
-/// fault keeps the loader's message.
+/// (a symlink to a file is followed), or a path that cannot be inspected is
+/// an invalid override; a file there that the loader refused, even one the
+/// process cannot read, failed to load. Either fault keeps the loader's
+/// message.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn open_override(variable: &'static str, path: PathBuf) -> Result<OpenLibraryFile, LibraryFault> {
     let message = match open_path(&path) {
@@ -357,8 +358,8 @@ fn open_override(variable: &'static str, path: PathBuf) -> Result<OpenLibraryFil
         Ok(_) => "path must name a file",
         Err(error) => match error.kind() {
             ErrorKind::NotFound | ErrorKind::NotADirectory => "path does not exist",
-            ErrorKind::PermissionDenied => "path cannot be read: permission denied",
-            _ => "path cannot be read",
+            ErrorKind::PermissionDenied => "path cannot be inspected: permission denied",
+            _ => "path cannot be inspected",
         },
     };
     Err(LibraryFault::InvalidOverride {

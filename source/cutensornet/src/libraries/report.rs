@@ -71,9 +71,12 @@ pub struct Version {
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
 pub enum LibraryFault {
     /// The library's override variable is not an absolute path to a file
-    /// (a symlink to a file is followed), or the path cannot be read.
-    /// `loader_message` is the system loader's message when the path was
-    /// given to it, which only an absolute path is.
+    /// (a symlink to a file is followed), or the path cannot be inspected,
+    /// so whether a file is there is not known. A file there that the
+    /// process cannot read is not this fault: the loader fails on it, and
+    /// it is a `LoadFailed`. `loader_message` is the system loader's
+    /// message when the path was given to it, which only an absolute path
+    /// is.
     #[error(
         "invalid {variable} override `{}`: {reason}{}",
         .path.display(),
