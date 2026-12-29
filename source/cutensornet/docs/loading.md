@@ -74,7 +74,8 @@ recorded in the library's report:
 
    When every path is skipped, the fault is `NotFound`. Each fault lists
    the paths tried, each with its source (`LibrarySource`) and the system
-   loader's message.
+   loader's message. A library that opens is reported at the file the
+   system loader opened: for its file name, where the search found it.
 
 2. Looking up its functions: `MissingRequiredSymbol`, one per missing
    function. Looking a function up stores its address; it does not call

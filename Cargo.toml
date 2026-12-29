@@ -64,6 +64,7 @@ getrandom_02 = { package = "getrandom", version = "0.2" }
 gungraun = "0.19.4"
 indoc = "2.0"
 js-sys = "0.3"
+libc = "0.2"
 libfuzzer-sys = "0.4"
 libloading = "0.8.9"
 log = "0.4"

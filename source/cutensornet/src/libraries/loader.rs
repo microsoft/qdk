@@ -9,22 +9,25 @@
 //! apart a library not found, one at a path the process cannot access, and
 //! one the system loader refused ([`LibraryFault`]'s `NotFound`,
 //! `InaccessiblePath` and `LoadFailed`), each with every attempt and the
-//! loader's message.
+//! loader's message. When one opens, the path it reports is the file the
+//! loader opened ([`loaded_file`]), so a library found by the search is
+//! reported where the search found it.
 
 use super::function_table::SymbolResolver;
 use crate::{LibraryFault, LibrarySource, LoadAttempt};
 use libloading::{Library, os::unix as unix_library};
 use std::path::{Path, PathBuf};
 
-/// A library file the system loader opened, and the path it was opened
-/// from. Dropping it closes the library.
+/// A library file the system loader opened, and the file's path. Dropping
+/// it closes the library.
 pub(crate) struct OpenLibraryFile {
     path: PathBuf,
     library: Library,
 }
 
 impl OpenLibraryFile {
-    /// The path the library was opened from.
+    /// The path of the file the system loader opened: for a bare file name,
+    /// where its search found it.
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
@@ -66,6 +69,7 @@ pub(crate) fn open_library_file(
         };
         let message = match result {
             Ok(opened) => {
+                let (opened, path) = loaded_file(opened, path);
                 return Ok(OpenLibraryFile {
                     path,
                     library: opened.into(),
@@ -142,6 +146,76 @@ fn classify_failure(candidate: &Path) -> FailedCandidate {
         Ok(true) => FailedCandidate::Refused,
         Err(_) => FailedCandidate::Inaccessible,
     }
+}
+
+/// The file the system loader opened for `requested`, so a report names the
+/// copy in use: a bare file name becomes the path the loader's search found
+/// (from `LD_LIBRARY_PATH`, the loader's cache, or a system directory).
+///
+/// The current implementation asks glibc's `dlinfo` for the library's entry
+/// in the loader's link map, the list of loaded objects, whose `l_name` is
+/// the path the loader opened. If glibc gives no name, it keeps `requested`.
+/// The handle leaves `library` for the call and returns to it, because
+/// `libloading` lends no raw handle otherwise.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn loaded_file(
+    library: unix_library::Library,
+    requested: PathBuf,
+) -> (unix_library::Library, PathBuf) {
+    use std::{ffi::CStr, os::unix::ffi::OsStrExt};
+
+    let handle = library.into_raw();
+    let mut entry: *const LinkMapPrefix = std::ptr::null();
+    // SAFETY: `handle` is a live handle `dlopen` returned, and
+    // `RTLD_DI_LINKMAP` writes one pointer, to a `struct link_map`, into
+    // `entry`.
+    let status = unsafe {
+        libc::dlinfo(
+            handle,
+            libc::RTLD_DI_LINKMAP,
+            (&raw mut entry).cast::<libc::c_void>(),
+        )
+    };
+    let name = if status == 0 && !entry.is_null() {
+        // SAFETY: on success, `entry` points to the loader's entry for
+        // `handle`, which lives while the library is open; its `l_name` is
+        // null or a NUL-terminated string the loader owns, copied before the
+        // handle returns to its owner.
+        unsafe {
+            let l_name = (*entry).l_name;
+            (!l_name.is_null()).then(|| CStr::from_ptr(l_name).to_bytes().to_vec())
+        }
+    } else {
+        None
+    };
+    // SAFETY: `handle` came from `into_raw` above and was not closed.
+    let library = unsafe { unix_library::Library::from_raw(handle) };
+    let path = match name {
+        Some(name) if !name.is_empty() => PathBuf::from(std::ffi::OsStr::from_bytes(&name)),
+        _ => requested,
+    };
+    (library, path)
+}
+
+/// The first fields of glibc's public `struct link_map` (`<link.h>`), the
+/// only ones read. The `libc` crate does not declare it; glibc keeps these
+/// fields first, as its ABI requires.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[repr(C)]
+struct LinkMapPrefix {
+    /// The difference between the addresses in the file and in memory.
+    _l_addr: usize,
+    /// The path the loader opened the object from.
+    l_name: *const std::ffi::c_char,
+}
+
+/// Without glibc's `dlinfo`, the path as requested.
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn loaded_file(
+    library: unix_library::Library,
+    requested: PathBuf,
+) -> (unix_library::Library, PathBuf) {
+    (library, requested)
 }
 
 #[cfg(all(test, unix))]

@@ -174,3 +174,23 @@ fn a_library_found_nowhere_reports_every_attempt() {
         );
     }
 }
+
+/// A library found by the system loader's search is reported with the path
+/// of the file the loader opened, not the name it searched for, so the user
+/// sees which copy is in use. The C library stands in for an NVIDIA library.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn a_library_found_by_the_search_is_reported_at_its_file() {
+    use crate::test_utils::stand_ins::{ALWAYS_PRESENT_LIBRARY, always_present_library};
+
+    let library = always_present_library();
+    let path = library.path();
+    assert!(
+        path.is_absolute() && path.is_file(),
+        "the loader opened a file: {path:?}"
+    );
+    assert_eq!(
+        path.file_name(),
+        Some(std::ffi::OsStr::new(ALWAYS_PRESENT_LIBRARY))
+    );
+}

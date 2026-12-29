@@ -8,7 +8,7 @@
 //! (its table, probes and versions) are tested in its module's file.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-use crate::test_utils::stand_ins::ALWAYS_PRESENT_LIBRARY;
+use crate::test_utils::stand_ins::{ALWAYS_PRESENT_LIBRARY, always_present_library};
 #[cfg(unix)]
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_version};
 use crate::test_utils::unique_temp_path;
@@ -479,8 +479,9 @@ impl NativeLibrary for OpenedWithoutItsFunction {
     }
 }
 
-/// A library that was opened is reported with the path it was opened from,
-/// whatever its faults, so the user sees which copy is at fault.
+/// A library that was opened is reported with the path of the file the
+/// system loader opened, whatever its faults, so the user sees which copy
+/// is at fault.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
 fn an_opened_library_at_fault_is_reported_with_its_path() {
@@ -488,7 +489,7 @@ fn an_opened_library_at_fault_is_reported_with_its_path() {
     assert!(bound.is_none(), "the library lacks a required function");
     assert_eq!(
         report.path.as_deref(),
-        Some(std::path::Path::new(OpenedWithoutItsFunction::FILE_NAME))
+        Some(always_present_library().path())
     );
     assert_eq!(
         report.faults,

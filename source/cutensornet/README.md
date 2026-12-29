@@ -80,7 +80,8 @@ flowchart TD
   discovery serves every thread.
 - Its [`AvailabilityReport`](src/discovery/report.rs) has a
   [`LibraryReport`](src/libraries/report.rs) per library, in the order they
-  are opened: its name, the path it was opened from, the
+  are opened: its name, the file the system loader opened (where its search
+  found it, for a library found by file name), the
   [`Version`](src/libraries/report.rs)s it reports, and its faults.
 - [`AvailabilityError`](src/discovery/error.rs) is `UnsupportedPlatform` off
   Linux x86-64, or else `Unusable` with the report, whose
@@ -161,9 +162,10 @@ without NVIDIA's libraries:
 - On any Unix host: libraries found nowhere, refused or behind a path the
   process cannot access, missing functions, failed version probes, refused
   versions, and bad override variables, each reported with the others.
-- On Linux with glibc, the tests that need a library open: an opened
-  library at fault reported with its path, and what discovery concludes
-  from each library's faults.
+- On Linux with glibc, the tests that need a library open: a library
+  found by the system loader's search reported at the file it opened, an
+  opened library at fault reported with its path, and what discovery
+  concludes from each library's faults.
 
 [`tests/availability.rs`](tests/availability.rs) discovers the audited
 libraries where they are installed.
