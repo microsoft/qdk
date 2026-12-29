@@ -55,10 +55,10 @@ pub(crate) fn open_library_file(
 ) -> Result<OpenLibraryFile, LibraryFault> {
     let mut attempts = Vec::new();
     for Candidate { path, source } in candidates {
-        // SAFETY: opening a library runs its initialisers (and, when it is
-        // closed, its finalisers) as foreign code. The candidate is one of a
+        // SAFETY: opening a library runs its initializers (and, when it is
+        // closed, its finalizers) as foreign code. The candidate is one of a
         // `NativeLibrary`'s paths, a fixed name or an absolute path the user
-        // set, whose initialisers are trusted. The `Library` lives in the
+        // set, whose initializers are trusted. The `Library` lives in the
         // returned `OpenLibraryFile`, which callers keep while a resolved
         // pointer is live (`SymbolResolver::resolve`'s contract).
         let result = unsafe {

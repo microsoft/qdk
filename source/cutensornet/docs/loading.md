@@ -116,7 +116,7 @@ A library is opened with two flags of the system loader (`dlopen`):
 
 _Bindings_ are the Rust declarations of the C functions, types and
 constants. A binding that does not match the library's ABI (the sizes and
-layouts of its types, and its calling convention) is undefined behaviour
+layouts of its types, and its calling convention) is undefined behavior
 when called, not a compile error. So the bindings are generated, never
 written by hand, and the crate is checked against them:
 
