@@ -151,27 +151,19 @@ impl Svd {
     /// use dense_linalg::{Matrix, Svd};
     /// use num_complex::Complex64;
     ///
-    /// // `a`'s first `k` values and vectors multiplied out, divided by
-    /// // the checks' scale; and that scale.
-    /// fn truncation_at_scale(a: &Matrix, k: usize) -> (Matrix, f64) {
-    ///     let largest = (a.elements().iter())
-    ///         .map(|x| x.re.abs().max(x.im.abs()))
-    ///         .fold(0.0, f64::max);
-    ///     let scale = if largest > 0.0 { largest } else { 1.0 };
-    ///     let svd = Svd::of(a.view()).expect("a checked SVD").truncated(k);
-    ///     let values: Vec<f64> =
-    ///         svd.singular_values.iter().map(|s| s / scale).collect();
-    ///     let mut us = svd.u;
-    ///     us.multiply_columns_by(&values);
-    ///     (Matrix::product(us.view(), svd.v_adjoint.view()), scale)
-    /// }
-    ///
-    /// // The zero matrix: scale 1, and a zero product.
-    /// let zero = Complex64::new(0.0, 0.0);
-    /// let zero_matrix = Matrix::new(1, 2, vec![zero; 2]);
-    /// let (product, scale) = truncation_at_scale(&zero_matrix, 1);
-    /// assert_eq!(scale, 1.0);
-    /// assert!(product.elements().iter().all(|x| *x == zero));
+    /// let entries = [2.0, 1.0, 1.0, 2.0].map(|x| Complex64::new(x, 0.0));
+    /// let a = Matrix::new(2, 2, entries.into());
+    /// let svd = Svd::of(a.view()).expect("a checked SVD").truncated(1);
+    /// // The largest magnitude of `a`'s real and imaginary parts (1 for the
+    /// // zero matrix).
+    /// let scale = 2.0;
+    /// let values: Vec<f64> =
+    ///     svd.singular_values.iter().map(|s| s / scale).collect();
+    /// let mut us = svd.u;
+    /// us.multiply_columns_by(&values);
+    /// // `a`'s closest rank-1 matrix, 1.5 in every entry, over the scale.
+    /// let product = Matrix::product(us.view(), svd.v_adjoint.view());
+    /// assert!(product.elements().iter().all(|x| (x - 0.75).norm() < 1e-14));
     /// ```
     ///
     /// # Panics

@@ -700,6 +700,23 @@ mod truncation {
         assert_eq!(back, rounded, "the last multiply rounds again");
     }
 
+    /// The zero matrix, multiplied in at the doc's scale for it, 1, gives
+    /// back zero: its one value, 0, over 1 stays 0, where over the largest
+    /// magnitude of its parts, 0, it would be NaN.
+    #[test]
+    fn the_zero_matrix_multiplied_in_at_scale_one_gives_back_zero() {
+        let zero = Matrix::new(1, 2, vec![c(0.0, 0.0); 2]);
+        let largest = (zero.elements().iter())
+            .map(|x| x.re.abs().max(x.im.abs()))
+            .fold(0.0, f64::max);
+        let scale = if largest > 0.0 { largest } else { 1.0 };
+        let svd = Svd::of(zero.view()).expect("a checked SVD").truncated(1);
+        let values: Vec<f64> = svd.singular_values.iter().map(|s| s / scale).collect();
+        let mut us = svd.u;
+        us.multiply_columns_by(&values);
+        assert_eq!(naive_product(us.view(), svd.v_adjoint.view()), zero);
+    }
+
     /// Truncating to no value or more than it has panics, naming both
     /// counts.
     #[test]
