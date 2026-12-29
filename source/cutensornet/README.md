@@ -156,7 +156,8 @@ A refused version's fault, `UnsupportedVersion`, names which of the three
 audited versions it is with an
 [`AuditedComponent`](src/libraries/report.rs). It keeps both versions as
 reported. Its message also shows them as people write them, for instance
-"found CUDA Runtime 12.8 (12080); requires 12.9 (12090)".
+"found CUDA Runtime 12.8 (12080); requires 12.9 (12090)", and labels a
+value that is no version invalid.
 
 ## Tests
 

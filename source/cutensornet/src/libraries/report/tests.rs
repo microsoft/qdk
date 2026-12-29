@@ -141,26 +141,38 @@ fn a_fault_lists_every_attempt_with_the_loaders_message() {
     }
 }
 
-/// A version reported as one integer reads as people write it. The rows
-/// cover each encoding with a zero and a nonzero last part: CUDA's
-/// `major.minor` and cuTensorNet's `major.minor.patch`.
+/// A version reported as one integer reads as people write it, when it is
+/// a version in its library's encoding. The rows partition each encoding's
+/// values: CUDA's `major.minor`, valid with a zero and a nonzero minor, and
+/// invalid when negative or not a multiple of 10; cuTensorNet's
+/// `major.minor.patch`, valid with a zero and a nonzero patch, and invalid
+/// when negative.
 #[test]
 fn a_version_reads_as_people_write_it() {
     for (encoding, value, readable) in [
-        (VersionEncoding::Cuda, 12_090, "12.9"),
-        (VersionEncoding::Cuda, 13_000, "13.0"),
-        (VersionEncoding::CuTensorNet, 21_300, "2.13.0"),
-        (VersionEncoding::CuTensorNet, 20_905, "2.9.5"),
+        (VersionEncoding::Cuda, 12_090, Some("12.9")),
+        (VersionEncoding::Cuda, 13_000, Some("13.0")),
+        (VersionEncoding::Cuda, -12_090, None),
+        (VersionEncoding::Cuda, 12_095, None),
+        (VersionEncoding::CuTensorNet, 21_300, Some("2.13.0")),
+        (VersionEncoding::CuTensorNet, 20_905, Some("2.9.5")),
+        (VersionEncoding::CuTensorNet, -1, None),
     ] {
-        assert_eq!(encoding.readable(value), readable, "{encoding:?} {value}");
+        assert_eq!(
+            encoding.readable(value).as_deref(),
+            readable,
+            "{encoding:?} {value}"
+        );
     }
 }
 
-/// A user whose version is refused reads which of the three versions it
-/// is, with the version found and the one required, each as people write
-/// it and as the library reports it. The rows are the three cases; each
-/// names its own subject and not the other library's, except the CUDA
-/// Runtime cuTensorNet was built against, which names both.
+/// A user whose version is refused reads which audited version it is, with
+/// the version found and the one required, each as people write it and as
+/// the library reports it. The rows are the audited components; each names
+/// its own subject and not the other library's, except the CUDA Runtime
+/// cuTensorNet was built against, which names both. A last row finds a
+/// value that is no version: it is labeled invalid, and the required
+/// version is still shown.
 #[test]
 fn an_unsupported_version_names_its_case_and_both_versions() {
     /// A refused version, the parts its message must hold, and a part it
@@ -198,6 +210,13 @@ fn an_unsupported_version_names_its_case_and_both_versions() {
                 "12.9 (12090)",
             ],
             not_named: None,
+        },
+        Case {
+            component: AuditedComponent::CudaRuntime,
+            found: 12_095,
+            supported: 12_090,
+            named: &["CUDA Runtime", "12095 (invalid)", "12.9 (12090)"],
+            not_named: Some("cuTensorNet"),
         },
     ];
     for Case {

@@ -126,7 +126,8 @@ pub enum LibraryFault {
     /// A version is not the audited one. `found` and `supported` are as the
     /// library reports them. The message shows each also as people write
     /// it, for instance "found CUDA Runtime 12.8 (12080); requires 12.9
-    /// (12090)".
+    /// (12090)", or labels a value that is no version in its encoding
+    /// invalid.
     #[error("{}", unsupported_version(*component, *found, *supported))]
     UnsupportedVersion {
         component: AuditedComponent,
@@ -236,7 +237,7 @@ fn loader_said(message: Option<&str>) -> String {
 /// The message of a [`LibraryFault::UnsupportedVersion`]: which version, as
 /// found and as required, each readable and as reported.
 fn unsupported_version(component: AuditedComponent, found: i128, supported: i128) -> String {
-    let shown = |value| format!("{} ({value})", component.encoding().readable(value));
+    let shown = |value| component.encoding().shown(value);
     let found = match component {
         AuditedComponent::CuTensorNetCudaRuntime => {
             format!(
@@ -266,13 +267,25 @@ pub(crate) enum VersionEncoding {
 
 impl VersionEncoding {
     /// `value` as people write it: `major.minor` for CUDA (`12.9`), and
-    /// `major.minor.patch` for cuTensorNet (`2.13.0`).
-    pub(crate) fn readable(self, value: i128) -> String {
+    /// `major.minor.patch` for cuTensorNet (`2.13.0`). `None` when `value`
+    /// is not a version in this encoding: negative, or for CUDA, not a
+    /// multiple of 10.
+    pub(crate) fn readable(self, value: i128) -> Option<String> {
         match self {
-            Self::Cuda => format!("{}.{}", value / 1000, value % 1000 / 10),
-            Self::CuTensorNet => {
-                format!("{}.{}.{}", value / 10_000, value / 100 % 100, value % 100)
-            }
+            Self::Cuda => (value >= 0 && value % 10 == 0)
+                .then(|| format!("{}.{}", value / 1000, value % 1000 / 10)),
+            Self::CuTensorNet => (value >= 0)
+                .then(|| format!("{}.{}.{}", value / 10_000, value / 100 % 100, value % 100)),
+        }
+    }
+
+    /// `value` for a message: as people write it, then as reported
+    /// (`12.9 (12090)`), or as reported and labeled invalid
+    /// (`12095 (invalid)`).
+    pub(crate) fn shown(self, value: i128) -> String {
+        match self.readable(value) {
+            Some(readable) => format!("{readable} ({value})"),
+            None => format!("{value} (invalid)"),
         }
     }
 }
