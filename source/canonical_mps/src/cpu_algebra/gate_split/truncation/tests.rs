@@ -177,7 +177,7 @@ fn the_kept_values_are_divided_by_their_norm() {
     let truncation = Truncation::of(&[3.0, 2.0, 1.0], 0.0, usize::MAX);
     let norm = 14f64.sqrt();
     assert_eq!(truncation.bond(), 3, "precondition: all kept");
-    for (kept, value) in truncation.normalised_values.iter().zip([3.0, 2.0, 1.0]) {
+    for (kept, value) in truncation.normalized_values.iter().zip([3.0, 2.0, 1.0]) {
         assert!((kept - value / norm).abs() < 1e-15, "{kept} for {value}");
     }
 }
@@ -205,7 +205,7 @@ fn tiny_values_truncate_as_at_scale_one() {
 #[test]
 fn the_zero_spectrum_keeps_one_zero_value() {
     let truncation = Truncation::of(&[0.0, 0.0, 0.0], 0.5, usize::MAX);
-    assert_eq!(truncation.normalised_values, [0.0]);
+    assert_eq!(truncation.normalized_values, [0.0]);
     assert_eq!(truncation.retained_fraction, 1.0);
 }
 

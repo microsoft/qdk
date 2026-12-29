@@ -1,12 +1,12 @@
-# The backend contract: the site layout, the gate split and the centre move
+# The backend contract: the site layout, the gate split and the center move
 
 A backend gives the engine its site tensors and two operations on
-neighbouring sites: a gate split and a move of the centre. The trait
+neighboring sites: a gate split and a move of the center. The trait
 [`SiteAlgebra`](../src/site_algebra.rs) is that contract. Its rustdoc
 states each rule. This page is for a backend's author: it draws the layout
 of a site in memory, writes each operation as formulas, and says how the
 conformance kit checks them. The crate
-[README's Concepts](../README.md#concepts) define site, bond, isometry, centre,
+[README's Concepts](../README.md#concepts) define site, bond, isometry, center,
 gated pair, split and move; the
 [Terms of `dense_linalg`](../../dense_linalg/docs/algorithms.md#terms) define the words of
 linear algebra (SVD, QR, orthonormal, Frobenius norm).
@@ -68,7 +68,7 @@ one-site gate's $G[s, p]$ at $2s + p$.
 [`GateSplitCall`](../src/site_algebra/gate_split.rs) passes a pair
 $A[a, p, j]$ of extents $[l, 2, \chi]$ and $B[j, q, b]$ of extents
 $[\chi, 2, r]$, a two-site gate $G$, a cap $m$ on the bond, a cutoff
-$\delta \in [0, 1)$, and the side that holds the centre afterwards. The
+$\delta \in [0, 1)$, and the side that holds the center afterwards. The
 gated pair is
 
 ```math
@@ -78,7 +78,7 @@ gated pair is
 read as the $(2l) \times (2r)$ matrix of rows $a + l s$ and columns
 $t + 2b$. Let $\theta = U \Sigma V^\dagger$ be its SVD, with singular
 values $\sigma_1 \ge \sigma_2 \ge \cdots$. The split keeps the $k$
-largest, divides them by their norm, and gives them to the centre's side.
+largest, divides them by their norm, and gives them to the center's side.
 With $U_k$, $\Sigma_k$ and $V_k$ the first $k$ columns and values, the
 outcome's sites $A'$ and $B'$ are
 
@@ -87,9 +87,9 @@ outcome's sites $A'$ and $B'$ are
 \qquad
 \begin{cases}
   A' = U_k \tilde\Sigma_k,\ \ B' = V_k^\dagger
-    & \text{centre on the left} \\[2pt]
+    & \text{center on the left} \\[2pt]
   A' = U_k,\ \ B' = \tilde\Sigma_k V_k^\dagger
-    & \text{centre on the right}
+    & \text{center on the right}
 \end{cases}
 ```
 
@@ -106,11 +106,11 @@ one. The pair and its gate contract into $\theta$:
        s         t
 ```
 
-and the split factors it back into two sites, here with the centre on
+and the split factors it back into two sites, here with the center on
 the left:
 
 ```text
-  a ── A' ── k ── B' ── b         A': the centre
+  a ── A' ── k ── B' ── b         A': the center
        │          │               B': an isometry
        s          t
 ```
@@ -120,10 +120,10 @@ Up to rounding, the outcome meets these rules
 
 | Rule                                         | Formula                                                                                             |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| The product is the truncated SVD, normalised | $A' B' = U_k \tilde\Sigma_k V_k^\dagger$                                                            |
+| The product is the truncated SVD, normalized | $A' B' = U_k \tilde\Sigma_k V_k^\dagger$                                                            |
 | The bond                                     | $1 \le k \le \min(m, 2l, 2r)$: the largest value is kept whatever the cutoff                        |
 | The cutoff, unless the cap cut the bond      | $\sum_{i > k} \sigma_i^2 \le \delta \sum_i \sigma_i^2$                                              |
-| The site away from the centre                | an isometry: $B' B'^\dagger = I_k$ with the centre on the left, $A'^\dagger A' = I_k$ on the right  |
+| The site away from the center                | an isometry: $B' B'^\dagger = I_k$ with the center on the left, $A'^\dagger A' = I_k$ on the right  |
 | The retained fraction                        | $f = \sum_{i \le k} \sigma_i^2 \big/ \sum_i \sigma_i^2$, exactly 1 when every dropped value is zero |
 | The inputs                                   | unchanged: the caller may still hold them, as the sites of a state it forked                        |
 
@@ -141,11 +141,11 @@ library decides these keeps its own rule:
   may give such values where the exact ones are zero. So at a cutoff of
   0 a backend may drop the zeros and such values.
 
-## The centre move
+## The center move
 
 [`QrMoveCall`](../src/site_algebra/qr_move.rs) passes the same pair, a
-one-site gate $G$ or none, and the side the centre moves to. The gate
-applies to the site the centre leaves, $\hat A$ or $\hat B$:
+one-site gate $G$ or none, and the side the center moves to. The gate
+applies to the site the center leaves, $\hat A$ or $\hat B$:
 
 ```math
 \hat A[a, s, j] = \sum_p G[s, p]\, A[a, p, j],
@@ -153,16 +153,16 @@ applies to the site the centre leaves, $\hat A$ or $\hat B$:
 \hat B[j, t, b] = \sum_q G[t, q]\, B[j, q, b].
 ```
 
-| Centre moves | Factored                                                            | Outcome                | Bond $k$         |
+| Center moves | Factored                                                            | Outcome                | Bond $k$         |
 | ------------ | ------------------------------------------------------------------- | ---------------------- | ---------------- |
 | right        | $\hat A$ as $(2l) \times \chi$: $\hat A = Q R$, $Q^\dagger Q = I_k$ | $A' = Q$, $\ B' = R B$ | $\min(\chi, 2l)$ |
 | left         | $\hat B$ as $\chi \times (2r)$: $\hat B = L Q$, $Q Q^\dagger = I_k$ | $A' = A L$, $\ B' = Q$ | $\min(\chi, 2r)$ |
 
-Nothing is truncated: up to rounding, $A' B' = \hat A B$ when the centre
-moves right, and $A \hat B$ when it moves left. The site the centre leaves
+Nothing is truncated: up to rounding, $A' B' = \hat A B$ when the center
+moves right, and $A \hat B$ when it moves left. The site the center leaves
 is an isometry, as after a split, whatever its rank: after a projection
 the factored matrix may have rank below $k$, and $Q$ still has $k$
-orthonormal columns (rows). The centre moved right, with no gate:
+orthonormal columns (rows). The center moved right, with no gate:
 
 ```text
   a ── A ─ χ ── B ── b      →      a ── Q ─ k ── R·B ── b
@@ -177,7 +177,7 @@ seeded inputs and compares what it returns with the formulas above,
 never with another algebra: $\theta$ by the formula's own loops, and its
 singular values $\sigma_i$. A split's factors are not unique when it
 truncates, so the kit checks its product by the Eckart–Young theorem. No
-matrix $X$ of rank $k$ is nearer $\theta$, normalised, than its SVD
+matrix $X$ of rank $k$ is nearer $\theta$, normalized, than its SVD
 truncated to $k$ values, and that distance is set by the dropped values:
 
 ```math
@@ -200,7 +200,7 @@ not checked. [`conformance.rs`](../src/site_algebra/conformance.rs)'s
 header lists the pairs, caps and cutoffs the cases run on, and each case
 gives an example of the failure it reports.
 
-A move's rule must hold whatever the rank of the site the centre leaves,
+A move's rule must hold whatever the rank of the site the center leaves,
 and a site can lose rank in more ways than can be tried: each subset of
 its bond indices may be zero, and a rank-deficient site may have no zero
 slice at all. Trying every subset is exponential in the bond. So the kit

@@ -6,7 +6,7 @@
 //! ([`statistics`](super::statistics)).
 //!
 //! Besides its sites, the chain holds what lets a gate cost no backend call
-//! until a split or a move of the centre needs one:
+//! until a split or a move of the center needs one:
 //!
 //! - one pending one-site gate per site, applied by the next call that
 //!   touches the site (a unitary on a site's qubit keeps the canonical
@@ -14,7 +14,7 @@
 //! - the pending window ([`Window`]), the product of the gates on up to
 //!   three sites, applied at once ([`fusion`](super::fusion)).
 //!
-//! A chain of four sites, its centre on site 2, a gate pending on sites 0
+//! A chain of four sites, its center on site 2, a gate pending on sites 0
 //! and 2, and a window open on sites 1 and 3:
 //!
 //! ```text
@@ -25,8 +25,8 @@
 //!   window                 *                     *
 //! ```
 //!
-//! `C` is the centre, each `iso` site an isometry towards it. Each `bN` is
-//! the bond at cut `N`, which its two neighbours share.
+//! `C` is the center, each `iso` site an isometry towards it. Each `bN` is
+//! the bond at cut `N`, which its two neighbors share.
 
 use super::CanonicalMpsError;
 use super::fusion::Window;
@@ -36,20 +36,20 @@ use crate::site_algebra::{CentreSide, SiteAlgebra};
 use num_complex::Complex64;
 use tensornet::MpsShape;
 
-/// The chain of a state. Between the engine's calls, neighbours share
-/// each bond, and every site but the centre is an isometry towards it.
+/// The chain of a state. Between the engine's calls, neighbors share
+/// each bond, and every site but the center is an isometry towards it.
 pub(super) struct Chain<T> {
     pub(super) sites: Vec<Site<T>>,
     /// The one-site gate (row-major) each site's tensor still owes, if any.
     pub(super) pending: Vec<Option<[Complex64; 4]>>,
-    /// The orthogonality centre: the one site that is not an isometry.
-    pub(super) centre: usize,
+    /// The orthogonality center: the one site that is not an isometry.
+    pub(super) center: usize,
     /// The capacity's bond at each cut.
     pub(super) capacity_bonds: Vec<usize>,
     /// The gates on a few sites waiting to be applied at once, if any.
     pub(super) window: Option<Window>,
     /// The product of the splits' retained fractions.
-    /// The chain itself is normalised at each split, so its squared norm
+    /// The chain itself is normalized at each split, so its squared norm
     /// stays about 1.
     pub(super) retained_weight: f64,
     pub(super) statistics: CanonicalMpsStatistics,
@@ -90,7 +90,7 @@ impl<T> Site<T> {
 }
 
 impl<T> Chain<T> {
-    /// |0…0⟩ on `capacity_bonds.len() + 1` sites, the centre on site 0.
+    /// |0…0⟩ on `capacity_bonds.len() + 1` sites, the center on site 0.
     pub(super) fn zero<A: SiteAlgebra<Tensor = T>>(
         algebra: &A,
         capacity_bonds: Vec<usize>,
@@ -103,7 +103,7 @@ impl<T> Chain<T> {
         Ok(Self {
             sites,
             pending: vec![None; site_count],
-            centre: 0,
+            center: 0,
             capacity_bonds,
             window: None,
             retained_weight: 1.0,
@@ -132,7 +132,7 @@ impl<T> Chain<T> {
         Ok(Self {
             sites,
             pending: copy_of(&self.pending)?,
-            centre: self.centre,
+            center: self.center,
             capacity_bonds: copy_of(&self.capacity_bonds)?,
             window: None,
             retained_weight: self.retained_weight,
@@ -161,9 +161,9 @@ impl<T> Chain<T> {
     }
 
     /// Replaces the sites `cut` and `cut + 1` by the two tensors a split or
-    /// a move of the centre returned. They share a new `bond`, whose size
+    /// a move of the center returned. They share a new `bond`, whose size
     /// may differ from the old one's, and keep their outer bonds. Puts the
-    /// centre on the site `side` names. The caller has checked the bond
+    /// center on the site `side` names. The caller has checked the bond
     /// ([`check_reported_bond`]).
     pub(super) fn replace_pair(
         &mut self,
@@ -184,7 +184,7 @@ impl<T> Chain<T> {
             right: right_extent,
             tensor: right,
         };
-        self.centre = match side {
+        self.center = match side {
             CentreSide::Left => cut,
             CentreSide::Right => cut + 1,
         };
@@ -205,11 +205,11 @@ impl<T> Chain<T> {
                 left.into_iter().chain([2]).chain(right).collect()
             })
             .collect();
-        MpsShape::new(sites).expect("a chain whose neighbours share each bond")
+        MpsShape::new(sites).expect("a chain whose neighbors share each bond")
     }
 }
 
-/// Fails the `bond` a split or a move of the centre reported outside
+/// Fails the `bond` a split or a move of the center reported outside
 /// `smallest` to `largest`, the bounds of its contract, with
 /// [`CanonicalMpsError::BondOutOfRange`]. It exists so that a backend's
 /// fault fails the call rather than be stored by

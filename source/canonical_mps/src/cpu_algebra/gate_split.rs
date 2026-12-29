@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 //! The CPU algebra's gate split. It applies a two-site gate to two
-//! neighbouring sites and cuts the result back into two sites. It is the
+//! neighboring sites and cuts the result back into two sites. It is the
 //! one call where the state's bonds are truncated, to keep the state small.
 //!
 //! Its steps: the gated pair (the two sites merged and gated), brought
@@ -27,9 +27,9 @@
 //!  SplitSites::keeping:         Svd::truncated(k):
 //!                               left  = U's first k columns: [l, 2, k]
 //!                               right = V†'s first k rows:   [k, 2, r]
-//!  absorb_values_into_centre:   centre on the left:  left's column j
+//!  absorb_values_into_center:   center on the left:  left's column j
 //!                                                    times value j
-//!                               centre on the right: right's row j
+//!                               center on the right: right's row j
 //!                                                    times value j
 //!                               (Matrix::multiply_columns_by or
 //!                               multiply_rows_by)
@@ -128,12 +128,12 @@ impl SplitSites {
         }
     }
 
-    /// Multiplies the kept `values` into the site the centre is on, one
+    /// Multiplies the kept `values` into the site the center is on, one
     /// value per bond index: the left site's columns or the right site's
     /// rows. That site then carries the state's norm. The other stays an
     /// isometry, as the canonical form needs.
-    pub(super) fn absorb_values_into_centre(&mut self, values: &[f64], centre: CentreSide) {
-        match centre {
+    pub(super) fn absorb_values_into_center(&mut self, values: &[f64], center: CentreSide) {
+        match center {
             CentreSide::Left => self.left.multiply_columns_by(values),
             CentreSide::Right => self.right.multiply_rows_by(values),
         }

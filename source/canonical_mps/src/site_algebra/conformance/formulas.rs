@@ -5,9 +5,9 @@
 //!
 //! - the gated pair `θ` and a gated site, each by the formula's own loops;
 //! - `θ`'s singular values, and the fractions of their squares kept and
-//!   dropped, and its SVD truncated, normalised;
+//!   dropped, and its SVD truncated, normalized;
 //! - the distances from a product and from an isometry, and the
-//!   normalisation they are measured after.
+//!   normalization they are measured after.
 //!
 //! The singular values and the truncated SVD come from the crate's own
 //! SVD, the one the CPU algebra splits with. So on the CPU algebra, a
@@ -95,8 +95,8 @@ pub(super) fn truncated_svd_product(theta: &Matrix, k: usize) -> Result<Matrix, 
         .map_err(|error| format!("the kit's SVD of θ failed: {error}"))?
         .truncated(k);
     let kept_norm = norm_of_values(&singular_values);
-    let normalised: Vec<f64> = singular_values.iter().map(|s| s / kept_norm).collect();
-    u.multiply_columns_by(&normalised);
+    let normalized: Vec<f64> = singular_values.iter().map(|s| s / kept_norm).collect();
+    u.multiply_columns_by(&normalized);
     Ok(Matrix::product(u.view(), v_adjoint.view()))
 }
 
@@ -146,7 +146,7 @@ fn or_infinite(d: f64) -> f64 {
 }
 
 /// `matrix` divided by its Frobenius norm.
-pub(super) fn normalised(matrix: &Matrix) -> Matrix {
+pub(super) fn normalized(matrix: &Matrix) -> Matrix {
     let frobenius = norm(matrix.elements());
     let elements = matrix.elements().iter().map(|x| x / frobenius).collect();
     Matrix::new(matrix.rows(), matrix.cols(), elements)

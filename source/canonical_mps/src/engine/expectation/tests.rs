@@ -1,11 +1,11 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! Expectations: the value of an observable wherever the centre and its
+//! Expectations: the value of an observable wherever the center and its
 //! terms lie, terms that share factors each counted, an observable of
 //! no terms, a value as large as an `f64` holds, a computed value past it
 //! refused, and the sites an expectation reads: only those between the
-//! observable and the centre, each once.
+//! observable and the center, each once.
 
 use crate::engine::conformance::{capacity, real, ry};
 use crate::engine::tests::{State, both_fusions, circuit, spied_entangled_chain, z_string};
@@ -28,13 +28,13 @@ fn observable(identity: Complex64, terms: &[(Complex64, &[(usize, Pauli)])]) -> 
 }
 
 /// `circuit` on 6 sites, then one-site gates left pending on sites 0, 2
-/// and 5, and a read that moves the centre to `centre`.
-fn entangled_with_the_centre_on(engine: &Engine, centre: usize) -> (State, ReferenceState) {
+/// and 5, and a read that moves the center to `center`.
+fn entangled_with_the_center_on(engine: &Engine, center: usize) -> (State, ReferenceState) {
     let reference = ExactReference::new();
     let (mut state, mut exact_state) = circuit(engine, 6);
     engine
-        .probability_of_one(&state, centre)
-        .expect("a read moves the centre");
+        .probability_of_one(&state, center)
+        .expect("a read moves the center");
     for (site, angle) in [(0, 0.3), (2, -0.8), (5, 1.1)] {
         engine
             .apply(&mut state, &[site], &ry(angle))
@@ -66,12 +66,12 @@ fn assert_value_agrees(
     );
 }
 
-/// An observable's value is the exact reference's, wherever the centre and
-/// its terms lie, on a state whose centre a read left at one end, in the
+/// An observable's value is the exact reference's, wherever the center and
+/// its terms lie, on a state whose center a read left at one end, in the
 /// middle or at the other end, with one-site gates pending. One row per
 /// observable:
 ///
-/// - terms left of the centre, right of it and across it, with an identity
+/// - terms left of the center, right of it and across it, with an identity
 ///   coefficient;
 /// - a term whose factors are given in reverse site order;
 /// - a chemistry reading's terms, which share their first factors and their
@@ -79,7 +79,7 @@ fn assert_value_agrees(
 ///   the same factor, or the same site with another Pauli. One is the prefix
 ///   of another. Some end on the same factor.
 #[test]
-fn an_expectation_reads_the_value_wherever_the_centre_and_the_terms_lie() {
+fn an_expectation_reads_the_value_wherever_the_center_and_the_terms_lie() {
     let around = observable(
         Complex64::new(0.7, -0.2),
         &[
@@ -104,19 +104,19 @@ fn an_expectation_reads_the_value_wherever_the_centre_and_the_terms_lie() {
         ],
     );
     let rows = [
-        ("terms around the centre", around, [0, 3, 5]),
+        ("terms around the center", around, [0, 3, 5]),
         ("terms that share factors", sharing, [0, 2, 5]),
     ];
-    for (row, o, centres) in &rows {
+    for (row, o, centers) in &rows {
         for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
-            for &centre in centres {
-                let (state, exact_state) = entangled_with_the_centre_on(&engine, centre);
+            for &center in centers {
+                let (state, exact_state) = entangled_with_the_center_on(&engine, center);
                 assert_value_agrees(
                     &engine,
                     &state,
                     &exact_state,
                     o,
-                    &format!("{row}, {name}, centre {centre}"),
+                    &format!("{row}, {name}, center {center}"),
                 );
             }
         }
@@ -125,7 +125,7 @@ fn an_expectation_reads_the_value_wherever_the_centre_and_the_terms_lie() {
 
 /// The identity coefficient is added as it is, not divided by the state's
 /// norm. An observable of no terms is its identity coefficient, on any
-/// state with a normalised form. One with terms is its identity
+/// state with a normalized form. One with terms is its identity
 /// coefficient plus their value.
 /// The state's norm drifted from 1, grown by the gate (1 + 1e-10)·I, which
 /// the unitarity check accepts.
@@ -148,7 +148,7 @@ fn the_identity_coefficient_stands_outside_the_division_by_the_norm() {
             .expect("a gate within the unitarity tolerance");
         engine
             .probability_of_one(&drifted, 1)
-            .expect("a read carries the drift into the centre");
+            .expect("a read carries the drift into the center");
         let value = engine
             .expectation(&drifted, &observable(identity, &[]))
             .expect("expectation");
@@ -167,11 +167,11 @@ fn the_identity_coefficient_stands_outside_the_division_by_the_norm() {
 }
 
 /// One qubit grown by the gate (1 + 1e-10)·I, which the unitarity check
-/// accepts, read with the observable `f64::MAX`·Z: the normalised value is
+/// accepts, read with the observable `f64::MAX`·Z: the normalized value is
 /// `f64::MAX`, finite, and the engine returns it, as it divides each term
 /// by the norm before its coefficient multiplies it.
 #[test]
-fn an_expectation_is_finite_whenever_its_normalised_value_is() {
+fn an_expectation_is_finite_whenever_its_normalized_value_is() {
     let s = 1.0 + 1e-10;
     let grow = [real(s), real(0.0), real(0.0), real(s)];
     let largest = observable(real(0.0), &[(real(f64::MAX), &[(0, Z)])]);
@@ -227,29 +227,29 @@ fn an_expectation_whose_computed_value_is_not_finite_is_refused() {
 }
 
 /// The sites an expectation of `observable` reads on a chain of `sites`
-/// entangled sites whose centre a read has left on `centre`.
-fn expectation_reads(sites: usize, centre: usize, observable: &PauliSum) -> usize {
+/// entangled sites whose center a read has left on `center`.
+fn expectation_reads(sites: usize, center: usize, observable: &PauliSum) -> usize {
     let (engine, state, calls) = spied_entangled_chain(sites);
-    engine.probability_of_one(&state, centre).expect("P(One)");
+    engine.probability_of_one(&state, center).expect("P(One)");
     let before = calls.reads.get();
     engine.expectation(&state, observable).expect("expectation");
     calls.reads.get() - before
 }
 
 /// An expectation contracts only the sites between the observable's sites
-/// and the centre, each once, wherever they lie on the chain, whatever its
-/// length and whatever its terms. Each row: the chain's sites, the centre a
-/// read left, the observable, and the sites read. A Z next to the centre,
-/// at either end of a chain of 12 sites, below the centre, or on a chain of
-/// 6, reads 2 sites; a Z further from the centre reads every site between.
+/// and the center, each once, wherever they lie on the chain, whatever its
+/// length and whatever its terms. Each row: the chain's sites, the center a
+/// read left, the observable, and the sites read. A Z next to the center,
+/// at either end of a chain of 12 sites, below the center, or on a chain of
+/// 6, reads 2 sites; a Z further from the center reads every site between.
 /// A chemistry reading holds many Pauli strings that share their sites:
 ///
-/// - six terms of one to three factors on sites 1 to 3, the centre on site
+/// - six terms of one to three factors on sites 1 to 3, the center on site
 ///   0, read the sites 0 to 3, as a single Z on site 3 does;
-/// - with the centre on site 4 and terms on both sides of it, on sites 2 to
+/// - with the center on site 4 and terms on both sides of it, on sites 2 to
 ///   6, they read the sites 2 to 6, as a single Z₂Z₆ does.
 #[test]
-fn an_expectation_reads_each_site_between_the_observable_and_the_centre_once() {
+fn an_expectation_reads_each_site_between_the_observable_and_the_center_once() {
     let z = |site| z_string(&[site]);
     let term = |factors| PauliTerm::new(real(0.5), factors).expect("a term");
     let reading = PauliSum::new(
@@ -277,19 +277,19 @@ fn an_expectation_reads_each_site_between_the_observable_and_the_centre_once() {
     )
     .expect("an observable");
     let rows = [
-        ("a Z next to the centre", 12, 0, z(1), 2),
+        ("a Z next to the center", 12, 0, z(1), 2),
         ("at the far end", 12, 10, z(11), 2),
-        ("below the centre", 12, 6, z(5), 2),
+        ("below the center", 12, 6, z(5), 2),
         ("on a shorter chain", 6, 4, z(5), 2),
-        ("further from the centre", 12, 0, z(5), 6),
+        ("further from the center", 12, 0, z(5), 6),
         ("the reading", 8, 0, reading, 4),
         ("one Z", 8, 0, z(3), 4),
-        ("around the centre", 8, 4, around, 5),
+        ("around the center", 8, 4, around, 5),
         ("one Z₂Z₆", 8, 4, z_string(&[2, 6]), 5),
     ];
-    for (row, sites, centre, observable, reads) in &rows {
+    for (row, sites, center, observable, reads) in &rows {
         assert_eq!(
-            expectation_reads(*sites, *centre, observable),
+            expectation_reads(*sites, *center, observable),
             *reads,
             "{row}"
         );

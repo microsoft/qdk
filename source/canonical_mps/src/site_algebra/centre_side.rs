@@ -1,10 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! [`CentreSide`]: which site of a pair holds the orthogonality centre
-//! after a gate split or a move of the centre.
+//! [`CentreSide`]: which site of a pair holds the orthogonality center
+//! after a gate split or a move of the center.
 
-/// The site that holds the orthogonality centre after a call. The other
+/// The site that holds the orthogonality center after a call. The other
 /// site of the pair is an isometry towards it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CentreSide {

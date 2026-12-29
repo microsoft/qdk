@@ -50,12 +50,12 @@
 //!   pair of 64 × 64 without truncation. The pairs include two whose bond
 //!   exceeds a side of `θ`.
 //! - `qr_move.rs`: [`qr_move`](SiteAlgebra::qr_move). It runs on the same
-//!   pairs, and on bonds larger than the side of the site the centre
+//!   pairs, and on bonds larger than the side of the site the center
 //!   leaves, with and without a gate, either way. Each pair runs again
 //!   with its qubits projected on Zero, again on One, with subsets of its
 //!   bond indices zeroed (their sizes and members drawn from the seed), and
 //!   as a product of random factors of lower rank, so that the site the
-//!   centre leaves is of lower rank than its side.
+//!   center leaves is of lower rank than its side.
 //!
 //! These rank-deficient moves are sampled, not enumerated. A site can lose
 //! rank in as many ways as its bond has subsets of indices, and more
@@ -108,7 +108,7 @@ use num_complex::Complex64;
 use std::fmt;
 
 /// How far a product, a retained fraction or an isometry may be from its
-/// formula. It is measured in the Frobenius norm of the normalised pair, or
+/// formula. It is measured in the Frobenius norm of the normalized pair, or
 /// the largest entry. A backend in double precision rounds far below it on
 /// the kit's largest pair (64 × 64). A fault in the layout errs by about
 /// one.
@@ -156,7 +156,7 @@ fn cases<A: SiteAlgebra>() -> [Case<A>; 17] {
             gate_split::untruncated_split_gives_back_theta,
         ),
         (
-            "a truncated split keeps θ's largest values, normalised",
+            "a truncated split keeps θ's largest values, normalized",
             gate_split::truncated_split_keeps_the_largest_values,
         ),
         (
@@ -164,8 +164,8 @@ fn cases<A: SiteAlgebra>() -> [Case<A>; 17] {
             gate_split::bond_lies_within_the_cap_and_theta_sides,
         ),
         (
-            "a split leaves the site away from the centre an isometry",
-            gate_split::site_away_from_the_centre_is_an_isometry,
+            "a split leaves the site away from the center an isometry",
+            gate_split::site_away_from_the_center_is_an_isometry,
         ),
         (
             "a split drops at most its cutoff's share",
@@ -219,7 +219,7 @@ fn cases<A: SiteAlgebra>() -> [Case<A>; 17] {
 ///
 /// ```text
 /// a split's bond lies within its cap and θ's sides (kit seed 0): the pair
-/// [1, 1, 1] of seed 300, cap 1, cutoff 0, centre Left: bond 2 is not in 1..=1
+/// [1, 1, 1] of seed 300, cap 1, cutoff 0, center Left: bond 2 is not in 1..=1
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {

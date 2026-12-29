@@ -4,7 +4,7 @@
 //! A measurement's operations on one site.
 //!
 //! - Reads keep the state, rewriting only its representation, and divide
-//!   out its norm: a gate's drift on the centre's site does not reach them,
+//!   out its norm: a gate's drift on the center's site does not reach them,
 //!   and a drift elsewhere shifts them by the order of the unitarity check's
 //!   tolerance (`tensornet::checks::UNITARITY_TOLERANCE`).
 //! - A projection makes its value certain and returns its probability
@@ -36,9 +36,9 @@ use tensornet::reference::ExactReference;
 use tensornet::sampling::{SampleOutOfMemory, sample_by_conditionals};
 use tensornet::{MpsEngine, Refusal};
 
-/// Reads move the orthogonality centre, never the state they read; nor does
+/// Reads move the orthogonality center, never the state they read; nor does
 /// a sample, which draws from forks. On a six-site circuit, reads of sites
-/// at either end and in the middle, each moving the centre, leave an
+/// at either end and in the middle, each moving the center, leave an
 /// expectation as it was.
 #[test]
 fn reads_keep_the_state() {
@@ -65,11 +65,11 @@ fn reads_keep_the_state() {
 }
 
 /// A site turned by 0.9, then a one-site gate (1 + 1e-10)·I on it, the
-/// centre, which the unitarity check accepts but which scales the state's
+/// center, which the unitarity check accepts but which scales the state's
 /// norm: P(One) reads sin²(0.45) and ⟨Z⟩ reads cos(0.9), each within 1e-12,
-/// as both reads divide by the weight at the centre.
+/// as both reads divide by the weight at the center.
 #[test]
-fn reads_divide_out_a_gates_drift_on_the_centres_site() {
+fn reads_divide_out_a_gates_drift_on_the_centers_site() {
     let s = 1.0 + 1e-10;
     let grow = [real(s), real(0.0), real(0.0), real(s)];
     for (engine, name) in both_fusions_and_cutoffs() {
@@ -87,15 +87,15 @@ fn reads_divide_out_a_gates_drift_on_the_centres_site() {
     }
 }
 
-/// A 6-site circuit with the centre on site 0, then on each other site a
+/// A 6-site circuit with the center on site 0, then on each other site a
 /// gate diag(1, 1 + d), with d as large as the unitarity check's tolerance
-/// τ accepts, left pending off the centre. P(One) of site 0 and an
+/// τ accepts, left pending off the center. P(One) of site 0 and an
 /// expectation stay within 2τ per drifting gate (times the observable's
 /// coefficients) of the exact reference, which divides by the whole norm.
 /// Each such gate leaves the environment the reads take for the identity
 /// within τ of it.
 #[test]
-fn a_gates_drift_off_the_centre_shifts_reads_by_at_most_the_tolerances_order() {
+fn a_gates_drift_off_the_center_shifts_reads_by_at_most_the_tolerances_order() {
     let tolerance = tensornet::checks::UNITARITY_TOLERANCE;
     // M·M† − I = diag(0, 2d + d²), whose entries sum to τ at most.
     let d = 0.99 * ((1.0 + tolerance).sqrt() - 1.0);
@@ -129,7 +129,7 @@ fn a_gates_drift_off_the_centre_shifts_reads_by_at_most_the_tolerances_order() {
     }
 }
 
-/// A turn of site 0 by 0.9, which waits pending on the site, the centre,
+/// A turn of site 0 by 0.9, which waits pending on the site, the center,
 /// then a measurement of it that draws One: the projection applies the
 /// turn first, so it returns the turn's P(One), sin²(0.45), and only once,
 /// so the site reads One with certainty after it.
@@ -209,14 +209,14 @@ fn a_conditional_probability_is_the_probability_after_its_conditions() {
 /// - improbable only together: B reads One with probability s², and A
 ///   reads One only with B, with probability s² again, for s = 2⁻³⁰⁰;
 /// - improbable alone: A reads Zero with amplitude s = 2⁻⁶⁰, below
-///   rounding relative to 1, and B is fair, the centre on A.
+///   rounding relative to 1, and B is fair, the center on A.
 ///
 /// Today the first row is refused in both orders. The split keeps one
 /// Schmidt value on A and B's bond, even at cutoff 0, as the second, about
 /// s² relative to 1, is below rounding. A's One component in the kept
 /// Schmidt vector, about s³ relative to 1, rounds to 0, so A and B are
-/// never One together in the engine's own normalised state. The second row
-/// answers when A is read first; otherwise the move of the centre off A,
+/// never One together in the engine's own normalized state. The second row
+/// answers when A is read first; otherwise the move of the center off A,
 /// to read B, rounds A's Zero amplitude to 0, and the read is refused. The
 /// trait permits both refusals, for a condition of probability zero and
 /// one below rounding. Neither outcome is pinned alone: an engine that
@@ -253,7 +253,7 @@ fn a_conditional_read_on_improbable_conditions_is_right_or_impossible_in_either_
 
 /// The second row's state of the test above: `site_a` turned to amplitude
 /// s = 2⁻⁶⁰ on Zero and 1 on One, `site_b` and `site_c` turned to even
-/// superpositions, and P(One) of `site_a` read once, with the centre
+/// superpositions, and P(One) of `site_a` read once, with the center
 /// already on it.
 fn improbable_site_beside_fair_sites(
     engine: &Engine,
@@ -394,7 +394,7 @@ fn a_projection_keeps_the_retained_weight() {
 
 /// A projection hands the algebra a site of squared norm 1 within 1e-12.
 /// The contract promises every algebra this of the states the engine hands
-/// it; and with the centre on that site, the state's norm is 1 too, so the
+/// it; and with the center on that site, the state's norm is 1 too, so the
 /// next reads keep their precision. Each row: a scenario, the site projected
 /// on One, the range of its probability, and the fewest elements the
 /// projection keeps.
@@ -607,12 +607,12 @@ fn a_value_whose_squares_round_to_zero_reads_its_weight() {
     }
 }
 
-/// A sample of sites 3, 0 and 1 of 5, from the centre on site 0, leaves
-/// the centre on site 3, the first site it samples, its first read: three
+/// A sample of sites 3, 0 and 1 of 5, from the center on site 0, leaves
+/// the center on site 3, the first site it samples, its first read: three
 /// moves, and a read of site 3 after it takes none. A sample that reads
-/// nothing (refused, or of no shots) leaves the centre where it was.
+/// nothing (refused, or of no shots) leaves the center where it was.
 #[test]
-fn a_sample_leaves_the_centre_on_the_first_site_it_samples() {
+fn a_sample_leaves_the_center_on_the_first_site_it_samples() {
     for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
         let state = engine.prepare(&capacity(5, 4)).expect("prepare");
         engine.sample(&state, &[5], 8, 0).expect_err("refused");
@@ -627,7 +627,7 @@ fn a_sample_leaves_the_centre_on_the_first_site_it_samples() {
 
 /// A gate on sites 1 and 3 left pending, then samples that draw no value
 /// (of no sites, of no shots, or too large for memory): none
-/// applies the gate, so none moves the centre, splits or applies an
+/// applies the gate, so none moves the center, splits or applies an
 /// operator. A sample of one shot then applies it.
 #[test]
 fn a_sample_that_draws_no_value_applies_no_pending_gate() {

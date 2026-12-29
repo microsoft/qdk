@@ -30,7 +30,7 @@ fn an_algebra_that_keeps_every_rule_passes() {
 }
 
 /// An algebra whose moves all fail: the kit reports each case that moves
-/// the centre, and only those, in the kit's order, rather than stopping
+/// the center, and only those, in the kit's order, rather than stopping
 /// at the first.
 #[test]
 fn every_failing_case_is_reported() {
@@ -130,10 +130,10 @@ const DEFECTS_EACH_CASE_CATCHES: [(&str, &[Defect]); 17] = [
     // every value by about 1e-12: only the direct comparisons, with the
     // truncated SVD and with θ, catch them.
     (
-        "a truncated split keeps θ's largest values, normalised",
+        "a truncated split keeps θ's largest values, normalized",
         &[
             Defect::SmallestValuesKept,
-            Defect::UnnormalisedValues,
+            Defect::UnnormalizedValues,
             Defect::NanSitesAtAPositiveCutoff,
             Defect::RoughlyConvergedTruncatedSvd,
             Defect::PhaseOffOnAFullBond,
@@ -154,9 +154,9 @@ const DEFECTS_EACH_CASE_CATCHES: [(&str, &[Defect]); 17] = [
     // fraction right, at cutoffs above zero only: only the isometry
     // case catches it.
     (
-        "a split leaves the site away from the centre an isometry",
+        "a split leaves the site away from the center an isometry",
         &[
-            Defect::CentreOnTheWrongSide,
+            Defect::CenterOnTheWrongSide,
             Defect::BondScaledAtAPositiveCutoff,
         ],
     ),
@@ -207,7 +207,7 @@ const DEFECTS_EACH_CASE_CATCHES: [(&str, &[Defect]); 17] = [
         &[Defect::MoveBondUnchanged],
     ),
     // A NaN isometry shows only on the projected pairs, whose site the
-    // centre leaves has lower rank than its side, in either direction; a
+    // center leaves has lower rank than its side, in either direction; a
     // NaN on a zero bond slice only on the pairs that have one, past the
     // first index for the later slice's defect, between the first and the
     // last for the middle one's, two or more for the several slices'; a

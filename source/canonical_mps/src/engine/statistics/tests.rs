@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 //! `CanonicalMpsStatistics`: the largest bonds at rest and inside a matrix
-//! product operator's span, the splits, operators and moves of the centre
+//! product operator's span, the splits, operators and moves of the center
 //! counted, and a fork's history.
 
 use crate::engine::conformance::{capacity, cnot, entangler, ry};
@@ -10,7 +10,7 @@ use crate::engine::tests::{Gates, both_fusions, cz};
 use crate::{CanonicalMpsStatistics, CpuAlgebra, CpuMpsEngine as Engine, DEFAULT_CUTOFF};
 use tensornet::MpsEngine;
 
-/// Schmidt weights 0.8 and 0.2 between two neighbours: the largest bond at
+/// Schmidt weights 0.8 and 0.2 between two neighbors: the largest bond at
 /// rest is 1 at a cutoff of 0.25, which drops the smaller value, though the
 /// SVD found two.
 #[test]
@@ -28,7 +28,7 @@ fn the_largest_bond_at_rest_is_the_bond_a_gates_split_kept() {
 }
 
 /// The largest bonds start at 1, the bond of a product state. Only a
-/// matrix product operator grows a transient bond. A gate on neighbours
+/// matrix product operator grows a transient bond. A gate on neighbors
 /// leaves the largest transient bond at 1. An operator's factors multiply a
 /// bond of its span, which counts as transient only. The largest bond at
 /// rest stays at what the splits kept. Each row: the sites, the gates, and
@@ -40,10 +40,10 @@ fn the_largest_bonds_start_at_1_and_only_an_operator_grows_a_transient_one() {
     let rows: [Row; 3] = [
         // One-site gates only, no split: both bonds are 1.
         ("no split", 3, vec![(&[1], ry(0.7))], (1, 1)),
-        // A Bell pair made by a gate on neighbours, and no operator: the
+        // A Bell pair made by a gate on neighbors, and no operator: the
         // split kept a bond of 2 at rest, and no bond was transient.
         (
-            "a gate on neighbours",
+            "a gate on neighbors",
             3,
             vec![(&[0], half_turn.clone()), (&[0, 1], cnot())],
             (2, 1),
@@ -88,7 +88,7 @@ fn the_largest_bonds_start_at_1_and_only_an_operator_grows_a_transient_one() {
 /// A gate on sites 3 and 0 of 5, a matrix product operator, then a gate on
 /// sites 1 and 2, which its window cannot take. That gate applies the
 /// operator, which splits each of the three cuts of its span once. Then
-/// the gate on neighbours takes one split, once the retained weight applies
+/// the gate on neighbors takes one split, once the retained weight applies
 /// its window.
 #[test]
 fn counts_the_splits_and_matrix_product_operators() {
@@ -113,11 +113,11 @@ fn counts_the_splits_and_matrix_product_operators() {
     assert_eq!((statistics.splits(), statistics.mpo_applications()), (4, 1));
 }
 
-/// Reads of site 4 of 5, then of site 1, from the centre on site 0: the
-/// centre moves by four sites, then by three, each move counted, and a
-/// gate on neighbours, whose split carries the centre, adds none.
+/// Reads of site 4 of 5, then of site 1, from the center on site 0: the
+/// center moves by four sites, then by three, each move counted, and a
+/// gate on neighbors, whose split carries the center, adds none.
 #[test]
-fn counts_the_moves_of_the_centre() {
+fn counts_the_moves_of_the_center() {
     for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
         let mut state = engine.prepare(&capacity(5, 4)).expect("prepare");
         engine.probability_of_one(&state, 4).expect("P(One)");

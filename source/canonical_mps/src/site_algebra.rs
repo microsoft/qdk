@@ -7,14 +7,14 @@
 //!
 //! The engine ([`CanonicalMpsEngine`](crate::CanonicalMpsEngine)) keeps a
 //! chain of site tensors in canonical form. One site, the orthogonality
-//! centre, holds the state's norm. Every other site is an isometry towards
+//! center, holds the state's norm. Every other site is an isometry towards
 //! it. The engine's rules are written once over this trait (the crate's
 //! `README.md` says why). So a backend implements only its operations: a
-//! gate split and a move of the centre on two neighbouring sites, and the
+//! gate split and a move of the center on two neighboring sites, and the
 //! storage of a site. Each of the two calls passes its inputs as one type
 //! and gets its outputs as another: [`GateSplitCall`] and
 //! [`GateSplitOutcome`], [`QrMoveCall`] and [`QrMoveOutcome`]. Each call
-//! names the site that holds the centre afterwards as a [`CentreSide`].
+//! names the site that holds the center afterwards as a [`CentreSide`].
 //! [`SiteAlgebra::gate_split`] sets the bounds every truncation stays
 //! within.
 //!
@@ -28,13 +28,13 @@
 //!
 //! ```text
 //! site_algebra.rs      SiteAlgebra: a site's storage, a gate split and a
-//!                      move of the centre
+//!                      move of the center
 //!   gate_split.rs      GateSplitCall, GateSplitOutcome: a split's inputs
 //!                      and outputs
 //!   qr_move.rs         QrMoveCall, QrMoveOutcome: a move's inputs and
 //!                      outputs
 //!   centre_side.rs     CentreSide: the site of the pair that holds the
-//!                      centre after either call
+//!                      center after either call
 //!   conformance.rs     the kit, which checks a backend against the
 //!                      contract (feature `conformance`)
 //!     storage.rs       the cases of upload, read and duplicate
@@ -66,9 +66,9 @@
 //!   (<https://arxiv.org/abs/1008.3477>), 2011, published in Ann. Phys.
 //!   326(1):96–192.
 //!   - §4.4, "Bringing a matrix product state into canonical form", covers
-//!     the isometries, the centre and its moves by QR.
+//!     the isometries, the center and its moves by QR.
 //!   - §7.3.2, "Time-evolving block decimation (TEBD)", covers a gate on
-//!     two neighbours applied and truncated by one SVD, as a gate split
+//!     two neighbors applied and truncated by one SVD, as a gate split
 //!     does.
 
 mod centre_side;
@@ -85,8 +85,8 @@ use num_complex::Complex64;
 use std::borrow::Cow;
 
 /// The tensor operations of the canonical-form MPS engine: the storage of
-/// a site tensor, and a gate split and a move of the orthogonality centre
-/// on two neighbouring sites.
+/// a site tensor, and a gate split and a move of the orthogonality center
+/// on two neighboring sites.
 ///
 /// The caller has checked every argument (extents, lengths, the call's
 /// settings) before it calls. So an implementation may assume each is
@@ -150,9 +150,9 @@ pub trait SiteAlgebra {
     /// least `len` elements, and `len` is at least 1.
     fn duplicate(&self, tensor: &Self::Tensor, len: usize) -> Result<Self::Tensor, Self::Error>;
 
-    /// Applies a two-site gate to a pair of neighbouring sites, and splits
+    /// Applies a two-site gate to a pair of neighboring sites, and splits
     /// the result back into two sites, truncated. The engine calls it to
-    /// apply a window of gates on two neighbouring qubits, with the centre
+    /// apply a window of gates on two neighboring qubits, with the center
     /// on the pair. It also calls it to compress an MPO's span, one cut at
     /// a time, the identity as gate.
     ///
@@ -167,7 +167,7 @@ pub trait SiteAlgebra {
     ///   values, divided by the norm of those values.
     /// - `1 ≤ k ≤ min(max_extent, 2·left_extent, 2·right_extent)`. The
     ///   largest value is kept whatever the cutoff.
-    /// - The site away from the centre is an isometry. When the centre is
+    /// - The site away from the center is an isometry. When the center is
     ///   on the right, `left`, read as a `(2·left_extent) × k` matrix, has
     ///   orthonormal columns. When it is on the left, `right`, read as a
     ///   `k × (2·right_extent)` matrix, has orthonormal rows.
@@ -189,23 +189,23 @@ pub trait SiteAlgebra {
         call: &GateSplitCall<'_, Self::Tensor>,
     ) -> Result<GateSplitOutcome<Self::Tensor>, Self::Error>;
 
-    /// Moves the orthogonality centre across the bond of a pair of
-    /// neighbouring sites, without truncation. The engine calls it to bring
-    /// the centre to a gate or a read, applying a pending one-site gate on
+    /// Moves the orthogonality center across the bond of a pair of
+    /// neighboring sites, without truncation. The engine calls it to bring
+    /// the center to a gate or a read, applying a pending one-site gate on
     /// the way. It also calls it to compress an MPO's span, before the
     /// splits that truncate.
     ///
-    /// It makes one QR decomposition of the site the centre leaves, its
+    /// It makes one QR decomposition of the site the center leaves, its
     /// one-site `call.gate` applied first. That site keeps an isometry. The
-    /// other absorbs the remaining factor and becomes the centre. Let `A`
+    /// other absorbs the remaining factor and becomes the center. Let `A`
     /// and `B` be the pair of [`QrMoveCall`], the gate applied to the site
-    /// the centre leaves. Up to rounding, the outcome meets these rules:
+    /// the center leaves. Up to rounding, the outcome meets these rules:
     ///
     /// - `left·right` is `A·B`: nothing is truncated.
     /// - The outcome's `bond` is `min(call.bond, 2·left_extent)` when the
-    ///   centre moves right, and `min(call.bond, 2·right_extent)` when it
+    ///   center moves right, and `min(call.bond, 2·right_extent)` when it
     ///   moves left.
-    /// - The site the centre leaves is an isometry, as for
+    /// - The site the center leaves is an isometry, as for
     ///   [`gate_split`](SiteAlgebra::gate_split), whatever its rank. After
     ///   the engine projects a site, half its rows are zero, and the first
     ///   move from it factors a site of lower rank than its side: the

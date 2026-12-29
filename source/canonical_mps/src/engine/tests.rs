@@ -31,8 +31,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     /// The same engine, fusing when `fuses` (Fusion on
     /// [`CanonicalMpsEngine`]). The crate's users always get fusion. The
     /// tests compare with `with_fusion(false)`. It applies each two-site
-    /// gate at once, as a window of its own. It leaves the centre on the
-    /// side of its sites nearer where the centre was.
+    /// gate at once, as a window of its own. It leaves the center on the
+    /// side of its sites nearer where the center was.
     #[must_use]
     pub(super) fn with_fusion(self, fuses: bool) -> Self {
         Self { fuses, ..self }

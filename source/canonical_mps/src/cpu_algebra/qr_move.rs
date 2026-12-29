@@ -1,14 +1,14 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The two moves of the centre in the CPU algebra, one per direction, each
-//! one QR or LQ of the site the centre leaves.
+//! The two moves of the center in the CPU algebra, one per direction, each
+//! one QR or LQ of the site the center leaves.
 //!
-//! The site the centre leaves is factored into an isometry and a small
+//! The site the center leaves is factored into an isometry and a small
 //! remainder (the decomposition's other factor), by `dense_linalg`'s thin
 //! QR to the right and its thin LQ to the left. The isometry stays on that
 //! site; the remainder is multiplied into the other site, which becomes the
-//! centre. Nothing is truncated: up to rounding, the pair's product, the
+//! center. Nothing is truncated: up to rounding, the pair's product, the
 //! leaving site gated, is unchanged, under the conditions
 //! `CpuAlgebra::qr_move` states.
 //!
@@ -18,10 +18,10 @@
 //! ```text
 //!  to the right:   A (2l × m) = Q (2l × k) · R (k × m)
 //!                  A <- Q                 [l, 2, k], orthonormal columns
-//!                  B <- R · B (m × 2r)    [k, 2, r], the centre
+//!                  B <- R · B (m × 2r)    [k, 2, r], the center
 //!
 //!  to the left:    B (m × 2r) = L (m × k) · Q (k × 2r)
-//!                  A <- A (2l × m) · L    [l, 2, k], the centre
+//!                  A <- A (2l × m) · L    [l, 2, k], the center
 //!                  B <- Q                 [k, 2, r], orthonormal rows
 //! ```
 
@@ -30,8 +30,8 @@ use crate::site_algebra::QrMoveOutcome;
 use dense_linalg::{Lq, Matrix, Qr};
 use num_complex::Complex64;
 
-/// Moves the centre from `leaving`, the left site, onto `right`.
-pub(super) fn move_centre_right(
+/// Moves the center from `leaving`, the left site, onto `right`.
+pub(super) fn move_center_right(
     leaving: &SiteMatrices<'_>,
     right: &SiteMatrices<'_>,
 ) -> QrMoveOutcome<Vec<Complex64>> {
@@ -39,16 +39,16 @@ pub(super) fn move_centre_right(
         q: isometry,
         r: remainder,
     } = Qr::of(leaving.qubit_in_rows_matrix());
-    let centre = Matrix::product(remainder.view(), right.qubit_in_columns_matrix());
+    let center = Matrix::product(remainder.view(), right.qubit_in_columns_matrix());
     QrMoveOutcome {
         bond: isometry.cols(),
         left: isometry.into_elements(),
-        right: centre.into_elements(),
+        right: center.into_elements(),
     }
 }
 
-/// Moves the centre from `leaving`, the right site, onto `left`.
-pub(super) fn move_centre_left(
+/// Moves the center from `leaving`, the right site, onto `left`.
+pub(super) fn move_center_left(
     left: &SiteMatrices<'_>,
     leaving: &SiteMatrices<'_>,
 ) -> QrMoveOutcome<Vec<Complex64>> {
@@ -56,10 +56,10 @@ pub(super) fn move_centre_left(
         l: remainder,
         q: isometry,
     } = Lq::of(leaving.qubit_in_columns_matrix());
-    let centre = Matrix::product(left.qubit_in_rows_matrix(), remainder.view());
+    let center = Matrix::product(left.qubit_in_rows_matrix(), remainder.view());
     QrMoveOutcome {
         bond: isometry.rows(),
-        left: centre.into_elements(),
+        left: center.into_elements(),
         right: isometry.into_elements(),
     }
 }

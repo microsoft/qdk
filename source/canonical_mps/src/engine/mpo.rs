@@ -4,13 +4,13 @@
 //! A window applied as a matrix product operator (MPO) across its span.
 //!
 //! An MPO is to an operator what the chain is to a state. It holds the
-//! operator as one small tensor per site, neighbours sharing an *operator
+//! operator as one small tensor per site, neighbors sharing an *operator
 //! bond*. So it can be multiplied into the chain one site at a time. The
 //! *span* is the sites from the window's first to its last. The crate
 //! README's Concepts define the others (site, bond, cut, capacity,
-//! isometry, centre, SVD, truncation, split, move, host).
+//! isometry, center, SVD, truncation, split, move, host).
 //!
-//! A window on sites that are not neighbours, or on three sites, cannot be
+//! A window on sites that are not neighbors, or on three sites, cannot be
 //! one split: its operator acts on more than a pair. The MPO costs one
 //! split per cut of its span, and truncates only at the caller's cuts. The
 //! crate's `docs/engine.md` compares it with routing by SWAPs.
@@ -24,7 +24,7 @@
 //!    ([`multiplied_span`](CanonicalMpsEngine::multiplied_span)). Each bond
 //!    of the span grows to the chain's bond times the operator's.
 //! 3. **Compress** the span back to the capacity
-//!    ([`compress_span`](CanonicalMpsEngine::compress_span)). The centre
+//!    ([`compress_span`](CanonicalMpsEngine::compress_span)). The center
 //!    ends on the span's end the caller names.
 //!
 //! On a CNOT on sites 1 and 4 of six, the chain's bonds `χ`, at the
@@ -41,7 +41,7 @@
 //!  3. compressed:  A₀ ─χ── Q₁ ─χ── Q₂ ─χ── Q₃ ─χ── C₄ ─χ── A₅
 //!
 //!  W: an MPO tensor, I: the identity, A: a site of the chain,
-//!  B: a multiplied site, Q: an isometry, C: the centre
+//!  B: a multiplied site, Q: an isometry, C: the center
 //! ```
 //!
 //! Every backend call is one the engine already makes elsewhere: moves and
@@ -52,7 +52,7 @@
 //! After a failure the state is unspecified, and the caller drops it
 //! ([`CanonicalMpsEngine`]'s Failures). Still, the span's sites are
 //! replaced only once every multiplied site is uploaded. So a failed read
-//! or upload leaves the span's sites unmultiplied, and neighbours still
+//! or upload leaves the span's sites unmultiplied, and neighbors still
 //! share each bond. A failure in the compression may leave the span half
 //! compressed.
 //!
@@ -87,7 +87,7 @@ use std::ops::{Range, RangeInclusive};
 impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     /// Applies the pending window (its operator row-major, its first site
     /// the most significant bit) as an MPO, and compresses the span. Leaves
-    /// the centre on `end`, the span's first or last site.
+    /// the center on `end`, the span's first or last site.
     pub(super) fn apply_mpo(
         &self,
         chain: &mut Chain<A::Tensor>,
@@ -95,7 +95,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         let window = chain.window.as_ref().expect("a pending window");
         // `Window` keeps its sites ascending, and `apply_window` sends a
-        // window on one pair of neighbours to one split instead.
+        // window on one pair of neighbors to one split instead.
         debug_assert!(
             window.sites.len() >= 2 && window.sites.is_sorted(),
             "an MPO's sites are at least two, ascending"
@@ -106,7 +106,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
             .map_err(CanonicalMpsError::OperatorDecomposition)?;
         let window_sites = chain.window.take().expect("the window factored").sites;
         let span = Span::of(&window_sites);
-        self.bring_centre_into(chain, span)?;
+        self.bring_center_into(chain, span)?;
         let multiplied =
             self.multiplied_span(chain, span, mpo.across(span.sites(), &window_sites))?;
         chain.commit_span(span, multiplied);
@@ -115,7 +115,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         Ok(())
     }
 
-    /// Moves the centre to the site of `span` nearest it. The sites outside
+    /// Moves the center to the site of `span` nearest it. The sites outside
     /// the span are then isometries towards it, as compressing the span
     /// needs.
     ///
@@ -123,21 +123,21 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     ///  site        0   1   2   3   4   5
     ///                      ├───────┤          the span
     ///  before      C   Q   Q   Q   Q   Q
-    ///  after       Q   Q   C   Q   Q   Q      a centre inside it stays
+    ///  after       Q   Q   C   Q   Q   Q      a center inside it stays
     /// ```
-    fn bring_centre_into(
+    fn bring_center_into(
         &self,
         chain: &mut Chain<A::Tensor>,
         span: Span,
     ) -> Result<(), CanonicalMpsError<A::Error>> {
-        let nearest = chain.centre.clamp(span.low, span.high);
-        self.move_centre(chain, nearest)
+        let nearest = chain.center.clamp(span.low, span.high);
+        self.move_center(chain, nearest)
     }
 
     /// The sites of `span`, each read, its pending gate applied, multiplied
     /// on the host by its tensor of `mpo_sites`, and uploaded as a new
     /// tensor. The chain is left as it was, so a failed read or upload
-    /// leaves its neighbours sharing each bond (the module's Failures).
+    /// leaves its neighbors sharing each bond (the module's Failures).
     /// [`Chain::commit_span`] stores the span once every upload succeeded.
     ///
     /// The current implementation holds the whole span multiplied before
@@ -183,11 +183,11 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     }
 
     /// Compresses the multiplied `span` back to the capacity. Leaves the
-    /// centre on `end`, its first or last site: the near end.
+    /// center on `end`, its first or last site: the near end.
     ///
     /// The multiplied sites are no longer isometries, while the sites
     /// outside the span still are, towards it. Untruncated moves of the
-    /// centre ([`qr_move`](SiteAlgebra::qr_move)) run from the near end to
+    /// center ([`qr_move`](SiteAlgebra::qr_move)) run from the near end to
     /// the site next to the far end, making every site they leave an
     /// isometry. Then one split per cut, the identity as gate, runs from the
     /// far end back to the near end, each truncating its cut as a gate's
@@ -201,7 +201,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         debug_assert!(
             end == span.low || end == span.high,
-            "the centre ends on the span's first or last site"
+            "the center ends on the span's first or last site"
         );
         if end == span.high {
             self.compress_toward_high_end(chain, span)
@@ -210,18 +210,18 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         }
     }
 
-    /// Compresses `span` with the centre ending on its high end. Moves run
+    /// Compresses `span` with the center ending on its high end. Moves run
     /// from the high end down to the site after the low end, then splits
     /// run back up.
     ///
     /// ```text
     ///  site              1    2    3    4    B: multiplied, Q: an isometry,
-    ///  multiplied        B    B    B    B    C: the centre
-    ///  centre named      B    B    B    C
+    ///  multiplied        B    B    B    B    C: the center
+    ///  center named      B    B    B    C
     ///  moves 4 → 2       B    C    Q    Q    untruncated, d − 1 = 2 moves
     ///  split at cut 1    Q    C    Q    Q    d = 3 splits, each truncating
     ///  split at cut 2    Q    Q    C    Q    its cut to the capacity
-    ///  split at cut 3    Q    Q    Q    C    the centre on the high end
+    ///  split at cut 3    Q    Q    Q    C    the center on the high end
     /// ```
     fn compress_toward_high_end(
         &self,
@@ -229,34 +229,34 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         span: Span,
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         // The multiplied span holds no isometry, so any of its sites may be
-        // named the centre.
-        chain.centre = span.high;
-        self.move_centre(chain, span.low + 1)?;
+        // named the center.
+        chain.center = span.high;
+        self.move_center(chain, span.low + 1)?;
         for cut in span.cuts() {
             self.truncate_cut(chain, cut, CentreSide::Right)?;
         }
         Ok(())
     }
 
-    /// Compresses `span` with the centre ending on its low end: the mirror
+    /// Compresses `span` with the center ending on its low end: the mirror
     /// image of [`compress_toward_high_end`](Self::compress_toward_high_end).
     ///
     /// ```text
     ///  site              1    2    3    4
     ///  multiplied        B    B    B    B
-    ///  centre named      C    B    B    B
+    ///  center named      C    B    B    B
     ///  moves 1 → 3       Q    Q    C    B
     ///  split at cut 3    Q    Q    C    Q
     ///  split at cut 2    Q    C    Q    Q
-    ///  split at cut 1    C    Q    Q    Q    the centre on the low end
+    ///  split at cut 1    C    Q    Q    Q    the center on the low end
     /// ```
     fn compress_toward_low_end(
         &self,
         chain: &mut Chain<A::Tensor>,
         span: Span,
     ) -> Result<(), CanonicalMpsError<A::Error>> {
-        chain.centre = span.low;
-        self.move_centre(chain, span.high - 1)?;
+        chain.center = span.low;
+        self.move_center(chain, span.high - 1)?;
         for cut in span.cuts().rev() {
             self.truncate_cut(chain, cut, CentreSide::Left)?;
         }
@@ -264,10 +264,10 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     }
 
     /// Truncates the bond at `cut` as a gate's split does, by a split with
-    /// the identity as gate, and leaves the centre on `side`.
+    /// the identity as gate, and leaves the center on `side`.
     ///
     /// ```text
-    ///  before:   ─ A ─b── B ─      the centre on A or B
+    ///  before:   ─ A ─b── B ─      the center on A or B
     ///  after:    ─ Q ─b'─ C ─      side Right (Left: ─ C ─b'─ Q ─)
     ///
     ///  b' ≤ b, within the capacity: the identity changes nothing,

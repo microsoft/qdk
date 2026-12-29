@@ -44,7 +44,7 @@ pub(super) fn read_returns_what_was_uploaded<A: SiteAlgebra>(
 
 /// A duplicate holds the first `len` elements of its source, and refuses a
 /// read of one more. Either outlives the other unchanged. Dropping the source
-/// leaves the copy. Dropping the copy, or passing it to a move of the centre,
+/// leaves the copy. Dropping the copy, or passing it to a move of the center,
 /// leaves the source. Catches a duplicate that copies other elements, one held
 /// past its end, and one that shares the source's storage. For instance, a
 /// duplicate that shares its source's storage fails it with: `12 values of
@@ -112,7 +112,7 @@ fn dropped_copy_leaves_its_source<A: SiteAlgebra>(
 
 /// The last step of [`duplicate_is_a_copy_in_its_own_storage`]: `source`,
 /// holding `values`, still does once a duplicate of it is passed to a move
-/// of the centre, and the move's outcome dropped.
+/// of the center, and the move's outcome dropped.
 fn moved_copy_leaves_its_source<A: SiteAlgebra>(
     algebra: &A,
     source: &A::Tensor,

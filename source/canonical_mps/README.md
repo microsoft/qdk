@@ -4,11 +4,11 @@ The `canonical_mps` crate provides an engine for QDK simulators that hold
 the state as a matrix product state (MPS) in canonical form, enabling the
 implementation of multiple backends, such as CPU and GPU ones. It
 decouples the MPS rules from the tensor operations. The engine,
-`CanonicalMpsEngine`, keeps the rules: where the orthogonality centre
+`CanonicalMpsEngine`, keeps the rules: where the orthogonality center
 moves, which sites a gate splits, how gates on distant qubits are applied,
 how the retained weight is kept, and the bounds of every truncation. It
 delegates the operations on site tensors (upload, read, duplicate, split
-two neighbours, move the centre) to a `SiteAlgebra`, which each backend
+two neighbors, move the center) to a `SiteAlgebra`, which each backend
 implements. A simulator calls `tensornet`'s `MpsEngine` methods on the
 engine, which checks each call and turns it into the backend's
 operations.
@@ -20,7 +20,7 @@ This approach solves several problems:
 - **A backend writes only what differs:** where its tensors live, which
   library factors them, and which values a truncation keeps within the
   engine's bounds. Its operations act on a site's storage or on two
-  neighbouring sites. It checks no argument but a read's length, since
+  neighboring sites. It checks no argument but a read's length, since
   the engine checks every other one first, and reports only its own
   failures.
 - **A new backend, such as one on a GPU library, changes nothing here:**
@@ -70,7 +70,7 @@ once, with background in [Further reading](#further-reading):
 
 - **Matrix product state (MPS):** the state of `n` qubits held as a chain
   of `n` small tensors, one per qubit, instead of its $2^n$ amplitudes.
-  Neighbouring tensors share a bond, and a cut is the place between them
+  Neighboring tensors share a bond, and a cut is the place between them
   (Site and Cut, below, define both). The chain holds any state exactly
   once its bond at cut $c$ reaches $2^{\min(c+1,\, n-c-1)}$, about
   $2^{n/2}$ in the middle, which saves nothing. So the engine bounds each
@@ -94,7 +94,7 @@ once, with background in [Further reading](#further-reading):
 
 - **Site:** the tensor of one qubit, `T[a, s, b]`. `s` is the qubit's
   value, and `a` and `b` index its left and right **bonds**, which it
-  shares with its neighbours. An amplitude is the product of the sites'
+  shares with its neighbors. An amplitude is the product of the sites'
   entries, summed over every value of every bond. A bond's **extent** is
   its number of values. It bounds how much entanglement the state carries
   across the bond: larger bonds hold more states exactly, and cost more
@@ -122,12 +122,12 @@ once, with background in [Further reading](#further-reading):
 - **Isometry:** a site that, read as a matrix towards one side, has
   orthonormal columns (or rows). It neither stretches nor shrinks what
   passes through it, so it carries none of the state's norm.
-- **Canonical form, orthogonality centre:** one site, the centre, holds
+- **Canonical form, orthogonality center:** one site, the center, holds
   the state's norm. Every other site is an isometry towards it. So reads
-  and truncations at the centre are local. The engine keeps the state in
-  canonical form, and moves the centre to a gate's or a read's sites
+  and truncations at the center are local. The engine keeps the state in
+  canonical form, and moves the center to a gate's or a read's sites
   before it acts there (Move, below). A chain of four qubits, its
-  centre on site 2, each arrow pointing from an isometry towards it:
+  center on site 2, each arrow pointing from an isometry towards it:
 
   ```text
   site         0           1           2           3
@@ -142,7 +142,7 @@ once, with background in [Further reading](#further-reading):
   values changes the matrix least. A QR writes a matrix as an isometry
   `Q` times a triangular `R`. The engine uses an SVD to factor each gated
   pair (Split, below) and to factor a window's operator into one tensor
-  per site (MPO, below); it uses a QR to move the centre (Move, below).
+  per site (MPO, below); it uses a QR to move the center (Move, below).
 - **Schmidt decomposition:** the state $\lvert \psi \rangle$ written, at a
   cut, as a sum of products of a state of the qubits left of the cut and
   one of those right of it:
@@ -158,7 +158,7 @@ once, with background in [Further reading](#further-reading):
   squares, the **Schmidt weights**, sum to the squared norm,
   $\sum_i \lambda_i^2 = \langle \psi \vert \psi \rangle$. Their number $r$,
   the **Schmidt rank**, is the smallest bond that holds the state exactly
-  at that cut. The engine gets it from a split: with the centre on one of
+  at that cut. The engine gets it from a split: with the center on one of
   the two sites, the SVD of their gated pair (below) is the state's
   Schmidt decomposition at their cut, its singular values the
   $\lambda_i$. So
@@ -166,9 +166,9 @@ once, with background in [Further reading](#further-reading):
   with a bond of $k$, in norm. It drops $\sum_{i > k} \lambda_i^2$ of the
   squared norm; the split's retained fraction is the share it keeps.
 
-- **Gated pair:** the tensor $\theta$ of two neighbouring sites contracted
+- **Gated pair:** the tensor $\theta$ of two neighboring sites contracted
   over their bond, with a two-qubit gate applied. Sites 1 and 2, the
-  centre on site 2, and a gate `G`:
+  center on site 2, and a gate `G`:
 
   ```text
     ── A₁ ─b₁─ C₂ ──
@@ -180,18 +180,18 @@ once, with background in [Further reading](#further-reading):
     the pair and G         the gated pair
   ```
 
-  `C` marks the centre, `A` an isometry.
+  `C` marks the center, `A` an isometry.
 
 - **Environment:** the sites on one side of a bond, each contracted with
   its own complex conjugate (a term's Pauli between them on its sites),
   folded into one small matrix on that bond. An expectation value reuses
   one environment for every term that shares those sites
   ([`environment.rs`](src/engine/expectation/environment.rs)).
-- **Split:** one of the backend's two operations on two neighbours. It
+- **Split:** one of the backend's two operations on two neighbors. It
   applies a two-site gate to the pair, and factors the gated pair
   $\theta$ by an SVD, keeping its largest singular values (Truncation,
   below). The split of the gated pair above, keeping `k` values, the
-  centre left on site 1:
+  center left on site 1:
 
   ```text
      ┌───────────┐
@@ -204,9 +204,9 @@ once, with background in [Further reading](#further-reading):
 
   `Q` marks an isometry.
 
-- **Move:** the backend's other operation on two neighbours. It carries
-  the centre from one to the other by a QR: `Q` stays on the site it
-  leaves and `R` goes into the other, so it drops nothing. The centre
+- **Move:** the backend's other operation on two neighbors. It carries
+  the center from one to the other by a QR: `Q` stays on the site it
+  leaves and `R` goes into the other, so it drops nothing. The center
   moved from site 2 to site 3:
 
   ```text
@@ -236,7 +236,7 @@ once, with background in [Further reading](#further-reading):
 - **Pending gate:** a gate the engine has accepted but not yet applied to
   the backend's tensors. A one-site gate waits on its site. The two-site
   gates of the pending window wait as one operator on its sites.
-- **Window, fusion:** the two-site gates on up to three sites, neighbours
+- **Window, fusion:** the two-site gates on up to three sites, neighbors
   or not, and the one-site gates on those sites, multiply into one
   pending operator, the **window**. One application then applies them
   all. Its **span** is the sites from its first to its last. Three gates
@@ -264,7 +264,7 @@ once, with background in [Further reading](#further-reading):
   ```
 
 - **MPO (matrix product operator):** a window that is not on two
-  neighbours is applied as one tensor per site of its span. These are
+  neighbors is applied as one tensor per site of its span. These are
   multiplied into the sites, and the span is compressed back by splits
   ([`docs/engine.md`](docs/engine.md#windows-applied-as-an-mpo)). Factoring the
   window's operator into those tensors drops its singular values at or
@@ -314,23 +314,23 @@ flowchart LR
   E -->|"host products"| D["Dense linear algebra"]
 ```
 
-The engine defers work it can share, and moves the centre only as far as
+The engine defers work it can share, and moves the center only as far as
 an operation needs:
 
 - A gate waits, pending, until an operation needs the tensors it
   changes. Two-site gates on up to three sites gather into one window
   ([fusion](#concepts)), applied by one call the engine makes anyway.
-- A window on two neighbours is applied by one split. Any other is
+- A window on two neighbors is applied by one split. Any other is
   applied as an [MPO](#concepts) across its span. That keeps the chain in
   the caller's order, and truncates only at the caller's cuts.
-- A probability or a projection reads the site at the centre, where the
+- A probability or a projection reads the site at the center, where the
   rest of the chain drops out.
 - An expectation reads each site it needs once, for all of an
   observable's terms.
 
 [`docs/engine.md`](docs/engine.md) gives how each `MpsEngine` method is
 implemented: the phases it runs, how and why, their backend calls, where
-the centre goes, and the numerics. The header of
+the center goes, and the numerics. The header of
 [`src/engine.rs`](src/engine.rs) lists the engine's parts, one file per
 part under [`src/engine/`](src/engine).
 
@@ -346,8 +346,8 @@ each guarantee in full:
   a malformed call, so the backend never sees one.
 - **At each projection or condition:** a value of probability zero or
   NaN is refused, leaving what every read sees unchanged.
-- **At each read of a state with no normalised form:** a state whose norm
-  is zero or not finite is refused by every read of the normalised state
+- **At each read of a state with no normalized form:** a state whose norm
+  is zero or not finite is refused by every read of the normalized state
   (`probability_of_one`, the conditional, `project`, `sample`,
   `expectation`), rather than answered with NaN.
 - **At each expectation:** a computed value that is not finite is refused
@@ -359,9 +359,9 @@ each guarantee in full:
   `CanonicalMpsError::RetainedFractionOutOfRange`, and a bond of 0, or
   above the capacity's bond or a side of the gated pair,
   `CanonicalMpsError::BondOutOfRange`.
-- **At each move of the centre:** a backend's bond other than the one the
+- **At each move of the center:** a backend's bond other than the one the
   contract fixes gives `CanonicalMpsError::BondOutOfRange`.
-- **At each window applied as an MPO:** the host's factorisation of its
+- **At each window applied as an MPO:** the host's factorization of its
   operator may fail, with `CanonicalMpsError::OperatorDecomposition`.
   Checked gates are not expected to reach it.
 - **After a failure:** the state is unspecified (its Failures paragraph),
@@ -375,7 +375,7 @@ accuracy. [`CanonicalMpsEngine::with_cutoff`](src/engine.rs) says how.
 [`cutoffs.rs`](src/engine/cutoffs.rs) gives the default cutoff and how it
 was chosen. A caller that tunes them reads a state's
 [`CanonicalMpsStatistics`](src/engine/statistics.rs). It counts the
-splits, MPOs and moves of the centre. It keeps the largest bond at rest
+splits, MPOs and moves of the center. It keeps the largest bond at rest
 apart from the largest inside an MPO's span.
 
 ## The backend contract
@@ -400,15 +400,15 @@ with pictures, for a backend's author. The table says what each is for.
 | `upload`     | a new tensor holding host values                                                                                                                                                                             | a new state's sites, and the sites it computes on the host (a projected site, an MPO's multiplied site)                                                                                   |
 | `read`       | a tensor's elements on the host, borrowed where they already live there                                                                                                                                      | the reads, which contract sites on the host (a probability); and an MPO's span, multiplied on the host                                                                                    |
 | `duplicate`  | a new tensor holding a copy of another's elements                                                                                                                                                            | a fork of a state, whose sites then change independently                                                                                                                                  |
-| `gate_split` | $\theta$ factored by one SVD and truncated as the call says. The kept values are normalised and absorbed on the centre's side. The other side is an isometry. It returns the bond and the retained fraction. | a window of gates on two neighbouring qubits, with the centre on the pair; and the compression of an MPO's span, one cut at a time, the identity as gate                                  |
-| `qr_move`    | the centre moved across a bond, without truncation, by one QR of the site it leaves. A one-site gate is applied to that site first.                                                                          | bringing the centre to a gate or a read without truncating, applying a pending one-site gate on the way; and the moves, without truncation, that precede the compression of an MPO's span |
+| `gate_split` | $\theta$ factored by one SVD and truncated as the call says. The kept values are normalized and absorbed on the center's side. The other side is an isometry. It returns the bond and the retained fraction. | a window of gates on two neighboring qubits, with the center on the pair; and the compression of an MPO's span, one cut at a time, the identity as gate                                   |
+| `qr_move`    | the center moved across a bond, without truncation, by one QR of the site it leaves. A one-site gate is applied to that site first.                                                                          | bringing the center to a gate or a read without truncating, applying a pending one-site gate on the way; and the moves, without truncation, that precede the compression of an MPO's span |
 
 [`GateSplitCall`](src/site_algebra/gate_split.rs) and
 [`QrMoveCall`](src/site_algebra/qr_move.rs) define each operation's
 inputs exactly. [`GateSplitOutcome`](src/site_algebra/gate_split.rs) and
 [`QrMoveOutcome`](src/site_algebra/qr_move.rs) define its outputs.
 [`CentreSide`](src/site_algebra/centre_side.rs) names the site of the
-pair that holds the centre after either call. `gate_split` and `qr_move`
+pair that holds the center after either call. `gate_split` and `qr_move`
 leave their input tensors unchanged. The caller may still hold them, as
 the sites of a state it forked.
 
@@ -499,7 +499,7 @@ computed. The CPU algebra is useful in three ways:
 
 The crate's doctest builds the GHZ state on three qubits with
 `CpuMpsEngine`. Its last qubit is reached from the first by a gate on
-sites that are not neighbours:
+sites that are not neighbors:
 
 ```rust
 use canonical_mps::{CpuAlgebra, CpuMpsEngine};
@@ -518,7 +518,7 @@ let engine = CpuMpsEngine::new(CpuAlgebra);
 let capacity = MpsShape::qubit_chain(3, 2).expect("three sites");
 let mut ghz = engine.prepare(&capacity).expect("a chain of qubits");
 engine.apply(&mut ghz, &[0], &hadamard).expect("a one-site gate");
-engine.apply(&mut ghz, &[0, 1], &cx).expect("neighbours");
+engine.apply(&mut ghz, &[0, 1], &cx).expect("neighbors");
 engine.apply(&mut ghz, &[0, 2], &cx).expect("sites further apart");
 
 let p = engine.probability_of_one(&ghz, 2).expect("a site in range");
@@ -541,7 +541,7 @@ error, `CpuAlgebraError`, holds it when a gate split fails.
 
 ## Tests
 
-Each module with behaviour of its own has its unit tests beside it, in
+Each module with behavior of its own has its unit tests beside it, in
 its folder's `tests.rs` (for instance
 [`src/engine/fusion/tests.rs`](src/engine/fusion/tests.rs)). They check
 the truncation rule, and the engine's rules on the CPU algebra. Where the engine reads values, they compare them

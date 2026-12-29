@@ -47,7 +47,7 @@ pub struct GateSplitCall<'t, T> {
     /// the rounding the conformance kit allows (`conformance/gate_split.rs`).
     /// So at 0 a backend may drop the zeros and such values.
     pub cutoff: f64,
-    /// The site that absorbs the singular values, and so holds the centre
+    /// The site that absorbs the singular values, and so holds the center
     /// afterwards.
     pub centre: CentreSide,
 }

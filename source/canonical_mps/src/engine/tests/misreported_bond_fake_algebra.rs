@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 //! [`MisreportedBondFakeAlgebra`]: a fake backend algebra whose splits, or
-//! whose moves of the centre, report a bond outside their contract's
+//! whose moves of the center, report a bond outside their contract's
 //! bounds, for the tests that the engine fails such a call rather than
 //! store it.
 

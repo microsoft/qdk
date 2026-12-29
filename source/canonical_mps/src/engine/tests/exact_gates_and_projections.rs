@@ -105,7 +105,7 @@ struct ComparedStates {
 }
 
 impl ComparedStates {
-    /// Five qubits entangled by gates on neighbours and on distant sites,
+    /// Five qubits entangled by gates on neighbors and on distant sites,
     /// with a complex state on each, so no symmetry hides a wrong gate.
     fn scrambled() -> Self {
         let engine = CpuMpsEngine::new(CpuAlgebra);
@@ -189,7 +189,7 @@ fn string(factors: Vec<(usize, Pauli)>) -> PauliSum {
 
 /// Each one-qubit gate of the intrinsic set on an entangled state, alone on
 /// the first, a middle and the last site, and controlled, with controls on
-/// either side of the target, on neighbours and further apart; and a
+/// either side of the target, on neighbors and further apart; and a
 /// controlled phase of 0.8, the control below the target and above it, on
 /// distant sites.
 #[test]
@@ -227,7 +227,7 @@ fn gate_alone(gate: Gate) -> impl Iterator<Item = GateCase> {
 }
 
 /// `gate` controlled, the control below and above the target, on
-/// neighbours and further apart.
+/// neighbors and further apart.
 fn gate_controlled(gate: Gate) -> impl Iterator<Item = GateCase> {
     [(0, 3), (4, 1), (2, 3), (3, 2)]
         .into_iter()
@@ -256,7 +256,7 @@ fn controlled_phase(theta: f64) -> impl Iterator<Item = GateCase> {
         })
 }
 
-/// A SWAP on an entangled state, on distant sites and on neighbours, in
+/// A SWAP on an entangled state, on distant sites and on neighbors, in
 /// either order: each Pauli string then reads what the same string with
 /// the two sites exchanged read before, on the reference left unswapped.
 #[test]

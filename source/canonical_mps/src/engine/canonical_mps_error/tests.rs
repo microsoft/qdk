@@ -604,7 +604,7 @@ fn failures_of_preparations_and_gates() -> Vec<FailureRow> {
     };
     failures.push(("prepare".into(), Operation::Upload, error));
 
-    // A gate on neighbours splits its pair, and a gate on sites 0 and 2 of
+    // A gate on neighbors splits its pair, and a gate on sites 0 and 2 of
     // 3, a matrix product operator, takes two splits, one per cut of its
     // span, once a read applies its window: whichever fails, though the
     // algebra answers the others.
@@ -720,23 +720,23 @@ fn failures_of_reads_projections_and_forks() -> Vec<FailureRow> {
     let sites = SITES;
     let mut failures = Vec::new();
 
-    // A read of a site away from the centre moves the centre there, by one
+    // A read of a site away from the center moves the center there, by one
     // move per site crossed.
     let engine = CanonicalMpsEngine::new(FailingFakeAlgebra::every(Operation::QrMove));
     let state = engine.prepare(&capacity(sites, 4)).expect("prepare");
     let error = engine
         .probability_of_one(&state, 2)
-        .expect_err("the centre starts on site 0");
+        .expect_err("the center starts on site 0");
     failures.push(("P(One) of site 2".into(), Operation::QrMove, error));
 
     // A read copies its sites to the host: a probability, which reads the
-    // centre, and an expectation, which reads every site its terms span.
+    // center, and an expectation, which reads every site its terms span.
     let engine = CanonicalMpsEngine::new(FailingFakeAlgebra::every(Operation::Read));
     let state = engine.prepare(&capacity(sites, 4)).expect("prepare");
     let error = engine
         .probability_of_one(&state, 0)
-        .expect_err("a read of the centre");
-    failures.push(("P(One) of the centre".into(), Operation::Read, error));
+        .expect_err("a read of the center");
+    failures.push(("P(One) of the center".into(), Operation::Read, error));
     let error = engine
         .expectation(&state, &z_string(&[1, 2]))
         .expect_err("a read of sites 1 and 2");
@@ -769,7 +769,7 @@ fn failures_of_reads_projections_and_forks() -> Vec<FailureRow> {
 /// A CNOT on sites 0 and 2 of 3, applied by the retained weight. The read
 /// or upload of the span's second site fails, after the first site was
 /// read, multiplied and uploaded. The chain keeps the span's sites
-/// unmultiplied. So its neighbours still share each bond, and its shape is
+/// unmultiplied. So its neighbors still share each bond, and its shape is
 /// the one before the gate, not a site of bond 2 beside one of bond 1.
 /// The preparation uploads each site and reads none, so the operator's
 /// calls are numbered after it.

@@ -2,13 +2,13 @@
 // Licensed under the MIT License.
 
 //! [`CanonicalMpsStatistics`]: what a state's history cost. The chain
-//! counts its splits, moves of the centre and MPO applications as they
+//! counts its splits, moves of the center and MPO applications as they
 //! happen.
 
 #[cfg(test)]
 mod tests;
 
-/// What a state's history cost in the backend's factorisations and in
+/// What a state's history cost in the backend's factorizations and in
 /// bonds. The figures show a caller whether the capacity's `χ` or the
 /// cutoff bounded a run.
 ///
@@ -33,9 +33,9 @@ pub struct CanonicalMpsStatistics {
 }
 
 impl CanonicalMpsStatistics {
-    /// The splits of two neighbouring sites, each one
+    /// The splits of two neighboring sites, each one
     /// [`gate_split`](crate::site_algebra::SiteAlgebra::gate_split). There
-    /// is one per window on two neighbours, and one per cut of the span of
+    /// is one per window on two neighbors, and one per cut of the span of
     /// a window applied as a matrix product operator.
     #[must_use]
     pub fn splits(&self) -> u64 {
@@ -43,13 +43,13 @@ impl CanonicalMpsStatistics {
     }
 
     /// The pending windows applied as a matrix product operator. Those are
-    /// the windows on sites that are not neighbours, or on three sites.
+    /// the windows on sites that are not neighbors, or on three sites.
     #[must_use]
     pub fn mpo_applications(&self) -> u64 {
         self.mpo_applications
     }
 
-    /// The moves of the centre by one site, outside the splits. Each is one
+    /// The moves of the center by one site, outside the splits. Each is one
     /// [`qr_move`](crate::site_algebra::SiteAlgebra::qr_move).
     #[must_use]
     pub fn centre_moves(&self) -> u64 {

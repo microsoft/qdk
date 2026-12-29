@@ -8,7 +8,7 @@
 //! - keep a state that fits the capacity;
 //! - truncate only at the caller's cuts;
 //! - grow the span by the operator's rank;
-//! - cost, once the centre is in a span of `d + 1` sites, `d` splits,
+//! - cost, once the center is in a span of `d + 1` sites, `d` splits,
 //!   `d − 1` moves, and one read and one upload of each site.
 //!
 //! Which of the operator's values count toward its rank, against its rank
@@ -226,15 +226,15 @@ fn an_mpo_grows_the_span_by_the_operators_rank() {
 }
 
 /// A window's MPO on a span of `d + 1` sites, flushed by the retained
-/// weight toward the centre a read left:
+/// weight toward the center a read left:
 ///
-/// - a CNOT on sites 0 and 4 of 6 with the centre on site 2, inside the
+/// - a CNOT on sites 0 and 4 of 6 with the center on site 2, inside the
 ///   span, fused or not;
-/// - a CNOT on sites 1 and 5 of 7 with the centre on site 0 or 6, outside
+/// - a CNOT on sites 1 and 5 of 7 with the center on site 0 or 6, outside
 ///   it;
-/// - a window of sites 0, 2 and 6 of 7 with the centre on site 3.
+/// - a window of sites 0, 2 and 6 of 7 with the center on site 3.
 ///
-/// The centre makes the moves to reach the span's nearer end, if any, then
+/// The center makes the moves to reach the span's nearer end, if any, then
 /// `d − 1`. The span takes `d` splits, and one read and one upload of each
 /// of its sites. So a backend that keeps its tensors on a device moves each
 /// across once.
@@ -272,7 +272,7 @@ fn an_mpo_costs_d_minus_1_moves_d_splits_and_one_read_and_upload_per_site() {
                 calls.uploads.borrow().len() - before.3,
             ),
             expected,
-            "fuses {fuses}, gates {gates:?}, centre on {read}"
+            "fuses {fuses}, gates {gates:?}, center on {read}"
         );
     }
 }

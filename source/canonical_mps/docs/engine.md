@@ -4,8 +4,8 @@ This page says how [the engine](../README.md#the-engine) of the crate's
 README implements each `MpsEngine` method. It names the engine's
 phases, then the phases each method runs, how and why. It lists the
 backend operations each phase calls, in order. It says where each method
-leaves the orthogonality centre. It says how a window that is not on
-two neighbours is applied as an MPO, and why. It gives the numerics of
+leaves the orthogonality center. It says how a window that is not on
+two neighbors is applied as an MPO, and why. It gives the numerics of
 the engine's truncations and reads. The README's
 [Concepts](../README.md#concepts) define the terms it uses.
 
@@ -20,12 +20,12 @@ falls into eight phases. Each `MpsEngine` method combines some of them
   never sees a refused call.
 - **pend**: a gate is multiplied into a pending gate, on the host, with
   no backend call.
-- **window**: the pending window is applied. On two neighbours, one
+- **window**: the pending window is applied. On two neighbors, one
   `gate_split` applies it and truncates. Otherwise it is applied as an
   [MPO](../README.md#concepts): its span's sites are read, multiplied on the host and
   uploaded, then compressed by `qr_move`s and one `gate_split` per cut.
-  The centre is left on the end of the span the next operation needs.
-- **move**: the centre moves one site at a time, by one `qr_move` per site
+  The center is left on the end of the span the next operation needs.
+- **move**: the center moves one site at a time, by one `qr_move` per site
   crossed. Each applies the pending gate of the site it leaves.
 - **read**: a site is copied to the host (`read`), its pending gate
   applied.
@@ -39,19 +39,19 @@ falls into eight phases. Each `MpsEngine` method combines some of them
 
 The table names the phases each method runs, in order.
 
-| `MpsEngine` method               | Phases                                                                                                          | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Why                                                                                                                                                                                                                                                                                                                        |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prepare`                        | check; upload                                                                                                   | One site holding $\lvert 0 \rangle$ per qubit, its bonds of extent 1. The centre is on site 0, and the retained weight is 1.                                                                                                                                                                                                                                                                                                                                                                                                                                         | A product state needs no split. The bonds grow only as gates entangle.                                                                                                                                                                                                                                                     |
-| `apply`, one site                | check; pend                                                                                                     | The gate joins the pending window's operator when its site is in the window. Otherwise it joins its site's pending gate.                                                                                                                                                                                                                                                                                                                                                                                                                                             | The next application of the window, or move of the centre, applies it in a call it makes anyway.                                                                                                                                                                                                                           |
-| `apply`, two sites               | check; pend, or window then pend                                                                                | The gate joins the pending window when the window's sites and its own number at most three. Otherwise the window is applied, toward the gate's lower site, and the gate opens a new window.                                                                                                                                                                                                                                                                                                                                                                          | The gates on up to three sites share one application ([fusion](../README.md#concepts)). On two neighbours it is one split. Otherwise it is an [MPO](../README.md#concepts), which keeps the chain in the caller's order and truncates only at the caller's cuts ([Windows applied as an MPO](#windows-applied-as-an-mpo)). |
-| `probability_of_one`             | check; window, toward the site; move; read                                                                      | The weights of the centre's site's values are summed. P(One) is the One value's weight over both values' weights. Refused when it is NaN, as a norm of zero or not finite gives.                                                                                                                                                                                                                                                                                                                                                                                     | When the other value's weight is positive and finite, a value of weight exactly zero reads exactly 0. A gate's drift from norm 1 divides out on the centre's site ([Numerics](#numerics)).                                                                                                                                 |
-| `project`                        | check; window, toward the site; move; read; upload                                                              | Refused, leaving what every read sees unchanged, when the value's probability `p` is zero or NaN. Otherwise the other value's elements are zeroed, and the site is divided by the norm of what it kept, computed scaled. Returns `p`. The retained weight is unchanged.                                                                                                                                                                                                                                                                                              | Up to rounding, the state's norm is 1, however few digits `p` holds.                                                                                                                                                                                                                                                       |
-| `conditional_probability_of_one` | check; window and duplicate (a fork), with conditions; as `project` per condition; then as `probability_of_one` | The conditions are projected in order on one fork, each refused as `project` refuses. Without conditions, the state is read directly. An answer of NaN is refused, as `project` refuses it.                                                                                                                                                                                                                                                                                                                                                                          | The caller's state is not projected. Each value is read from its own weight, so a rare condition is not refused for its complement rounding to 1.                                                                                                                                                                          |
-| `sample`                         | check; as `conditional_probability_of_one` per new prefix                                                       | `tensornet::sampling`'s shared sampler, over this engine's conditional probabilities.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | One sampler for every engine, so the rule for drawing values is written once. A value of probability zero is never drawn, and one of NaN is refused.                                                                                                                                                                       |
-| `expectation`                    | check; window, toward the centre; read; contract                                                                | The sites between the terms and the centre are read once each. The terms walk their factors in site order, the terms that start alike sharing one path, from the plain chain's environments. Each term's contraction is divided by the squared norm at the centre before its coefficient multiplies it, and the identity coefficient is added unscaled. Refused, terms or no terms, when that squared norm is zero or not finite. Refused as `CoefficientsTooLarge` when the coefficients' moduli do not sum to a finite `f64`, or the computed value is not finite. | A chemistry reading holds hundreds of Pauli strings that share their sites. One walk per term would read the sites many times over.                                                                                                                                                                                        |
-| `fork`                           | window, toward the centre; duplicate                                                                            | The copy keeps the centre, the pending one-site gates, the retained weight and the statistics.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | A pending window is applied once, in the parent, not once per fork. A fork is the same state.                                                                                                                                                                                                                              |
-| `shape`                          | window, toward the centre                                                                                       | The extents of the chain's bonds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | A pending window's truncation sets its bonds.                                                                                                                                                                                                                                                                              |
-| `retained_weight`                | window, toward the centre                                                                                       | The product of the splits' retained fractions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | A pending window's truncations set their retained fractions. The chain's norm stays about 1, so the weight is kept apart.                                                                                                                                                                                                  |
+| `MpsEngine` method               | Phases                                                                                                          | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Why                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prepare`                        | check; upload                                                                                                   | One site holding $\lvert 0 \rangle$ per qubit, its bonds of extent 1. The center is on site 0, and the retained weight is 1.                                                                                                                                                                                                                                                                                                                                                                                                                                         | A product state needs no split. The bonds grow only as gates entangle.                                                                                                                                                                                                                                                    |
+| `apply`, one site                | check; pend                                                                                                     | The gate joins the pending window's operator when its site is in the window. Otherwise it joins its site's pending gate.                                                                                                                                                                                                                                                                                                                                                                                                                                             | The next application of the window, or move of the center, applies it in a call it makes anyway.                                                                                                                                                                                                                          |
+| `apply`, two sites               | check; pend, or window then pend                                                                                | The gate joins the pending window when the window's sites and its own number at most three. Otherwise the window is applied, toward the gate's lower site, and the gate opens a new window.                                                                                                                                                                                                                                                                                                                                                                          | The gates on up to three sites share one application ([fusion](../README.md#concepts)). On two neighbors it is one split. Otherwise it is an [MPO](../README.md#concepts), which keeps the chain in the caller's order and truncates only at the caller's cuts ([Windows applied as an MPO](#windows-applied-as-an-mpo)). |
+| `probability_of_one`             | check; window, toward the site; move; read                                                                      | The weights of the center's site's values are summed. P(One) is the One value's weight over both values' weights. Refused when it is NaN, as a norm of zero or not finite gives.                                                                                                                                                                                                                                                                                                                                                                                     | When the other value's weight is positive and finite, a value of weight exactly zero reads exactly 0. A gate's drift from norm 1 divides out on the center's site ([Numerics](#numerics)).                                                                                                                                |
+| `project`                        | check; window, toward the site; move; read; upload                                                              | Refused, leaving what every read sees unchanged, when the value's probability `p` is zero or NaN. Otherwise the other value's elements are zeroed, and the site is divided by the norm of what it kept, computed scaled. Returns `p`. The retained weight is unchanged.                                                                                                                                                                                                                                                                                              | Up to rounding, the state's norm is 1, however few digits `p` holds.                                                                                                                                                                                                                                                      |
+| `conditional_probability_of_one` | check; window and duplicate (a fork), with conditions; as `project` per condition; then as `probability_of_one` | The conditions are projected in order on one fork, each refused as `project` refuses. Without conditions, the state is read directly. An answer of NaN is refused, as `project` refuses it.                                                                                                                                                                                                                                                                                                                                                                          | The caller's state is not projected. Each value is read from its own weight, so a rare condition is not refused for its complement rounding to 1.                                                                                                                                                                         |
+| `sample`                         | check; as `conditional_probability_of_one` per new prefix                                                       | `tensornet::sampling`'s shared sampler, over this engine's conditional probabilities.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | One sampler for every engine, so the rule for drawing values is written once. A value of probability zero is never drawn, and one of NaN is refused.                                                                                                                                                                      |
+| `expectation`                    | check; window, toward the center; read; contract                                                                | The sites between the terms and the center are read once each. The terms walk their factors in site order, the terms that start alike sharing one path, from the plain chain's environments. Each term's contraction is divided by the squared norm at the center before its coefficient multiplies it, and the identity coefficient is added unscaled. Refused, terms or no terms, when that squared norm is zero or not finite. Refused as `CoefficientsTooLarge` when the coefficients' moduli do not sum to a finite `f64`, or the computed value is not finite. | A chemistry reading holds hundreds of Pauli strings that share their sites. One walk per term would read the sites many times over.                                                                                                                                                                                       |
+| `fork`                           | window, toward the center; duplicate                                                                            | The copy keeps the center, the pending one-site gates, the retained weight and the statistics.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | A pending window is applied once, in the parent, not once per fork. A fork is the same state.                                                                                                                                                                                                                             |
+| `shape`                          | window, toward the center                                                                                       | The extents of the chain's bonds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | A pending window's truncation sets its bonds.                                                                                                                                                                                                                                                                             |
+| `retained_weight`                | window, toward the center                                                                                       | The product of the splits' retained fractions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | A pending window's truncations set their retained fractions. The chain's norm stays about 1, so the weight is kept apart.                                                                                                                                                                                                 |
 
 ## Backend calls of each phase
 
@@ -75,7 +75,7 @@ sequenceDiagram
   Note over S,A: probability_of_one: check, window, move, read
   S->>E: probability_of_one(state, s)
   Note over E,A: window (see below)
-  E->>A: qr_move, once per site the centre crosses
+  E->>A: qr_move, once per site the center crosses
   E->>A: read, of site s
   Note over S,A: project: check, window, move, read, upload
   S->>E: project(state, s, one)
@@ -84,7 +84,7 @@ sequenceDiagram
   E->>A: upload, of site s projected
   Note over S,A: conditional_probability_of_one: check, then with conditions a fork, project per condition and a read on the fork, else as probability_of_one
   S->>E: conditional_probability_of_one(state, s, given)
-  Note over E,A: with conditions: window (see below), toward the centre
+  Note over E,A: with conditions: window (see below), toward the center
   E->>A: duplicate, once per site
   E->>A: per condition, as project, on the fork
   E->>A: as probability_of_one, on the fork
@@ -96,7 +96,7 @@ sequenceDiagram
   Note over S,A: expectation: check, window, read, contract
   S->>E: expectation(state, observable)
   Note over E,A: window (see below)
-  E->>A: read, once per site between the terms and the centre
+  E->>A: read, once per site between the terms and the center
   Note over S,A: fork: window, duplicate
   S->>E: fork(state)
   Note over E,A: window (see below)
@@ -109,36 +109,36 @@ sequenceDiagram
 A "window" step runs only when a window is pending. Its calls depend on
 the window's sites:
 
-- **Two neighbours:** `qr_move`s bring the centre onto the pair, then
+- **Two neighbors:** `qr_move`s bring the center onto the pair, then
   one `gate_split` runs.
 - **Any other window** is an MPO on a span of $d + 1$ sites
   ([Windows applied as an MPO](#windows-applied-as-an-mpo)). Its calls
-  are, in order: `qr_move`s to bring the centre into the span; per site
+  are, in order: `qr_move`s to bring the center into the span; per site
   of the span, a `read`, then an `upload` of the site multiplied by its
   operator tensor; $d - 1$ `qr_move`s across the span; and $d$
   `gate_split`s, one per cut, the identity as gate.
 
-## Where the centre goes
+## Where the center goes
 
-The centre moves only as far as an operation needs. Applying a window
+The center moves only as far as an operation needs. Applying a window
 leaves it on the end of the window's span the next operation needs. So a
 sequence of operations on nearby sites moves it little. After each
-method, with $c$ the centre before it:
+method, with $c$ the center before it:
 
-| `MpsEngine` method                 | The centre after it                                                                                                                                                                                        |
+| `MpsEngine` method                 | The center after it                                                                                                                                                                                        |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prepare`                          | site 0                                                                                                                                                                                                     |
 | `apply`, one site                  | $c$: the gate waits, pending                                                                                                                                                                               |
 | `apply`, two sites                 | $c$ when the gate joins the pending window or opens one. Otherwise, the end of the applied window's span nearer the gate's lower site.                                                                     |
-| `probability_of_one`, `project`    | the site read. The pending window is applied toward it first, which leaves the centre on its span's end nearer the site.                                                                                   |
+| `probability_of_one`, `project`    | the site read. The pending window is applied toward it first, which leaves the center on its span's end nearer the site.                                                                                   |
 | `conditional_probability_of_one`   | With conditions, as for `fork`: the conditions and the read are on the fork. Without, as for `probability_of_one`.                                                                                         |
 | `sample`                           | The first site sampled, when it asks for a probability, since its first read is that site's, without conditions. $c$ when it asks for none (no shots, no sites, a refusal, a sample too large for memory). |
 | `expectation`                      | $c$. When a window is pending, the end of its span nearer $c$. The reads copy the sites to the host without moving it.                                                                                     |
-| `fork`, `shape`, `retained_weight` | As for `expectation`. A fork starts with its parent's centre.                                                                                                                                              |
+| `fork`, `shape`, `retained_weight` | As for `expectation`. A fork starts with its parent's center.                                                                                                                                              |
 
 ## Windows applied as an MPO
 
-A window that is not on two neighbours (on sites further apart, or on
+A window that is not on two neighbors (on sites further apart, or on
 three sites) acts on more than a pair, so no split can apply it. The
 engine applies it as an [MPO](../README.md#concepts) across its span: it
 factors the window's operator on the host, multiplies each site of the
@@ -167,7 +167,7 @@ after it runs:
 
   L: an isometry towards the cut from the left; R: from the right
   U, V†: isometries; s: θ's singular values, of which the split keeps
-  the largest and absorbs them into the centre's site
+  the largest and absorbs them into the center's site
 ```
 
 The sites left of the cut, with $U$, give orthonormal states
@@ -187,7 +187,7 @@ discards only:
 
 - what the cutoff drops at its splits (negligible at `DEFAULT_CUTOFF`);
 - what the capacity cuts at the caller's cuts;
-- in the factorisation of the operator, the part at or below the
+- in the factorization of the operator, the part at or below the
   operator's rank cutoff (`operator_rank_cutoff`, in
   [`cutoffs.rs`](../src/engine/cutoffs.rs)) times the largest singular
   value: rounding's size, `max(rows, cols)·ε` for the factored matrix.
@@ -196,8 +196,8 @@ discards only:
 **The cost.** The operator's bond $D$ is 2 for a CNOT, and at most 4 for
 any window. A window on a span of $d + 1$ sites costs:
 
-- the moves that bring the centre into the span;
-- $d - 1$ moves of the centre and $d$ splits, each on matrices up to
+- the moves that bring the center into the span;
+- $d - 1$ moves of the center and $d$ splits, each on matrices up to
   $\chi D$ on a side, with $\chi$ the capacity's largest bond;
 - the reads, products and uploads of the span's sites on the host.
 
@@ -205,7 +205,7 @@ Every backend call is one the engine already makes elsewhere: moves and
 splits as for a gate, reads and uploads as for a projection.
 
 **Compared with routing by SWAPs.** Routing by SWAPs moves the window's
-last site down, by adjacent SWAPs, until it neighbours the first. It
+last site down, by adjacent SWAPs, until it neighbors the first. It
 applies the gate to that pair, then moves the site back. Each SWAP is
 a split. On a CNOT on sites 1 and 4 of six, the qubits' order after
 each split, and the cut it factors:
@@ -254,21 +254,21 @@ MPO's included, is at a caller's cut, so every split leaves a bond at
 rest. Inside an MPO's span, a bond grows before its split. It reaches at
 most the capacity's times the operator's bond, which is at most 4
 ([Windows applied as an MPO](#windows-applied-as-an-mpo)). A split
-normalises the values it keeps, so the chain keeps a norm of about 1.
+normalizes the values it keeps, so the chain keeps a norm of about 1.
 
 **The retained weight.** Each split returns the retained fraction
 $f \in (0, 1]$, the share of the squared singular values it kept. The
 state's retained weight is the product of the retained fractions,
 $W = \prod_i f_i$. It does not count the part of a window's operator
-that its factorisation drops, at or below the operator's rank cutoff
+that its factorization drops, at or below the operator's rank cutoff
 ([Windows applied as an MPO](#windows-applied-as-an-mpo)). The engine
 keeps $W$ apart from the chain's norm. Below the smallest normal `f64`,
 about `2.2e-308`, $W$ would lose digits, down to zero. So, as the
 `MpsEngine::retained_weight` contract says, the engine fails a split with
 `WeightUnderflow` when $W$ would fall below it.
 
-**A probability.** With the centre on site $s$, the rest of the chain
-drops out of the site's reads. Let $T$ be the centre's tensor, its
+**A probability.** With the center on site $s$, the rest of the chain
+drops out of the site's reads. Let $T$ be the center's tensor, its
 pending gate applied. The weight of a value $b$ is
 $w_b = \sum_{a,c} \lvert T[a, b, c] \rvert^2$, and
 
@@ -276,14 +276,14 @@ $$P(b) = \frac{w_b}{w_0 + w_1}.$$
 
 [`measurement.rs`](../src/engine/measurement.rs) states the rules for
 reading a site's probabilities. Each value's probability comes from its
-own weight. The read moves the centre to the site, which rewrites the
+own weight. The read moves the center to the site, which rewrites the
 state's representation without changing the state. It changes the state
 only by applying a truncation that a pending gate deferred.
 
 **A gate's drift.** A checked gate may drift from norm 1 within the
 unitarity check's tolerance (`tensornet::checks::UNITARITY_TOLERANCE`).
-On the centre's site the drift divides out, since every read divides by
-the squared norm at the centre. Elsewhere it shifts reads by at most that
+On the center's site the drift divides out, since every read divides by
+the squared norm at the center. Elsewhere it shifts reads by at most that
 order.
 
 **A projection.** It returns $p = P(b)$, and refuses $p$ of zero or NaN.
@@ -300,11 +300,11 @@ again: `CanonicalMpsEngine`'s `project`, in
 **An expectation.** An observable $c_0 + \sum_k c_k P_k$, each $P_k$ a
 product of one-site Paulis, has the value
 
-$$c_0 + \sum_k c_k \frac{\langle \psi \vert P_k \vert \psi \rangle}{\lVert T_\text{centre} \rVert^2}.$$
+$$c_0 + \sum_k c_k \frac{\langle \psi \vert P_k \vert \psi \rangle}{\lVert T_\text{center} \rVert^2}.$$
 
-The sites left of the centre are isometries from the left. So the
-environment on any bond left of the centre is the identity, and likewise
+The sites left of the center are isometries from the left. So the
+environment on any bond left of the center is the identity, and likewise
 from the right. A term's contraction runs only over the sites between its
-own and the centre.
+own and the center.
 [`expectation.rs`](../src/engine/expectation.rs) says how the terms are
 evaluated together, each site read once.

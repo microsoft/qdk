@@ -3,7 +3,7 @@
 
 //! [`SpyAlgebra`]: a spy on the CPU algebra, [`CpuAlgebra`], which
 //! counts the engine's calls and records what it uploads, for the tests
-//! that pin how many splits, moves of the centre, reads and duplicates an
+//! that pin how many splits, moves of the center, reads and duplicates an
 //! operation takes, and what the engine hands the algebra.
 
 use crate::CpuAlgebra;
@@ -27,7 +27,7 @@ pub(crate) struct SpiedCalls {
     pub(crate) uploads: RefCell<Vec<Vec<Complex64>>>,
 }
 
-/// A spy: [`CpuAlgebra`], counting its splits, moves of the centre, reads
+/// A spy: [`CpuAlgebra`], counting its splits, moves of the center, reads
 /// and duplicates, and recording its uploads, into the [`SpiedCalls`] it
 /// shares with the test.
 #[derive(Clone)]

@@ -14,37 +14,37 @@
 //!
 //! The crate's `docs/engine.md` gives the phases each method runs, how and
 //! why, the backend operations each phase calls, where each method leaves
-//! the centre, and the numerics of the truncations and reads. The crate
+//! the center, and the numerics of the truncations and reads. The crate
 //! README's Concepts define the words the engine's modules use, for a reader
 //! new to tensor networks.
 //!
-//! **The canonical form** keeps every site but the centre an isometry
+//! **The canonical form** keeps every site but the center an isometry
 //! towards it. An isometry multiplied by its own adjoint gives the
-//! identity. So, with the centre on a site, the rest of the chain drops out
-//! of any read of that site. A gate on two neighbours, one of them the
-//! centre, changes only those two. So a read or a gate costs what its sites
-//! and the distance the centre moves cost, not the chain's length.
+//! identity. So, with the center on a site, the rest of the chain drops out
+//! of any read of that site. A gate on two neighbors, one of them the
+//! center, changes only those two. So a read or a gate costs what its sites
+//! and the distance the center moves cost, not the chain's length.
 //!
-//! Each operation moves the centre only as far as it must. The engine's
+//! Each operation moves the center only as far as it must. The engine's
 //! parts:
 //!
 //! ```text
 //! engine.rs            CanonicalMpsEngine: each MpsEngine method
 //!   state.rs           CanonicalMpsState, which holds the chain
-//!   chain.rs           the sites, the centre, the pending gates, the
+//!   chain.rs           the sites, the center, the pending gates, the
 //!                      statistics
 //!   fusion.rs          the pending window: which gates join it, when it
 //!                      is applied
 //!   gate_products.rs   the pending gates' arithmetic, on the host
-//!   splits.rs          a gate on two neighbours by one gate_split, the one
+//!   splits.rs          a gate on two neighbors by one gate_split, the one
 //!                      place the state's bonds are truncated
 //!   mpo.rs             any other window, as a matrix product operator
 //!     operator_mpo.rs  the window's operator, one MPO tensor per site
 //!     mpo_site.rs      one site's MPO tensor, and its product with a site
-//!   centre_moves.rs    the centre moved by one qr_move per site crossed
+//!   centre_moves.rs    the center moved by one qr_move per site crossed
 //!   host_site.rs       a site's elements on the host, its pending gate
 //!                      applied
-//!   measurement.rs     probabilities and projections, at the centre
+//!   measurement.rs     probabilities and projections, at the center
 //!   expectation.rs     an observable's expectation, in one walk
 //!     term.rs          one Pauli string, its factors in site order
 //!     environment.rs   the sites on one side of a bond, contracted
@@ -68,8 +68,8 @@
 //!   326(1):96–192: §4.1,
 //!   "Introduction of matrix product states", for the sites, the bonds and
 //!   the SVD; §4.4, "Bringing a matrix product state into canonical form",
-//!   for the isometries and the centre; §7.3.2, "Time-evolving block
-//!   decimation (TEBD)", for a gate on two neighbours applied and truncated
+//!   for the isometries and the center; §7.3.2, "Time-evolving block
+//!   decimation (TEBD)", for a gate on two neighbors applied and truncated
 //!   by one SVD, as a split does.
 
 mod canonical_mps_error;
@@ -116,7 +116,7 @@ use tensornet::{MpsEngine, MpsShape, PauliSum, checks, sampling};
 /// capacity's bond at its cut (the `χ` of the chain a caller asks for in
 /// [`MpsEngine::prepare`]), and so may drop more than the cutoff.
 /// [`SiteAlgebra::gate_split`]'s contract sets those bounds for every
-/// backend. A split normalises the values it keeps, so the chain keeps a
+/// backend. A split normalizes the values it keeps, so the chain keeps a
 /// norm of about 1. It multiplies the state's retained weight, which
 /// [`MpsEngine::retained_weight`] reports, by the share of the squared
 /// values they held. A split that would take it below the smallest normal
@@ -124,7 +124,7 @@ use tensornet::{MpsEngine, MpsShape, PauliSum, checks, sampling};
 /// method's contract says.
 ///
 /// **Fusion.** The engine defers gates until an operation needs the
-/// tensors they change. Two-site gates on up to three sites, neighbours or
+/// tensors they change. Two-site gates on up to three sites, neighbors or
 /// not, gather into one pending window, and a one-site gate waits on its
 /// site. So the backend sees one application for a run of gates. A read
 /// always sees every gate applied. Fusion moves where the truncations
@@ -132,9 +132,9 @@ use tensornet::{MpsEngine, MpsShape, PauliSum, checks, sampling};
 /// applies each gate at once, within the truncation error. Without
 /// truncation, up to rounding, they agree. The engine's `fusion.rs` gives
 /// the rules: which gates join the window, which operations apply it, and
-/// where it leaves the centre.
+/// where it leaves the center.
 ///
-/// **Sites far apart.** A window on two neighbours is applied by one split.
+/// **Sites far apart.** A window on two neighbors is applied by one split.
 /// Any other, on sites further apart or on three sites, is applied as a
 /// matrix product operator (MPO) across its span, the sites from its first
 /// to its last. So the chain stays in the caller's order, and every split
@@ -203,7 +203,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     type Error = CanonicalMpsError<A::Error>;
 
     /// Prepares the state |0…0⟩ within `capacity`: one site per qubit,
-    /// each uploaded to the algebra with bonds of extent 1, the centre on
+    /// each uploaded to the algebra with bonds of extent 1, the center on
     /// site 0 and a retained weight of 1. The bonds grow, up to the
     /// capacity's, only as gates entangle.
     ///
@@ -227,7 +227,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     ///
     /// Fails only when it applies a pending window, as an application may
     /// (Failures on [`CanonicalMpsEngine`]): in the algebra's moves,
-    /// splits, reads or uploads, or in the factorisation of its operator.
+    /// splits, reads or uploads, or in the factorization of its operator.
     fn apply(
         &self,
         state: &mut Self::State,
@@ -247,10 +247,10 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     }
 
     /// The probability that `site` reads One. Any pending window is
-    /// applied toward the site, the centre moved onto it, and the site
+    /// applied toward the site, the center moved onto it, and the site
     /// read; the rest of the chain drops out there.
     ///
-    /// Reads P(One) from the value's own weight at the centre, not as one
+    /// Reads P(One) from the value's own weight at the center, not as one
     /// minus the other's. So, when the other value's weight is positive and
     /// finite, a value of weight exactly zero reads exactly 0. Refuses an
     /// answer of NaN, which a state whose norm is zero or not finite gives,
@@ -269,7 +269,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// own weight, not as one minus the other's. So a rare value is not
     /// refused for its complement rounding to one. A condition whose
     /// amplitudes are below rounding relative to the state's may still be
-    /// refused, as the trait permits: moving the centre between conditions
+    /// refused, as the trait permits: moving the center between conditions
     /// may round them to 0. Refuses an answer of NaN,
     /// which a state whose norm is zero or not finite gives even when
     /// `given` is empty. Fails as [`fork`](Self::fork) does.
@@ -286,10 +286,10 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
 
     /// Projects `site` on One when `one` is true, on Zero when it is false,
     /// as a measurement that read that value, and returns that value's
-    /// probability `p`. The centre is moved onto the site first, as for a
+    /// probability `p`. The center is moved onto the site first, as for a
     /// probability.
     ///
-    /// Reads `p` from the value's own weight at the centre site, not as one
+    /// Reads `p` from the value's own weight at the center site, not as one
     /// minus the other's. Divides the site by the norm of what it kept,
     /// computed scaled rather than as `√p`. So, up to rounding, the state's
     /// norm is 1, however few digits `p` holds.
@@ -305,7 +305,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
         self.project_on(chain, site, one)
     }
 
-    /// A copy of `state` that changes apart from it, with its centre,
+    /// A copy of `state` that changes apart from it, with its center,
     /// pending one-site gates, retained weight and statistics.
     ///
     /// Applies the pending window first, so the forks do not each apply it.
@@ -316,7 +316,7 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// and with the algebra's error for a site tensor's copy.
     fn fork(&self, state: &Self::State) -> Result<Self::State, Self::Error> {
         let mut chain = state.chain.borrow_mut();
-        self.flush_window_toward_centre(&mut chain)?;
+        self.flush_window_toward_center(&mut chain)?;
         Ok(CanonicalMpsState {
             chain: RefCell::new(chain.duplicate(&self.algebra)?),
         })
@@ -352,9 +352,9 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     /// state.
     ///
     /// Contracts only the sites between the observable's sites and the
-    /// centre, and divides by the squared norm at the centre. Each site is
+    /// center, and divides by the squared norm at the center. Each site is
     /// read once for all the terms. Refuses a state whose squared norm at
-    /// the centre is zero or not finite, terms or no terms. Refuses with
+    /// the center is zero or not finite, terms or no terms. Refuses with
     /// [`CoefficientsTooLarge`](tensornet::Refusal::CoefficientsTooLarge)
     /// coefficients whose moduli do not sum to a finite `f64`, and a
     /// computed value that is not finite.
@@ -369,21 +369,21 @@ impl<A: SiteAlgebra> MpsEngine for CanonicalMpsEngine<A> {
     }
 
     /// The bonds the chain holds. A pending window is applied first, toward
-    /// the centre, since its truncations set its bonds; it may fail as any
+    /// the center, since its truncations set its bonds; it may fail as any
     /// application of a window (Failures on [`CanonicalMpsEngine`]).
     fn shape(&self, state: &Self::State) -> Result<MpsShape, Self::Error> {
         let mut chain = state.chain.borrow_mut();
-        self.flush_window_toward_centre(&mut chain)?;
+        self.flush_window_toward_center(&mut chain)?;
         Ok(chain.shape())
     }
 
     /// The product of the splits' retained fractions, kept apart from the
-    /// chain's norm. A pending window is applied first, toward the centre,
+    /// chain's norm. A pending window is applied first, toward the center,
     /// since its truncations set their fractions; it may fail as any
     /// application of a window (Failures on [`CanonicalMpsEngine`]).
     fn retained_weight(&self, state: &Self::State) -> Result<f64, Self::Error> {
         let mut chain = state.chain.borrow_mut();
-        self.flush_window_toward_centre(&mut chain)?;
+        self.flush_window_toward_center(&mut chain)?;
         Ok(chain.retained_weight)
     }
 }

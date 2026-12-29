@@ -9,7 +9,7 @@
 //! conformance kit (`conformance`).
 //!
 //! - It keeps each site tensor in a vector in the host's memory.
-//! - It computes its two factorisations, the gate split and the move, with
+//! - It computes its two factorizations, the gate split and the move, with
 //!   `dense_linalg`'s product, thin QR and LQ, and SVD (which checks its
 //!   own factors) and its truncation.
 //!
@@ -24,7 +24,7 @@
 //!   gate_split.rs      the gate split's steps, and the diagram of its
 //!                      shapes
 //!     truncation.rs    Truncation: which singular values a split keeps
-//!   qr_move.rs         the move of the centre in either direction, with
+//!   qr_move.rs         the move of the center in either direction, with
 //!                      its diagram
 //! ```
 //!
@@ -48,7 +48,7 @@ use dense_linalg::Svd;
 use gate_split::truncation::Truncation;
 use gate_split::{SplitSites, gated_pair, near_one};
 use num_complex::Complex64;
-use qr_move::{move_centre_left, move_centre_right};
+use qr_move::{move_center_left, move_center_right};
 use site_matrices::SiteMatrices;
 use std::borrow::Cow;
 
@@ -71,7 +71,7 @@ use std::borrow::Cow;
 /// The other operations never return an error. Every operation's other
 /// allocations are Rust's, which abort the process when the memory cannot
 /// hold them: an upload's copy, and the working memory of a split or a
-/// move (the products and factorisations of `dense_linalg`). A read or a
+/// move (the products and factorizations of `dense_linalg`). A read or a
 /// duplicate past a tensor's end panics, naming both lengths. That is the
 /// refusal [`SiteAlgebra::read`] asks for.
 #[derive(Clone, Copy, Debug, Default)]
@@ -109,7 +109,7 @@ impl SiteAlgebra for CpuAlgebra {
 
     /// Factors the gated pair (the two sites merged and the gate applied)
     /// by one SVD, keeps its largest values by the truncation rule
-    /// (`Truncation`), and absorbs them, normalised, into the centre's
+    /// (`Truncation`), and absorbs them, normalized, into the center's
     /// site. This algebra's `gate_split` module
     /// (`cpu_algebra/gate_split.rs`) draws each step's shapes.
     ///
@@ -136,15 +136,15 @@ impl SiteAlgebra for CpuAlgebra {
         let svd = Svd::of(gated_pair.view())?;
         let truncation = Truncation::of(&svd.singular_values, call.cutoff, call.max_extent);
         let mut new_sites = SplitSites::keeping(svd, truncation.bond());
-        new_sites.absorb_values_into_centre(&truncation.normalised_values, call.centre);
+        new_sites.absorb_values_into_center(&truncation.normalized_values, call.centre);
         Ok(new_sites.into_outcome(truncation.retained_fraction))
     }
 
-    /// Factors the site the centre leaves, gated, by one QR (an LQ, its
-    /// mirror image, when the centre moves left): the site keeps the
+    /// Factors the site the center leaves, gated, by one QR (an LQ, its
+    /// mirror image, when the center moves left): the site keeps the
     /// isometry, and the small remainder (the other factor, which holds the
     /// site's norm) is multiplied into the other site, which becomes the
-    /// centre. This algebra's `qr_move` module
+    /// center. This algebra's `qr_move` module
     /// (`cpu_algebra/qr_move.rs`) draws both directions.
     ///
     /// The move returns no error. Each column of the gated leaving site
@@ -164,8 +164,8 @@ impl SiteAlgebra for CpuAlgebra {
         let right = SiteMatrices::new(call.right, call.bond, call.right_extent);
         let gate = call.gate.as_ref();
         Ok(match call.centre {
-            CentreSide::Right => move_centre_right(&left.with_gate(gate), &right),
-            CentreSide::Left => move_centre_left(&left, &right.with_gate(gate)),
+            CentreSide::Right => move_center_right(&left.with_gate(gate), &right),
+            CentreSide::Left => move_center_left(&left, &right.with_gate(gate)),
         })
     }
 }

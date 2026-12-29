@@ -12,7 +12,7 @@
 //!
 //! The cases that need it:
 //!
-//! - the engine reads a value's weight, and normalises a projected site,
+//! - the engine reads a value's weight, and normalizes a projected site,
 //!   on the host, where the plain sum of squares would lose digits or
 //!   overflow (the engine's `host_site` module);
 //! - the CPU algebra's gate split factors a pair far from norm 1, as

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 /// with the bond each cut may grow to.
 ///
 /// Every method that takes the state by shared reference may change its
-/// chain. The reads move the centre, which changes the tensors, and the
+/// chain. The reads move the center, which changes the tensors, and the
 /// state they describe only by rounding. The reads and
 /// [`MpsEngine::fork`](tensornet::MpsEngine::fork) apply the window that
 /// fusion left pending, with the truncation its gates deferred. So the
@@ -38,7 +38,7 @@ impl<A: SiteAlgebra> CanonicalMpsState<A> {
     }
 }
 
-/// The chain's length, centre, retained weight and statistics. Not its
+/// The chain's length, center, retained weight and statistics. Not its
 /// tensors: the algebra may keep them where the host cannot print them.
 impl<A: SiteAlgebra> std::fmt::Debug for CanonicalMpsState<A> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -46,7 +46,7 @@ impl<A: SiteAlgebra> std::fmt::Debug for CanonicalMpsState<A> {
         if let Ok(chain) = self.chain.try_borrow() {
             debug
                 .field("sites", &chain.sites.len())
-                .field("centre", &chain.centre)
+                .field("center", &chain.center)
                 .field("retained_weight", &chain.retained_weight)
                 .field("statistics", &chain.statistics);
         }

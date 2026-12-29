@@ -45,7 +45,7 @@ mod tests;
 pub struct Truncation {
     /// The kept values, largest first, divided by their L2 norm (the zero
     /// spectrum's one value stays 0). Their number is the split's bond.
-    pub normalised_values: Vec<f64>,
+    pub normalized_values: Vec<f64>,
     /// The share of the squared values kept, in `(0, 1]`. It is exactly 1
     /// when every dropped value is zero.
     pub retained_fraction: f64,
@@ -92,14 +92,14 @@ impl Truncation {
     /// The number of values kept, the split's bond.
     #[must_use]
     pub fn bond(&self) -> usize {
-        self.normalised_values.len()
+        self.normalized_values.len()
     }
 
     /// The truncation of values that are all zero: one value, zero, and
     /// nothing of weight dropped.
     fn of_zero_values() -> Self {
         Self {
-            normalised_values: vec![0.0],
+            normalized_values: vec![0.0],
             retained_fraction: 1.0,
         }
     }
@@ -122,7 +122,7 @@ impl Truncation {
             .sum();
         let norm = kept_squares.sqrt();
         Self {
-            normalised_values: kept.iter().map(|&value| value / largest / norm).collect(),
+            normalized_values: kept.iter().map(|&value| value / largest / norm).collect(),
             retained_fraction: 1.0 - dropped_squares / total,
         }
     }

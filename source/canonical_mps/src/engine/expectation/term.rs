@@ -45,13 +45,13 @@ pub(super) fn terms_in_site_order(observable: &PauliSum) -> Vec<Term> {
 }
 
 /// The lowest and the highest site among the `terms`' factors and the
-/// `centre`. The expectation reads the sites between them.
-pub(super) fn span_with_centre(terms: &[Term], centre: usize) -> (usize, usize) {
+/// `center`. The expectation reads the sites between them.
+pub(super) fn span_with_center(terms: &[Term], center: usize) -> (usize, usize) {
     let sites = terms
         .iter()
         .flat_map(|term| term.factors.iter().map(|factor| factor.site));
-    let lowest_site = sites.clone().fold(centre, usize::min);
-    let highest_site = sites.fold(centre, usize::max);
+    let lowest_site = sites.clone().fold(center, usize::min);
+    let highest_site = sites.fold(center, usize::max);
     (lowest_site, highest_site)
 }
 

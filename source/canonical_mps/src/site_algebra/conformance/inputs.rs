@@ -35,9 +35,9 @@ pub(super) const SHAPES: [(usize, usize, usize); 6] = [
 /// about as much as a case's splits of all [`SHAPES`].
 pub(super) const LARGE_SHAPE: (usize, usize, usize) = (32, 32, 32);
 
-/// More shapes for the moves of the centre:
+/// More shapes for the moves of the center:
 ///
-/// - bonds larger than the side of the site the centre leaves
+/// - bonds larger than the side of the site the center leaves
 ///   (`2·left_extent` moving right, `2·right_extent` moving left);
 /// - a bond smaller than both.
 pub(super) const MOVE_SHAPES: [(usize, usize, usize); 3] = [(1, 4, 2), (2, 5, 1), (8, 3, 16)];
@@ -72,7 +72,7 @@ pub(super) fn derived(kit_seed: u64, offset: u64) -> u64 {
     kit_seed.wrapping_mul(1000).wrapping_add(offset)
 }
 
-/// Two neighbouring sites `A[a, p, j]` and `B[j, q, b]`, of extents
+/// Two neighboring sites `A[a, p, j]` and `B[j, q, b]`, of extents
 /// `[l, 2, m]` and `[m, 2, r]`, in the contract's layout.
 pub(super) struct Pair {
     /// `A`, `2·l·m` elements.
@@ -114,9 +114,9 @@ impl Pair {
 
     /// The pair with both sites' qubit projected on `value` (0 for Zero, 1
     /// for One): every element of the other value set to zero, as `project`
-    /// leaves the centre. A site's matrix that the centre leaves then holds
+    /// leaves the center. A site's matrix that the center leaves then holds
     /// only one value's rows (or columns), so its rank may fall below its
-    /// side: the engine's first move of the centre after a projection
+    /// side: the engine's first move of the center after a projection
     /// factors such a site. Each value zeroes the other half of the rows,
     /// and a backend may fail on one half only.
     pub(super) fn projected_on(mut self, value: usize) -> Self {
@@ -137,7 +137,7 @@ impl Pair {
     /// The pair with the bond indices whose bits `mask` sets zeroed in both
     /// sites: those columns of `A`, as the `(2·l) × m` matrix, and those
     /// rows of `B`, as the `m × (2·r)` one. After the engine projects, the
-    /// site the centre leaves has such exactly zero columns (or rows): index
+    /// site the center leaves has such exactly zero columns (or rows): index
     /// 0 or 1 on a Bell pair, by the value projected on, and several on
     /// larger bonds. A QR that divides by a column's norm fails there, where
     /// the projected pairs' dependent but nonzero columns would not show it.

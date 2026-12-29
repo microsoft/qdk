@@ -28,7 +28,7 @@
 //!
 //! An environment is `None` where it is the identity, so no identity
 //! matrix is built or multiplied: the plain sites between an end of the
-//! chain and the centre contract to it.
+//! chain and the center contract to it.
 //!
 //! [`HostSpan`], the sites the expectation reads, builds the environments
 //! every term shares: the plain ones from the left and from the right, and
@@ -72,7 +72,7 @@ pub(super) struct HostSpan<'h> {
 
 impl LeftEnvironment {
     /// The identity on `next_site`'s left bond: what the sites left of the
-    /// centre's left bond contract to, isometries from the left. Also the
+    /// center's left bond contract to, isometries from the left. Also the
     /// placeholder stored where no walk starts.
     pub(super) fn identity_before(next_site: usize) -> Self {
         Self {
@@ -124,7 +124,7 @@ impl LeftEnvironment {
 }
 
 impl RightEnvironment {
-    /// The identity: what the sites right of the centre's right bond
+    /// The identity: what the sites right of the center's right bond
     /// contract to, isometries from the right.
     fn identity() -> Self {
         Self(None)
@@ -154,18 +154,18 @@ impl<'h> HostSpan<'h> {
     /// The plain chain's environment from the left on each site's left
     /// bond. It is stored as the identity in two places:
     ///
-    /// - up to the centre, where it is the identity: the sites there are
+    /// - up to the center, where it is the identity: the sites there are
     ///   isometries from the left;
     /// - beyond `last_starting_site`, the last site a term starts on, as a
     ///   placeholder: no walk starts there, so it is never read.
     pub(super) fn plain_environments_from_the_left(
         &self,
-        centre: usize,
+        center: usize,
         last_starting_site: usize,
     ) -> Vec<LeftEnvironment> {
         let mut environments: Vec<LeftEnvironment> = Vec::with_capacity(self.sites.len());
         for at in self.lowest_site..self.lowest_site + self.sites.len() {
-            let environment = if at <= centre || at > last_starting_site {
+            let environment = if at <= center || at > last_starting_site {
                 LeftEnvironment::identity_before(at)
             } else {
                 environments[at - 1 - self.lowest_site].grown_over(self)
@@ -181,10 +181,10 @@ impl<'h> HostSpan<'h> {
     /// Pauli.
     pub(super) fn closing_environments(
         &self,
-        centre: usize,
+        center: usize,
         terms: &[Term],
     ) -> BTreeMap<Factor, ClosingEnvironment> {
-        let from_the_right = self.plain_environments_from_the_right(centre);
+        let from_the_right = self.plain_environments_from_the_right(center);
         let mut closing = BTreeMap::new();
         for term in terms {
             let factor = term.last_factor();
@@ -197,11 +197,11 @@ impl<'h> HostSpan<'h> {
     }
 
     /// The plain chain's environment from the right on each site's right
-    /// bond. It is the identity from the centre on, where the sites are
+    /// bond. It is the identity from the center on, where the sites are
     /// isometries from the right.
-    fn plain_environments_from_the_right(&self, centre: usize) -> Vec<RightEnvironment> {
+    fn plain_environments_from_the_right(&self, center: usize) -> Vec<RightEnvironment> {
         let mut environments = vec![RightEnvironment::identity(); self.sites.len()];
-        for at in (self.lowest_site..centre).rev() {
+        for at in (self.lowest_site..center).rev() {
             environments[at - self.lowest_site] =
                 environments[at + 1 - self.lowest_site].grown_over(self.site(at + 1));
         }

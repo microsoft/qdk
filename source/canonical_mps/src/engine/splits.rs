@@ -1,18 +1,18 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! Splits: a gate on two neighbours, one of them the centre, applied and
+//! Splits: a gate on two neighbors, one of them the center, applied and
 //! split back into two sites by one [`gate_split`](SiteAlgebra::gate_split).
 //! A split is the one place where the engine truncates the state's bonds,
 //! to keep the state small.
 //!
-//! A window on two neighbours ends in one split, its operator the split's
+//! A window on two neighbors ends in one split, its operator the split's
 //! gate. A window applied as a matrix product operator
 //! ([`mpo`](super::mpo)) ends in one split per cut of its span, with the
 //! identity as gate.
 //!
 //! ```text
-//!  the pair:    ─ A ─── B ─       A or B the centre; the other sites are
+//!  the pair:    ─ A ─── B ─       A or B the center; the other sites are
 //!                 │     │         isometries towards the pair
 //!
 //!  gated pair:  ─ A ─── B ─
@@ -24,12 +24,12 @@
 //!  SVD:         θ = U · S · V†    S: the Schmidt values across the cut
 //!  truncate:    keep the largest values of S, at most the capacity's
 //!               bond; unless that cap cuts, drop at most the cutoff's
-//!               share of their squares; the kept values normalised
-//!  new pair:    ─ U ─k─ S·V† ─    CentreSide::Right: the centre on cut + 1
-//!               ─ U·S ─k─ V† ─    CentreSide::Left:  the centre on cut
+//!               share of their squares; the kept values normalized
+//!  new pair:    ─ U ─k─ S·V† ─    CentreSide::Right: the center on cut + 1
+//!               ─ U·S ─k─ V† ─    CentreSide::Left:  the center on cut
 //! ```
 //!
-//! [`GateSplitCall`] gives `θ`'s indices and layout. The centre is on one
+//! [`GateSplitCall`] gives `θ`'s indices and layout. The center is on one
 //! of the two sites, and the rest of the chain is made of isometries. So
 //! the split's singular value decomposition is the state's Schmidt
 //! decomposition across the cut (the crate README's Concepts). Keeping the
@@ -58,8 +58,8 @@ use num_complex::Complex64;
 
 impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     /// Applies `gate` (row-major, site `cut` the most significant bit) to
-    /// the sites `cut` and `cut + 1`, one of them the centre. Splits them,
-    /// truncated, and leaves the centre on `side`.
+    /// the sites `cut` and `cut + 1`, one of them the center. Splits them,
+    /// truncated, and leaves the center on `side`.
     pub(super) fn split(
         &self,
         chain: &mut Chain<A::Tensor>,
@@ -68,8 +68,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         side: CentreSide,
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         debug_assert!(
-            chain.centre == cut || chain.centre == cut + 1,
-            "a split with the centre outside its pair"
+            chain.center == cut || chain.center == cut + 1,
+            "a split with the center outside its pair"
         );
         let new_pair = self.pair_gated_and_split(chain, cut, gate, side)?;
         check_reported_bond(new_pair.bond, 1, largest_split_bond(chain, cut))?;

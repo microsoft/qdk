@@ -139,7 +139,7 @@ impl HostSite<'_> {
     /// the site by their norm.
     pub(super) fn project(&mut self, value: usize) {
         self.keep_only_value(value);
-        self.normalise();
+        self.normalize();
     }
 
     /// The runs of `left` elements `T[·, value, right_index]`, for each
@@ -167,7 +167,7 @@ impl HostSite<'_> {
     /// an element below the normal range, far below the norm. So the norm
     /// neither overflows nor underflows, as it would from the elements' own
     /// squares beyond about 2^±511.
-    fn normalise(&mut self) {
+    fn normalize(&mut self) {
         let elements = self.elements.to_mut();
         let scale = power_of_two_at_most(largest_part(elements));
         let norm = norm_divided_by(elements, scale);

@@ -111,7 +111,7 @@ fn a_sample_whose_first_fork_cannot_be_held_fails() {
     }
 }
 
-/// (|000⟩ + |111⟩)/√2, its gates applied and its centre on site 0, so that
+/// (|000⟩ + |111⟩)/√2, its gates applied and its center on site 0, so that
 /// a read of site 0 moves nothing, and a fork applies no window.
 fn ghz_on_three_sites(engine: &CpuMpsEngine) -> CanonicalMpsState<CpuAlgebra> {
     let c = |re: f64| Complex64::new(re, 0.0);
@@ -126,11 +126,11 @@ fn ghz_on_three_sites(engine: &CpuMpsEngine) -> CanonicalMpsState<CpuAlgebra> {
     engine
         .apply(&mut state, &[0], &hadamard)
         .expect("a one-site gate");
-    engine.apply(&mut state, &[0, 1], &cx).expect("neighbours");
-    engine.apply(&mut state, &[1, 2], &cx).expect("neighbours");
+    engine.apply(&mut state, &[0, 1], &cx).expect("neighbors");
+    engine.apply(&mut state, &[1, 2], &cx).expect("neighbors");
     engine
         .probability_of_one(&state, 0)
-        .expect("a read that applies the gates and moves the centre");
+        .expect("a read that applies the gates and moves the center");
     state
 }
 

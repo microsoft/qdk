@@ -2,10 +2,10 @@
 // Licensed under the MIT License.
 
 //! Fusion: the window, which opens on its gate's sites ascending, which a
-//! two-site gate joins while their sites number at most three, neighbours
+//! two-site gate joins while their sites number at most three, neighbors
 //! or not, and whose operator is its gates' product in the caller's order;
 //! the engine's pending window, which the first operation it does not serve
-//! applies at once; the end of its span it leaves the centre on; which
+//! applies at once; the end of its span it leaves the center on; which
 //! site each operation names for it; and every read sees its gates.
 
 use super::Window;
@@ -56,30 +56,30 @@ fn a_fork_applies_the_pending_window_once() {
 }
 
 /// A gate left pending, then a read of one site: the read applies the
-/// window toward its site, so the centre ends on the window's end nearer
+/// window toward its site, so the center ends on the window's end nearer
 /// the read and makes no move it would not make to reach the read.
 ///
-/// - A gate on sites 1 and 2 of 4, applied by one split: with the centre
-///   on site 0, a read of site 2; with the centre on site 3, where a read
-///   of site 3 had left it, a read of site 1. The read moves the centre
+/// - A gate on sites 1 and 2 of 4, applied by one split: with the center
+///   on site 0, a read of site 2; with the center on site 3, where a read
+///   of site 3 had left it, a read of site 1. The read moves the center
 ///   onto the pair's site nearer it, one move, and splits the pair toward
-///   the site it reads, which leaves the centre there, so the centre makes
-///   no other move. With the centre already on site 1, where a read of
+///   the site it reads, which leaves the center there, so the center makes
+///   no other move. With the center already on site 1, where a read of
 ///   site 1 had left it, a read of site 2 makes no move before the split.
 ///   A conditional read with no conditions forks nothing and reads as
 ///   `probability_of_one` does, with the same moves; its rows are the two
-///   where a flush toward the centre would take one move more.
+///   where a flush toward the center would take one move more.
 /// - A CNOT on sites 0 and 4 of 6, every site turned, applied as a matrix
-///   product operator from the centre on site 0, then a read of site 5 or
-///   of site 0. The operator's splits leave the centre on the span's end
+///   product operator from the center on site 0, then a read of site 5 or
+///   of site 0. The operator's splits leave the center on the span's end
 ///   nearer the read, site 4 or site 0. So the read of site 5 takes one
 ///   move more than the span's 3, and the read of site 0 none.
-/// - A gate on sites 2 and 3 of 6 with the centre on site 5, then a gate
+/// - A gate on sites 2 and 3 of 6 with the center on site 5, then a gate
 ///   on sites 0 and 1, which does not fit, then a read of site 0. The
 ///   window on 2 and 3 takes two moves to reach site 3, then is applied
-///   toward the second gate's lower site, which leaves the centre on
+///   toward the second gate's lower site, which leaves the center on
 ///   site 2. The read takes one move to reach the new pair. Applied toward
-///   the centre, the first window would leave it on site 3, one move more.
+///   the center, the first window would leave it on site 3, one move more.
 #[test]
 fn a_read_applies_the_pending_window_toward_its_site() {
     struct Row {
@@ -141,7 +141,7 @@ fn a_read_applies_the_pending_window_toward_its_site() {
     ];
     for row in rows {
         let case = format!(
-            "gates on {:?} of {}, centre left by a read of {:?}, {} of site {}",
+            "gates on {:?} of {}, center left by a read of {:?}, {} of site {}",
             row.gates, row.sites, row.first_read, row.read_name, row.read
         );
         let engine = Engine::new(CpuAlgebra);
@@ -215,16 +215,16 @@ fn retained_weight(engine: &Engine, state: &State) {
     engine.retained_weight(state).expect("a retained weight");
 }
 
-/// A CNOT on sites 1 and 2 of 4, with the centre on site 3, where a read
+/// A CNOT on sites 1 and 2 of 4, with the center on site 3, where a read
 /// had left it, then an operation that names no site: an expectation, a
 /// conditional read with a condition (which forks), a shape or the
 /// retained weight. Or, without fusion, the gate alone, applied at once.
-/// Each applies the window toward the centre, which leaves it on site 2.
+/// Each applies the window toward the center, which leaves it on site 2.
 /// Applied toward site 0, toward the gate's lower site, or, for the
 /// conditional read, toward the site read, it would leave it on site 1.
 /// So a read of site 2 after the operation makes no move.
 #[test]
-fn every_operation_that_names_no_site_applies_the_window_toward_the_centre() {
+fn every_operation_that_names_no_site_applies_the_window_toward_the_center() {
     let rows: [(&str, bool, Operation); 5] = [
         ("an expectation", true, expectation),
         ("a conditional read", true, conditional_read),
@@ -292,7 +292,7 @@ struct Offer {
 
 /// A program's run of CNOTs, each offered to the window the earlier ones
 /// opened. A two-site gate joins while the window's sites and its own
-/// number at most `WINDOW_SITES`, neighbours or not, whatever its operand
+/// number at most `WINDOW_SITES`, neighbors or not, whatever its operand
 /// order: the window then holds their sites, ascending. Otherwise it does
 /// not join, and the window keeps its sites and operator.
 #[test]
@@ -304,7 +304,7 @@ fn a_two_site_gate_joins_the_window_while_their_sites_number_at_most_three() {
             gate: [1, 0],
             joined: Some(&[0, 1]),
         },
-        // A third site between the window's two, which are not neighbours.
+        // A third site between the window's two, which are not neighbors.
         Offer {
             window: &[[0, 2]],
             gate: [2, 1],
@@ -398,15 +398,15 @@ fn the_windows_operator_is_its_gates_product_in_the_callers_order() {
 /// takes them.
 type Cnots = &'static [[usize; 2]];
 
-/// A window applied for an operation that names a site leaves the centre
+/// A window applied for an operation that names a site leaves the center
 /// on the end of its span nearer that site, the lower end on a tie. So
-/// the centre then moves no further than the span to reach the site. An
-/// operation that names no site names the centre: a window on sites 2
+/// the center then moves no further than the span to reach the site. An
+/// operation that names no site names the center: a window on sites 2
 /// and 3 then leaves it on site 2 when it came from site 0, and on site 3
 /// when it came from site 5. Each row: the CNOTs that made the window, the
-/// site named, and the end the centre is left on.
+/// site named, and the end the center is left on.
 #[test]
-fn a_window_leaves_the_centre_on_its_end_nearer_the_site_named() {
+fn a_window_leaves_the_center_on_its_end_nearer_the_site_named() {
     let rows: [(Cnots, usize, usize); 10] = [
         (&[[2, 3]], 0, 2),
         (&[[2, 3]], 2, 2),
@@ -424,7 +424,7 @@ fn a_window_leaves_the_centre_on_its_end_nearer_the_site_named() {
     for (gates, site, end) in rows {
         let window = window_of_cnots(gates);
         assert_eq!(
-            window.centre_end_toward(site),
+            window.center_end_toward(site),
             end,
             "the window of {gates:?}, site {site}"
         );
@@ -432,9 +432,9 @@ fn a_window_leaves_the_centre_on_its_end_nearer_the_site_named() {
 }
 
 /// A two-site gate that does not fit applies the window toward the gate's
-/// lower site, whichever operand comes first and wherever the centre is.
+/// lower site, whichever operand comes first and wherever the center is.
 /// Each row: the CNOTs that made the window, the gate's sites, and the end
-/// the centre is left on.
+/// the center is left on.
 ///
 /// - A window on sites 1 and 4, a gate on sites 5 and 2, then on 2 and 5:
 ///   site 1, the end nearer site 2. Toward site 5, the first operand of
@@ -456,7 +456,7 @@ fn a_gate_that_does_not_fit_applies_the_window_toward_its_lower_site() {
             "precondition: the gate on {gate:?} does not fit"
         );
         assert_eq!(
-            window.centre_end_displaced_by(&gate),
+            window.center_end_displaced_by(&gate),
             end,
             "the window of {gates:?}, a gate on {gate:?}"
         );

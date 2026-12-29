@@ -2,27 +2,27 @@
 // Licensed under the MIT License.
 
 //! A measurement's operations on one site: probabilities, conditional
-//! probabilities and projections, at the centre, on host copies of the
+//! probabilities and projections, at the center, on host copies of the
 //! sites they read ([`host_site`](super::host_site)).
 //!
 //! Between gates, a program measures qubits. A simulator reads the
 //! probability of a value, projects the state on the value it drew, and
-//! draws samples from conditional probabilities. With the centre on a
+//! draws samples from conditional probabilities. With the center on a
 //! site, the rest of the chain drops out of the site's reads. So a read
-//! moves the centre there ([`centre_moves`](super::centre_moves)). It then
+//! moves the center there ([`centre_moves`](super::centre_moves)). It then
 //! reads the site alone, through [`SiteAlgebra::read`], its pending gate
 //! applied. The rules, stated for callers on [`MpsEngine`]'s methods:
 //!
 //! - **The state is kept.** A read changes the state only by applying a
-//!   truncation a gate deferred. It moves the centre, which rewrites the
+//!   truncation a gate deferred. It moves the center, which rewrites the
 //!   state's representation without changing the state, as the trait
 //!   permits: the move rounds, so an amplitude below rounding relative to
 //!   the state's may be lost. It applies the window that fusion left
 //!   pending, which truncates as any other operation's application of it
 //!   would ([`fusion`](super::fusion)). A read with conditions projects
 //!   them on a fork, so the caller's state is not projected.
-//! - **Each value from its own weight.** A value's weight at the centre is
-//!   the squared norm of the centre's elements for that value. A
+//! - **Each value from its own weight.** A value's weight at the center is
+//!   the squared norm of the center's elements for that value. A
 //!   probability is that weight over the sum of both values' weights, not
 //!   one minus the other's. So, when the other value's weight is positive
 //!   and finite, a value of weight exactly zero reads exactly 0, and the
@@ -42,7 +42,7 @@
 //!   state whose norm is zero or not finite is refused even when no
 //!   condition is given.
 //!
-//! A read at the centre `C`, every other site an isometry `iso`. A
+//! A read at the center `C`, every other site an isometry `iso`. A
 //! value's weight is the state, top, contracted with its conjugate,
 //! bottom, the qubit's value `s` fixed on both sides:
 //!
@@ -69,15 +69,15 @@ use crate::site_algebra::SiteAlgebra;
 use tensornet::{MpsEngine, Refusal};
 
 impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
-    /// P(Zero) and P(One) of `site`, with the centre moved there.
+    /// P(Zero) and P(One) of `site`, with the center moved there.
     pub(super) fn probabilities(
         &self,
         chain: &mut Chain<A::Tensor>,
         site: usize,
     ) -> Result<[f64; 2], CanonicalMpsError<A::Error>> {
-        self.centre_on(chain, site)?;
-        let centre = self.host_site(chain, site)?;
-        Ok(value_probabilities(&centre))
+        self.center_on(chain, site)?;
+        let center = self.host_site(chain, site)?;
+        Ok(value_probabilities(&center))
     }
 
     /// P(Zero) and P(One) of `site` given `given` (checked). When `given`
@@ -118,16 +118,16 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         one: bool,
     ) -> Result<f64, CanonicalMpsError<A::Error>> {
         let value = usize::from(one);
-        self.centre_on(chain, site)?;
-        let mut centre = self.host_site(chain, site)?;
-        let probability = value_probabilities(&centre)[value];
+        self.center_on(chain, site)?;
+        let mut center = self.host_site(chain, site)?;
+        let probability = value_probabilities(&center)[value];
         if probability == 0.0 || probability.is_nan() {
             return Err(Refusal::ZeroProbabilityOutcome.into());
         }
-        centre.project(value);
+        center.project(value);
         let projected = self
             .algebra
-            .upload(&centre.elements)
+            .upload(&center.elements)
             .map_err(CanonicalMpsError::Algebra)?;
         // The projected tensor holds the gate that was pending on the site.
         chain.sites[site].tensor = projected;
@@ -136,7 +136,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
     }
 }
 
-/// P(Zero) and P(One) read from the centre site `centre`: each value's own
+/// P(Zero) and P(One) read from the center site `center`: each value's own
 /// weight over the sum of both weights. Each weight comes at its own scale
 /// ([`ScaledWeight`]). Both are brought to the larger scale. There the
 /// weight at the larger scale is from 2⁻⁹⁶⁰ to `f64::MAX`/2 when unscaled,
@@ -149,8 +149,8 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 ///
 /// [`ScaledWeight`]: super::host_site::ScaledWeight
 #[inline]
-fn value_probabilities(centre: &HostSite<'_>) -> [f64; 2] {
-    let weights = [centre.weight_of(0), centre.weight_of(1)];
+fn value_probabilities(center: &HostSite<'_>) -> [f64; 2] {
+    let weights = [center.weight_of(0), center.weight_of(1)];
     let larger_scale = weights[0].scale.max(weights[1].scale);
     // Each weight's scale over the larger: a power of two, at most 1.
     let relative = weights.map(|weight| weight.scale / larger_scale);

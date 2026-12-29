@@ -1,8 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! Moves of the orthogonality centre: a move applies the gate pending on
-//! the site it leaves, shrinks a bond above twice its neighbours, and
+//! Moves of the orthogonality center: a move applies the gate pending on
+//! the site it leaves, shrinks a bond above twice its neighbors, and
 //! fails on a bond other than its contract's.
 
 use crate::engine::conformance::{capacity, cnot, real, ry};
@@ -13,12 +13,12 @@ use crate::engine::tests::{State, both_fusions};
 use crate::{CanonicalMpsEngine, CanonicalMpsError, CpuMpsEngine as Engine, DEFAULT_CUTOFF};
 use tensornet::MpsEngine;
 
-/// A turn of site 0, the centre, which waits pending on the site; then a
-/// read of site 2, which moves the centre away from site 0: a read of site
+/// A turn of site 0, the center, which waits pending on the site; then a
+/// read of site 2, which moves the center away from site 0: a read of site
 /// 0 gives the turn's P(One), as the move applied the gate pending on the
 /// site it left.
 #[test]
-fn a_move_of_the_centre_applies_the_gate_pending_on_the_site_it_leaves() {
+fn a_move_of_the_center_applies_the_gate_pending_on_the_site_it_leaves() {
     for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
         let mut state = engine.prepare(&capacity(3, 2)).expect("prepare");
         engine.apply(&mut state, &[0], &ry(0.9)).expect("apply");
@@ -30,11 +30,11 @@ fn a_move_of_the_centre_applies_the_gate_pending_on_the_site_it_leaves() {
 }
 
 /// A move's bond other than the one [`SiteAlgebra::qr_move`]'s contract
-/// fixes breaks it: the read that moves the centre fails with
+/// fixes breaks it: the read that moves the center fails with
 /// `BondOutOfRange`, naming the bond and the one fixed, rather than store a
 /// bond of no index, one past the capacity, or one that later reads would
 /// misread the sites' lengths by. A pair turned by Ry(1) and entangled by a
-/// CNOT, unfused, holds a bond of 2 with the centre on site 0; a read of
+/// CNOT, unfused, holds a bond of 2 with the center on site 0; a read of
 /// site 1 moves it across, keeping 2. The rows cover a bond below the one
 /// fixed (0 and 1) and above it (3).
 ///
@@ -70,12 +70,12 @@ fn a_move_bond_other_than_the_contracts_fails() {
 /// Two Bell pairs, sites 1–3 and 2–4, measured on 3 and 4, then a CNOT on
 /// sites 1 and 2: the chain holds a bond of 4 between sites 2 and 3,
 /// though site 2's other bond is 1. A projection of site 5 moves the
-/// centre there by a QR per site, which leaves each bond it crosses at
+/// center there by a QR per site, which leaves each bond it crosses at
 /// most twice the bond on the site's other side: the bond of 4 comes out
 /// 2, the others as they were. The same holds on the mirrored chain, the
-/// centre moving left to site 0.
+/// center moving left to site 0.
 #[test]
-fn moving_the_centre_shrinks_a_bond_above_twice_its_neighbours() {
+fn moving_the_center_shrinks_a_bond_above_twice_its_neighbors() {
     let h = std::f64::consts::FRAC_1_SQRT_2;
     let hadamard = [real(h), real(h), real(h), real(-h)];
     let bonds = |engine: &Engine, state: &State| {

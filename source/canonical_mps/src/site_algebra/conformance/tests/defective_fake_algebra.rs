@@ -45,15 +45,15 @@ pub(super) enum Defect {
     SmallestValuesKept,
     /// A split absorbs the kept values without dividing them by their
     /// norm.
-    UnnormalisedValues,
+    UnnormalizedValues,
     /// A split that truncates gives a product about 1e-5 off its truncated
     /// SVD, as an SVD converged only that far would: the first kept
-    /// value's index on the centre's site scaled by 1 + 1e-5, the site then
-    /// renormalised. Its norm, isometry, bond and retained fraction stay
+    /// value's index on the center's site scaled by 1 + 1e-5, the site then
+    /// renormalized. Its norm, isometry, bond and retained fraction stay
     /// right.
     RoughlyConvergedTruncatedSvd,
     /// A capped split, or one at a cutoff above zero, that keeps the whole
-    /// smaller side of `θ` turns the phase of its centre's qubit One by
+    /// smaller side of `θ` turns the phase of its center's qubit One by
     /// 1e-6: a product about 1e-6 off `θ/‖θ‖`, its norm, isometry, bond and
     /// retained fraction right. A split without cap or cutoff is right.
     PhaseOffOnAFullBond,
@@ -70,10 +70,10 @@ pub(super) enum Defect {
     /// it with zeros to the smaller of those two: it bounds the bond by the
     /// pair's bond, not by `θ`'s sides.
     BondPaddedToThePairsBond,
-    /// A split absorbs the values on the side away from the centre.
-    CentreOnTheWrongSide,
+    /// A split absorbs the values on the side away from the center.
+    CenterOnTheWrongSide,
     /// A split at a cutoff above zero scales the first bond index of the
-    /// site away from the centre by 2 and that of the centre's site by
+    /// site away from the center by 2 and that of the center's site by
     /// ½: the product is unchanged, the isometry lost.
     BondScaledAtAPositiveCutoff,
     /// A split at a cutoff above zero returns sites of NaN, with the bond
@@ -100,11 +100,11 @@ pub(super) enum Defect {
     /// A move zeroes the last column of the left site and the last row of
     /// the right one.
     TruncatingMove,
-    /// A move applies its one-site gate to the site the centre reaches.
+    /// A move applies its one-site gate to the site the center reaches.
     GateOnTheWrongSite,
     /// A move reports the pair's bond unchanged.
     MoveBondUnchanged,
-    /// A move doubles the site the centre leaves and halves the other.
+    /// A move doubles the site the center leaves and halves the other.
     FactorLeftOnTheLeavingSite,
     /// A move toward the side it holds inverts the remaining factor to get
     /// the isometry, as a QR (or LQ) by Cholesky does: where the site it
@@ -197,7 +197,7 @@ impl DefectiveFakeAlgebra {
             gate: settings.gate,
             max_extent: settings.max_extent,
             cutoff: settings.cutoff,
-            centre: settings.centre,
+            centre: settings.center,
         };
         Ok(CpuAlgebra.gate_split(&inner)?)
     }
@@ -209,7 +209,7 @@ impl DefectiveFakeAlgebra {
             gate: call.gate,
             max_extent: call.max_extent,
             cutoff: call.cutoff,
-            centre: call.centre,
+            center: call.centre,
             bond_summed: call.bond,
         };
         match self.defect {
@@ -221,7 +221,7 @@ impl DefectiveFakeAlgebra {
                 settings.bond_summed = call.bond.min(sides);
             }
             Some(Defect::CapIgnored) => settings.max_extent = usize::MAX,
-            Some(Defect::CentreOnTheWrongSide) => settings.centre = other_side(call.centre),
+            Some(Defect::CenterOnTheWrongSide) => settings.center = other_side(call.centre),
             Some(Defect::CutoffDoubled) => settings.cutoff = (2.0 * call.cutoff).min(0.9),
             Some(Defect::SmallValuesDroppedAtCutoffZero) => {
                 settings.cutoff = call.cutoff.max(1e-12);
@@ -256,29 +256,29 @@ impl DefectiveFakeAlgebra {
                     ..*settings
                 };
                 let full = Self::split_at(call, &untruncated)?;
-                keep_the_smallest_values(outcome, &full, rows, cols, settings.centre);
+                keep_the_smallest_values(outcome, &full, rows, cols, settings.center);
             }
-            Some(Defect::UnnormalisedValues) => {
+            Some(Defect::UnnormalizedValues) => {
                 let scale = outcome.retained_fraction.sqrt();
-                for x in centre_site(outcome, settings.centre) {
+                for x in center_site(outcome, settings.center) {
                     *x *= scale;
                 }
             }
             Some(Defect::RoughlyConvergedTruncatedSvd)
                 if call.max_extent != usize::MAX || call.cutoff > 0.0 =>
             {
-                move_the_first_kept_value(outcome, rows, settings.centre);
+                move_the_first_kept_value(outcome, rows, settings.center);
             }
             Some(Defect::PhaseOffOnAFullBond)
                 if outcome.bond == rows.min(cols)
                     && (call.max_extent != usize::MAX || call.cutoff > 0.0) =>
             {
-                turn_the_centres_one(outcome, call.left_extent, settings.centre);
+                turn_the_centers_one(outcome, call.left_extent, settings.center);
             }
             Some(Defect::PhaseOffOnARankDeficientFullSpectrum)
                 if outcome.bond < rows.min(cols) && outcome.retained_fraction == 1.0 =>
             {
-                turn_the_centres_one(outcome, call.left_extent, settings.centre);
+                turn_the_centers_one(outcome, call.left_extent, settings.center);
             }
             Some(Defect::RootOfTheRetainedFraction) => {
                 outcome.retained_fraction = outcome.retained_fraction.sqrt();
@@ -298,7 +298,7 @@ impl DefectiveFakeAlgebra {
                 outcome.right.fill(nan);
             }
             Some(Defect::BondScaledAtAPositiveCutoff) if call.cutoff > 0.0 => {
-                scale_the_first_bond_index(outcome, rows, settings.centre);
+                scale_the_first_bond_index(outcome, rows, settings.center);
             }
             Some(Defect::TieTakenOneWayReportedTheOther) => {
                 let kept = SplitSettings {
@@ -406,14 +406,14 @@ impl DefectiveFakeAlgebra {
     }
 }
 
-/// A split's gate, cap, cutoff and centre, as a [`DefectiveFakeAlgebra`]
+/// A split's gate, cap, cutoff and center, as a [`DefectiveFakeAlgebra`]
 /// reads them, and the number of the pair's bond indices it sums over.
 #[derive(Clone, Copy)]
 struct SplitSettings {
     gate: [Complex64; 16],
     max_extent: usize,
     cutoff: f64,
-    centre: CentreSide,
+    center: CentreSide,
     bond_summed: usize,
 }
 
@@ -556,19 +556,19 @@ impl SiteAlgebra for DefectiveFakeAlgebra {
     }
 }
 
-fn other_side(centre: CentreSide) -> CentreSide {
-    match centre {
+fn other_side(center: CentreSide) -> CentreSide {
+    match center {
         CentreSide::Left => CentreSide::Right,
         CentreSide::Right => CentreSide::Left,
     }
 }
 
-/// The site of `outcome` that holds the centre.
-fn centre_site(
+/// The site of `outcome` that holds the center.
+fn center_site(
     outcome: &mut GateSplitOutcome<Vec<Complex64>>,
-    centre: CentreSide,
+    center: CentreSide,
 ) -> &mut Vec<Complex64> {
-    match centre {
+    match center {
         CentreSide::Left => &mut outcome.left,
         CentreSide::Right => &mut outcome.right,
     }
@@ -577,61 +577,61 @@ fn centre_site(
 /// Replaces `outcome`'s sites, of bond `k`, with the `k` smallest values'
 /// columns and rows of `full`, the untruncated split of `n` values: the
 /// left site's last `k` columns (`rows` each) and the right site's last
-/// `k` rows (of `cols` columns). Then the centre's site is normalised.
+/// `k` rows (of `cols` columns). Then the center's site is normalized.
 fn keep_the_smallest_values(
     outcome: &mut GateSplitOutcome<Vec<Complex64>>,
     full: &GateSplitOutcome<Vec<Complex64>>,
     rows: usize,
     cols: usize,
-    centre: CentreSide,
+    center: CentreSide,
 ) {
     let (n, k) = (full.bond, outcome.bond);
     outcome.left = full.left[rows * (n - k)..].to_vec();
     outcome.right = (0..cols)
         .flat_map(|j| full.right[n * j + n - k..n * (j + 1)].iter().copied())
         .collect();
-    let site = centre_site(outcome, centre);
+    let site = center_site(outcome, center);
     let norm = site.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt();
     for x in site {
         *x /= norm;
     }
 }
 
-/// Multiplies the elements of `outcome`'s centre site whose qubit is One by
+/// Multiplies the elements of `outcome`'s center site whose qubit is One by
 /// the phase `exp(i·1e-6)`: a change of the state, not a global phase. The
-/// centre on the left is `[left_extent, 2, bond]`, on the right
+/// center on the left is `[left_extent, 2, bond]`, on the right
 /// `[bond, 2, right_extent]`.
-fn turn_the_centres_one(
+fn turn_the_centers_one(
     outcome: &mut GateSplitOutcome<Vec<Complex64>>,
     left_extent: usize,
-    centre: CentreSide,
+    center: CentreSide,
 ) {
-    let run = match centre {
+    let run = match center {
         CentreSide::Left => left_extent,
         CentreSide::Right => outcome.bond,
     };
     let phase = Complex64::from_polar(1.0, 1e-6);
-    for (at, x) in centre_site(outcome, centre).iter_mut().enumerate() {
+    for (at, x) in center_site(outcome, center).iter_mut().enumerate() {
         if (at / run) % 2 == 1 {
             *x *= phase;
         }
     }
 }
 
-/// Scales the first bond index of `outcome`'s centre site by 1 + 1e-5,
+/// Scales the first bond index of `outcome`'s center site by 1 + 1e-5,
 /// then divides that site by the norm it gained, so that the product moves
 /// by about 1e-5 among the kept values while its norm and the other site
 /// stay as they were. The left site's columns have `rows` elements.
 fn move_the_first_kept_value(
     outcome: &mut GateSplitOutcome<Vec<Complex64>>,
     rows: usize,
-    centre: CentreSide,
+    center: CentreSide,
 ) {
     let bond = outcome.bond;
-    let site = centre_site(outcome, centre);
+    let site = center_site(outcome, center);
     let norm_of = |site: &[Complex64]| site.iter().map(Complex64::norm_sqr).sum::<f64>().sqrt();
     let before = norm_of(site);
-    let first_index: Vec<usize> = match centre {
+    let first_index: Vec<usize> = match center {
         CentreSide::Left => (0..rows).collect(),
         CentreSide::Right => (0..site.len()).step_by(bond).collect(),
     };
@@ -645,15 +645,15 @@ fn move_the_first_kept_value(
 }
 
 /// Scales the first bond index of `outcome`'s sites, `L·D` and `D⁻¹·R`,
-/// with `D = diag(2, 1, …)` when the centre is on the right and its
+/// with `D = diag(2, 1, …)` when the center is on the right and its
 /// inverse when on the left: the product is unchanged, the isometry lost.
 /// The left site's columns have `rows` elements.
 fn scale_the_first_bond_index(
     outcome: &mut GateSplitOutcome<Vec<Complex64>>,
     rows: usize,
-    centre: CentreSide,
+    center: CentreSide,
 ) {
-    let (left_scale, right_scale) = match centre {
+    let (left_scale, right_scale) = match center {
         CentreSide::Right => (2.0, 0.5),
         CentreSide::Left => (0.5, 2.0),
     };

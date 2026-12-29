@@ -1,10 +1,10 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The cases of [`SiteAlgebra::qr_move`]. Each moves the centre across
+//! The cases of [`SiteAlgebra::qr_move`]. Each moves the center across
 //! seeded pairs, with and without a gate, either way, and the same pairs
 //! projected on Zero, on One, with subsets of its bond indices zeroed, or
-//! of lower rank, as the engine moves the centre after a projection. It
+//! of lower rank, as the engine moves the center after a projection. It
 //! compares the outcome with the gated product `A·B`.
 
 use super::TOLERANCE;
@@ -20,17 +20,17 @@ use std::fmt;
 use tensornet::sampling::SplitMix64;
 
 /// The product of the new sites is the product of the pair, the gate applied to
-/// the site the centre leaves. Nothing is truncated. Catches a truncating move,
+/// the site the center leaves. Nothing is truncated. Catches a truncating move,
 /// the gate applied to the other site or transposed, and a remaining factor
 /// absorbed on the wrong side. For instance, a gate applied to the other site
-/// fails it with: `the pair [1, 1, 1] of seed 600, a gate, centre to the Right:
+/// fails it with: `the pair [1, 1, 1] of seed 600, a gate, center to the Right:
 /// the product of the new sites is 1.2e0 from the gated pair's`.
 pub(super) fn gives_back_the_gated_product<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
     for scenario in scenarios(seed) {
-        let moved = scenario.move_centre(algebra)?;
+        let moved = scenario.move_center(algebra)?;
         let error = relative_distance(
             moved.product().elements(),
             scenario.gated_product().elements(),
@@ -45,23 +45,23 @@ pub(super) fn gives_back_the_gated_product<A: SiteAlgebra>(
 }
 
 /// The bond after the move is the smaller of the pair's bond and the side of
-/// the site the centre leaves. That side is `2·left_extent` moving right, and
+/// the site the center leaves. That side is `2·left_extent` moving right, and
 /// `2·right_extent` moving left. Catches the pair's bond reported unchanged,
 /// and the other site's side. For instance, the pair's bond reported unchanged
-/// fails it with: `the pair [1, 4, 2] of seed 670, no gate, centre to the
+/// fails it with: `the pair [1, 4, 2] of seed 670, no gate, center to the
 /// Right: bond 4, not 2`.
 pub(super) fn bond_is_the_smaller_of_the_bond_and_the_side_it_leaves<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
     for scenario in scenarios(seed) {
-        // `move_centre` checks the bond before it reads.
-        scenario.move_centre(algebra)?;
+        // `move_center` checks the bond before it reads.
+        scenario.move_center(algebra)?;
     }
     Ok(())
 }
 
-/// The site the centre leaves is an isometry. The left site's columns are
+/// The site the center leaves is an isometry. The left site's columns are
 /// orthonormal after a move to the right. The right site's rows are after a
 /// move to the left. It holds on the projected pairs and those with a zero
 /// bond slice too, whose site may be of lower rank than its side: the
@@ -70,15 +70,15 @@ pub(super) fn bond_is_the_smaller_of_the_bond_and_the_side_it_leaves<A: SiteAlge
 /// Cholesky does) or divides by a zero column's norm, whose isometry is not
 /// finite where the site's rank falls short. For instance, a move that
 /// doubles the site it leaves and halves the other fails it with: `the pair
-/// [1, 1, 1] of seed 600, no gate, centre to the Right: the left site is
+/// [1, 1, 1] of seed 600, no gate, center to the Right: the left site is
 /// 3.0e0 from an isometry`.
 pub(super) fn site_it_leaves_is_an_isometry<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
     for scenario in scenarios(seed) {
-        let moved = scenario.move_centre(algebra)?;
-        let (error, side) = match scenario.centre {
+        let moved = scenario.move_center(algebra)?;
+        let (error, side) = match scenario.center {
             CentreSide::Right => (columns_isometry_error(&moved.left), "left"),
             CentreSide::Left => (rows_isometry_error(&moved.right), "right"),
         };
@@ -95,14 +95,14 @@ pub(super) fn site_it_leaves_is_an_isometry<A: SiteAlgebra>(
 /// way. The engine may still hold them (the sites of a fork's source).
 /// Catches a move computed in the inputs' storage, or a gate applied in place.
 /// For instance, a move that zeroes its left input fails it with: `the pair [1,
-/// 1, 1] of seed 600, no gate, centre to the Right: the move changed its
+/// 1, 1] of seed 600, no gate, center to the Right: the move changed its
 /// inputs`.
 pub(super) fn leaves_its_inputs_unchanged<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
     for scenario in scenarios(seed) {
-        let moved = scenario.move_centre(algebra)?;
+        let moved = scenario.move_center(algebra)?;
         if moved.inputs != [scenario.pair.left.clone(), scenario.pair.right.clone()] {
             return Err(format!("{scenario}: the move changed its inputs"));
         }
@@ -116,7 +116,7 @@ pub(super) fn leaves_its_inputs_unchanged<A: SiteAlgebra>(
 /// Catches sites held at a capacity larger than the bond. Their reads past the
 /// site answer elements that are not the site's. For instance, a left site
 /// held with one element more fails it with: `the pair [1, 1, 1] of seed
-/// 600, no gate, centre to the Right: bond 1: the left site answered a read
+/// 600, no gate, center to the Right: bond 1: the left site answered a read
 /// of 3 elements, one past its 2`.
 pub(super) fn new_sites_hold_exactly_their_elements<A: SiteAlgebra>(
     algebra: &A,
@@ -137,17 +137,17 @@ pub(super) fn new_sites_hold_exactly_their_elements<A: SiteAlgebra>(
     Ok(())
 }
 
-/// A pair, a gate or none, and the way the centre moves.
+/// A pair, a gate or none, and the way the center moves.
 struct Scenario {
     pair: Pair,
     gate: Option<[Complex64; 4]>,
-    centre: CentreSide,
+    center: CentreSide,
     /// How the pair was changed after it was drawn.
     preparation: Preparation,
 }
 
 /// How a move's pair is changed after it is drawn, so that the site the
-/// centre leaves may be of lower rank than its side.
+/// center leaves may be of lower rank than its side.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Preparation {
     /// The pair as drawn, of full rank.
@@ -251,12 +251,12 @@ fn zero_slice_subsets(m: usize, seed: u64) -> impl Iterator<Item = u64> {
 
 impl Scenario {
     /// The pair's sites as the `(2·l) × m` and `m × (2·r)` matrices, the
-    /// gate applied to the site the centre leaves, multiplied.
+    /// gate applied to the site the center leaves, multiplied.
     fn gated_product(&self) -> Matrix {
         let Pair { l, m, r, .. } = self.pair;
         let (mut left, mut right) = (self.pair.left.clone(), self.pair.right.clone());
         if let Some(gate) = &self.gate {
-            match self.centre {
+            match self.center {
                 CentreSide::Right => left = gated_site(&left, l, m, gate),
                 CentreSide::Left => right = gated_site(&right, m, r, gate),
             }
@@ -268,16 +268,16 @@ impl Scenario {
     /// The bond the move must report.
     fn expected_bond(&self) -> usize {
         let Pair { l, m, r, .. } = self.pair;
-        match self.centre {
+        match self.center {
             CentreSide::Right => m.min(2 * l),
             CentreSide::Left => m.min(2 * r),
         }
     }
 
-    /// Moves the centre and reads the new sites back. It checks the bond
+    /// Moves the center and reads the new sites back. It checks the bond
     /// first, so that no read asks for more than a correct tensor of that
     /// bond holds. Then it reads the input tensors back.
-    fn move_centre<A: SiteAlgebra>(&self, algebra: &A) -> Result<Moved, String> {
+    fn move_center<A: SiteAlgebra>(&self, algebra: &A) -> Result<Moved, String> {
         let failed = |message: String| format!("{self}: {message}");
         let MoveTensors { outcome, inputs } = self.outcome(algebra)?;
         let new_sites = [&outcome.left, &outcome.right];
@@ -291,7 +291,7 @@ impl Scenario {
         })
     }
 
-    /// Moves the centre, and checks the bond as [`Scenario::move_centre`]
+    /// Moves the center, and checks the bond as [`Scenario::move_center`]
     /// says. Returns the outcome, and the input tensors.
     fn outcome<A: SiteAlgebra>(&self, algebra: &A) -> Result<MoveTensors<A>, String> {
         let Pair { l, m, r, .. } = self.pair;
@@ -304,7 +304,7 @@ impl Scenario {
             bond: m,
             right_extent: r,
             gate: self.gate,
-            centre: self.centre,
+            centre: self.center,
         };
         let outcome = algebra
             .qr_move(&call)
@@ -330,8 +330,8 @@ impl fmt::Display for Scenario {
         };
         write!(
             f,
-            "{}{}, {gate}, centre to the {:?}",
-            self.pair, self.preparation, self.centre
+            "{}{}, {gate}, center to the {:?}",
+            self.pair, self.preparation, self.center
         )
     }
 }
@@ -341,7 +341,7 @@ impl fmt::Display for Scenario {
 /// pair also runs with its qubits projected on Zero and on One, as after
 /// the engine's `project`, with subsets of its bond indices zeroed, drawn
 /// from the pair's seed, and as a product of random factors of lower rank
-/// ([`Preparation`]): the site the centre leaves is then of lower rank than
+/// ([`Preparation`]): the site the center leaves is then of lower rank than
 /// its side, and its isometry must still be a full one.
 fn scenarios(seed: u64) -> impl Iterator<Item = Scenario> {
     let shapes = SHAPES.into_iter().chain([LARGE_SHAPE]).chain(MOVE_SHAPES);
@@ -356,10 +356,10 @@ fn scenarios(seed: u64) -> impl Iterator<Item = Scenario> {
         settings.flat_map(move |(preparation, gate)| {
             [CentreSide::Right, CentreSide::Left]
                 .into_iter()
-                .map(move |centre| Scenario {
+                .map(move |center| Scenario {
                     pair: preparation.pair(shape, pair_seed),
                     gate,
-                    centre,
+                    center,
                     preparation,
                 })
         })

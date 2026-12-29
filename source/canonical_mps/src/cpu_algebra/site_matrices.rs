@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 //! [`SiteMatrices`]: one site tensor of the CPU algebra, read as the
-//! matrix each factorisation needs, and a one-qubit gate applied to it.
+//! matrix each factorization needs, and a one-qubit gate applied to it.
 
 use dense_linalg::MatrixRef;
 use num_complex::Complex64;
@@ -12,7 +12,7 @@ use std::borrow::Cow;
 /// [site algebra's layout](crate::site_algebra). Its elements are borrowed
 /// from the caller's tensor until a gate changes them.
 ///
-/// The factorisations read its elements as one of the layout's two
+/// The factorizations read its elements as one of the layout's two
 /// matrices, without moving them:
 /// [`SiteMatrices::qubit_in_rows_matrix`] and
 /// [`SiteMatrices::qubit_in_columns_matrix`]. The layout's diagram shows

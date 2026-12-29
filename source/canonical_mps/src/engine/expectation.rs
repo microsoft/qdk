@@ -8,7 +8,7 @@
 //! coefficient times a product of Pauli operators (X, Y or Z), one per
 //! site it names, its *factors*. Its *expectation* is the average a
 //! measurement of it would give on the state. The crate README's Concepts
-//! define the others (site, bond, centre, isometry, host). Two more are
+//! define the others (site, bond, center, isometry, host). Two more are
 //! this module's:
 //!
 //! - A *contraction* sums the products of tensors over the indices they
@@ -26,14 +26,14 @@
 //!
 //! # One term
 //!
-//! With the centre on a site, the sites left of it are isometries, and
+//! With the center on a site, the sites left of it are isometries, and
 //! contract to the identity from the left. Likewise, those right of it
 //! contract to the identity from the right. So a term needs only the sites
-//! between its own and the centre. For the term Z₂X₅, with the centre on
+//! between its own and the center. For the term Z₂X₅, with the center on
 //! site 3 (`A*` is a site's bra, its conjugate):
 //!
 //! ```text
-//!  site   0     1     2     3     4     5        centre: 3
+//!  site   0     1     2     3     4     5        center: 3
 //!  ket   ─A₀────A₁────A₂────A₃────A₄────A₅─
 //!         │     │     Z     │     │     X        the term Z₂X₅
 //!  bra   ─A₀*───A₁*───A₂*───A₃*───A₄*───A₅*─
@@ -48,13 +48,13 @@
 //! - The closing environment `R` is site 5 with its X. Right of site 5,
 //!   the plain sites contract to the identity.
 //! - The term's value is `tr(E·R)` on the bond between sites 4 and 5,
-//!   divided by the squared norm at the centre, `‖A₃‖²`.
+//!   divided by the squared norm at the center, `‖A₃‖²`.
 //!
-//! The division by the squared norm at the centre makes the value that of
-//! the normalised state. So a gate's drift from norm 1, within the
+//! The division by the squared norm at the center makes the value that of
+//! the normalized state. So a gate's drift from norm 1, within the
 //! unitarity check's tolerance
 //! ([`UNITARITY_TOLERANCE`](tensornet::checks::UNITARITY_TOLERANCE)),
-//! divides out on the centre's site.
+//! divides out on the center's site.
 //! Elsewhere it shifts the value by at most that order.
 //!
 //! The squared norm is an unscaled sum of squares, as BLAS's `zdotc`
@@ -62,7 +62,7 @@
 //! products, as `zgemm`'s, closed by an unconjugated trace, as `zdotu`'s.
 //! The engine's splits and projections keep the state's norm near 1, far
 //! from both ends of the `f64` range. A state whose squared norm overflows
-//! or falls to zero is outside this, and is refused: it has no normalised
+//! or falls to zero is outside this, and is refused: it has no normalized
 //! form.
 //!
 //! # All the terms in one walk
@@ -71,20 +71,20 @@
 //! steps:
 //!
 //! 1. **Order** each term's factors by site ([`terms_in_site_order`]).
-//!    Find the span, from the lowest site a term or the centre names to
-//!    the highest ([`span_with_centre`]).
+//!    Find the span, from the lowest site a term or the center names to
+//!    the highest ([`span_with_center`]).
 //! 2. **Read** the span's sites once each, on the host
 //!    ([`read_sites`](CanonicalMpsEngine::read_sites)), with their pending
 //!    gates applied, whatever the number of terms.
 //! 3. **Prepare** what every term shares ([`Walk::new`]): the plain
 //!    chain's environments from the left, up to each term's first site;
 //!    for each term's last factor, the environment that closes it; and the
-//!    squared norm at the centre.
+//!    squared norm at the center.
 //! 4. **Walk** the terms grouped by their first site
 //!    ([`Walk::value_of_terms`]), then by their next factor. The terms
 //!    that start with the same factors share one path, so the contractions
 //!    they have in common are made once. For the terms Z₂X₅, Z₂Z₄ and X₃,
-//!    with the centre on site 3, the paths are:
+//!    with the center on site 3, the paths are:
 //!
 //!    ```text
 //!    first site 2:   Z₂ ─┬─ Z₄    Z₂Z₄ ends
@@ -121,16 +121,16 @@ use num_complex::Complex64;
 use std::collections::BTreeMap;
 use tensornet::{PauliSum, Refusal, checks};
 use term::{
-    Factor, RemainingTerm, Term, last_starting_site, span_with_centre, terms_by_first_factor,
+    Factor, RemainingTerm, Term, last_starting_site, span_with_center, terms_by_first_factor,
     terms_by_first_site, terms_in_site_order, terms_past_first_factor,
 };
 
 impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
-    /// `observable`'s expectation (checked) on the normalised state, by
+    /// `observable`'s expectation (checked) on the normalized state, by
     /// the steps of the module doc. Refuses a state whose squared norm at
-    /// the centre is zero or not finite with
+    /// the center is zero or not finite with
     /// [`Refusal::ZeroProbabilityOutcome`], terms or no terms: it has no
-    /// normalised form. Refuses a computed value that is not finite with
+    /// normalized form. Refuses a computed value that is not finite with
     /// [`Refusal::CoefficientsTooLarge`], as
     /// [`checks::computed_expectation`] states.
     pub(super) fn expectation_of(
@@ -138,19 +138,19 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         chain: &mut Chain<A::Tensor>,
         observable: &PauliSum,
     ) -> Result<Complex64, CanonicalMpsError<A::Error>> {
-        self.flush_window_toward_centre(chain)?;
+        self.flush_window_toward_center(chain)?;
         let mut value = observable.identity_coefficient();
         let chain: &Chain<A::Tensor> = chain;
         if observable.terms().is_empty() {
-            refuse_without_normalised_form(self.host_site(chain, chain.centre)?.weight())?;
+            refuse_without_normalized_form(self.host_site(chain, chain.center)?.weight())?;
             // Finite: `PauliSum::new` refuses a coefficient that is not.
             return Ok(value);
         }
         let terms = terms_in_site_order(observable);
-        let (lowest_site, highest_site) = span_with_centre(&terms, chain.centre);
+        let (lowest_site, highest_site) = span_with_center(&terms, chain.center);
         let span = self.read_sites(chain, lowest_site, highest_site)?;
-        let walk = Walk::new(span, chain.centre, &terms);
-        refuse_without_normalised_form(walk.squared_norm)?;
+        let walk = Walk::new(span, chain.center, &terms);
+        refuse_without_normalized_form(walk.squared_norm)?;
         for (first_site, group) in terms_by_first_site(&terms) {
             let start = walk.plain_environment_before(first_site);
             value += walk.value_of_terms(start, &group);
@@ -175,9 +175,9 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 }
 
 /// Refuses, with [`Refusal::ZeroProbabilityOutcome`], a `squared_norm`
-/// that is zero or not finite: the state has no normalised form, and the
+/// that is zero or not finite: the state has no normalized form, and the
 /// division by it would answer NaN or infinity.
-fn refuse_without_normalised_form<E>(squared_norm: f64) -> Result<(), CanonicalMpsError<E>> {
+fn refuse_without_normalized_form<E>(squared_norm: f64) -> Result<(), CanonicalMpsError<E>> {
     if squared_norm > 0.0 && squared_norm.is_finite() {
         Ok(())
     } else {
@@ -189,7 +189,7 @@ fn refuse_without_normalised_form<E>(squared_norm: f64) -> Result<(), CanonicalM
 /// shares.
 struct Walk<'h> {
     /// The sites from the lowest to the highest that the terms or the
-    /// centre touch, those between included, read on the host.
+    /// center touch, those between included, read on the host.
     span: HostSpan<'h>,
     /// The plain chain's environment from the left on each site's left
     /// bond, from the span's first site.
@@ -197,20 +197,20 @@ struct Walk<'h> {
     /// For each term's last factor, the environment that closes the terms
     /// ending with it.
     closing: BTreeMap<Factor, ClosingEnvironment>,
-    /// The state's squared norm: the centre site's weight.
+    /// The state's squared norm: the center site's weight.
     squared_norm: f64,
 }
 
 impl<'h> Walk<'h> {
     /// The walk over the `span`'s sites, with what the `terms` share: the
     /// plain environments from the left, the closing environments, and the
-    /// squared norm at the `centre`.
-    fn new(span: HostSpan<'h>, centre: usize, terms: &[Term]) -> Self {
+    /// squared norm at the `center`.
+    fn new(span: HostSpan<'h>, center: usize, terms: &[Term]) -> Self {
         Self {
             plain_from_the_left: span
-                .plain_environments_from_the_left(centre, last_starting_site(terms)),
-            closing: span.closing_environments(centre, terms),
-            squared_norm: span.site(centre).weight(),
+                .plain_environments_from_the_left(center, last_starting_site(terms)),
+            closing: span.closing_environments(center, terms),
+            squared_norm: span.site(center).weight(),
             span,
         }
     }
@@ -283,7 +283,7 @@ impl<'h> Walk<'h> {
     ///
     /// Each value is divided by the squared norm before its coefficient
     /// multiplies it. So a large coefficient overflows only when its
-    /// normalised term does.
+    /// normalized term does.
     fn values_of_terms_ending_at(
         &self,
         factor: Factor,

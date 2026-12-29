@@ -7,7 +7,7 @@
 
 use super::TOLERANCE;
 use super::formulas::{
-    columns_isometry_error, distance, dropped_fraction_of, gated_pair, normalised,
+    columns_isometry_error, distance, dropped_fraction_of, gated_pair, normalized,
     relative_distance, retained_fraction_of, rows_isometry_error, singular_values,
     truncated_svd_product,
 };
@@ -45,7 +45,7 @@ const CLEAR_GAP: f64 = 1e-4;
 /// [`LARGE_SHAPE`]'s. Catches a gate read transposed or by columns, a site read
 /// in another layout, and values not absorbed. For instance, a gate read
 /// transposed fails it with: `the pair [1, 1, 1] of seed 300, no cap, cutoff 0,
-/// centre Left: the product of the new sites is 1.1e0 from θ/‖θ‖`.
+/// center Left: the product of the new sites is 1.1e0 from θ/‖θ‖`.
 pub(super) fn untruncated_split_gives_back_theta<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
@@ -54,8 +54,8 @@ pub(super) fn untruncated_split_gives_back_theta<A: SiteAlgebra>(
         .into_iter()
         .chain([large_scenario(seed)?])
     {
-        for centre in [CentreSide::Left, CentreSide::Right] {
-            let setting = Setting::new(usize::MAX, 0.0, centre);
+        for center in [CentreSide::Left, CentreSide::Right] {
+            let setting = Setting::new(usize::MAX, 0.0, center);
             let split = scenario.split(algebra, setting)?;
             let error = relative_distance(split.product().elements(), scenario.theta.elements());
             if error > TOLERANCE {
@@ -83,9 +83,9 @@ pub(super) fn untruncated_split_gives_back_theta<A: SiteAlgebra>(
 /// ([`rank_deficient_scenarios`]), whose splits keep every value below `θ`'s
 /// sides. Catches
 /// the smallest values kept, or other values than the largest, values not
-/// normalised, and an SVD that converged only roughly, truncating or not. For
+/// normalized, and an SVD that converged only roughly, truncating or not. For
 /// instance, a split that keeps the smallest values fails it with: `the pair
-/// [1, 1, 1] of seed 300, cap 1, cutoff 0, centre Left: bond 1: the product
+/// [1, 1, 1] of seed 300, cap 1, cutoff 0, center Left: bond 1: the product
 /// is 1.601e0 (squared) from θ/‖θ‖, where θ's truncated SVD is 3.444e-2`.
 pub(super) fn truncated_split_keeps_the_largest_values<A: SiteAlgebra>(
     algebra: &A,
@@ -137,7 +137,7 @@ pub(super) fn truncated_split_keeps_the_largest_values<A: SiteAlgebra>(
 /// on graded pairs, those whose bond exceeds a side of `θ` included. Catches
 /// a cap ignored, a bond of zero, and a bond that counts the pair's bond
 /// instead of `θ`'s sides. For instance, a cap ignored fails it with:
-/// `the pair [1, 1, 1] of seed 300, cap 1, cutoff 0, centre Left: bond 2 is
+/// `the pair [1, 1, 1] of seed 300, cap 1, cutoff 0, center Left: bond 2 is
 /// not in 1..=1`.
 pub(super) fn bond_lies_within_the_cap_and_theta_sides<A: SiteAlgebra>(
     algebra: &A,
@@ -152,21 +152,21 @@ pub(super) fn bond_lies_within_the_cap_and_theta_sides<A: SiteAlgebra>(
     Ok(())
 }
 
-/// At every setting, the site away from the centre is an isometry. The left
-/// site's columns are orthonormal when the centre is on the right. The right
+/// At every setting, the site away from the center is an isometry. The left
+/// site's columns are orthonormal when the center is on the right. The right
 /// site's rows are when it is on the left. Catches the values absorbed on the
 /// wrong side, and factors that are not orthonormal, such as a correct product
 /// whose bond carries a scaling and its inverse. For instance, the values
 /// absorbed on the wrong side fails it with: `the pair [1, 1, 1] of seed 300,
-/// cap 2, cutoff 0, centre Left: the right site is 9.7e-1 from an isometry`.
-pub(super) fn site_away_from_the_centre_is_an_isometry<A: SiteAlgebra>(
+/// cap 2, cutoff 0, center Left: the right site is 9.7e-1 from an isometry`.
+pub(super) fn site_away_from_the_center_is_an_isometry<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
     for scenario in graded_scenarios(seed)? {
         for setting in Setting::all() {
             let split = scenario.split(algebra, setting)?;
-            let (error, side) = match setting.centre {
+            let (error, side) = match setting.center {
                 CentreSide::Right => (columns_isometry_error(&split.left), "left"),
                 CentreSide::Left => (rows_isometry_error(&split.right), "right"),
             };
@@ -187,7 +187,7 @@ pub(super) fn site_away_from_the_centre_is_an_isometry<A: SiteAlgebra>(
 /// values rather than their squares, a cutoff taken as larger than it is, and a
 /// cutoff of zero that drops values above rounding's size. For instance, a
 /// split that drops up to twice its cutoff's share fails it with: `the pair [4,
-/// 3, 2] of seed 320, cap 3, cutoff 0.05, centre Left: bond 2 drops 7.466e-2 of
+/// 3, 2] of seed 320, cap 3, cutoff 0.05, center Left: bond 2 drops 7.466e-2 of
 /// the squares`.
 ///
 /// It checks only an upper bound: the contract lets a split keep more
@@ -228,7 +228,7 @@ pub(super) fn drops_at_most_the_cutoffs_share<A: SiteAlgebra>(
 /// kept. Catches a fraction of the values rather than of their squares, and
 /// a fraction of all the values rather than of those kept. For instance, a
 /// split that reports the square root of its retained fraction fails it with:
-/// `the pair [1, 1, 1] of seed 300, cap 1, cutoff 0, centre Left: bond 1
+/// `the pair [1, 1, 1] of seed 300, cap 1, cutoff 0, center Left: bond 1
 /// retains 0.9826278225417038, not 0.9655574376330502`.
 pub(super) fn retains_the_fraction_of_its_kept_squares<A: SiteAlgebra>(
     algebra: &A,
@@ -257,7 +257,7 @@ pub(super) fn retains_the_fraction_of_its_kept_squares<A: SiteAlgebra>(
 /// pairs of lower rank than their sides ([`rank_deficient_scenarios`]).
 /// Catches a fraction computed as one minus a rounded sum. For
 /// instance, a fraction one rounding below 1 fails it with: `the pair [1, 1, 1]
-/// of seed 300, no cap, cutoff 0, centre Left: bond 2 of 2 values retains
+/// of seed 300, no cap, cutoff 0, center Left: bond 2 of 2 values retains
 /// 2.220446049250313e-16 short of 1`.
 #[expect(clippy::float_cmp, reason = "the contract promises exactly 1")]
 pub(super) fn dropping_nothing_retains_exactly_one<A: SiteAlgebra>(
@@ -267,8 +267,8 @@ pub(super) fn dropping_nothing_retains_exactly_one<A: SiteAlgebra>(
     let mut scenarios = graded_scenarios(seed)?;
     scenarios.extend(rank_deficient_scenarios(seed)?);
     for scenario in &scenarios {
-        for centre in [CentreSide::Left, CentreSide::Right] {
-            let setting = Setting::new(usize::MAX, 0.0, centre);
+        for center in [CentreSide::Left, CentreSide::Right] {
+            let setting = Setting::new(usize::MAX, 0.0, center);
             let split = scenario.split(algebra, setting)?;
             if split.bond < scenario.values.len() {
                 // A value θ has was dropped: the cutoff's case judges it.
@@ -295,7 +295,7 @@ pub(super) fn dropping_nothing_retains_exactly_one<A: SiteAlgebra>(
 /// against one SVD, which a tie does not single out. Catches a backend that
 /// takes the tie one way and reports the other's retained fraction. For
 /// instance, a split that drops a tied tail and reports the fraction of keeping
-/// it fails it with: `the pair [1, 2, 1] of seed 450, cap 2, cutoff 0.5, centre
+/// it fails it with: `the pair [1, 2, 1] of seed 450, cap 2, cutoff 0.5, center
 /// Left: bond 1 retains 1, not 0.5000000000000002`.
 pub(super) fn at_a_tie_retains_the_fraction_of_its_bond<A: SiteAlgebra>(
     algebra: &A,
@@ -341,7 +341,7 @@ fn tie_settings(cutoff: f64) -> impl Iterator<Item = Setting> {
     [2, usize::MAX].into_iter().flat_map(move |max_extent| {
         [CentreSide::Left, CentreSide::Right]
             .into_iter()
-            .map(move |centre| Setting::new(max_extent, cutoff, centre))
+            .map(move |center| Setting::new(max_extent, cutoff, center))
     })
 }
 
@@ -349,14 +349,14 @@ fn tie_settings(cutoff: f64) -> impl Iterator<Item = Setting> {
 /// The engine may still hold them (the sites of a fork's source). Catches
 /// a split computed in the inputs' storage. For instance, a split that zeroes
 /// its left input fails it with: `the pair [1, 1, 1] of seed 300, cap 2, cutoff
-/// 0.05, centre Left: the split changed its inputs`.
+/// 0.05, center Left: the split changed its inputs`.
 pub(super) fn leaves_its_inputs_unchanged<A: SiteAlgebra>(
     algebra: &A,
     seed: u64,
 ) -> Result<(), String> {
     for scenario in graded_scenarios(seed)? {
-        for (max_extent, centre) in [(2, CentreSide::Left), (usize::MAX, CentreSide::Right)] {
-            let setting = Setting::new(max_extent, CUTOFFS[1], centre);
+        for (max_extent, center) in [(2, CentreSide::Left), (usize::MAX, CentreSide::Right)] {
+            let setting = Setting::new(max_extent, CUTOFFS[1], center);
             let split = scenario.split(algebra, setting)?;
             if split.inputs != [scenario.pair.left.clone(), scenario.pair.right.clone()] {
                 return Err(format!(
@@ -374,7 +374,7 @@ pub(super) fn leaves_its_inputs_unchanged<A: SiteAlgebra>(
 /// a capacity larger than the bond kept, such as the cap or `θ`'s sides. Their
 /// reads past the site answer elements that are not the site's. For
 /// instance, sites held at the smaller of the cap and `θ`'s sides fail it
-/// with: `the pair [1, 1, 1] of seed 300, cap 2, cutoff 0.05, centre Left:
+/// with: `the pair [1, 1, 1] of seed 300, cap 2, cutoff 0.05, center Left:
 /// bond 1: the left site answered a read of 3 elements, one past its 2`.
 pub(super) fn new_sites_hold_exactly_their_elements<A: SiteAlgebra>(
     algebra: &A,
@@ -432,7 +432,7 @@ impl Scenario {
         Ok(Self {
             pair,
             gate,
-            theta: normalised(&gated),
+            theta: normalized(&gated),
             values,
         })
     }
@@ -486,7 +486,7 @@ impl Scenario {
             gate: self.gate,
             max_extent: setting.max_extent,
             cutoff: setting.cutoff,
-            centre: setting.centre,
+            centre: setting.center,
         };
         let outcome = algebra
             .gate_split(&call)
@@ -540,7 +540,7 @@ impl Scenario {
     }
 
     /// How far `split`'s product is from `θ`'s SVD truncated to its bond
-    /// `k`, normalised ([`truncated_svd_product`]), relative to it. Where
+    /// `k`, normalized ([`truncated_svd_product`]), relative to it. Where
     /// `k` holds every value, that is `θ/‖θ‖` itself, unique with no gap
     /// needed. `None` where a truncation is not clearly unique: when the
     /// `k`-th value is within [`CLEAR_GAP`] of the next.
@@ -623,20 +623,20 @@ impl Split {
     }
 }
 
-/// A split's cap, cutoff and centre.
+/// A split's cap, cutoff and center.
 #[derive(Clone, Copy)]
 struct Setting {
     max_extent: usize,
     cutoff: f64,
-    centre: CentreSide,
+    center: CentreSide,
 }
 
 impl Setting {
-    fn new(max_extent: usize, cutoff: f64, centre: CentreSide) -> Self {
+    fn new(max_extent: usize, cutoff: f64, center: CentreSide) -> Self {
         Self {
             max_extent,
             cutoff,
-            centre,
+            center,
         }
     }
 
@@ -647,7 +647,7 @@ impl Setting {
             CUTOFFS.into_iter().flat_map(move |cutoff| {
                 [CentreSide::Left, CentreSide::Right]
                     .into_iter()
-                    .map(move |centre| Self::new(max_extent, cutoff, centre))
+                    .map(move |center| Self::new(max_extent, cutoff, center))
             })
         })
     }
@@ -660,7 +660,7 @@ impl fmt::Display for Setting {
         } else {
             write!(f, "cap {}", self.max_extent)?;
         }
-        write!(f, ", cutoff {}, centre {:?}", self.cutoff, self.centre)
+        write!(f, ", cutoff {}, center {:?}", self.cutoff, self.center)
     }
 }
 

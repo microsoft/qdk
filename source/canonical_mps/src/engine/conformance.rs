@@ -103,14 +103,14 @@ fn one_site_rotation(step: u32) -> Vec<Complex64> {
 /// allow.
 ///
 /// The bound holds on any backend that keeps the contract. It leaves out
-/// what the MPOs' factorisations drop at or below the operator's rank
+/// what the MPOs' factorizations drop at or below the operator's rank
 /// cutoff, which the retained weight does not count and these gates do not
 /// reach. It follows in four steps:
 ///
-/// 1. A split of a normalised state `ψ` that drops a share `ε` of its
-///    squared Schmidt values and renormalises maps it to `Pψ / ‖Pψ‖`. That
+/// 1. A split of a normalized state `ψ` that drops a share `ε` of its
+///    squared Schmidt values and renormalizes maps it to `Pψ / ‖Pψ‖`. That
 ///    is at distance `√(2 − 2√(1 − ε)) ≤ √(2ε)`.
-/// 2. Gates and moves of the centre keep distances. So after splits
+/// 2. Gates and moves of the center keep distances. So after splits
 ///    dropping `ε₁, ε₂, …`, up to a global phase, the state is within
 ///    `Σ √(2εᵢ)` of the exact one.
 /// 3. The total variation distance of its distribution is at most that.

@@ -8,7 +8,7 @@
 use super::CentreSide;
 use num_complex::Complex64;
 
-/// One move of the centre across the bond of the pair `A[a, p, j]`,
+/// One move of the center across the bond of the pair `A[a, p, j]`,
 /// `B[j, q, b]` ([`SiteAlgebra::qr_move`](super::SiteAlgebra::qr_move)).
 ///
 /// - To the right ([`CentreSide::Right`]): read `A`, gated, as the
@@ -29,15 +29,15 @@ pub struct QrMoveCall<'t, T> {
     pub bond: usize,
     /// `B`'s right extent.
     pub right_extent: usize,
-    /// A one-site gate `G` to apply to the site the centre leaves before
+    /// A one-site gate `G` to apply to the site the center leaves before
     /// its QR, row-major: `G[s, p]` at `2s + p`. `None` means no gate.
     pub gate: Option<[Complex64; 4]>,
-    /// The site that holds the centre afterwards. [`CentreSide::Right`]
+    /// The site that holds the center afterwards. [`CentreSide::Right`]
     /// moves it right, [`CentreSide::Left`] left.
     pub centre: CentreSide,
 }
 
-/// What one move of the centre returned
+/// What one move of the center returned
 /// ([`SiteAlgebra::qr_move`](super::SiteAlgebra::qr_move)).
 #[derive(Debug)]
 pub struct QrMoveOutcome<T> {

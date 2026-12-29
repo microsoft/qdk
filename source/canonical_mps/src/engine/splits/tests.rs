@@ -216,23 +216,23 @@ fn a_fork_reads_as_its_truncated_parent() {
 fn reads_after_many_truncations_keep_their_value() {
     type Row = fn(&FixedFractionEngine, &str);
     let rows: [(&str, f64, Row); 2] = [
-        // A CNOT on |00⟩, its split leaving the centre on the left site,
+        // A CNOT on |00⟩, its split leaving the center on the left site,
         // then on the right, then a turn of site 0 to a P(One) of 1e-200:
         // the read gives 1e-200, and a projection on it is accepted.
         (
             "a rare value's probability",
             2f64.powi(-600),
             |engine, name| {
-                for centre in [0, 1] {
+                for center in [0, 1] {
                     let mut state = engine.prepare(&capacity(2, 1)).expect("prepare");
-                    engine.probability_of_one(&state, centre).expect("P(One)");
+                    engine.probability_of_one(&state, center).expect("P(One)");
                     let weight = split_and_read_the_weight(engine, &mut state);
-                    assert_eq!(weight, Ok(2f64.powi(-600)), "{name}, {centre}");
+                    assert_eq!(weight, Ok(2f64.powi(-600)), "{name}, {center}");
                     engine.apply(&mut state, &[0], &ry(2e-100)).expect("apply");
                     let p = engine.probability_of_one(&state, 0).expect("P(One)");
-                    assert!((p / 1e-200 - 1.0).abs() < 1e-9, "{name}, {centre}: {p:e}");
+                    assert!((p / 1e-200 - 1.0).abs() < 1e-9, "{name}, {center}: {p:e}");
                     let projected = engine.project(&mut state, 0, true);
-                    assert!(projected.is_ok(), "{name}, {centre}: {projected:?}");
+                    assert!(projected.is_ok(), "{name}, {center}: {projected:?}");
                 }
             },
         ),

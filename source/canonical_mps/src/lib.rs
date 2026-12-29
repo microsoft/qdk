@@ -21,19 +21,19 @@
 //! - [`site_algebra`] is the backend contract.
 //!   [`SiteAlgebra`](site_algebra::SiteAlgebra) is what a backend
 //!   implements: a site tensor's storage, a gate split, and a move of the
-//!   centre. [`site_algebra`]'s documentation states the tensors' layout.
+//!   center. [`site_algebra`]'s documentation states the tensors' layout.
 //!   The `conformance` feature makes public two checks of a backend. The
 //!   kit, `site_algebra::conformance`, checks it against the contract,
 //!   call by call. `engine_conformance` runs the engine on it over two
 //!   long circuits, checked against `tensornet`'s exact reference.
 //! - [`SvdError`], re-exported from the `dense_linalg` crate, says why its
 //!   checked singular value decomposition failed (in a gate split of the
-//!   [`CpuAlgebra`], or in the factorisation of a window's operator). That
+//!   [`CpuAlgebra`], or in the factorization of a window's operator). That
 //!   crate holds the products, QR and LQ decompositions, and SVD the CPU
 //!   algebra and the engine's host computations need.
 //!
 //! The GHZ state on three qubits, its last qubit reached from the first by
-//! a gate on sites that are not neighbours:
+//! a gate on sites that are not neighbors:
 //!
 //! ```
 //! use canonical_mps::{CpuAlgebra, CpuMpsEngine};
@@ -52,7 +52,7 @@
 //! let capacity = MpsShape::qubit_chain(3, 2).expect("three sites");
 //! let mut ghz = engine.prepare(&capacity).expect("a chain of qubits");
 //! engine.apply(&mut ghz, &[0], &hadamard).expect("a one-site gate");
-//! engine.apply(&mut ghz, &[0, 1], &cx).expect("neighbours");
+//! engine.apply(&mut ghz, &[0, 1], &cx).expect("neighbors");
 //! engine.apply(&mut ghz, &[0, 2], &cx).expect("sites further apart");
 //!
 //! let p = engine.probability_of_one(&ghz, 2).expect("a site in range");
