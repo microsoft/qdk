@@ -293,7 +293,9 @@ impl<'a> Lexer<'a> {
             "rec" => self.scan_rec_or_sweep(lo as u32, TokenKind::Rec),
             "sweep" => self.scan_rec_or_sweep(lo as u32, TokenKind::Sweep),
             _ => Ok(match identifier.split_at_checked(1) {
-                Some(("X" | "Y" | "Z", digits)) if is_ascii_uint(digits) => TokenKind::Pauli,
+                Some(("X" | "x" | "Y" | "y" | "Z" | "z", digits)) if is_ascii_uint(digits) => {
+                    TokenKind::Pauli
+                }
                 Some(("L", digits)) if is_ascii_uint(digits) => TokenKind::Loss,
                 _ => TokenKind::InstructionName,
             }),

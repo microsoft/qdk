@@ -222,9 +222,9 @@ impl FromStr for Pauli {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "X" => Ok(Pauli::X),
-            "Y" => Ok(Pauli::Y),
-            "Z" => Ok(Pauli::Z),
+            "X" | "x" => Ok(Pauli::X),
+            "Y" | "y" => Ok(Pauli::Y),
+            "Z" | "z" => Ok(Pauli::Z),
             _ => Err(()),
         }
     }

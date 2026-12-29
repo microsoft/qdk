@@ -65,6 +65,23 @@ fn measurements_resets_and_noise_with_lowercase_names_lower_like_uppercase() {
 }
 
 #[test]
+fn lowercase_pauli_targets_lower_like_uppercase() {
+    for (uppercase, other_case) in [
+        ("MPP X0 Y1 Z2", "MPP x0 y1 z2"),
+        ("MPP X0*Z1", "MPP X0*z1"),
+        ("SPP Z0", "SPP z0"),
+        ("SPP_DAG !X0*Y1", "SPP_DAG !x0*Y1"),
+        ("E(0.1) X0 Z1", "E(0.1) x0 z1"),
+        (
+            "CORRELATED_ERROR(0.1) X0\nELSE_CORRELATED_ERROR(0.2) Y1",
+            "CORRELATED_ERROR(0.1) x0\nELSE_CORRELATED_ERROR(0.2) y1",
+        ),
+    ] {
+        assert_same_lowering(uppercase, other_case);
+    }
+}
+
+#[test]
 fn annotations_and_blocks_with_lowercase_names_lower_like_uppercase() {
     for (uppercase, other_case) in [
         ("M 0\nDETECTOR rec[-1]", "m 0\ndetector rec[-1]"),
