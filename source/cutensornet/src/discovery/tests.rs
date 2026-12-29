@@ -94,7 +94,7 @@ fn usable<L: NativeLibrary>() -> Checked<L> {
     (report, Some(BoundLibrary { functions, library }))
 }
 
-/// A library no candidate loaded.
+/// A library that did not load: the one path the search tried failed.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn not_loaded<L: NativeLibrary>() -> Checked<L> {
     let report = LibraryReport {

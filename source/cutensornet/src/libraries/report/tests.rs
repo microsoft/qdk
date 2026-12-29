@@ -84,7 +84,7 @@ fn a_fault_names_its_path_as_written() {
 /// A user whose library was not loaded reads every candidate tried, each
 /// with the system loader's message, so they see why each one failed. The
 /// rows are the two faults that end before the library is open with a
-/// loader's message: a library no candidate of the search loaded, which
+/// loader's message: a search in which every path failed to load, which
 /// lists them all, and an override's file the loader refused, the only
 /// candidate tried.
 #[test]
@@ -93,7 +93,7 @@ fn a_fault_lists_every_attempt_with_the_loaders_message() {
     let refused = attempt("/opt/cuda/libcudart.so.12", "wrong ELF class");
     let rows = [
         (
-            "no candidate loaded",
+            "every path of the search failed",
             LibraryFault::NoCandidateLoaded {
                 attempts: vec![searched.clone(), refused.clone()],
             },

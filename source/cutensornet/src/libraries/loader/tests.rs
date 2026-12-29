@@ -122,11 +122,12 @@ fn a_candidate_that_fails_to_load_does_not_end_the_search() {
     }
 }
 
-/// The fault when no candidate loads: every candidate tried, in order, file
-/// names included, each with its source, the loader's message, which names
-/// it, and what was at its path. The system loader is the real one.
+/// The fault when every candidate fails to load: every candidate tried, in
+/// order, file names included, each with its source, the loader's message,
+/// which names it, and what was at its path. The system loader is the real
+/// one.
 #[test]
-fn a_library_no_candidate_loads_reports_every_attempt() {
+fn a_search_in_which_every_candidate_fails_reports_every_attempt() {
     let name = absent_bare_name();
     let absent = unique_temp_path("absent-library");
     let (refused, _remove) = not_a_shared_object("refused-library");

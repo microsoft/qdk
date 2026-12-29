@@ -11,8 +11,8 @@
 //! Each library at fault lists every fault its checks could find: the
 //! variable, path, function or version at fault. So one discovery reports
 //! them all. Only a fault before the library is open (an invalid override,
-//! an override's file the system loader refused, or no candidate loaded)
-//! stops the checks of that library.
+//! an override's file the system loader refused, or a search in which every
+//! path failed to load) stops the checks of that library.
 
 use std::path::PathBuf;
 use thiserror::Error;

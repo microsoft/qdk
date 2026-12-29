@@ -215,9 +215,9 @@ impl<F: Fn(&'static str) -> Option<OsString>> CheckLibrary for InstalledLibrarie
 /// Opens `L` and checks it, with the override read by `read_variable`.
 ///
 /// A fault before the library is open (an invalid override, an override's
-/// file the system loader refused, or no candidate loaded) is its only
-/// fault. Once it is open, every missing function and every version fault
-/// is reported.
+/// file the system loader refused, or a search in which every path failed to
+/// load) is its only fault. Once it is open, every missing function and every
+/// version fault is reported.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn open<L: NativeLibrary>(read_variable: impl Fn(&'static str) -> Option<OsString>) -> Checked<L> {
     check_opened::<L>(open_file::<L>(read_variable))
