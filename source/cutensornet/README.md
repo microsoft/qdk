@@ -55,9 +55,9 @@ says what is missing.
 - **One audited surface.** The functions the crate may call are the rows
   of one table per library. Each row is checked against NVIDIA's header
   when the crate compiles ([The bindings](docs/loading.md#the-bindings)).
-- **Open to more libraries.** Each library is one module. Adding one
-  changes no public type, as the report is a list with an entry per
-  library.
+- **Open to more libraries.** Each library is one module. The report is a
+  list with an entry per library, so it holds a new library's report as
+  it holds the others'.
 - **Explicit, no global state.** Nothing happens until `discover` is
   called. Its result is a value the caller holds, so tests and threads
   choose what they share.
@@ -152,8 +152,8 @@ A [`LibraryReport`](src/libraries/report.rs) names each version by its
 component. The CUDA Runtime's report has `CUDA Runtime` and `CUDA driver`.
 cuTensorNet's has `cuTensorNet` and `cuTensorNet's CUDA Runtime`.
 
-A refused version's fault, `UnsupportedVersion`, names which of the three
-audited versions it is with an
+A refused version's fault, `UnsupportedVersion`, names which audited
+version it is with an
 [`AuditedComponent`](src/libraries/report.rs). It keeps both versions as
 reported. Its message also shows them as people write them, for instance
 "found CUDA Runtime 12.8 (12080); requires 12.9 (12090)", and labels a

@@ -173,7 +173,7 @@ pub enum LibrarySource {
 }
 
 /// A version that discovery requires to be the audited one, named by its
-/// component. A caller tells the three cases apart by it, without reading
+/// component. A caller tells the components apart by it, without reading
 /// the message, for instance to say which library to install.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AuditedComponent {
