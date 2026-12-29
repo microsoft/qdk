@@ -10,6 +10,9 @@
 //! it takes below the normal range (more than about 2¹⁰²² times smaller
 //! than the largest), which it rounds.
 
+#[cfg(test)]
+mod tests;
+
 use crate::matrix::Matrix;
 use num_complex::Complex64;
 use std::ops::Div;
@@ -72,6 +75,3 @@ pub(crate) fn largest_part(elements: &[Complex64]) -> f64 {
         largest.max(x.re.abs()).max(x.im.abs())
     })
 }
-
-#[cfg(test)]
-mod tests;

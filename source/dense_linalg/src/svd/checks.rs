@@ -9,6 +9,9 @@
 //!
 //! [`Svd::of`]: crate::Svd::of
 
+#[cfg(test)]
+mod tests;
+
 use crate::kernels::Kernels;
 use crate::matrix::{Matrix, MatrixRef};
 use crate::norms::norm_divided_by;
@@ -113,6 +116,3 @@ fn distance_from_identity(g: &Matrix) -> f64 {
         .sum::<f64>()
         .sqrt()
 }
-
-#[cfg(test)]
-mod tests;

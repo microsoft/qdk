@@ -36,12 +36,11 @@ mod norms;
 mod qr;
 mod scaling;
 pub(crate) mod svd;
+#[cfg(test)]
+mod test_utils;
 
 pub use self::lq::Lq;
 pub use self::matrix::{Matrix, MatrixRef};
 pub use self::norms::{norm, norm_divided_by, squared_norm};
 pub use self::qr::Qr;
 pub use self::svd::{Svd, SvdError};
-
-#[cfg(test)]
-mod test_utils;

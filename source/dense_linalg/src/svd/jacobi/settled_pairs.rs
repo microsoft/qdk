@@ -4,6 +4,9 @@
 //! [`SettledPairs`]: the pairs of columns a sweep may skip, because they
 //! were found orthogonal and neither column has turned since.
 
+#[cfg(test)]
+mod tests;
+
 /// The pairs of columns found orthogonal and unchanged since. It keeps a
 /// clock counting the rotations, the clock at each column's last rotation,
 /// and the clock at which each pair was settled (0: never). So a rotation
@@ -48,6 +51,3 @@ impl SettledPairs {
         self.rotated_at[q] = self.clock;
     }
 }
-
-#[cfg(test)]
-mod tests;

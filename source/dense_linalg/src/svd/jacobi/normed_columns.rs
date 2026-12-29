@@ -4,6 +4,9 @@
 //! [`NormedColumns`]: the columns being made orthogonal, with their squared
 //! norms, which each rotation updates rather than measures again.
 
+#[cfg(test)]
+mod tests;
+
 use super::ColumnMajorSvd;
 use super::rotation::{ColumnPair, Rotation};
 use super::split_complex_columns::SplitComplexColumns;
@@ -114,6 +117,3 @@ fn updated_norm_sqr(before: f64, updated: f64, recomputed: impl FnOnce() -> f64)
         recomputed()
     }
 }
-
-#[cfg(test)]
-mod tests;

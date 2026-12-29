@@ -45,6 +45,8 @@
 
 mod checks;
 mod jacobi;
+#[cfg(test)]
+mod tests;
 
 use self::checks::checked;
 use self::jacobi::{ColumnMajorSvd, MAX_SWEEPS, svd_by_rotations};
@@ -420,6 +422,3 @@ fn first_rows(matrix: &Matrix, count: usize) -> Matrix {
         .collect();
     Matrix::new(count, cols, kept)
 }
-
-#[cfg(test)]
-mod tests;

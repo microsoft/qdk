@@ -5,6 +5,9 @@
 //! borrowed, in column-major order, with its product, its adjoint, and its
 //! columns or rows multiplied by values.
 
+#[cfg(test)]
+mod tests;
+
 use crate::kernels::{DefaultKernels, Kernels};
 use num_complex::Complex64;
 
@@ -240,6 +243,3 @@ fn element_count(rows: usize, cols: usize) -> usize {
     };
     count
 }
-
-#[cfg(test)]
-mod tests;

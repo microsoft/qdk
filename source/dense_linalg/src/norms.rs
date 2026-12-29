@@ -8,6 +8,9 @@
 //! the last, so a norm has the same bits on every run and target.
 //! [`phase_of`] is a complex number divided by its modulus.
 
+#[cfg(test)]
+mod tests;
+
 use num_complex::Complex64;
 
 /// `Σ |xᵢ|²`, the sum of the elements' squared moduli, from the first to
@@ -64,6 +67,3 @@ pub(crate) fn phase_of(z: Complex64) -> Complex64 {
     let scaled = z / larger;
     scaled / scaled.norm()
 }
-
-#[cfg(test)]
-mod tests;

@@ -37,6 +37,8 @@ mod normed_columns;
 mod rotation;
 mod settled_pairs;
 mod split_complex_columns;
+#[cfg(test)]
+mod tests;
 
 use self::normed_columns::NormedColumns;
 use self::settled_pairs::SettledPairs;
@@ -142,6 +144,3 @@ impl Orthogonalization {
         self.columns.into_svd(&self.rotations)
     }
 }
-
-#[cfg(test)]
-mod tests;

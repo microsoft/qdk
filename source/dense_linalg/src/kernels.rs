@@ -7,6 +7,8 @@
 //! rules, which are computed on top of them.
 
 mod matrixmultiply_householder;
+#[cfg(test)]
+mod tests;
 
 use crate::matrix::{Matrix, MatrixRef};
 use crate::qr::Qr;
@@ -66,6 +68,3 @@ pub(crate) struct PivotedQr<Q> {
     /// What [`Kernels::q_kept_times`] needs of `Q`.
     pub(crate) q: Q,
 }
-
-#[cfg(test)]
-mod tests;

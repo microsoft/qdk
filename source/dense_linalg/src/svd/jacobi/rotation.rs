@@ -15,6 +15,9 @@
 //!  w_p† w_q ≈ 0.447 − 0.447 = 0
 //! ```
 
+#[cfg(test)]
+mod tests;
+
 use crate::norms::phase_of;
 use num_complex::Complex64;
 
@@ -114,6 +117,3 @@ fn tangent_of_turn(pair: &ColumnPair) -> f64 {
     let zeta = (pair.q_norm_sqr - pair.p_norm_sqr) / (2.0 * pair.coupling);
     zeta.signum() / (zeta.abs() + zeta.hypot(1.0))
 }
-
-#[cfg(test)]
-mod tests;

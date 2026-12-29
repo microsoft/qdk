@@ -3,6 +3,9 @@
 
 //! [`Qr`]: the thin QR decomposition of a dense complex matrix.
 
+#[cfg(test)]
+mod tests;
+
 use crate::kernels::{DefaultKernels, Kernels};
 use crate::matrix::{Matrix, MatrixRef};
 use crate::scaling::PowerOfTwoScaling;
@@ -77,6 +80,3 @@ impl Qr {
         Qr { q, r }
     }
 }
-
-#[cfg(test)]
-mod tests;

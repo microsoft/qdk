@@ -4,6 +4,9 @@
 //! [`Lq`]: the thin LQ decomposition of a dense complex matrix, the mirror
 //! image of the QR.
 
+#[cfg(test)]
+mod tests;
+
 use crate::matrix::{Matrix, MatrixRef};
 use crate::qr::Qr;
 
@@ -36,6 +39,3 @@ impl Lq {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

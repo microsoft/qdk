@@ -55,6 +55,9 @@
 //! - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., 2013:
 //!   §5.1, the reflections; §5.4, QR with column pivoting.
 
+#[cfg(test)]
+mod tests;
+
 use super::super::PivotedQr;
 use crate::matrix::{Matrix, MatrixRef};
 use crate::norms::{phase_of, squared_norm};
@@ -390,6 +393,3 @@ fn reflector_from_squared_norms(x: &mut [Complex64], tail: f64, squared: f64) ->
 fn is_zero(x: &[Complex64]) -> bool {
     x.iter().all(|z| z.re == 0.0 && z.im == 0.0)
 }
-
-#[cfg(test)]
-mod tests;
