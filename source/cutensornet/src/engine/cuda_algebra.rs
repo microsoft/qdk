@@ -245,8 +245,6 @@ impl std::fmt::Debug for CudaAlgebra {
 /// the buffers the call allocates and the algebra's own (`call_scope.rs`),
 /// so the input tensors stay unchanged. It returns with the device idle, so
 /// the engine may use the outputs at once.
-///
-/// Each method's doc names our call, then the library function it maps to.
 impl SiteAlgebra for CudaAlgebra {
     type Tensor = DeviceTensor;
     type Error = CudaAlgebraError;

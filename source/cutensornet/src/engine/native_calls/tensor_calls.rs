@@ -215,8 +215,7 @@ pub(crate) trait TensorCalls: MemoryCalls {
     /// passing `workspace_limit` bytes as the optimizer's memory
     /// constraint. The optimizer's configuration is created and destroyed
     /// inside. The path's workspace may exceed the limit, since slicing is
-    /// disabled (below). [`contraction_workspace_sizes`] gives what it
-    /// needs.
+    /// disabled. [`contraction_workspace_sizes`] gives what it needs.
     ///
     /// Slicing is disabled, so the path contracts the network in one
     /// contraction per call. Slicing trades memory for one contraction per

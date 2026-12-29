@@ -9,11 +9,10 @@
 //! this algebra, and were not measured here.
 //!
 //! A gate split runs cuTensorNet's reduced algorithm
-//! (`CUTENSORNET_GATE_SPLIT_ALGO_REDUCED`, described in `gate_split.rs`),
-//! as the GPU prototype did: its SVD is of the small core alone, not of
-//! the whole gated pair. The native calls fix it
-//! (`TensorCalls::gate_split_workspace_sizes`), so no setting here holds
-//! it.
+//! (`CUTENSORNET_GATE_SPLIT_ALGO_REDUCED`, described in `gate_split.rs`):
+//! its SVD is of the small core alone, not of the whole gated pair. The
+//! native calls fix it (`TensorCalls::gate_split_workspace_sizes`), so no
+//! setting here holds it.
 
 use crate::engine::native_calls::tensor_calls::SvdSetting;
 
@@ -48,11 +47,11 @@ pub(super) const DISCARDED_WEIGHT_TOLERANCE: f64 = 1e-12;
 
 /// The device memory, in bytes, the path search of a contraction may plan
 /// for (1 GiB). A pairwise contraction of two sites needs far less, so the
-/// limit never shapes the path. Carried over from the prototype.
+/// limit never shapes the path.
 pub(super) const PATH_WORKSPACE_LIMIT: u64 = 1 << 30;
 
 /// The prepared contraction networks kept, one per shape
 /// (`contraction.rs`), before all are released and the cache starts again.
 /// The bound keeps a run of ever new shapes from holding native objects
-/// without limit. Carried over from the prototype.
+/// without limit.
 pub(super) const NETWORKS_KEPT: usize = 512;

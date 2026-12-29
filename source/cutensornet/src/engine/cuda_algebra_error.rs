@@ -5,23 +5,15 @@
 //! algebra's `SiteAlgebra::Error`, which the engine on it wraps as
 //! `CanonicalMpsError::Algebra`.
 //!
-//! Most of its failures are the device's or the libraries', not the
-//! caller's: no device, an error status, a size or a result that does not
-//! fit, host memory the allocator refuses, a workspace larger than the
-//! device's free memory, or an algebra an earlier failure left unusable.
-//! The rest are the algebra's refusals of its caller's arguments: a tensor
-//! another algebra made (`ForeignTensor`); and a tensor shorter than the
-//! call reads, an extent of 0 or a gate split's cutoff not in `[0, 1)`
-//! (`InvalidNativeCall`).
+//! Most of its failures are the device's or the libraries'; the rest are
+//! the algebra's refusals of its caller's arguments (`ForeignTensor`,
+//! `InvalidNativeCall`). The CUDA algebra (`cuda_algebra/`) and its native
+//! calls (`native_calls/`) both make it.
 //!
-//! The CUDA algebra (`cuda_algebra/`) and its native calls
-//! (`native_calls/`) both make it. Each case's doc names the parts that
-//! make it.
-//!
-//! When an operation and the cleanup after it both fail, both errors are
-//! kept (`combine_execution_and_cleanup`), so a cleanup never hides the
-//! cause. A cleanup attempts every release and returns the first failure
-//! (`first_failure`). A failed release's object is leaked, never retried.
+//! The file also holds the cleanup helpers: `combine_execution_and_cleanup`
+//! keeps both failures of an operation and its cleanup, `first_failure`
+//! attempts every release, and `report_failed_release` logs what a drop
+//! failed to release.
 
 use thiserror::Error;
 

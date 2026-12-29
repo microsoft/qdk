@@ -10,7 +10,7 @@
 //! is the same pair aligned to 16. This type is that layout,
 //! `repr(C, align(16))`, and converts to and from `Complex64`.
 //!
-//! The `const` assertions below fail the build if its size, alignment or
+//! Its `const` assertions fail the build if its size, alignment or
 //! field offsets change. Change it only with the bindings that pass it.
 //! [`complex_bytes`] sizes a device buffer of them, for the algebra and the
 //! native calls alike.

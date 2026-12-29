@@ -10,22 +10,9 @@
 //! the call. A network computes in `CUTENSORNET_COMPUTE_64F`, the default
 //! `cutensornetCreateNetwork` documents for `CUDA_C_64F` tensors.
 //!
-//! The methods follow the trait's order, in four groups:
-//!
-//! - tensor descriptors: `create_tensor_descriptor`,
-//!   `destroy_tensor_descriptor`;
-//! - the gate split and its SVD: `create_svd_config`, `configure_svd`,
-//!   `destroy_svd_config`, `create_svd_info`, `svd_truncation`,
-//!   `destroy_svd_info`, `gate_split_workspace_sizes`, `gate_split`;
-//! - the QR: `qr_workspace_sizes`, `tensor_qr`;
-//! - the contraction: `create_contraction_network`,
-//!   `destroy_contraction_network`, `create_optimizer_info`,
-//!   `destroy_optimizer_info`, `optimize_contraction`,
-//!   `contraction_workspace_sizes`, `prepare_contraction`, `contract`.
-//!
-//! After them come the helpers: `describe_network`, which gives a new
-//! network its inputs and its output, and `mode_count`, which descriptors
-//! and networks share.
+//! The methods follow the trait's order. After them come the helpers:
+//! `describe_network`, which gives a new network its inputs and its
+//! output, and `mode_count`, which descriptors and networks share.
 
 #[cfg(test)]
 mod tests;

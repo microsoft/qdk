@@ -66,8 +66,6 @@ pub(super) struct CallScope<'a> {
 
 impl<'a> CallScope<'a> {
     /// The scope of a call that reads `inputs`, before it makes anything.
-    /// Every method of the algebra opens one, so that what it makes is
-    /// released in one place.
     pub(super) fn new(
         session: &'a AlgebraSession,
         resources: &'a mut AlgebraResources,

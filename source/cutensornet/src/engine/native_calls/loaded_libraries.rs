@@ -5,10 +5,8 @@
 //! `SessionCalls`, `MemoryCalls` and `TensorCalls`, implemented for
 //! `LoadedLibraries` (`crate::libraries`) through the function tables
 //! discovery looked up.
-//! Each trait has its own file (`loaded_libraries/session_calls.rs`,
-//! `loaded_libraries/memory_calls.rs`, `loaded_libraries/tensor_calls.rs`).
-//! This file holds what they share: turning a status into a
-//! `CudaAlgebraError` with the library's message.
+//! Each trait has its own file; this file holds what they share: turning a
+//! status into a `CudaAlgebraError` with the library's message.
 //!
 //! This module is the only code that calls cuTensorNet and the CUDA
 //! Runtime, so it keeps every foreign-function obligation. Each `unsafe`
