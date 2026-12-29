@@ -5,9 +5,10 @@
 //! `tests.rs` beside it.
 //!
 //! None needs a GPU or NVIDIA's libraries. The loader is driven through
-//! files that are not libraries, paths that do not exist, and a resolver
-//! that hands out stand-in functions (`stand_ins`). The loader compiles for
-//! its tests on any Unix host, so they run off Linux x86-64 too.
+//! files that are not libraries, paths and file names with no file, and a
+//! resolver that hands out stand-in functions (`stand_ins`). The loader
+//! compiles for its tests on any Unix host, so they run off Linux x86-64
+//! too.
 //!
 //! Some tests need a library open, to check what discovery reports of it or
 //! concludes from it. They open the C library instead, on Linux with glibc

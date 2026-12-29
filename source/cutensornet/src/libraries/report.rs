@@ -71,26 +71,44 @@ pub enum LibraryFault {
         reason: &'static str,
     },
 
-    /// No candidate path named a file of the library. For an absolute path,
-    /// nothing exists there (or part of it is a file rather than a
-    /// directory). For a bare file name, the system loader reported no file
-    /// of that name (README, "Where the libraries are looked for").
-    #[error("not found; attempted {}", quoted_paths(.attempted))]
-    NotFound { attempted: Vec<PathBuf> },
+    /// No candidate loaded, and none is a path where something exists.
+    /// Each attempt keeps the system loader's message. For a bare file
+    /// name, that message says whether no file of that name was found, or
+    /// one was found and failed to load (docs/loading.md, "The steps of
+    /// discovery").
+    #[error("not found; tried {}", listed(.attempts))]
+    NotFound { attempts: Vec<LoadAttempt> },
 
     /// A candidate path the process cannot access to see whether a file is
     /// there, for instance through a directory the process lacks the
     /// permission to search, or a symlink loop. Something is there, or
-    /// perhaps is, so the later candidates are not tried. `message` is the
-    /// system's error.
-    #[error("cannot access `{}`: {message}", .path.display())]
-    InaccessiblePath { path: PathBuf, message: String },
+    /// perhaps is, so the later candidates are not tried. `tried_before`
+    /// lists the candidates that failed before it.
+    #[error(
+        "cannot access `{}`: {}{}",
+        .attempt.path.display(),
+        .attempt.message,
+        tried_first(.tried_before)
+    )]
+    InaccessiblePath {
+        attempt: LoadAttempt,
+        tried_before: Vec<LoadAttempt>,
+    },
 
     /// A file of the library was found but the system loader refused it.
     /// For instance, it is not a library for this host, or a library it
-    /// needs is missing.
-    #[error("failed to load `{}`: {message}", .path.display())]
-    LoadFailed { path: PathBuf, message: String },
+    /// needs is missing. `tried_before` lists the candidates that failed
+    /// before it.
+    #[error(
+        "failed to load `{}`: {}{}",
+        .attempt.path.display(),
+        .attempt.message,
+        tried_first(.tried_before)
+    )]
+    LoadFailed {
+        attempt: LoadAttempt,
+        tried_before: Vec<LoadAttempt>,
+    },
 
     /// The loaded library lacks a required function.
     #[error("missing required symbol {symbol}")]
@@ -115,13 +133,51 @@ pub enum LibraryFault {
     },
 }
 
-/// The paths of a [`LibraryFault::NotFound`], each in backticks.
-fn quoted_paths(paths: &[PathBuf]) -> String {
-    paths
+/// A candidate the system loader failed to open, in a [`LibraryFault`]
+/// that lists the candidates tried.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LoadAttempt {
+    /// The path, or the bare file name, given to the system loader.
+    pub path: PathBuf,
+    /// Where the candidate comes from, so a caller can tell an override
+    /// from the system loader's search or a default path without reading
+    /// the path.
+    pub source: LibrarySource,
+    /// The system loader's message, as it gave it.
+    pub message: String,
+}
+
+/// Where a candidate path comes from, among those discovery tries in order
+/// (README, "Where the libraries are looked for").
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LibrarySource {
+    /// The path the library's override variable names. While the variable
+    /// is set, no other path is tried.
+    Override,
+    /// The library's file name, searched for by the system loader.
+    SystemSearch,
+    /// One of the absolute paths NVIDIA's packages install the library at.
+    DefaultPath,
+}
+
+/// The attempts of a [`LibraryFault`], each with its path in backticks and
+/// the loader's message.
+fn listed(attempts: &[LoadAttempt]) -> String {
+    attempts
         .iter()
-        .map(|path| format!("`{}`", path.display()))
+        .map(|attempt| format!("`{}` ({})", attempt.path.display(), attempt.message))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// The candidates that failed before the one at fault, as the end of its
+/// message; nothing when there were none.
+fn tried_first(attempts: &[LoadAttempt]) -> String {
+    if attempts.is_empty() {
+        String::new()
+    } else {
+        format!("; tried first: {}", listed(attempts))
+    }
 }
 
 #[cfg(test)]

@@ -10,8 +10,9 @@
 //!
 //! ```text
 //! NativeLibrary     one library, as the crate needs it (one module per
-//!                   library): name, override variable, default paths,
-//!                   FunctionTable (its functions), versions accepted
+//!                   library): name, override variable, file name and
+//!                   default paths, FunctionTable (its functions),
+//!                   versions accepted
 //!   │ CheckLibrary: open and check it
 //!   ▼
 //! Checked<L>        its LibraryReport (report.rs) and, with no fault,
@@ -23,9 +24,9 @@
 //! ```
 //!
 //! `open` checks a library from this machine's files. It takes the paths to
-//! try (its override variable's, or its default paths), loads the file
-//! (`loader`), looks up its functions (`function_table`), and probes its
-//! versions.
+//! try (its override variable's, or its file name and default paths),
+//! loads the file (`loader`), looks up its functions (`function_table`),
+//! and probes its versions.
 //!
 //! To bind another library:
 //!
@@ -37,8 +38,9 @@
 //!    struct a bound function takes by value (no function bound today takes
 //!    one).
 //! 2. Add its module here. Its type implements `NativeLibrary`: its name,
-//!    override variable and default paths, its table, and its accepted
-//!    versions. The table (`function_table!`) has one row per function: its
+//!    override variable, file name and default paths, its table, and its
+//!    accepted versions. The table (`function_table!`) has one row per
+//!    function: its
 //!    C symbol, with its function-pointer type declared under that name in
 //!    its family's file (as the CUDA Runtime's `device.rs`). Where the
 //!    header declares a version, assert the accepted one against it at
@@ -63,11 +65,11 @@ pub(crate) mod report;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use function_table::{FunctionTable, SymbolResolver};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use loader::{OpenLibraryFile, open_library_file};
+use loader::{Candidate, OpenLibraryFile, open_library_file};
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
 use report::LibraryFault;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use report::{LibraryReport, Version};
+use report::{LibraryReport, LibrarySource, Version};
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
 use std::{ffi::OsString, io::ErrorKind, path::PathBuf};
 
@@ -117,7 +119,12 @@ pub(crate) trait NativeLibrary {
     const NAME: &'static str;
     /// The variable that, when set, names the one path to load.
     const VARIABLE: &'static str;
-    /// The paths tried, in order, when the variable is not set.
+    /// The name of its file, for instance `libcudart.so.12`. Without an
+    /// override, it is tried first, searched for by the system loader as
+    /// for a linked library.
+    const FILE_NAME: &'static str;
+    /// The absolute paths NVIDIA's packages install it at, tried in order
+    /// when the system loader's search does not open it.
     const DEFAULTS: &'static [&'static str];
     /// The table of the functions looked up in it.
     type Functions: FunctionTable;
@@ -245,16 +252,34 @@ fn inspect<L: NativeLibrary, R: SymbolResolver>(
     functions.filter(|_| report.faults.is_empty())
 }
 
-/// The paths to try for `L`: the override that `read_variable` gives for its
-/// variable, alone, or else its default paths.
+/// The paths to try for `L`, each with its source: the override that
+/// `read_variable` gives for its variable, alone, or else its file name for
+/// the system loader to search for, then its default paths.
+///
+/// The system loader's search comes first, so the user's setup
+/// (`LD_LIBRARY_PATH`, a run path, the loader's cache) decides which copy
+/// loads; the default paths serve an install the search does not reach.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn candidates<L: NativeLibrary>(
     read_variable: impl Fn(&'static str) -> Option<OsString>,
-) -> Result<Vec<PathBuf>, LibraryFault> {
+) -> Result<Vec<Candidate>, LibraryFault> {
+    let candidate = |path: &str, source| Candidate {
+        path: PathBuf::from(path),
+        source,
+    };
     Ok(
         match validate_override_path(L::VARIABLE, read_variable(L::VARIABLE))? {
-            Some(path) => vec![path],
-            None => L::DEFAULTS.iter().map(PathBuf::from).collect(),
+            Some(path) => vec![Candidate {
+                path,
+                source: LibrarySource::Override,
+            }],
+            None => std::iter::once(candidate(L::FILE_NAME, LibrarySource::SystemSearch))
+                .chain(
+                    L::DEFAULTS
+                        .iter()
+                        .map(|path| candidate(path, LibrarySource::DefaultPath)),
+                )
+                .collect(),
         },
     )
 }

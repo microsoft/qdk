@@ -17,9 +17,10 @@ use crate::test_utils::{RemoveFile, not_a_shared_object};
 use crate::{LibraryFault, libraries::validate_override_path};
 #[cfg(unix)]
 use crate::{
-    LibraryReport, Version,
+    LibraryReport, LibrarySource, Version,
     libraries::{
-        NativeLibrary, candidates, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
+        Candidate, NativeLibrary, candidates, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet,
+        inspect,
     },
 };
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -207,32 +208,53 @@ fn each_library_is_overridden_by_its_own_variable() {
     let cudart = candidates::<CudaRuntime>(read_variable).expect("the override names a file");
     let cutensornet =
         candidates::<CuTensorNet>(read_variable).expect("no cuTensorNet override is set");
-    assert_eq!(cudart, std::slice::from_ref(&path));
-    assert!(!cutensornet.contains(&path));
+    assert_eq!(sourced(cudart), [(path.clone(), LibrarySource::Override)]);
+    assert!(
+        sourced(cutensornet)
+            .iter()
+            .all(|(candidate, source)| *candidate != path && *source != LibrarySource::Override)
+    );
 }
 
-/// Without an override, each library is looked for at the paths the README
-/// lists, in order.
+/// Each candidate's path and source, to compare whole lists.
+#[cfg(unix)]
+fn sourced(candidates: Vec<Candidate>) -> Vec<(PathBuf, LibrarySource)> {
+    candidates
+        .into_iter()
+        .map(|candidate| (candidate.path, candidate.source))
+        .collect()
+}
+
+/// Without an override, each library's file name is tried first, so the
+/// system loader's search (`LD_LIBRARY_PATH`, a library's run path, the
+/// loader's cache) decides, then the paths NVIDIA's packages install it
+/// at. Each candidate says which of the two it is.
 #[cfg(unix)]
 #[test]
-fn without_an_override_the_default_paths_are_tried() {
+fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
     let cudart = candidates::<CudaRuntime>(|_| None).expect("no override is set");
     let cutensornet = candidates::<CuTensorNet>(|_| None).expect("no override is set");
     assert_eq!(
-        cudart,
+        sourced(cudart),
         [
-            "/usr/local/cuda-12.9/targets/x86_64-linux/lib/libcudart.so.12",
-            "libcudart.so.12"
+            ("libcudart.so.12", LibrarySource::SystemSearch),
+            (
+                "/usr/local/cuda-12.9/targets/x86_64-linux/lib/libcudart.so.12",
+                LibrarySource::DefaultPath
+            )
         ]
-        .map(PathBuf::from)
+        .map(|(path, source)| (PathBuf::from(path), source))
     );
     assert_eq!(
-        cutensornet,
+        sourced(cutensornet),
         [
-            "/usr/lib/x86_64-linux-gnu/libcuquantum/12/libcutensornet.so.2",
-            "libcutensornet.so.2"
+            ("libcutensornet.so.2", LibrarySource::SystemSearch),
+            (
+                "/usr/lib/x86_64-linux-gnu/libcuquantum/12/libcutensornet.so.2",
+                LibrarySource::DefaultPath
+            )
         ]
-        .map(PathBuf::from)
+        .map(|(path, source)| (PathBuf::from(path), source))
     );
 }
 
@@ -448,7 +470,8 @@ impl FunctionTable for AbsentFunctionTable {
 impl NativeLibrary for OpenedWithoutItsFunction {
     const NAME: &'static str = "C library";
     const VARIABLE: &'static str = "QDK_CUTENSORNET_TEST_UNSET_VARIABLE";
-    const DEFAULTS: &'static [&'static str] = &[ALWAYS_PRESENT_LIBRARY];
+    const FILE_NAME: &'static str = ALWAYS_PRESENT_LIBRARY;
+    const DEFAULTS: &'static [&'static str] = &[];
     type Functions = AbsentFunctionTable;
 
     fn probe_versions<R: SymbolResolver>(_resolver: &R) -> ProbedVersions {
@@ -465,7 +488,7 @@ fn an_opened_library_at_fault_is_reported_with_its_path() {
     assert!(bound.is_none(), "the library lacks a required function");
     assert_eq!(
         report.path.as_deref(),
-        Some(std::path::Path::new(OpenedWithoutItsFunction::DEFAULTS[0]))
+        Some(std::path::Path::new(OpenedWithoutItsFunction::FILE_NAME))
     );
     assert_eq!(
         report.faults,

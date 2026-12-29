@@ -3,7 +3,9 @@
 
 //! What the user reads when discovery refuses an installation.
 
-use crate::{AvailabilityError, AvailabilityReport, LibraryFault, LibraryReport};
+use crate::{
+    AvailabilityError, AvailabilityReport, LibraryFault, LibraryReport, LibrarySource, LoadAttempt,
+};
 use std::path::PathBuf;
 
 const CUDA_PATH: &str = "/opt/cuda/libcudart.so.12";
@@ -100,8 +102,9 @@ fn a_library_without_a_fault_is_not_named() {
 }
 
 /// A library that was not opened is named without a path. The fixture's
-/// attempted name is bare (a real search may list absolute paths), so a `/`
-/// in this message could only come from a path given to the library itself.
+/// attempt is a bare name with a message free of paths (a real search may
+/// list absolute paths), so a `/` in this message could only come from a
+/// path given to the library itself.
 #[test]
 fn a_library_not_opened_is_named_without_a_path() {
     let report = AvailabilityReport {
@@ -110,7 +113,11 @@ fn a_library_not_opened_is_named_without_a_path() {
             path: None,
             versions: Vec::new(),
             faults: vec![LibraryFault::NotFound {
-                attempted: vec![PathBuf::from("libcudart.so.12")],
+                attempts: vec![LoadAttempt {
+                    path: PathBuf::from("libcudart.so.12"),
+                    source: LibrarySource::SystemSearch,
+                    message: "libcudart.so.12: cannot open shared object file".to_owned(),
+                }],
             }],
         }],
     };

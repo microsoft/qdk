@@ -8,7 +8,10 @@
 
 use crate::libraries::function_table::SymbolResolver;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-use crate::libraries::loader::{OpenLibraryFile, open_library_file};
+use crate::{
+    LibrarySource,
+    libraries::loader::{Candidate, OpenLibraryFile, open_library_file},
+};
 use std::mem::{size_of, transmute_copy};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use std::path::PathBuf;
@@ -23,8 +26,11 @@ pub(crate) const ALWAYS_PRESENT_LIBRARY: &str = "libc.so.6";
 /// one open.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) fn always_present_library() -> OpenLibraryFile {
-    open_library_file(vec![PathBuf::from(ALWAYS_PRESENT_LIBRARY)])
-        .expect("the C library is loaded in every glibc process")
+    open_library_file(vec![Candidate {
+        path: PathBuf::from(ALWAYS_PRESENT_LIBRARY),
+        source: LibrarySource::SystemSearch,
+    }])
+    .expect("the C library is loaded in every glibc process")
 }
 
 unsafe extern "C" fn stand_in_function() {}

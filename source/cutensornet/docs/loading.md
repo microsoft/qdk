@@ -26,7 +26,7 @@ flowchart TD
 - [`NativeLibrary`](../src/libraries.rs) is implemented once per library, in
   its module ([`cutensornet.rs`](../src/libraries/cutensornet.rs),
   [`cuda_runtime.rs`](../src/libraries/cuda_runtime.rs)). It gives the
-  library's name, override variable and default paths, its
+  library's name, override variable, file name and default paths, its
   [`FunctionTable`](../src/libraries/function_table.rs), and how its
   versions are read and which are accepted.
 - [`CheckLibrary`](../src/libraries.rs) is a trait so that what discovery
@@ -40,7 +40,7 @@ A library's life, from discovery to the `Availability` that keeps it:
 ```mermaid
 stateDiagram-v2
   direction TB
-  [*] --> Located: its override path, or its default paths
+  [*] --> Located: its override path, or its file name, then its default paths
   Located --> Open: loaded by the system loader
   Open --> Bound: functions looked up, versions checked
   Bound --> Loaded: every library bound
@@ -60,7 +60,22 @@ recorded in the library's report:
 
 1. Reading its override variable and opening it: `InvalidOverride`,
    `NotFound`, `InaccessiblePath` or `LoadFailed`, which end that library's
-   checks.
+   checks. An override is the only path tried. Otherwise the system loader
+   searches for the library's file name, then each default path is tried
+   in order. Each path goes to the system loader first. When it fails, the
+   file system tells what to do next:
+   - the file name, or a path where nothing exists (part of it may be a
+     file rather than a directory), is skipped for the next path;
+   - a path the process cannot access (behind a directory it lacks the
+     permission to search, or at a symlink loop) is `InaccessiblePath`;
+   - anything else there, such as a file that is not a library for this
+     host, a library whose own dependencies are missing, or a directory,
+     is `LoadFailed`.
+
+   When every path is skipped, the fault is `NotFound`. Each fault lists
+   the paths tried, each with its source (`LibrarySource`) and the system
+   loader's message.
+
 2. Looking up its functions: `MissingRequiredSymbol`, one per missing
    function. Looking a function up stores its address; it does not call
    it.

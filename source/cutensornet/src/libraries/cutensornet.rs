@@ -95,10 +95,9 @@ const _: () = assert!(
 impl NativeLibrary for CuTensorNet {
     const NAME: &'static str = "cuTensorNet";
     const VARIABLE: &'static str = "QDK_CUTENSORNET_LIBRARY";
-    const DEFAULTS: &'static [&'static str] = &[
-        "/usr/lib/x86_64-linux-gnu/libcuquantum/12/libcutensornet.so.2",
-        "libcutensornet.so.2",
-    ];
+    const FILE_NAME: &'static str = "libcutensornet.so.2";
+    const DEFAULTS: &'static [&'static str] =
+        &["/usr/lib/x86_64-linux-gnu/libcuquantum/12/libcutensornet.so.2"];
     type Functions = CuTensorNetFunctions;
 
     /// Reads cuTensorNet's version, which must be 2.13.0, and the CUDA

@@ -12,7 +12,7 @@ use crate::{Availability, AvailabilityError};
 use crate::{LibraryFault, discovery::discover_from};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::{
-    LibraryReport,
+    LibraryReport, LibrarySource, LoadAttempt,
     discovery::availability_of,
     libraries::function_table::FunctionTable,
     libraries::{BoundLibrary, CheckLibrary, Checked, NativeLibrary},
@@ -66,7 +66,7 @@ fn every_library_is_checked_and_reported() {
     assert_eq!(libraries, ["CUDA Runtime", "cuTensorNet"]);
     assert!(matches!(
         &report.libraries[0].faults[..],
-        [LibraryFault::LoadFailed { path, .. }] if *path == cudart
+        [LibraryFault::LoadFailed { attempt, .. }] if attempt.path == cudart
     ));
     assert!(matches!(
         &report.libraries[1].faults[..],
@@ -101,7 +101,11 @@ fn not_found<L: NativeLibrary>() -> Checked<L> {
         path: None,
         versions: Vec::new(),
         faults: vec![LibraryFault::NotFound {
-            attempted: vec![PathBuf::from("libabsent.so")],
+            attempts: vec![LoadAttempt {
+                path: PathBuf::from("libabsent.so"),
+                source: LibrarySource::SystemSearch,
+                message: "libabsent.so: cannot open shared object file".to_owned(),
+            }],
         }],
     };
     (report, None)

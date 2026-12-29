@@ -67,9 +67,10 @@ impl fmt::Debug for Availability {
 /// It selects no device, allocates no GPU memory and runs no GPU work.
 /// Each library has an override variable, today `QDK_CUDART_LIBRARY` and
 /// `QDK_CUTENSORNET_LIBRARY`. When set, it names the one absolute path to
-/// load. Otherwise the library's default paths are tried in order (README,
-/// "Where the libraries are looked for"). Each library is checked whatever
-/// the faults of the others.
+/// load. Otherwise the system loader searches for the library's file name,
+/// then its default paths are tried in order (README, "Where the libraries
+/// are looked for"). Each library is checked whatever the faults of the
+/// others.
 ///
 /// # Errors
 ///

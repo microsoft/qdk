@@ -118,32 +118,24 @@ and how the bindings are made and checked.
 The QDK does not ship the libraries. The user installs them from NVIDIA:
 with its apt packages, whose paths are the defaults below, or with its pip
 wheels, whose path an override gives. Each library's module sets its
-variable and default paths
+variable, file name and default paths
 ([`cuda_runtime.rs`](src/libraries/cuda_runtime.rs),
 [`cutensornet.rs`](src/libraries/cutensornet.rs)).
 
-| Library      | Override variable         | Default paths, in order                                                                     |
-| ------------ | ------------------------- | ------------------------------------------------------------------------------------------- |
-| cuTensorNet  | `QDK_CUTENSORNET_LIBRARY` | `/usr/lib/x86_64-linux-gnu/libcuquantum/12/libcutensornet.so.2`, then `libcutensornet.so.2` |
-| CUDA Runtime | `QDK_CUDART_LIBRARY`      | `/usr/local/cuda-12.9/targets/x86_64-linux/lib/libcudart.so.12`, then `libcudart.so.12`     |
+| Library      | Override variable         | File name             | Default paths                                                   |
+| ------------ | ------------------------- | --------------------- | --------------------------------------------------------------- |
+| cuTensorNet  | `QDK_CUTENSORNET_LIBRARY` | `libcutensornet.so.2` | `/usr/lib/x86_64-linux-gnu/libcuquantum/12/libcutensornet.so.2` |
+| CUDA Runtime | `QDK_CUDART_LIBRARY`      | `libcudart.so.12`     | `/usr/local/cuda-12.9/targets/x86_64-linux/lib/libcudart.so.12` |
 
 An override must be an absolute path to a file, or to a symlink to one. It
 is then the only path tried, so a wrong setting fails instead of loading
-another installation.
-
-Without an override, the default paths are tried in order:
-
-- An absolute path is skipped when nothing exists there, including when
-  part of it is a file rather than a directory.
-- It fails discovery when the process cannot access it, for instance
-  behind a directory it lacks the permission to search, or at a symlink
-  loop. It fails too when what is there is not a library, such as a
-  directory.
-- A bare file name is searched for on the system loader's usual path. It
-  is skipped when the loader reports no file of that name
-  ([`loader.rs`](src/libraries/loader.rs) says when glibc does).
-- A library that is found but fails to load, for instance for a missing
-  dependency, fails discovery.
+another installation. Without an override, the system loader first
+searches for the file name, as for a library the program links
+(`LD_LIBRARY_PATH`, the loader's cache), so the user's setup decides which
+copy loads; then the default paths are tried in order.
+[The steps of discovery](docs/loading.md#the-steps-of-discovery) say when
+a path is skipped. A library not loaded is reported with every path tried,
+where it came from, and the system loader's message.
 
 ### Versions
 
@@ -166,12 +158,12 @@ The unit tests, each in a `tests.rs` beside its module (for instance
 [the libraries'](src/libraries/tests.rs)), drive each way discovery fails,
 without NVIDIA's libraries:
 
-- On any Unix host: refused libraries, missing functions, failed version
-  probes, refused versions, and bad override variables, each reported with
-  the others.
-- On Linux with glibc, the tests that need a library open or glibc's
-  messages: a library found nowhere, an opened library at fault reported
-  with its path, and what discovery concludes from each library's faults.
+- On any Unix host: libraries found nowhere, refused or behind a path the
+  process cannot access, missing functions, failed version probes, refused
+  versions, and bad override variables, each reported with the others.
+- On Linux with glibc, the tests that need a library open: an opened
+  library at fault reported with its path, and what discovery concludes
+  from each library's faults.
 
 [`tests/availability.rs`](tests/availability.rs) discovers the audited
 libraries where they are installed.

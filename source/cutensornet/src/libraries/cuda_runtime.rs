@@ -95,10 +95,9 @@ const _: () = assert!(
 impl NativeLibrary for CudaRuntime {
     const NAME: &'static str = "CUDA Runtime";
     const VARIABLE: &'static str = "QDK_CUDART_LIBRARY";
-    const DEFAULTS: &'static [&'static str] = &[
-        "/usr/local/cuda-12.9/targets/x86_64-linux/lib/libcudart.so.12",
-        "libcudart.so.12",
-    ];
+    const FILE_NAME: &'static str = "libcudart.so.12";
+    const DEFAULTS: &'static [&'static str] =
+        &["/usr/local/cuda-12.9/targets/x86_64-linux/lib/libcudart.so.12"];
     type Functions = CudaFunctions;
 
     /// Reads the CUDA Runtime's version, which must be 12.9, and the

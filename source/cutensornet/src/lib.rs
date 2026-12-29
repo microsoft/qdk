@@ -30,4 +30,4 @@ mod libraries;
 mod test_utils;
 
 pub use discovery::{Availability, discover, error::AvailabilityError, report::AvailabilityReport};
-pub use libraries::report::{LibraryFault, LibraryReport, Version};
+pub use libraries::report::{LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version};
