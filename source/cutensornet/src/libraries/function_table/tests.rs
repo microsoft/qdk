@@ -38,7 +38,7 @@ crate::libraries::function_table::function_table! {
 }
 
 /// A library that lacks required functions is refused, naming each one in
-/// its table's order, so that the user fixes them all at once. A missing
+/// its table's order, so that one discovery reports them all. A missing
 /// optional function is not a fault.
 #[test]
 fn every_missing_required_function_is_reported_in_table_order() {

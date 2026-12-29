@@ -6,7 +6,7 @@
 
 use crate::test_utils::stand_ins::{StandInResolver, cutensornet_version};
 use crate::{
-    LibraryFault,
+    AuditedComponent, LibraryFault,
     libraries::function_table::{FunctionTable, SymbolResolver},
     libraries::{
         NativeLibrary,
@@ -65,7 +65,7 @@ fn only_cutensornet_2_13_0_is_accepted() {
             vec![]
         } else {
             vec![LibraryFault::UnsupportedVersion {
-                component: "cuTensorNet",
+                component: AuditedComponent::CuTensorNet,
                 found,
                 supported: 21_300,
             }]
@@ -85,7 +85,7 @@ fn cutensornet_must_be_built_against_cuda_runtime_12_9() {
     assert_eq!(
         version_faults(&resolver),
         [LibraryFault::UnsupportedVersion {
-            component: "cuTensorNet's CUDA Runtime",
+            component: AuditedComponent::CuTensorNetCudaRuntime,
             found: 12_080,
             supported: 12_090,
         }]

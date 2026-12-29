@@ -6,7 +6,7 @@
 
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version};
 use crate::{
-    LibraryFault, Version,
+    AuditedComponent, LibraryFault, Version,
     libraries::{NativeLibrary, ProbedVersions, cuda_runtime::CudaRuntime},
 };
 use std::ffi::c_char;
@@ -90,7 +90,7 @@ fn only_cuda_runtime_12_9_is_accepted() {
             vec![]
         } else {
             vec![LibraryFault::UnsupportedVersion {
-                component: "CUDA Runtime",
+                component: AuditedComponent::CudaRuntime,
                 found,
                 supported: 12_090,
             }]

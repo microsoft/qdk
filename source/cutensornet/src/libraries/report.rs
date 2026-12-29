@@ -9,8 +9,8 @@
 //! [`AvailabilityReport`](crate::AvailabilityReport).
 //!
 //! Each library at fault lists every fault its checks could find: the
-//! variable, path, function or version at fault. So the user fixes their
-//! installation in one pass. Only a fault before the library is open (an
+//! variable, path, function or version at fault. So one discovery reports
+//! them all. Only a fault before the library is open (an
 //! invalid override, or a library not found, at a path the process cannot
 //! access, or refused by the system loader) stops the checks of that
 //! library.
@@ -114,11 +114,13 @@ pub enum LibraryFault {
     #[error("missing required symbol {symbol}")]
     MissingRequiredSymbol { symbol: &'static str },
 
-    /// A version is not the audited one. `component` names the version as
-    /// in [`Version`].
-    #[error("{component} version {found} is unsupported; supported: {supported}")]
+    /// A version is not the audited one. `found` and `supported` are as the
+    /// library reports them. The message shows each also as people write
+    /// it, for instance "found CUDA Runtime 12.8 (12080); requires 12.9
+    /// (12090)".
+    #[error("{}", unsupported_version(*component, *found, *supported))]
     UnsupportedVersion {
-        component: &'static str,
+        component: AuditedComponent,
         found: i128,
         supported: i128,
     },
@@ -160,6 +162,40 @@ pub enum LibrarySource {
     DefaultPath,
 }
 
+/// A version that discovery requires to be the audited one, named by its
+/// component. A caller tells the three cases apart by it, without reading
+/// the message, for instance to say which library to install.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuditedComponent {
+    /// The CUDA Runtime's version.
+    CudaRuntime,
+    /// cuTensorNet's version.
+    CuTensorNet,
+    /// The version of the CUDA Runtime that cuTensorNet was built against.
+    CuTensorNetCudaRuntime,
+}
+
+impl AuditedComponent {
+    /// The component of its [`Version`] in its library's report, for
+    /// instance `cuTensorNet's CUDA Runtime`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::CudaRuntime => "CUDA Runtime",
+            Self::CuTensorNet => "cuTensorNet",
+            Self::CuTensorNetCudaRuntime => "cuTensorNet's CUDA Runtime",
+        }
+    }
+
+    /// How its library writes its version.
+    pub(crate) fn encoding(self) -> VersionEncoding {
+        match self {
+            Self::CudaRuntime | Self::CuTensorNetCudaRuntime => VersionEncoding::Cuda,
+            Self::CuTensorNet => VersionEncoding::CuTensorNet,
+        }
+    }
+}
+
 /// The attempts of a [`LibraryFault`], each with its path in backticks and
 /// the loader's message.
 fn listed(attempts: &[LoadAttempt]) -> String {
@@ -177,6 +213,50 @@ fn tried_first(attempts: &[LoadAttempt]) -> String {
         String::new()
     } else {
         format!("; tried first: {}", listed(attempts))
+    }
+}
+
+/// The message of a [`LibraryFault::UnsupportedVersion`]: which version, as
+/// found and as required, each readable and as reported.
+fn unsupported_version(component: AuditedComponent, found: i128, supported: i128) -> String {
+    let shown = |value| format!("{} ({value})", component.encoding().readable(value));
+    let found = match component {
+        AuditedComponent::CuTensorNetCudaRuntime => {
+            format!(
+                "cuTensorNet was built against CUDA Runtime {}",
+                shown(found)
+            )
+        }
+        AuditedComponent::CudaRuntime | AuditedComponent::CuTensorNet => {
+            format!("found {} {}", component.name(), shown(found))
+        }
+    };
+    format!("{found}; requires {}", shown(supported))
+}
+
+/// How a library writes a version as one integer. It exists so that the
+/// crate's messages show a version as people write it, beside the integer
+/// the library reports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum VersionEncoding {
+    /// CUDA's `1000·major + 10·minor`: `12090` is 12.9. The CUDA Runtime
+    /// and driver report their versions so, and cuTensorNet the CUDA
+    /// Runtime it was built against.
+    Cuda,
+    /// cuTensorNet's `10000·major + 100·minor + patch`: `21300` is 2.13.0.
+    CuTensorNet,
+}
+
+impl VersionEncoding {
+    /// `value` as people write it: `major.minor` for CUDA (`12.9`), and
+    /// `major.minor.patch` for cuTensorNet (`2.13.0`).
+    pub(crate) fn readable(self, value: i128) -> String {
+        match self {
+            Self::Cuda => format!("{}.{}", value / 1000, value % 1000 / 10),
+            Self::CuTensorNet => {
+                format!("{}.{}.{}", value / 10_000, value / 100 % 100, value % 100)
+            }
+        }
     }
 }
 

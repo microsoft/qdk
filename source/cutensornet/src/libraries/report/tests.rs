@@ -2,9 +2,12 @@
 // Licensed under the MIT License.
 
 //! How a caller finds a version in a library's report, and how a fault
-//! names a path.
+//! names a path and a version.
 
-use crate::{LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version};
+use super::VersionEncoding;
+use crate::{
+    AuditedComponent, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
+};
 use std::path::PathBuf;
 
 /// A caller reads which CUDA Runtime cuTensorNet was built against by its
@@ -136,5 +139,87 @@ fn a_fault_lists_every_attempt_with_the_loaders_message() {
             shown.contains(&&searched),
             "{case}: the search is listed only when it was tried: {message}"
         );
+    }
+}
+
+/// A version reported as one integer reads as people write it. The rows
+/// cover each encoding with a zero and a nonzero last part: CUDA's
+/// `major.minor` and cuTensorNet's `major.minor.patch`.
+#[test]
+fn a_version_reads_as_people_write_it() {
+    for (encoding, value, readable) in [
+        (VersionEncoding::Cuda, 12_090, "12.9"),
+        (VersionEncoding::Cuda, 13_000, "13.0"),
+        (VersionEncoding::CuTensorNet, 21_300, "2.13.0"),
+        (VersionEncoding::CuTensorNet, 20_905, "2.9.5"),
+    ] {
+        assert_eq!(encoding.readable(value), readable, "{encoding:?} {value}");
+    }
+}
+
+/// A user whose version is refused reads which of the three versions it
+/// is, with the version found and the one required, each as people write
+/// it and as the library reports it. The rows are the three cases; each
+/// names its own subject and not the other library's, except the CUDA
+/// Runtime cuTensorNet was built against, which names both.
+#[test]
+fn an_unsupported_version_names_its_case_and_both_versions() {
+    /// A refused version, the parts its message must hold, and a part it
+    /// must not.
+    struct Case {
+        component: AuditedComponent,
+        found: i128,
+        supported: i128,
+        named: &'static [&'static str],
+        not_named: Option<&'static str>,
+    }
+    let cases = [
+        Case {
+            component: AuditedComponent::CudaRuntime,
+            found: 12_080,
+            supported: 12_090,
+            named: &["CUDA Runtime", "12.8 (12080)", "12.9 (12090)"],
+            not_named: Some("cuTensorNet"),
+        },
+        Case {
+            component: AuditedComponent::CuTensorNet,
+            found: 21_200,
+            supported: 21_300,
+            named: &["cuTensorNet", "2.12.0 (21200)", "2.13.0 (21300)"],
+            not_named: Some("CUDA"),
+        },
+        Case {
+            component: AuditedComponent::CuTensorNetCudaRuntime,
+            found: 12_080,
+            supported: 12_090,
+            named: &[
+                "cuTensorNet",
+                "built against CUDA Runtime",
+                "12.8 (12080)",
+                "12.9 (12090)",
+            ],
+            not_named: None,
+        },
+    ];
+    for Case {
+        component,
+        found,
+        supported,
+        named,
+        not_named,
+    } in cases
+    {
+        let message = LibraryFault::UnsupportedVersion {
+            component,
+            found,
+            supported,
+        }
+        .to_string();
+        for part in named {
+            assert!(message.contains(part), "{part} is named: {message}");
+        }
+        if let Some(part) = not_named {
+            assert!(!message.contains(part), "{part} is not named: {message}");
+        }
     }
 }

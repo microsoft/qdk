@@ -14,15 +14,15 @@ use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_ve
 use crate::test_utils::unique_temp_path;
 #[cfg(unix)]
 use crate::test_utils::{RemoveFile, not_a_shared_object};
-use crate::{LibraryFault, libraries::validate_override_path};
 #[cfg(unix)]
 use crate::{
-    LibraryReport, LibrarySource, Version,
+    AuditedComponent, LibraryReport, LibrarySource, Version,
     libraries::{
         Candidate, NativeLibrary, candidates, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet,
         inspect,
     },
 };
+use crate::{LibraryFault, libraries::validate_override_path};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::{
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
@@ -298,7 +298,7 @@ fn a_library_at_fault_is_not_bound_and_reports_every_fault() {
     };
     let missing = |symbol| LibraryFault::MissingRequiredSymbol { symbol };
     let unsupported = LibraryFault::UnsupportedVersion {
-        component: "cuTensorNet",
+        component: AuditedComponent::CuTensorNet,
         found: 21_400,
         supported: 21_300,
     };
@@ -371,7 +371,7 @@ fn a_missing_version_function_hides_only_its_own_version() {
                 ),
             faults: vec![
                 missing("cutensornetGetVersion"),
-                unsupported("cuTensorNet's CUDA Runtime", 12_080, 12_090),
+                unsupported(AuditedComponent::CuTensorNetCudaRuntime, 12_080, 12_090),
             ],
             unread: Some("cuTensorNet"),
             read: "cuTensorNet's CUDA Runtime",
@@ -386,7 +386,7 @@ fn a_missing_version_function_hides_only_its_own_version() {
                 ),
             faults: vec![
                 missing("cutensornetGetCudartVersion"),
-                unsupported("cuTensorNet", 21_400, 21_300),
+                unsupported(AuditedComponent::CuTensorNet, 21_400, 21_300),
             ],
             unread: Some("cuTensorNet's CUDA Runtime"),
             read: "cuTensorNet",
@@ -405,7 +405,7 @@ fn a_missing_version_function_hides_only_its_own_version() {
                 .with("cudaRuntimeGetVersion", cuda_version::<13_000> as *const ()),
             faults: vec![
                 missing("cudaDriverGetVersion"),
-                unsupported("CUDA Runtime", 13_000, 12_090),
+                unsupported(AuditedComponent::CudaRuntime, 13_000, 12_090),
             ],
             unread: Some("CUDA driver"),
             read: "CUDA Runtime",
@@ -417,7 +417,7 @@ fn a_missing_version_function_hides_only_its_own_version() {
                 .with("cudaRuntimeGetVersion", cuda_version::<13_000> as *const ()),
             faults: vec![
                 missing("cudaGetErrorString"),
-                unsupported("CUDA Runtime", 13_000, 12_090),
+                unsupported(AuditedComponent::CudaRuntime, 13_000, 12_090),
             ],
             unread: None,
             read: "CUDA driver",

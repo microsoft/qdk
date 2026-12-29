@@ -61,7 +61,7 @@ pub(crate) use generated::cudart_12;
 use super::{NativeLibrary, ProbedVersions};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use crate::{
-    LibraryFault,
+    AuditedComponent, LibraryFault,
     libraries::function_table::{FunctionTable, SymbolResolver},
 };
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
@@ -114,7 +114,11 @@ impl NativeLibrary for CudaRuntime {
                 functions.cudaGetErrorString,
             );
             match runtime {
-                Ok(found) => probed.audited("CUDA Runtime", found.into(), AUDITED_VERSION.into()),
+                Ok(found) => probed.audited(
+                    AuditedComponent::CudaRuntime,
+                    found.into(),
+                    AUDITED_VERSION.into(),
+                ),
                 Err(fault) => probed.faults.push(fault),
             }
         }

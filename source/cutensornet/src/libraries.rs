@@ -69,7 +69,7 @@ use loader::{Candidate, OpenLibraryFile, open_library_file};
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
 use report::LibraryFault;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use report::{LibraryReport, LibrarySource, Version};
+use report::{AuditedComponent, LibraryReport, LibrarySource, Version};
 #[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
 use std::{ffi::OsString, io::ErrorKind, path::PathBuf};
 
@@ -338,8 +338,8 @@ pub(crate) struct ProbedVersions {
 impl ProbedVersions {
     /// Records `found`, the version of `component`, which is accepted only if
     /// it is the audited one, `audited`.
-    fn audited(&mut self, component: &'static str, found: i128, audited: i128) {
-        self.reported(component, found);
+    fn audited(&mut self, component: AuditedComponent, found: i128, audited: i128) {
+        self.reported(component.name(), found);
         if found != audited {
             self.faults.push(LibraryFault::UnsupportedVersion {
                 component,

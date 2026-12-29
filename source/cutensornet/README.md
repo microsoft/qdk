@@ -51,8 +51,7 @@ says what is missing.
   as unsupported.
 - **Failing early, with every cause.** Discovery finds a missing library,
   dependency or function, or a version other than the audited one, before
-  any GPU work. It reports every fault of every library at once, so an
-  installation is fixed in one pass.
+  any GPU work. It reports every fault of every library in one discovery.
 - **One audited surface.** The functions the crate may call are the rows
   of one table per library. Each row is checked against NVIDIA's header
   when the crate compiles ([The bindings](docs/loading.md#the-bindings)).
@@ -152,6 +151,12 @@ reported for diagnostics only.
 A [`LibraryReport`](src/libraries/report.rs) names each version by its
 component. The CUDA Runtime's report has `CUDA Runtime` and `CUDA driver`.
 cuTensorNet's has `cuTensorNet` and `cuTensorNet's CUDA Runtime`.
+
+A refused version's fault, `UnsupportedVersion`, names which of the three
+audited versions it is with an
+[`AuditedComponent`](src/libraries/report.rs). It keeps both versions as
+reported. Its message also shows them as people write them, for instance
+"found CUDA Runtime 12.8 (12080); requires 12.9 (12090)".
 
 ## Tests
 

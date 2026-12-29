@@ -67,6 +67,8 @@ pub(crate) use generated::v2_13;
 use super::function_table::{FunctionTable, SymbolResolver};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use super::{NativeLibrary, ProbedVersions, cuda_runtime};
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
+use crate::AuditedComponent;
 
 /// The cuTensorNet library (libcutensornet): where its file is looked for,
 /// the version it must have and the CUDA Runtime it must be built against,
@@ -112,13 +114,17 @@ impl NativeLibrary for CuTensorNet {
             // SAFETY: the function pointer was resolved with its exact
             // audited signature and the owning library is alive.
             let version = unsafe { get_version() };
-            probed.audited("cuTensorNet", version as i128, AUDITED_VERSION as i128);
+            probed.audited(
+                AuditedComponent::CuTensorNet,
+                version as i128,
+                AUDITED_VERSION as i128,
+            );
         }
         if let Some(get_cudart_version) = functions.cutensornetGetCudartVersion {
             // SAFETY: as for the preceding call.
             let cuda_runtime_version = unsafe { get_cudart_version() };
             probed.audited(
-                "cuTensorNet's CUDA Runtime",
+                AuditedComponent::CuTensorNetCudaRuntime,
                 cuda_runtime_version as i128,
                 cuda_runtime::AUDITED_VERSION.into(),
             );

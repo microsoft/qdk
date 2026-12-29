@@ -14,7 +14,7 @@
 //! `cudaSetDevice`, looked up as `"cudaSetDevice"`. Filling a table looks
 //! each function up through a [`SymbolResolver`]. It stores the function's
 //! address and does not call it. It returns every missing required
-//! function, so that the user fixes them all at once.
+//! function, so that one discovery reports them all.
 
 use crate::LibraryFault;
 
