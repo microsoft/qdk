@@ -13,7 +13,7 @@ what computes the products and the QR decompositions. The
 
 A matrix product state (MPS) simulator holds a quantum state as a chain
 of small tensors, its **sites**, joined by **bonds**. After a gate (a
-small unitary matrix) on two neighboring sites, it splits their product,
+small unitary matrix) on two neighbouring sites, it splits their product,
 the **gated pair** $\theta$, back into two sites, by an SVD:
 
 1. The gated pair, each index named:
@@ -297,15 +297,15 @@ route (the Further reading of [`svd.rs`](../src/svd.rs)):
 
 Each step, how and why:
 
-| Step                   | How                                                                                                                             | Why                                                                                                                                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Zero matrix         | One value, 0, and the first unit vectors.                                                                                       | It has no rank to keep and no largest entry to scale by.                                                                                                                                    |
-| 2. Wide matrix         | Factored through its adjoint.                                                                                                   | The rotated columns are then the shorter side.                                                                                                                                              |
-| 3. Scaling             | By a power of two when the largest entry is far from 1.                                                                         | The largest squared norms neither overflow nor underflow. It rounds only entries it takes below the normal range.                                                                           |
-| 4. Trim                | Drops the rows of $R$ of smallest norm, chosen by norm, not by pivot.                                                           | The rest sees full rank. Only to within about $\sqrt{\varepsilon}/2$ of the pivot, times a factor growing with the number of rows, the pivoting keeps $\lvert R_{ii} \rvert$ nonincreasing. |
-| 5. Rotations           | $W$'s columns rotated until orthogonal.                                                                                         | Orthogonal columns give $W$'s SVD. A pair still rotating at the cap of sweeps is reported as a failure.                                                                                     |
-| 6. Left vectors        | The kept columns of $Q$, applied by its reflectors, times $W$'s right singular vectors.                                         | Cheaper than forming $Q$. The reflectors act on the answer's $r$ columns alone, and skip those after the last kept row.                                                                     |
-| Checks, on each answer | Reconstruction and orthonormality, each within a bound that grows with the matrix's size, as [`Svd::of`](../src/svd.rs) states. | No SVD is trusted. A library's has answered wrong factors without a failure. The rotations' answer also passes through the pivoted QR and the products.                                     |
+| Step                   | How                                                                                     | Why                                                                                                                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Zero matrix         | One value, 0, and the first unit vectors.                                               | It has no rank to keep and no largest entry to scale by.                                                                                                                                    |
+| 2. Wide matrix         | Factored through its adjoint.                                                           | The rotated columns are then the shorter side.                                                                                                                                              |
+| 3. Scaling             | By a power of two when the largest entry is far from 1.                                 | The largest squared norms neither overflow nor underflow. It rounds only entries it takes below the normal range.                                                                           |
+| 4. Trim                | Drops the rows of $R$ of smallest norm, chosen by norm, not by pivot.                   | The rest sees full rank. Only to within about $\sqrt{\varepsilon}/2$ of the pivot, times a factor growing with the number of rows, the pivoting keeps $\lvert R_{ii} \rvert$ nonincreasing. |
+| 5. Rotations           | $W$'s columns rotated until orthogonal.                                                 | Orthogonal columns give $W$'s SVD. A pair still rotating at the cap of sweeps is reported as a failure.                                                                                     |
+| 6. Left vectors        | The kept columns of $Q$, applied by its reflectors, times $W$'s right singular vectors. | Cheaper than forming $Q$. The reflectors act on the answer's $r$ columns alone, and skip those after the last kept row.                                                                     |
+| Checks, on each answer | Reconstruction and orthonormality, below the threshold of LAPACK's SVD tests.           | No SVD is trusted. A library's has answered wrong factors without a failure. The rotations' answer also passes through the pivoted QR and the products.                                     |
 
 [`svd.rs`](../src/svd.rs)'s header gives the details, as
 steps and as a pipeline.
