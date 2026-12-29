@@ -137,11 +137,12 @@ impl Svd {
     ///
     /// Multiply them in at the checks' scale, as [`Svd::of`] states it:
     /// divide the values by the largest magnitude of `a`'s real and
-    /// imaginary parts (1 for the zero matrix), then multiply. The product
-    /// then keeps the accuracy the checks bound, at that scale.
-    /// Multiplying it by the scale, for a matrix at `a`'s own scale, is
-    /// optional and rounds again: at subnormal scale it can undo the
-    /// truncation. On `a = t·[[0, 2], [2, −3]]`, `t` the smallest
+    /// imaginary parts (1 for the zero matrix), then multiply.
+    /// [`Svd::of`]'s reconstruction bound applies to the untruncated
+    /// product at this scale. It does not bound the error from dropping
+    /// singular values. Multiplying it by the scale, for a matrix at `a`'s
+    /// own scale, is optional and rounds again: at subnormal scale it can
+    /// undo the truncation. On `a = t·[[0, 2], [2, −3]]`, `t` the smallest
     /// subnormal, the first value's product times the scale comes back as
     /// `t·[[−1, 2], [2, −3]]`, of rank 2. Values multiplied in directly
     /// keep few bits there: the full SVD's product misses `a` by about 24%.

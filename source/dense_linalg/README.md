@@ -30,8 +30,7 @@ Its doc states each guarantee exactly; in short:
 
 - **Checked factors:** the factors give back `a`, and the singular vectors
   are orthonormal, each to within a bound that grows with the matrix's size,
-  evaluated at the scale [its doc](src/svd.rs) states. The bound's factor,
-  50, is the threshold LAPACK's SVD tests use.
+  evaluated at the scale [its doc](src/svd.rs) states.
 - **Only rounding left out:** it drops only rows of the pivoted QR's `R`
   whose joint norm is within `max(m, n) · ε` (`ε = f64::EPSILON`) times its
   largest row's.
