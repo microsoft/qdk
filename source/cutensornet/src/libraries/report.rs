@@ -11,8 +11,8 @@
 //! Each library at fault lists every fault its checks could find: the
 //! variable, path, function or version at fault. So one discovery reports
 //! them all. Only a fault before the library is open (an invalid override,
-//! no candidate loaded, a path the process cannot access, or a file the
-//! system loader refused) stops the checks of that library.
+//! an override's file the system loader refused, or no candidate loaded)
+//! stops the checks of that library.
 
 use std::path::PathBuf;
 use thiserror::Error;
@@ -86,46 +86,25 @@ pub enum LibraryFault {
         loader_message: Option<String>,
     },
 
-    /// No candidate loaded: the system loader failed to open each, and
-    /// nothing exists at any of their absolute paths. Each attempt keeps
-    /// its source and the system loader's message. For a file name the
-    /// loader searched for, only that message says whether it found no file
-    /// or found one that failed to load (a library it needs missing, for
-    /// instance), so this fault claims neither (docs/loading.md, "The steps
-    /// of discovery").
+    /// No candidate loaded: the system loader failed to open each, the
+    /// search's file name and every default path. Each attempt keeps its
+    /// source, the system loader's message and, at an absolute path, what
+    /// was found there. For a file name the loader searched for, only that
+    /// message says whether it found no file or found one that failed to
+    /// load (a library it needs missing, for instance), so this fault
+    /// claims neither (docs/loading.md, "The steps of discovery").
     #[error("no candidate loaded; tried {}", listed(.attempts))]
     NoCandidateLoaded { attempts: Vec<LoadAttempt> },
 
-    /// A candidate path the process cannot access to see whether a file is
-    /// there, for instance through a directory the process lacks the
-    /// permission to search, or a symlink loop. Something is there, or
-    /// perhaps is, so the later candidates are not tried. `tried_before`
-    /// lists the candidates that failed before it.
+    /// The file the library's override names was found, but the system
+    /// loader refused it. For instance, it is not a library for this host,
+    /// or a library it needs is missing. No other candidate is tried.
     #[error(
-        "cannot access `{}`: {}{}",
+        "failed to load `{}`: {}",
         .attempt.path.display(),
-        .attempt.message,
-        tried_first(.tried_before)
+        .attempt.message
     )]
-    InaccessiblePath {
-        attempt: LoadAttempt,
-        tried_before: Vec<LoadAttempt>,
-    },
-
-    /// A file of the library was found but the system loader refused it.
-    /// For instance, it is not a library for this host, or a library it
-    /// needs is missing. `tried_before` lists the candidates that failed
-    /// before it.
-    #[error(
-        "failed to load `{}`: {}{}",
-        .attempt.path.display(),
-        .attempt.message,
-        tried_first(.tried_before)
-    )]
-    LoadFailed {
-        attempt: LoadAttempt,
-        tried_before: Vec<LoadAttempt>,
-    },
+    LoadFailed { attempt: LoadAttempt },
 
     /// The loaded library lacks a required function.
     #[error("missing required symbol {symbol}")]
@@ -166,6 +145,28 @@ pub struct LoadAttempt {
     pub source: LibrarySource,
     /// The system loader's message, as it gave it.
     pub message: String,
+    /// What was at the path when the loader failed, so a caller can tell a
+    /// copy to install from one to repair. `None` for a bare file name: the
+    /// loader alone knows where it searched, and its message says what it
+    /// found.
+    pub found: Option<FoundAtPath>,
+}
+
+/// What an absolute candidate's path held when the system loader failed to
+/// open it, read from the file system after the failure.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FoundAtPath {
+    /// Nothing: the path does not exist, or passes through a regular file
+    /// as if it were a directory.
+    Nothing,
+    /// Something the loader refused: a file that is not a library for this
+    /// host, one whose own dependencies are missing, or a directory, for
+    /// instance.
+    Something,
+    /// The path cannot be inspected, so whether something is there is not
+    /// known: for instance behind a directory the process lacks the
+    /// permission to search, or at a symlink loop.
+    CannotInspect,
 }
 
 /// Where a candidate path comes from, among those discovery tries in order
@@ -223,16 +224,6 @@ fn listed(attempts: &[LoadAttempt]) -> String {
         .map(|attempt| format!("`{}` ({})", attempt.path.display(), attempt.message))
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The candidates that failed before the one at fault, as the end of its
-/// message; nothing when there were none.
-fn tried_first(attempts: &[LoadAttempt]) -> String {
-    if attempts.is_empty() {
-        String::new()
-    } else {
-        format!("; tried first: {}", listed(attempts))
-    }
 }
 
 /// The system loader's message about an override, as the end of its

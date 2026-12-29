@@ -132,11 +132,13 @@ is then the only path tried, so a wrong setting fails instead of loading
 another installation. Without an override, the system loader first
 searches for the file name, as for a library the program links
 (`LD_LIBRARY_PATH`, the loader's cache), so the user's setup decides which
-copy loads; then the default paths are tried in order.
-[The steps of discovery](docs/loading.md#the-steps-of-discovery) say when
-a path is skipped. A library not loaded is reported with every path tried,
-where it came from, and the system loader's message. A library that loads
-keeps the paths that failed before it, so a broken copy is not silent.
+copy loads; then the default paths are tried in order. Only a path that
+loads ends the search;
+[the steps of discovery](docs/loading.md#the-steps-of-discovery) say what
+is kept of each path that fails. A library not loaded is reported with
+every path tried, where it came from, and the system loader's message. A
+library that loads keeps the paths that failed before it, so a broken copy
+is not silent.
 
 ### Versions
 
@@ -166,11 +168,12 @@ The unit tests, each in a `tests.rs` beside its module (for instance
 [the libraries'](src/libraries/tests.rs)), drive each way discovery fails,
 without NVIDIA's libraries:
 
-- On any Unix host: libraries no path loaded, refused or behind a path the
-  process cannot access, missing functions, failed version probes, refused
-  versions, and bad override variables, each reported with the others. A
-  stand-in for the system loader drives a copy its search finds but cannot
-  load, as a real one needs `LD_LIBRARY_PATH` set before the tests start.
+- On any Unix host: libraries that did not load, whatever each path held
+  (nothing, a file the loader refuses, a path that cannot be inspected),
+  missing functions, failed version probes, refused versions, and bad
+  override variables, each reported with the others. A stand-in for the
+  system loader drives a copy its search finds but cannot load, as a real
+  one needs `LD_LIBRARY_PATH` set before the tests start.
 - On Linux with glibc, the tests that need a library open: a library
   found by the system loader's search reported at the file it opened, an
   opened library at fault reported with its path, and what discovery

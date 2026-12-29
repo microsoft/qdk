@@ -120,6 +120,7 @@ fn a_library_not_opened_is_named_without_a_path() {
                     path: PathBuf::from("libcudart.so.12"),
                     source: LibrarySource::SystemSearch,
                     message: "libcudart.so.12: cannot open shared object file".to_owned(),
+                    found: None,
                 }],
             }],
         }],

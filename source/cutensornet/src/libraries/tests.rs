@@ -17,7 +17,7 @@ use crate::test_utils::unique_temp_path;
 use crate::test_utils::{RemoveFile, not_a_shared_object};
 #[cfg(unix)]
 use crate::{
-    AuditedComponent, LibraryFault, LibraryReport, LibrarySource, Version,
+    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, Version,
     libraries::{
         Candidate, NativeLibrary, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
         open_file, search_candidates,
@@ -175,19 +175,14 @@ fn an_override_naming_a_file_the_loader_refuses_failed_to_load() {
     let fault = open_file::<CudaRuntime>(|_| Some(OsString::from(&path)))
         .map(drop)
         .expect_err("the file is not a library");
-    let LibraryFault::LoadFailed {
-        attempt,
-        tried_before,
-    } = &fault
-    else {
+    let LibraryFault::LoadFailed { attempt } = &fault else {
         panic!("the loader refused the file: {fault:?}");
     };
     assert_eq!(
-        (&attempt.path, attempt.source),
-        (&path, LibrarySource::Override)
+        (&attempt.path, attempt.source, attempt.found),
+        (&path, LibrarySource::Override, Some(FoundAtPath::Something))
     );
     assert!(!attempt.message.is_empty(), "the loader's message is kept");
-    assert_eq!(tried_before, &[], "nothing is tried before the override");
 }
 
 /// Two links naming each other, and a directory with no permissions,
@@ -545,6 +540,7 @@ fn an_opened_library_keeps_the_attempts_before_it() {
         path: PathBuf::from("libcudart.so.12"),
         source: LibrarySource::SystemSearch,
         message: "libcublasLt.so.12: cannot open shared object file".to_owned(),
+        found: None,
     };
     let (report, _) = check_opened::<OpenedWithoutItsFunction>(Ok((
         always_present_library(),

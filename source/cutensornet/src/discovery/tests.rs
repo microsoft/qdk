@@ -107,6 +107,7 @@ fn not_loaded<L: NativeLibrary>() -> Checked<L> {
                 path: PathBuf::from("libabsent.so"),
                 source: LibrarySource::SystemSearch,
                 message: "libabsent.so: cannot open shared object file".to_owned(),
+                found: None,
             }],
         }],
     };

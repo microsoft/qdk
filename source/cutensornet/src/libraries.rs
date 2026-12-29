@@ -67,7 +67,9 @@ use function_table::{FunctionTable, SymbolResolver};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use loader::{Candidate, OpenLibraryFile, open_library_file, open_path};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use report::{AuditedComponent, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version};
+use report::{
+    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
+};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use std::{
     ffi::OsString,
@@ -212,10 +214,10 @@ impl<F: Fn(&'static str) -> Option<OsString>> CheckLibrary for InstalledLibrarie
 
 /// Opens `L` and checks it, with the override read by `read_variable`.
 ///
-/// A fault before the library is open (an invalid override, no candidate
-/// loaded, a path the process cannot access, or a file the system loader
-/// refused) is its only fault. Once it is open, every missing function and
-/// every version fault is reported.
+/// A fault before the library is open (an invalid override, an override's
+/// file the system loader refused, or no candidate loaded) is its only
+/// fault. Once it is open, every missing function and every version fault
+/// is reported.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn open<L: NativeLibrary>(read_variable: impl Fn(&'static str) -> Option<OsString>) -> Checked<L> {
     check_opened::<L>(open_file::<L>(read_variable))
@@ -223,8 +225,8 @@ fn open<L: NativeLibrary>(read_variable: impl Fn(&'static str) -> Option<OsStrin
 
 /// Checks `L` once its file was opened, or reports why it was not:
 /// `opened` is the open file with the attempts that failed before it, or
-/// the fault that ended the search. The report keeps those attempts, so a
-/// copy that failed to load before the one in use is not silent.
+/// the fault that kept it from opening. The report keeps those attempts, so
+/// a copy that failed to load before the one in use is not silent.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn check_opened<L: NativeLibrary>(
     opened: Result<(OpenLibraryFile, Vec<LoadAttempt>), LibraryFault>,
@@ -348,8 +350,8 @@ fn open_override(variable: &'static str, path: PathBuf) -> Result<OpenLibraryFil
                     path,
                     source: LibrarySource::Override,
                     message,
+                    found: Some(FoundAtPath::Something),
                 },
-                tried_before: Vec::new(),
             });
         }
         Ok(_) => "path must name a file",

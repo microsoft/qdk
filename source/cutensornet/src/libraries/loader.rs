@@ -5,21 +5,21 @@
 //!
 //! [`open_library_file`] opens a library from the first of its candidate
 //! paths the system loader opens. A candidate is an absolute path, or a
-//! bare file name the system loader searches for. When none opens, it tells
-//! apart a file the system loader refused at an absolute path, a path the
-//! process cannot access, and candidates that all failed with nothing at
-//! their absolute paths ([`LibraryFault`]'s `LoadFailed`, `InaccessiblePath`
-//! and `NoCandidateLoaded`), each with every attempt and the loader's
-//! message. Why a bare file name failed (no file found, or one found that
-//! failed to load) only that message says, so no fault claims it. When one
-//! opens, the attempts before it are kept, and the path it reports is the
-//! file the loader opened ([`loaded_path`]): a library found by the search
-//! is reported where the search found it, which needs glibc's loader to
-//! say. [`open_path`] opens one path, as `libraries` does for an override,
-//! the only path tried.
+//! bare file name the system loader searches for. Only a candidate that
+//! loads ends the search: each failure is kept as an attempt, with the
+//! loader's message and, at an absolute path, what was there
+//! ([`FoundAtPath`](crate::FoundAtPath)). When none opens, the library's
+//! one fault, `NoCandidateLoaded`, lists every attempt. Why a bare file
+//! name failed (no file found, or one found that failed to load) only the
+//! loader's message says, so no fault claims it. When one opens, the
+//! attempts before it are kept, and the path it reports is the file the
+//! loader opened ([`loaded_path`]): a library found by the search is
+//! reported where the search found it, which needs glibc's loader to say.
+//! [`open_path`] opens one path, as `libraries` does for an override, the
+//! only path tried.
 
 use super::function_table::SymbolResolver;
-use crate::{LibraryFault, LibrarySource, LoadAttempt};
+use crate::{FoundAtPath, LibraryFault, LibrarySource, LoadAttempt};
 use libloading::{Library, os::unix as unix_library};
 use std::path::{Path, PathBuf};
 
@@ -54,11 +54,12 @@ impl SymbolResolver for OpenLibraryFile {
 /// system loader opens, with the attempts that failed before it.
 ///
 /// Each candidate goes straight to the system loader; the file system is
-/// read only after the loader fails, to tell what to do next
-/// ([`classify_failure`]). The loader's message is kept with each failed
-/// candidate, never read: a library at fault lists every attempt, and a
-/// library that opens keeps those before it, so a copy that failed to load
-/// is not silent.
+/// read only after the loader fails, to record what was at the path
+/// ([`found_at`]). A failed candidate never ends the search, so a broken or
+/// unreadable copy at one path does not hide a working one at the next.
+/// The loader's message is kept with each failed candidate, never read: a
+/// library at fault lists every attempt, and a library that opens keeps
+/// those before it, so a copy that failed to load is not silent.
 pub(crate) fn open_library_file(
     candidates: Vec<Candidate>,
 ) -> Result<(OpenLibraryFile, Vec<LoadAttempt>), LibraryFault> {
@@ -73,30 +74,14 @@ fn open_first<T>(
 ) -> Result<(T, Vec<LoadAttempt>), LibraryFault> {
     let mut attempts = Vec::new();
     for Candidate { path, source } in candidates {
-        let message = match open(&path) {
+        match open(&path) {
             Ok(library) => return Ok((library, attempts)),
-            Err(message) => message,
-        };
-        let failure = classify_failure(&path);
-        let attempt = LoadAttempt {
-            path,
-            source,
-            message,
-        };
-        match failure {
-            FailedCandidate::Skipped => attempts.push(attempt),
-            FailedCandidate::Inaccessible => {
-                return Err(LibraryFault::InaccessiblePath {
-                    attempt,
-                    tried_before: attempts,
-                });
-            }
-            FailedCandidate::Refused => {
-                return Err(LibraryFault::LoadFailed {
-                    attempt,
-                    tried_before: attempts,
-                });
-            }
+            Err(message) => attempts.push(LoadAttempt {
+                found: found_at(&path),
+                path,
+                source,
+                message,
+            }),
         }
     }
     Err(LibraryFault::NoCandidateLoaded { attempts })
@@ -152,41 +137,26 @@ pub(crate) struct Candidate {
     pub(crate) source: LibrarySource,
 }
 
-/// What a candidate the system loader failed to open means for the search.
-enum FailedCandidate {
-    /// The next candidate is tried.
-    Skipped,
-    /// The library's fault is a path the process cannot access.
-    Inaccessible,
-    /// The library's fault is a file the loader refused.
-    Refused,
-}
-
-/// What to do after the system loader failed to open `candidate`.
+/// What was at `candidate` when the system loader failed to open it, read
+/// then, so a candidate the loader opens costs no other call. `None` for a
+/// bare file name: the loader alone knows where it searched, and its
+/// message says what it found.
 ///
-/// A bare file name is skipped whatever the failure: the loader alone knows
-/// where it searched, and its message, kept with the attempt, says why.
-/// An absolute path is skipped when nothing exists there, including when it
-/// passes through a regular file as if it were a directory. Something there,
-/// a directory for instance, was refused. A path the process cannot access
-/// is reported rather than skipped: behind a directory the process lacks
-/// the permission to search, a file is perhaps there; a symlink loop is a
-/// link, not nothing.
-///
-/// It reads the file system only after the loader failed, so a candidate
-/// the loader opens costs no other call, and nothing is checked before the
-/// open that could change before it.
-fn classify_failure(candidate: &Path) -> FailedCandidate {
+/// A path that passes through a regular file as if it were a directory
+/// holds nothing. A path that cannot be inspected (behind a directory the
+/// process lacks the permission to search, at a symlink loop) may hold a
+/// copy, so it is not read as nothing.
+fn found_at(candidate: &Path) -> Option<FoundAtPath> {
     if !candidate.is_absolute() {
-        return FailedCandidate::Skipped;
+        return None;
     }
-    match candidate.try_exists() {
+    Some(match candidate.try_exists() {
         // `try_exists` already reads `NotFound` as `Ok(false)`.
-        Ok(false) => FailedCandidate::Skipped,
-        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => FailedCandidate::Skipped,
-        Ok(true) => FailedCandidate::Refused,
-        Err(_) => FailedCandidate::Inaccessible,
-    }
+        Ok(false) => FoundAtPath::Nothing,
+        Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => FoundAtPath::Nothing,
+        Ok(true) => FoundAtPath::Something,
+        Err(_) => FoundAtPath::CannotInspect,
+    })
 }
 
 /// The name the system loader gives the file it opened, so a report names

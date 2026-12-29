@@ -31,5 +31,5 @@ mod test_utils;
 
 pub use discovery::{Availability, discover, error::AvailabilityError, report::AvailabilityReport};
 pub use libraries::report::{
-    AuditedComponent, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
+    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
 };
