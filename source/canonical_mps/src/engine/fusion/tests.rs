@@ -156,7 +156,7 @@ fn a_read_applies_the_pending_window_toward_its_site() {
         if let Some(site) = row.first_read {
             engine.probability_of_one(&state, site).expect("P(One)");
         }
-        let moves = state.statistics().centre_moves();
+        let moves = state.statistics().center_moves();
         for gate_sites in row.gates {
             engine
                 .apply(&mut state, gate_sites, &cnot())
@@ -169,7 +169,7 @@ fn a_read_applies_the_pending_window_toward_its_site() {
             row.splits,
             "precondition, the windows' splits: {case}"
         );
-        assert_eq!(statistics.centre_moves() - moves, row.moves, "{case}");
+        assert_eq!(statistics.center_moves() - moves, row.moves, "{case}");
     }
 }
 
@@ -238,7 +238,7 @@ fn every_operation_that_names_no_site_applies_the_window_toward_the_center() {
         engine.probability_of_one(&state, 3).expect("P(One)");
         engine.apply(&mut state, &[1, 2], &cnot()).expect("apply");
         operation(&engine, &state);
-        let moves = state.statistics().centre_moves();
+        let moves = state.statistics().center_moves();
         engine.probability_of_one(&state, 2).expect("P(One)");
         let statistics = state.statistics();
         assert_eq!(
@@ -246,7 +246,7 @@ fn every_operation_that_names_no_site_applies_the_window_toward_the_center() {
             1,
             "precondition, the window's split: {name}"
         );
-        assert_eq!(statistics.centre_moves(), moves, "{name}");
+        assert_eq!(statistics.center_moves(), moves, "{name}");
     }
 }
 

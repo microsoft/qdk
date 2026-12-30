@@ -5,16 +5,16 @@
 //! [`SiteAlgebra::qr_move`](super::SiteAlgebra::qr_move), and what it
 //! gets back.
 
-use super::CentreSide;
+use super::CenterSide;
 use num_complex::Complex64;
 
 /// One move of the center across the bond of the pair `A[a, p, j]`,
 /// `B[j, q, b]` ([`SiteAlgebra::qr_move`](super::SiteAlgebra::qr_move)).
 ///
-/// - To the right ([`CentreSide::Right`]): read `A`, gated, as the
+/// - To the right ([`CenterSide::Right`]): read `A`, gated, as the
 ///   `(2·left_extent) × bond` matrix of rows `(a, p)`. It is `Q·R`. `A`
 ///   becomes `Q` and `B` becomes `R·B`.
-/// - To the left ([`CentreSide::Left`]): read `B`, gated, as the
+/// - To the left ([`CenterSide::Left`]): read `B`, gated, as the
 ///   `bond × (2·right_extent)` matrix of columns `(q, b)`. It is `L·Q`
 ///   with `Q`'s rows orthonormal. `B` becomes `Q` and `A` becomes `A·L`.
 #[derive(Debug)]
@@ -32,9 +32,9 @@ pub struct QrMoveCall<'t, T> {
     /// A one-site gate `G` to apply to the site the center leaves before
     /// its QR, row-major: `G[s, p]` at `2s + p`. `None` means no gate.
     pub gate: Option<[Complex64; 4]>,
-    /// The site that holds the center afterwards. [`CentreSide::Right`]
-    /// moves it right, [`CentreSide::Left`] left.
-    pub centre: CentreSide,
+    /// The site that holds the center afterwards. [`CenterSide::Right`]
+    /// moves it right, [`CenterSide::Left`] left.
+    pub center: CenterSide,
 }
 
 /// What one move of the center returned

@@ -13,7 +13,7 @@ use super::inputs::{LARGE_SHAPE, MOVE_SHAPES, Pair, SHAPES, derived, one_site_ga
 use super::pair_tensors::{
     failure_if_a_new_site_reads_past_its_end, read_inputs, read_new_sites, upload_pair,
 };
-use crate::site_algebra::{CentreSide, QrMoveCall, QrMoveOutcome, SiteAlgebra};
+use crate::site_algebra::{CenterSide, QrMoveCall, QrMoveOutcome, SiteAlgebra};
 use dense_linalg::Matrix;
 use num_complex::Complex64;
 use std::fmt;
@@ -79,8 +79,8 @@ pub(super) fn site_it_leaves_is_an_isometry<A: SiteAlgebra>(
     for scenario in scenarios(seed) {
         let moved = scenario.move_center(algebra)?;
         let (error, side) = match scenario.center {
-            CentreSide::Right => (columns_isometry_error(&moved.left), "left"),
-            CentreSide::Left => (rows_isometry_error(&moved.right), "right"),
+            CenterSide::Right => (columns_isometry_error(&moved.left), "left"),
+            CenterSide::Left => (rows_isometry_error(&moved.right), "right"),
         };
         if error > TOLERANCE {
             return Err(format!(
@@ -141,7 +141,7 @@ pub(super) fn new_sites_hold_exactly_their_elements<A: SiteAlgebra>(
 struct Scenario {
     pair: Pair,
     gate: Option<[Complex64; 4]>,
-    center: CentreSide,
+    center: CenterSide,
     /// How the pair was changed after it was drawn.
     preparation: Preparation,
 }
@@ -257,8 +257,8 @@ impl Scenario {
         let (mut left, mut right) = (self.pair.left.clone(), self.pair.right.clone());
         if let Some(gate) = &self.gate {
             match self.center {
-                CentreSide::Right => left = gated_site(&left, l, m, gate),
-                CentreSide::Left => right = gated_site(&right, m, r, gate),
+                CenterSide::Right => left = gated_site(&left, l, m, gate),
+                CenterSide::Left => right = gated_site(&right, m, r, gate),
             }
         }
         let (left, right) = (Matrix::new(2 * l, m, left), Matrix::new(m, 2 * r, right));
@@ -269,8 +269,8 @@ impl Scenario {
     fn expected_bond(&self) -> usize {
         let Pair { l, m, r, .. } = self.pair;
         match self.center {
-            CentreSide::Right => m.min(2 * l),
-            CentreSide::Left => m.min(2 * r),
+            CenterSide::Right => m.min(2 * l),
+            CenterSide::Left => m.min(2 * r),
         }
     }
 
@@ -304,7 +304,7 @@ impl Scenario {
             bond: m,
             right_extent: r,
             gate: self.gate,
-            centre: self.center,
+            center: self.center,
         };
         let outcome = algebra
             .qr_move(&call)
@@ -354,7 +354,7 @@ fn scenarios(seed: u64) -> impl Iterator<Item = Scenario> {
                 .map(move |gate| (preparation, gate))
         });
         settings.flat_map(move |(preparation, gate)| {
-            [CentreSide::Right, CentreSide::Left]
+            [CenterSide::Right, CenterSide::Left]
                 .into_iter()
                 .map(move |center| Scenario {
                     pair: preparation.pair(shape, pair_seed),

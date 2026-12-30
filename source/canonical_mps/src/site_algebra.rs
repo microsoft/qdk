@@ -14,7 +14,7 @@
 //! storage of a site. Each of the two calls passes its inputs as one type
 //! and gets its outputs as another: [`GateSplitCall`] and
 //! [`GateSplitOutcome`], [`QrMoveCall`] and [`QrMoveOutcome`]. Each call
-//! names the site that holds the center afterwards as a [`CentreSide`].
+//! names the site that holds the center afterwards as a [`CenterSide`].
 //! [`SiteAlgebra::gate_split`] sets the bounds every truncation stays
 //! within.
 //!
@@ -32,7 +32,7 @@
 //!                      and outputs
 //!   qr_move.rs         QrMoveCall, QrMoveOutcome: a move's inputs and
 //!                      outputs
-//!   centre_side.rs     CentreSide: the site of the pair that holds the
+//!   center_side.rs     CenterSide: the site of the pair that holds the
 //!                      center after either call
 //!   conformance.rs     the kit, which checks a backend against the
 //!                      contract (feature `conformance`)
@@ -70,13 +70,13 @@
 //!     two neighbors applied and truncated by one SVD, as a gate split
 //!     does.
 
-mod centre_side;
+mod center_side;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 mod gate_split;
 mod qr_move;
 
-pub use centre_side::CentreSide;
+pub use center_side::CenterSide;
 pub use gate_split::{GateSplitCall, GateSplitOutcome};
 pub use qr_move::{QrMoveCall, QrMoveOutcome};
 
@@ -157,7 +157,7 @@ pub trait SiteAlgebra {
     ///
     /// The gated pair is split by one singular value decomposition,
     /// truncated as `call` says. The kept singular values are divided by
-    /// their L2 norm and absorbed on the side `call.centre` names. Let `θ`
+    /// their L2 norm and absorbed on the side `call.center` names. Let `θ`
     /// be the gated pair of [`GateSplitCall`] and `k` the outcome's `bond`
     /// (the call's `bond` is the one before the split). Up to rounding, the
     /// outcome meets these rules:

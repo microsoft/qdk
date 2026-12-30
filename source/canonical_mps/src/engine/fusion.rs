@@ -62,7 +62,7 @@ use super::{
     CanonicalMpsEngine, CanonicalMpsError, chain::Chain, gate_products,
     gate_products::ONE_SITE_IDENTITY,
 };
-use crate::site_algebra::{CentreSide, SiteAlgebra};
+use crate::site_algebra::{CenterSide, SiteAlgebra};
 use num_complex::Complex64;
 
 /// The most sites a window gathers. Three serves the runs of the H₂ and
@@ -286,9 +286,9 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         self.move_center(chain, nearest)?;
         let gate = gate_including_pending_gates(chain, &window);
         let side = if end == low {
-            CentreSide::Left
+            CenterSide::Left
         } else {
-            CentreSide::Right
+            CenterSide::Right
         };
         self.split(chain, low, gate, side)
     }

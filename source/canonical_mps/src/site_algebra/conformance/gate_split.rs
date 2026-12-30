@@ -18,7 +18,7 @@ use super::inputs::{
 use super::pair_tensors::{
     failure_if_a_new_site_reads_past_its_end, read_inputs, read_new_sites, upload_pair,
 };
-use crate::site_algebra::{CentreSide, GateSplitCall, GateSplitOutcome, SiteAlgebra};
+use crate::site_algebra::{CenterSide, GateSplitCall, GateSplitOutcome, SiteAlgebra};
 use dense_linalg::{Matrix, norm};
 use num_complex::Complex64;
 use std::fmt;
@@ -54,7 +54,7 @@ pub(super) fn untruncated_split_gives_back_theta<A: SiteAlgebra>(
         .into_iter()
         .chain([large_scenario(seed)?])
     {
-        for center in [CentreSide::Left, CentreSide::Right] {
+        for center in [CenterSide::Left, CenterSide::Right] {
             let setting = Setting::new(usize::MAX, 0.0, center);
             let split = scenario.split(algebra, setting)?;
             let error = relative_distance(split.product().elements(), scenario.theta.elements());
@@ -167,8 +167,8 @@ pub(super) fn site_away_from_the_center_is_an_isometry<A: SiteAlgebra>(
         for setting in Setting::all() {
             let split = scenario.split(algebra, setting)?;
             let (error, side) = match setting.center {
-                CentreSide::Right => (columns_isometry_error(&split.left), "left"),
-                CentreSide::Left => (rows_isometry_error(&split.right), "right"),
+                CenterSide::Right => (columns_isometry_error(&split.left), "left"),
+                CenterSide::Left => (rows_isometry_error(&split.right), "right"),
             };
             if error > TOLERANCE {
                 return Err(format!(
@@ -267,7 +267,7 @@ pub(super) fn dropping_nothing_retains_exactly_one<A: SiteAlgebra>(
     let mut scenarios = graded_scenarios(seed)?;
     scenarios.extend(rank_deficient_scenarios(seed)?);
     for scenario in &scenarios {
-        for center in [CentreSide::Left, CentreSide::Right] {
+        for center in [CenterSide::Left, CenterSide::Right] {
             let setting = Setting::new(usize::MAX, 0.0, center);
             let split = scenario.split(algebra, setting)?;
             if split.bond < scenario.values.len() {
@@ -339,7 +339,7 @@ pub(super) fn at_a_tie_retains_the_fraction_of_its_bond<A: SiteAlgebra>(
 /// either side.
 fn tie_settings(cutoff: f64) -> impl Iterator<Item = Setting> {
     [2, usize::MAX].into_iter().flat_map(move |max_extent| {
-        [CentreSide::Left, CentreSide::Right]
+        [CenterSide::Left, CenterSide::Right]
             .into_iter()
             .map(move |center| Setting::new(max_extent, cutoff, center))
     })
@@ -355,7 +355,7 @@ pub(super) fn leaves_its_inputs_unchanged<A: SiteAlgebra>(
     seed: u64,
 ) -> Result<(), String> {
     for scenario in graded_scenarios(seed)? {
-        for (max_extent, center) in [(2, CentreSide::Left), (usize::MAX, CentreSide::Right)] {
+        for (max_extent, center) in [(2, CenterSide::Left), (usize::MAX, CenterSide::Right)] {
             let setting = Setting::new(max_extent, CUTOFFS[1], center);
             let split = scenario.split(algebra, setting)?;
             if split.inputs != [scenario.pair.left.clone(), scenario.pair.right.clone()] {
@@ -486,7 +486,7 @@ impl Scenario {
             gate: self.gate,
             max_extent: setting.max_extent,
             cutoff: setting.cutoff,
-            centre: setting.center,
+            center: setting.center,
         };
         let outcome = algebra
             .gate_split(&call)
@@ -628,11 +628,11 @@ impl Split {
 struct Setting {
     max_extent: usize,
     cutoff: f64,
-    center: CentreSide,
+    center: CenterSide,
 }
 
 impl Setting {
-    fn new(max_extent: usize, cutoff: f64, center: CentreSide) -> Self {
+    fn new(max_extent: usize, cutoff: f64, center: CenterSide) -> Self {
         Self {
             max_extent,
             cutoff,
@@ -645,7 +645,7 @@ impl Setting {
     fn all() -> impl Iterator<Item = Self> {
         CAPS.into_iter().flat_map(|max_extent| {
             CUTOFFS.into_iter().flat_map(move |cutoff| {
-                [CentreSide::Left, CentreSide::Right]
+                [CenterSide::Left, CenterSide::Right]
                     .into_iter()
                     .map(move |center| Self::new(max_extent, cutoff, center))
             })

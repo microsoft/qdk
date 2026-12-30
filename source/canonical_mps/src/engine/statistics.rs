@@ -27,7 +27,7 @@ mod tests;
 pub struct CanonicalMpsStatistics {
     pub(super) splits: u64,
     pub(super) mpo_applications: u64,
-    pub(super) centre_moves: u64,
+    pub(super) center_moves: u64,
     pub(super) largest_bond_at_rest: usize,
     pub(super) largest_transient_bond: usize,
 }
@@ -52,8 +52,8 @@ impl CanonicalMpsStatistics {
     /// The moves of the center by one site, outside the splits. Each is one
     /// [`qr_move`](crate::site_algebra::SiteAlgebra::qr_move).
     #[must_use]
-    pub fn centre_moves(&self) -> u64 {
-        self.centre_moves
+    pub fn center_moves(&self) -> u64 {
+        self.center_moves
     }
 
     /// The largest bond a split kept, at most the capacity's largest bond.

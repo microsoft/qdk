@@ -9,7 +9,7 @@
 
 mod defective_fake_algebra;
 
-use crate::site_algebra::CentreSide;
+use crate::site_algebra::CenterSide;
 use crate::site_algebra::conformance::{self, Failure};
 use defective_fake_algebra::{Defect, DefectiveFakeAlgebra};
 
@@ -218,20 +218,20 @@ const DEFECTS_EACH_CASE_CATCHES: [(&str, &[Defect]); 17] = [
         "a move leaves the site it leaves an isometry",
         &[
             Defect::FactorLeftOnTheLeavingSite,
-            Defect::NanIsometryBelowFullRank(CentreSide::Right),
-            Defect::NanIsometryBelowFullRank(CentreSide::Left),
-            Defect::NanOnAZeroBondSlice(CentreSide::Right),
-            Defect::NanOnAZeroBondSlice(CentreSide::Left),
-            Defect::NanOnALaterZeroBondSlice(CentreSide::Right),
-            Defect::NanOnALaterZeroBondSlice(CentreSide::Left),
-            Defect::NanOnAMiddleZeroBondSlice(CentreSide::Right),
-            Defect::NanOnAMiddleZeroBondSlice(CentreSide::Left),
-            Defect::NanOnSeveralZeroBondSlices(CentreSide::Right),
-            Defect::NanOnSeveralZeroBondSlices(CentreSide::Left),
-            Defect::NanOnALowerRankWithoutZeros(CentreSide::Right),
-            Defect::NanOnALowerRankWithoutZeros(CentreSide::Left),
-            Defect::NanAfterAProjectionOnOne(CentreSide::Right),
-            Defect::NanAfterAProjectionOnOne(CentreSide::Left),
+            Defect::NanIsometryBelowFullRank(CenterSide::Right),
+            Defect::NanIsometryBelowFullRank(CenterSide::Left),
+            Defect::NanOnAZeroBondSlice(CenterSide::Right),
+            Defect::NanOnAZeroBondSlice(CenterSide::Left),
+            Defect::NanOnALaterZeroBondSlice(CenterSide::Right),
+            Defect::NanOnALaterZeroBondSlice(CenterSide::Left),
+            Defect::NanOnAMiddleZeroBondSlice(CenterSide::Right),
+            Defect::NanOnAMiddleZeroBondSlice(CenterSide::Left),
+            Defect::NanOnSeveralZeroBondSlices(CenterSide::Right),
+            Defect::NanOnSeveralZeroBondSlices(CenterSide::Left),
+            Defect::NanOnALowerRankWithoutZeros(CenterSide::Right),
+            Defect::NanOnALowerRankWithoutZeros(CenterSide::Left),
+            Defect::NanAfterAProjectionOnOne(CenterSide::Right),
+            Defect::NanAfterAProjectionOnOne(CenterSide::Left),
         ],
     ),
     (

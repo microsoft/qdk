@@ -38,7 +38,7 @@ mod tests;
 pub use cpu_algebra_error::CpuAlgebraError;
 
 use crate::site_algebra::{
-    CentreSide, GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
+    CenterSide, GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
 };
 use dense_linalg::Svd;
 use gate_split::truncation::Truncation;
@@ -132,7 +132,7 @@ impl SiteAlgebra for CpuAlgebra {
         let svd = Svd::of(gated_pair.view())?;
         let truncation = Truncation::of(&svd.singular_values, call.cutoff, call.max_extent);
         let mut new_sites = SplitSites::keeping(svd, truncation.bond());
-        new_sites.absorb_values_into_center(&truncation.normalized_values, call.centre);
+        new_sites.absorb_values_into_center(&truncation.normalized_values, call.center);
         Ok(new_sites.into_outcome(truncation.retained_fraction))
     }
 
@@ -159,9 +159,9 @@ impl SiteAlgebra for CpuAlgebra {
         let left = SiteMatrices::new(call.left, call.left_extent, call.bond);
         let right = SiteMatrices::new(call.right, call.bond, call.right_extent);
         let gate = call.gate.as_ref();
-        Ok(match call.centre {
-            CentreSide::Right => move_center_right(&left.with_gate(gate), &right),
-            CentreSide::Left => move_center_left(&left, &right.with_gate(gate)),
+        Ok(match call.center {
+            CenterSide::Right => move_center_right(&left.with_gate(gate), &right),
+            CenterSide::Left => move_center_left(&left, &right.with_gate(gate)),
         })
     }
 }

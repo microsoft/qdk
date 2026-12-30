@@ -8,7 +8,7 @@
 
 use crate::cpu_algebra::tests::c;
 use crate::site_algebra::conformance::inputs::{identity_gate, random};
-use crate::site_algebra::{CentreSide, GateSplitCall, SiteAlgebra};
+use crate::site_algebra::{CenterSide, GateSplitCall, SiteAlgebra};
 use crate::{CpuAlgebra, CpuAlgebraError};
 use dense_linalg::SvdError;
 use num_complex::Complex64;
@@ -36,7 +36,7 @@ fn a_split_whose_svd_fails_reports_the_failure() {
             gate: identity_gate(),
             max_extent: usize::MAX,
             cutoff: 0.0,
-            centre: CentreSide::Left,
+            center: CenterSide::Left,
         };
         let error = CpuAlgebra
             .gate_split(&call)
@@ -101,7 +101,7 @@ fn split_of_scaled_pair(scale: f64) -> (usize, Vec<Complex64>, Vec<Complex64>, f
             gate: identity_gate(),
             max_extent: usize::MAX,
             cutoff: 0.0,
-            centre: CentreSide::Right,
+            center: CenterSide::Right,
         })
         .expect("a finite pair, not zero");
     (

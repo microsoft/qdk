@@ -5,7 +5,7 @@
 //! [`SiteAlgebra::gate_split`](super::SiteAlgebra::gate_split), and what
 //! it gets back.
 
-use super::CentreSide;
+use super::CenterSide;
 use num_complex::Complex64;
 
 /// One gate split of the pair `A[a, p, j]`, `B[j, q, b]`
@@ -49,7 +49,7 @@ pub struct GateSplitCall<'t, T> {
     pub cutoff: f64,
     /// The site that absorbs the singular values, and so holds the center
     /// afterwards.
-    pub centre: CentreSide,
+    pub center: CenterSide,
 }
 
 /// What one gate split returned

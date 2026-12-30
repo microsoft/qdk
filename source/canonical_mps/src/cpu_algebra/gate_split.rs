@@ -47,7 +47,7 @@ pub(super) mod truncation;
 
 use super::site_matrices::SiteMatrices;
 use crate::scaling::{largest_part, power_of_two_at_most};
-use crate::site_algebra::{CentreSide, GateSplitOutcome};
+use crate::site_algebra::{CenterSide, GateSplitOutcome};
 use dense_linalg::{Matrix, Svd};
 use num_complex::Complex64;
 use std::ops::RangeInclusive;
@@ -132,10 +132,10 @@ impl SplitSites {
     /// value per bond index: the left site's columns or the right site's
     /// rows. That site then carries the state's norm. The other stays an
     /// isometry, as the canonical form needs.
-    pub(super) fn absorb_values_into_center(&mut self, values: &[f64], center: CentreSide) {
+    pub(super) fn absorb_values_into_center(&mut self, values: &[f64], center: CenterSide) {
         match center {
-            CentreSide::Left => self.left.multiply_columns_by(values),
-            CentreSide::Right => self.right.multiply_rows_by(values),
+            CenterSide::Left => self.left.multiply_columns_by(values),
+            CenterSide::Right => self.right.multiply_rows_by(values),
         }
     }
 

@@ -32,7 +32,7 @@ use super::CanonicalMpsError;
 use super::fusion::Window;
 use super::gate_products::product_on_one_site;
 use super::statistics::CanonicalMpsStatistics;
-use crate::site_algebra::{CentreSide, SiteAlgebra};
+use crate::site_algebra::{CenterSide, SiteAlgebra};
 use num_complex::Complex64;
 use tensornet::MpsShape;
 
@@ -171,7 +171,7 @@ impl<T> Chain<T> {
         bond: usize,
         left: T,
         right: T,
-        side: CentreSide,
+        side: CenterSide,
     ) {
         let (left_extent, right_extent) = (self.sites[cut].left, self.sites[cut + 1].right);
         self.sites[cut] = Site {
@@ -185,8 +185,8 @@ impl<T> Chain<T> {
             tensor: right,
         };
         self.center = match side {
-            CentreSide::Left => cut,
-            CentreSide::Right => cut + 1,
+            CenterSide::Left => cut,
+            CenterSide::Right => cut + 1,
         };
     }
 

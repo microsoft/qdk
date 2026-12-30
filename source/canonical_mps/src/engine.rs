@@ -40,7 +40,7 @@
 //!   mpo.rs             any other window, as a matrix product operator
 //!     operator_mpo.rs  the window's operator, one MPO tensor per site
 //!     mpo_site.rs      one site's MPO tensor, and its product with a site
-//!   centre_moves.rs    the center moved by one qr_move per site crossed
+//!   center_moves.rs    the center moved by one qr_move per site crossed
 //!   host_site.rs       a site's elements on the host, its pending gate
 //!                      applied
 //!   measurement.rs     probabilities and projections, at the center
@@ -72,7 +72,7 @@
 //!   by one SVD, as a split does.
 
 mod canonical_mps_error;
-mod centre_moves;
+mod center_moves;
 mod chain;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;

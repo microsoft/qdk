@@ -9,7 +9,7 @@
 //! probability of a value, projects the state on the value it drew, and
 //! draws samples from conditional probabilities. With the center on a
 //! site, the rest of the chain drops out of the site's reads. So a read
-//! moves the center there ([`centre_moves`](super::centre_moves)). It then
+//! moves the center there ([`center_moves`](super::center_moves)). It then
 //! reads the site alone, through [`SiteAlgebra::read`], its pending gate
 //! applied. The rules, stated for callers on [`MpsEngine`]'s methods:
 //!

@@ -121,16 +121,16 @@ fn counts_the_moves_of_the_center() {
     for (engine, name) in both_fusions(DEFAULT_CUTOFF) {
         let mut state = engine.prepare(&capacity(5, 4)).expect("prepare");
         engine.probability_of_one(&state, 4).expect("P(One)");
-        assert_eq!(state.statistics().centre_moves(), 4, "{name}");
+        assert_eq!(state.statistics().center_moves(), 4, "{name}");
         engine.probability_of_one(&state, 1).expect("P(One)");
-        assert_eq!(state.statistics().centre_moves(), 7, "{name}");
+        assert_eq!(state.statistics().center_moves(), 7, "{name}");
         engine.apply(&mut state, &[1, 2], &cnot()).expect("apply");
         engine
             .retained_weight(&state)
             .expect("a read splits the pair");
         let statistics = state.statistics();
         assert_eq!(statistics.splits(), 1, "{name}: precondition, a split");
-        assert_eq!(statistics.centre_moves(), 7, "{name}");
+        assert_eq!(statistics.center_moves(), 7, "{name}");
     }
 }
 

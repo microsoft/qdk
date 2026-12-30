@@ -25,8 +25,8 @@
 //!  truncate:    keep the largest values of S, at most the capacity's
 //!               bond; unless that cap cuts, drop at most the cutoff's
 //!               share of their squares; the kept values normalized
-//!  new pair:    ─ U ─k─ S·V† ─    CentreSide::Right: the center on cut + 1
-//!               ─ U·S ─k─ V† ─    CentreSide::Left:  the center on cut
+//!  new pair:    ─ U ─k─ S·V† ─    CenterSide::Right: the center on cut + 1
+//!               ─ U·S ─k─ V† ─    CenterSide::Left:  the center on cut
 //! ```
 //!
 //! [`GateSplitCall`] gives `θ`'s indices and layout. The center is on one
@@ -53,7 +53,7 @@ mod tests;
 
 use super::chain::{Chain, check_reported_bond};
 use super::{CanonicalMpsEngine, CanonicalMpsError, CanonicalMpsStatistics};
-use crate::site_algebra::{CentreSide, GateSplitCall, GateSplitOutcome, SiteAlgebra};
+use crate::site_algebra::{CenterSide, GateSplitCall, GateSplitOutcome, SiteAlgebra};
 use num_complex::Complex64;
 
 impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
@@ -65,7 +65,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         chain: &mut Chain<A::Tensor>,
         cut: usize,
         gate: [Complex64; 16],
-        side: CentreSide,
+        side: CenterSide,
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         debug_assert!(
             chain.center == cut || chain.center == cut + 1,
@@ -90,7 +90,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         chain: &Chain<A::Tensor>,
         cut: usize,
         gate: [Complex64; 16],
-        side: CentreSide,
+        side: CenterSide,
     ) -> Result<GateSplitOutcome<A::Tensor>, CanonicalMpsError<A::Error>> {
         let (left, right) = (&chain.sites[cut], &chain.sites[cut + 1]);
         self.algebra
@@ -103,7 +103,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
                 gate,
                 max_extent: chain.capacity_bonds[cut],
                 cutoff: self.cutoff,
-                centre: side,
+                center: side,
             })
             .map_err(CanonicalMpsError::Algebra)
     }

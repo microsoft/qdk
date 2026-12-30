@@ -78,7 +78,7 @@ use super::{
     chain::{Chain, Site},
     host_site::HostSite,
 };
-use crate::site_algebra::{CentreSide, SiteAlgebra};
+use crate::site_algebra::{CenterSide, SiteAlgebra};
 use mpo_site::MpoSite;
 use num_complex::Complex64;
 use operator_mpo::OperatorMpo;
@@ -233,7 +233,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         chain.center = span.high;
         self.move_center(chain, span.low + 1)?;
         for cut in span.cuts() {
-            self.truncate_cut(chain, cut, CentreSide::Right)?;
+            self.truncate_cut(chain, cut, CenterSide::Right)?;
         }
         Ok(())
     }
@@ -258,7 +258,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         chain.center = span.low;
         self.move_center(chain, span.high - 1)?;
         for cut in span.cuts().rev() {
-            self.truncate_cut(chain, cut, CentreSide::Left)?;
+            self.truncate_cut(chain, cut, CenterSide::Left)?;
         }
         Ok(())
     }
@@ -277,7 +277,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         &self,
         chain: &mut Chain<A::Tensor>,
         cut: usize,
-        side: CentreSide,
+        side: CenterSide,
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         self.split(chain, cut, TWO_SITE_IDENTITY, side)
     }

@@ -406,7 +406,7 @@ with pictures, for a backend's author. The table says what each is for.
 [`QrMoveCall`](src/site_algebra/qr_move.rs) define each operation's
 inputs exactly. [`GateSplitOutcome`](src/site_algebra/gate_split.rs) and
 [`QrMoveOutcome`](src/site_algebra/qr_move.rs) define its outputs.
-[`CentreSide`](src/site_algebra/centre_side.rs) names the site of the
+[`CenterSide`](src/site_algebra/center_side.rs) names the site of the
 pair that holds the center after either call. `gate_split` and `qr_move`
 leave their input tensors unchanged. The caller may still hold them, as
 the sites of a state it forked.

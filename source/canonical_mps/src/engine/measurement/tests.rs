@@ -617,11 +617,11 @@ fn a_sample_leaves_the_center_on_the_first_site_it_samples() {
         let state = engine.prepare(&capacity(5, 4)).expect("prepare");
         engine.sample(&state, &[5], 8, 0).expect_err("refused");
         engine.sample(&state, &[3], 0, 0).expect("no shots");
-        assert_eq!(state.statistics().centre_moves(), 0, "{name}");
+        assert_eq!(state.statistics().center_moves(), 0, "{name}");
         engine.sample(&state, &[3, 0, 1], 8, 0).expect("a sample");
-        assert_eq!(state.statistics().centre_moves(), 3, "{name}: sample");
+        assert_eq!(state.statistics().center_moves(), 3, "{name}: sample");
         engine.probability_of_one(&state, 3).expect("P(One)");
-        assert_eq!(state.statistics().centre_moves(), 3, "{name}: on 3");
+        assert_eq!(state.statistics().center_moves(), 3, "{name}: on 3");
     }
 }
 

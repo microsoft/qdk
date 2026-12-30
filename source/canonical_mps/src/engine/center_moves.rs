@@ -30,7 +30,7 @@ mod tests;
 
 use super::chain::{Chain, check_reported_bond};
 use super::{CanonicalMpsEngine, CanonicalMpsError};
-use crate::site_algebra::{CentreSide, QrMoveCall, QrMoveOutcome, SiteAlgebra};
+use crate::site_algebra::{CenterSide, QrMoveCall, QrMoveOutcome, SiteAlgebra};
 use num_complex::Complex64;
 
 impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
@@ -89,14 +89,14 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         &self,
         chain: &mut Chain<A::Tensor>,
         cut: usize,
-        side: CentreSide,
+        side: CenterSide,
     ) -> Result<(), CanonicalMpsError<A::Error>> {
         let gate = chain.pending[chain.center].take();
         let new_pair = self.pair_with_center_moved(chain, cut, gate, side)?;
         let bond = move_bond(chain, cut, side);
         check_reported_bond(new_pair.bond, bond, bond)?;
         chain.replace_pair(cut, new_pair.bond, new_pair.left, new_pair.right, side);
-        chain.statistics.centre_moves += 1;
+        chain.statistics.center_moves += 1;
         Ok(())
     }
 
@@ -125,7 +125,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
         chain: &Chain<A::Tensor>,
         cut: usize,
         gate: Option<[Complex64; 4]>,
-        side: CentreSide,
+        side: CenterSide,
     ) -> Result<QrMoveOutcome<A::Tensor>, CanonicalMpsError<A::Error>> {
         let (left, right) = (&chain.sites[cut], &chain.sites[cut + 1]);
         self.algebra
@@ -136,7 +136,7 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
                 bond: left.right,
                 right_extent: right.right,
                 gate,
-                centre: side,
+                center: side,
             })
             .map_err(CanonicalMpsError::Algebra)
     }
@@ -146,11 +146,11 @@ impl<A: SiteAlgebra> CanonicalMpsEngine<A> {
 /// [`SiteAlgebra::qr_move`]'s contract fixes it: the smaller of the pair's
 /// bond and the side of the site the center leaves, `2·left_extent` moving
 /// right, `2·right_extent` moving left.
-fn move_bond<T>(chain: &Chain<T>, cut: usize, side: CentreSide) -> usize {
+fn move_bond<T>(chain: &Chain<T>, cut: usize, side: CenterSide) -> usize {
     let (left, right) = (&chain.sites[cut], &chain.sites[cut + 1]);
     match side {
-        CentreSide::Right => left.right.min(2 * left.left),
-        CentreSide::Left => left.right.min(2 * right.right),
+        CenterSide::Right => left.right.min(2 * left.left),
+        CenterSide::Left => left.right.min(2 * right.right),
     }
 }
 
@@ -163,10 +163,10 @@ fn move_bond<T>(chain: &Chain<T>, cut: usize, side: CentreSide) -> usize {
 ///
 ///  C: the center; ┼: the cut it crosses next
 /// ```
-fn next_cut_toward(center: usize, to: usize) -> (usize, CentreSide) {
+fn next_cut_toward(center: usize, to: usize) -> (usize, CenterSide) {
     if center < to {
-        (center, CentreSide::Right)
+        (center, CenterSide::Right)
     } else {
-        (center - 1, CentreSide::Left)
+        (center - 1, CenterSide::Left)
     }
 }

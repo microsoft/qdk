@@ -7,7 +7,7 @@
 use super::inputs::{Pair, derived, values};
 use super::pair_tensors::refuses_a_read_past;
 use super::{read, upload};
-use crate::site_algebra::{CentreSide, QrMoveCall, SiteAlgebra};
+use crate::site_algebra::{CenterSide, QrMoveCall, SiteAlgebra};
 use num_complex::Complex64;
 
 /// A read of the first `len` elements of an uploaded tensor returns exactly
@@ -133,7 +133,7 @@ fn moved_copy_leaves_its_source<A: SiteAlgebra>(
         bond: 3,
         right_extent: 1,
         gate: None,
-        centre: CentreSide::Right,
+        center: CenterSide::Right,
     };
     let outcome = algebra
         .qr_move(&call)
