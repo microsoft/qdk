@@ -2,7 +2,8 @@
 // Licensed under the MIT License.
 
 //! `TensorCalls` on the loaded libraries, called on stand-in functions:
-//! what our wrappers do with the status a native call returns.
+//! what our wrappers pass a native call, and what they do with the status
+//! it returns.
 
 use crate::engine::cuda_algebra_error::CudaAlgebraError;
 use crate::engine::native_calls::{
@@ -68,6 +69,82 @@ fn refusing_every_svd_setting() -> LoadedLibraries {
             .with("cutensornetGetErrorString", refusal_message as *const ())
             .without("cutensornetGetLastError"),
     )
+}
+
+/// The relative cutoff the stand-in [`accept_each_cutoff_as_a_double`]
+/// accepts.
+const RELATIVE_CUTOFF: f64 = 3.0e-11;
+
+/// The discarded-weight cutoff the stand-in
+/// [`accept_each_cutoff_as_a_double`] accepts.
+const DISCARDED_WEIGHT_CUTOFF: f64 = 0.125;
+
+/// cuTensorNet reads each cutoff as a double under its own attribute
+/// (`CUTENSORNET_TENSOR_SVD_CONFIG_REL_CUTOFF` and
+/// `…_DISCARDED_WEIGHT_CUTOFF`): another attribute, such as the absolute
+/// cutoff, or another size or value, would truncate the split by a rule
+/// the algebra did not ask for. So `configure_svd` passes each cutoff under
+/// its attribute, as the 8 bytes of its `f64`. The stand-in accepts only
+/// those two settings: each cutoff at its value is accepted, and each at
+/// the other's value is refused, which shows the stand-in reads the value.
+#[test]
+fn each_cutoff_reaches_cutensornet_as_a_double_under_its_attribute() {
+    let libraries = on_stand_ins(
+        &StandInResolver::audited()
+            .with(
+                "cutensornetTensorSVDConfigSetAttribute",
+                accept_each_cutoff_as_a_double as *const (),
+            )
+            .with("cutensornetGetErrorString", refusal_message as *const ())
+            .without("cutensornetGetLastError"),
+    );
+    let handle = CuTensorNetHandle::from_pointer(NonNull::dangling());
+    let config = TensorSvdConfig::from_pointer(NonNull::dangling());
+    for (setting, accepted) in [
+        (SvdSetting::RelativeCutoff(RELATIVE_CUTOFF), true),
+        (
+            SvdSetting::DiscardedWeightCutoff(DISCARDED_WEIGHT_CUTOFF),
+            true,
+        ),
+        (SvdSetting::RelativeCutoff(DISCARDED_WEIGHT_CUTOFF), false),
+        (SvdSetting::DiscardedWeightCutoff(RELATIVE_CUTOFF), false),
+    ] {
+        let configured = libraries.configure_svd(handle, config, setting);
+        assert_eq!(configured.is_ok(), accepted, "{setting:?}: {configured:?}");
+    }
+}
+
+/// `cutensornetTensorSVDConfigSetAttribute`, accepting the relative cutoff
+/// [`RELATIVE_CUTOFF`] and the discarded-weight cutoff
+/// [`DISCARDED_WEIGHT_CUTOFF`], each as the 8 bytes of a double, and
+/// refusing every other attribute, size or value.
+unsafe extern "C" fn accept_each_cutoff_as_a_double(
+    _handle: v2_13::cutensornetHandle_t,
+    _config: v2_13::cutensornetTensorSVDConfig_t,
+    attribute: v2_13::cutensornetTensorSVDConfigAttributes_t,
+    value: *const c_void,
+    bytes: usize,
+) -> v2_13::cutensornetStatus_t {
+    let expected = match attribute {
+        v2_13::cutensornetTensorSVDConfigAttributes_t_CUTENSORNET_TENSOR_SVD_CONFIG_REL_CUTOFF => {
+            RELATIVE_CUTOFF
+        }
+        v2_13::cutensornetTensorSVDConfigAttributes_t_CUTENSORNET_TENSOR_SVD_CONFIG_DISCARDED_WEIGHT_CUTOFF => {
+            DISCARDED_WEIGHT_CUTOFF
+        }
+        _ => return REFUSED,
+    };
+    if bytes != size_of::<f64>() {
+        return REFUSED;
+    }
+    // SAFETY: `configure_svd` passes `bytes` readable bytes at `value`, and
+    // `bytes` is a double's size.
+    let given = unsafe { value.cast::<f64>().read_unaligned() };
+    if given.to_bits() == expected.to_bits() {
+        v2_13::cutensornetStatus_t_CUTENSORNET_STATUS_SUCCESS
+    } else {
+        REFUSED
+    }
 }
 
 /// `cutensornetTensorSVDConfigSetAttribute`, refusing.
