@@ -114,7 +114,7 @@ fn on_stand_ins(resolver: &crate::test_utils::stand_ins::StandInResolver) -> Loa
         BoundLibrary, cuda_runtime::CudaFunctions, cutensornet::CuTensorNetFunctions,
         function_table::FunctionTable,
     };
-    use crate::test_utils::stand_ins::always_present_library;
+    use crate::test_utils::stand_ins::glibc::always_present_library;
     LoadedLibraries {
         cutensornet: BoundLibrary {
             functions: CuTensorNetFunctions::resolve(resolver)
