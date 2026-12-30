@@ -5,7 +5,7 @@
 //! `SiteAlgebra`'s contract (`canonical_mps`'s conformance kit) and keeps a
 //! rank-deficient pair's rank at a cutoff of 0, and the engine runs
 //! `canonical_mps`'s circuits against the exact reference, and a capped
-//! circuit as the engine on the CPU does.
+//! circuit whose reads agree with the engine on the CPU.
 //!
 //! It needs a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13, so
 //! it is ignored in CI. Run it with `--ignored` on such a host. The algebra
@@ -98,11 +98,11 @@ fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
 
 /// A pseudo-random circuit on 6 sites at a bond of 3, which truncates at
 /// most splits, with projections on the way, reads as on the engine on
-/// the CPU: every P(One), and the retained weight, agree within `1e-9`,
-/// since both drop the same singular values: those beyond the bond of 3,
-/// and those of rounding's size, which neither keeps. The truncating
-/// circuit above checks its truncation bound; this one checks, read by
-/// read, that cuTensorNet truncates as the CPU algebra does.
+/// the CPU: every P(One), and the retained weight, agree within `1e-9`.
+/// The cap drops the same values in both, those beyond the bond of 3;
+/// each engine also drops its own values of rounding's size. The
+/// truncating circuit above checks its truncation bound; this one checks
+/// that the capped circuit reads on the GPU as on the CPU.
 #[test]
 #[ignore = "requires a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13"]
 fn a_capped_circuit_reads_as_on_the_cpu_engine() {

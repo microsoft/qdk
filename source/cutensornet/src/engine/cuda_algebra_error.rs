@@ -25,21 +25,18 @@ use thiserror::Error;
 pub enum CudaAlgebraError {
     /// No CUDA device is available: made by the device session's open,
     /// when the CUDA Runtime counts no device or reports none
-    /// (`cudaErrorNoDevice`).
+    /// (`cudaErrorNoDevice`, status 100, which counts as 0).
     #[error("no CUDA-capable device is available")]
     NoDevice,
 
-    /// The CUDA Runtime cannot use the host's CUDA driver, so it cannot
-    /// count the devices: the driver could not be initialized
-    /// (`cudaErrorInitializationError`, as when none is installed), is a
-    /// stub (`cudaErrorStubLibrary`), or is older than the runtime
-    /// (`cudaErrorInsufficientDriver`). `status` and `message` are CUDA's.
-    /// Made by the native calls of the loaded libraries, from
-    /// `cudaGetDeviceCount`.
-    #[error(
-        "the CUDA Runtime cannot use the CUDA driver (status {status}): \
-         {message}"
-    )]
+    /// CUDA cannot count the devices, for one of three statuses of
+    /// `cudaGetDeviceCount`: CUDA (its driver and runtime) could not
+    /// initialize (`cudaErrorInitializationError`, 3), the driver is a stub
+    /// (`cudaErrorStubLibrary`, 34), or it is older than the runtime
+    /// (`cudaErrorInsufficientDriver`, 35). `status` and `message` are
+    /// CUDA's. Any other failed count is a `NativeCallFailed`. Made by the
+    /// native calls of the loaded libraries.
+    #[error("CUDA could not count the devices (status {status}): {message}")]
     UnusableDriver { status: u32, message: String },
 
     /// A CUDA Runtime or cuTensorNet call returned an error status: made by
@@ -83,21 +80,20 @@ pub enum CudaAlgebraError {
     #[error("the host's allocator refused {bytes} bytes of memory")]
     HostAllocationFailed { bytes: usize },
 
-    /// The CUDA device refused `bytes` bytes of memory
-    /// (`cudaErrorMemoryAllocation`: out of memory, or of another resource
-    /// the allocation needs); `message` is CUDA's. Made by the native calls
-    /// of the loaded libraries, for every device buffer: a tensor's, a
-    /// call's intermediate's, a workspace slot's.
-    #[error("the CUDA device refused to allocate {bytes} bytes: {message}")]
+    /// `cudaMalloc` could not allocate the `bytes` asked
+    /// (`cudaErrorMemoryAllocation`); `message` is CUDA's text for it.
+    /// Made by the native calls of the loaded libraries, for every device
+    /// buffer: a tensor's, a call's intermediate's, a workspace slot's.
+    #[error("cudaMalloc could not allocate {bytes} bytes: {message}")]
     DeviceAllocationFailed { bytes: usize, message: String },
 
     /// cuTensorNet asked for more workspace than the device's free memory,
     /// as CUDA reported it just before the allocation: `required` bytes,
-    /// beyond the `maximum` free when the call grew its scratch. Made by
-    /// the CUDA algebra's scratch, as it grows.
+    /// beyond the `maximum` CUDA reported free when the call grew its
+    /// scratch. Made by the CUDA algebra's scratch, as it grows.
     #[error(
         "cuTensorNet's workspace for this call needs {required} bytes, more than the \
-         {maximum} bytes free on the CUDA device"
+         {maximum} bytes CUDA reported free"
     )]
     WorkspaceLimitExceeded { required: usize, maximum: usize },
 

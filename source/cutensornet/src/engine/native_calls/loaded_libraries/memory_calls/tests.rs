@@ -15,7 +15,8 @@ use std::ffi::c_void;
 
 /// A device that cannot serve an allocation, of a tensor or of scratch,
 /// fails it with the bytes asked and CUDA's text for its refusal, so that
-/// a caller can tell a full device from a fault. The rows partition
+/// a caller can tell an allocation `cudaMalloc` could not make from
+/// another fault. The rows partition
 /// `cudaMalloc`'s failures: the device's refusal
 /// (`cudaErrorMemoryAllocation`), `DeviceAllocationFailed`; any other
 /// (`cudaErrorInvalidValue`), a failed native call. Each is asked for two

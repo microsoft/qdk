@@ -19,9 +19,10 @@ use std::ffi::c_int;
 /// - a count, of no device or of two;
 /// - no device reported (`cudaErrorNoDevice`), which counts as 0, so the
 ///   session refuses it as `NoDevice`;
-/// - a driver the runtime cannot use: not initialized
-///   (`cudaErrorInitializationError`), a stub (`cudaErrorStubLibrary`),
-///   or older than the runtime (`cudaErrorInsufficientDriver`);
+/// - CUDA that cannot count the devices: it could not initialize
+///   (`cudaErrorInitializationError`), its driver is a stub
+///   (`cudaErrorStubLibrary`), or older than the runtime
+///   (`cudaErrorInsufficientDriver`);
 /// - any other failure (`cudaErrorMemoryAllocation`), a failed native
 ///   call.
 ///

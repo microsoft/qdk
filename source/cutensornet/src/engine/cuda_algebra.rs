@@ -38,10 +38,11 @@
 //!                            (../cuda_algebra_error.rs)
 //! ```
 //!
-//! Every call binds the algebra's device first, since CUDA's current
-//! device is per thread and another algebra's call may have changed it.
-//! Every call returns with the device idle: its stream synchronized, and
-//! its copies too if it made any. Three things rely on it:
+//! Every call that reaches the device selects the algebra's device first,
+//! since CUDA's current device is per thread and another algebra's call
+//! may have changed it. Every call returns with the device idle: its
+//! stream synchronized, and its copies too if it made any. Three things
+//! rely on it:
 //!
 //! - the copies run on CUDA's legacy default stream, which the algebra's
 //!   stream does not wait for (`native_calls/memory_calls.rs`);
@@ -103,17 +104,16 @@ use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc};
 /// call, with [`CudaAlgebraError::ForeignTensor`]: this algebra cannot wait
 /// for another's device work.
 ///
-/// Every call, and every drop of the algebra or of a tensor, selects device
-/// 0 on the calling thread and leaves it current: a caller that runs other
-/// CUDA work on that thread selects its own device again afterward. If a
-/// case needs it, the algebra could save and restore the caller's device
-/// around each call instead.
+/// The algebra selects device 0 on the calling thread before its device
+/// work, and does not restore the previous device: a caller that runs
+/// other CUDA work on that thread selects its own device again afterward.
+/// If a case needs it, the algebra could save and restore the caller's
+/// device around each call instead.
 ///
-/// It is `!Send` and `!Sync`, for two reasons:
+/// It is `!Send`, for two reasons:
 ///
 /// - cuTensorNet asks that every call on one handle come from the same host
-///   thread for the handle's whole life, and every call of the algebra
-///   uses its handle;
+///   thread for the handle's whole life;
 /// - the algebra and its tensors share its session through an `Rc`, whose
 ///   count is not atomic, and whichever of them is dropped last releases
 ///   the handle.
@@ -163,10 +163,11 @@ impl CudaAlgebra {
     ///
     /// # Errors
     ///
-    /// Fails if no CUDA device is available (`NoDevice`), if the CUDA
-    /// Runtime cannot use the host's driver (`UnusableDriver`), or if
-    /// creating the device's stream, the cuTensorNet handle, the workspace
-    /// descriptor or the gate's buffer fails.
+    /// Fails if no CUDA device is available (`NoDevice`), if CUDA could not
+    /// initialize, or its driver is a stub or older than the runtime
+    /// (`UnusableDriver`), or if creating the device's stream, the
+    /// cuTensorNet handle, the workspace descriptor or the gate's buffer
+    /// fails.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub fn new(availability: &crate::Availability) -> Result<Self, CudaAlgebraError> {
         Self::with_native_calls(availability.libraries().clone())

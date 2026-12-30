@@ -80,15 +80,17 @@ fn a_possible_split_report_is_read_as_it_says() {
     }
 }
 
-/// A weight rounded below zero, as an A100 reported for a split that
-/// discarded nothing, down to the worst rounding over a split of 4,096
-/// values and the tolerance itself, is read as nothing discarded.
+/// A weight rounded below zero is read as nothing discarded, up to the
+/// tolerance. The rows: the report an A100 gave for a split that
+/// discarded nothing, a representative negative report, and the
+/// acceptance boundary, the tolerance itself.
 #[test]
 fn a_weight_rounded_below_zero_is_read_as_nothing_discarded() {
-    let worst_rounding_of_4096_values = -4096.0 * f64::EPSILON;
+    let observed_on_an_a100 = -2.220_446_049_250_313e-16;
+    let representative_negative_report = -4096.0 * f64::EPSILON;
     for discarded_weight in [
-        -2.220_446_049_250_313e-16,
-        worst_rounding_of_4096_values,
+        observed_on_an_a100,
+        representative_negative_report,
         -DISCARDED_WEIGHT_TOLERANCE,
     ] {
         let checked = checked_truncation(report(2, 4, discarded_weight), 4);

@@ -260,17 +260,18 @@ libraries where they are installed.
 The crate checks its requirements when it runs. The table also lists where
 it has run. Anything else is expected to work, but not verified.
 
-| Requirement   | Checked by                                                                   | Verified on                                                                                      |
-| ------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Linux x86-64  | `discover`: `UnsupportedPlatform` elsewhere                                  | Ubuntu 22.04 on an NVIDIA A100 host                                                              |
-| The libraries | `discover`: the exact versions of [Versions](#versions)                      | from NVIDIA's apt packages, at the default paths, and from its pip wheels, through the overrides |
-| A CUDA driver | `CudaAlgebra::new`: `CudaAlgebraError::UnusableDriver` if CUDA cannot use it | NVIDIA's driver 580.178.04, from Ubuntu's packages                                               |
-| An NVIDIA GPU | `CudaAlgebra::new`: `CudaAlgebraError::NoDevice` without one                 | an A100 80GB (below)                                                                             |
+| Requirement   | Checked by                                                                                                              | Verified on                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Linux x86-64  | `discover`: `UnsupportedPlatform` elsewhere                                                                             | Ubuntu 22.04 on an NVIDIA A100 host                                                              |
+| The libraries | `discover`: the exact versions of [Versions](#versions)                                                                 | from NVIDIA's apt packages, at the default paths, and from its pip wheels, through the overrides |
+| A CUDA driver | `CudaAlgebra::new`: `CudaAlgebraError::UnusableDriver` if CUDA could not initialize, or its driver is a stub or too old | NVIDIA's driver 580.178.04, from Ubuntu's packages                                               |
+| An NVIDIA GPU | `CudaAlgebra::new`: `CudaAlgebraError::NoDevice` without one                                                            | an A100 80GB (below)                                                                             |
 
 - **On an A100 80GB:** `CudaAlgebra` passes `canonical_mps`'s
   conformance kit. `CudaMpsEngine` passes `canonical_mps`'s engine
-  conformance circuits, and reads a capped circuit as `CpuMpsEngine`
-  does. The kit and the capped circuit pass NVIDIA's `compute-sanitizer`
+  conformance circuits, and reads a capped circuit's probabilities and
+  retained weight as `CpuMpsEngine` does. The kit and the capped circuit
+  pass NVIDIA's `compute-sanitizer`
   memcheck, with its leak check, and synccheck.
 - **Expected, not verified:** other x86-64 Linux distributions, with the
   libraries from NVIDIA's pip wheels or at a path an override gives (the

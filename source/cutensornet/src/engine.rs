@@ -50,8 +50,9 @@ pub use cuda_algebra_error::CudaAlgebraError;
 /// A caller can open one per run, on the thread that runs it, and drop it
 /// at the run's end. Until it is dropped, it holds device 0's stream and
 /// cuTensorNet handle, the memory it lent cuTensorNet (grown to the run's
-/// largest call) and the contraction networks it prepared. Its calls leave
-/// device 0 current on that thread, as [`CudaAlgebra`] says.
+/// largest call) and the contraction networks it prepared. It selects
+/// device 0 on that thread before its device work and does not restore the
+/// previous device, as [`CudaAlgebra`] says.
 ///
 /// It is `!Send`, as its algebra is, so it cannot leave that thread. This
 /// does not compile:

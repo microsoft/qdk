@@ -59,7 +59,7 @@ Each `SiteAlgebra` method of the algebra runs some of these phases,
 bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
 
 - **bind**: the algebra's device selected, as CUDA's current device is
-  per thread, and left current when the call returns.
+  per thread. The previous device is not restored.
 - **copy**: values copied to the device, to the host or on the device,
   then waited for. The copies run on CUDA's legacy default stream, which
   the algebra's stream does not wait for.
@@ -69,8 +69,8 @@ bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
 - **lend**: cuTensorNet sizes the call's workspace. The algebra lends
   each slot the call asks memory for from its scratch, grown if needed. A
   device growth beyond the free memory CUDA reports just before is refused
-  (`CudaAlgebraError::WorkspaceLimitExceeded`), and one the device then
-  refuses fails as any device allocation does
+  (`CudaAlgebraError::WorkspaceLimitExceeded`), and one `cudaMalloc` then
+  cannot allocate fails as any device allocation does
   (`CudaAlgebraError::DeviceAllocationFailed`). A host
   growth the allocator refuses fails the call
   (`CudaAlgebraError::HostAllocationFailed`).
@@ -117,10 +117,11 @@ Dropping a tensor or the algebra releases what it holds, outside the
 A caller can rely on each from the step named, whatever the method.
 
 - **At the opening** (`CudaAlgebra::new`, `CudaMpsEngine::try_from`):
-  - a host without device 0 gets `CudaAlgebraError::NoDevice`, and one
-    whose CUDA driver the CUDA Runtime cannot use (not installed, a stub,
-    or older than the runtime) gets `CudaAlgebraError::UnusableDriver`,
-    both before any device is selected;
+  - a host without device 0 gets `CudaAlgebraError::NoDevice` (the CUDA
+    Runtime counts no device, or reports none), and one where CUDA could
+    not initialize, or whose driver is a stub or older than the runtime,
+    gets `CudaAlgebraError::UnusableDriver`, both before any device is
+    selected;
   - a failed opening releases what it made.
 - **At each method:**
   - a poisoned algebra returns `CudaAlgebraError::Poisoned`, before any

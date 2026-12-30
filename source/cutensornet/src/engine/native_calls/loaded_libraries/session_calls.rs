@@ -19,7 +19,9 @@ mod tests;
 impl SessionCalls for LoadedLibraries {
     /// CUDA's count; on a host where the CUDA Runtime reports no device
     /// (`cudaErrorNoDevice`), 0, so the session refuses it as `NoDevice`.
-    /// A driver the runtime cannot use is `UnusableDriver`.
+    /// CUDA that could not initialize, or a driver that is a stub or older
+    /// than the runtime, is `UnusableDriver`; any other failure, a failed
+    /// native call.
     fn device_count(&self) -> Result<i32, CudaAlgebraError> {
         let mut count = 0;
         // SAFETY: `count` is a valid writable CUDA `int` out-parameter.

@@ -14,10 +14,10 @@
 //!
 //! `DeviceSession` selects the device, then creates the stream and the
 //! handle, and releases them when dropped, the handle first. It is `!Send`
-//! and `!Sync` (a `PhantomData<Rc<()>>`), so the algebra and its tensors
-//! are too: cuTensorNet asks that every call on a handle come from the
-//! thread that created it (`CudaAlgebra`'s doc gives the reasons). It makes
-//! its native calls through `SessionCalls` (`native_calls/session_calls.rs`).
+//! (a `PhantomData<Rc<()>>`), so the algebra and its tensors are too:
+//! cuTensorNet asks that every call on a handle come from the thread that
+//! created it (`CudaAlgebra`'s doc gives the reasons). It makes its native
+//! calls through `SessionCalls` (`native_calls/session_calls.rs`).
 
 use crate::engine::cuda_algebra_error::{
     CudaAlgebraError, combine_execution_and_cleanup, first_failure, report_failed_release,
@@ -82,8 +82,8 @@ impl DeviceSession {
         self.calls.as_ref()
     }
 
-    /// Selects the session's device on the calling thread, as every call of
-    /// the algebra does first: CUDA's current device is per thread.
+    /// Selects the session's device on the calling thread, as the algebra
+    /// does before its device work: CUDA's current device is per thread.
     pub(super) fn bind_device(&self) -> Result<(), CudaAlgebraError> {
         self.calls.set_device(self.device_ordinal)
     }
