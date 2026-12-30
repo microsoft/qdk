@@ -22,6 +22,9 @@ use crate::libraries::{
 
 use super::created;
 
+#[cfg(test)]
+mod tests;
+
 impl MemoryCalls for LoadedLibraries {
     fn memory_info(&self) -> Result<(usize, usize), CudaAlgebraError> {
         let mut free = 0;
@@ -40,6 +43,12 @@ impl MemoryCalls for LoadedLibraries {
         // error status, and a null allocation is refused below.
         let status =
             unsafe { (self.cuda_runtime.functions.cudaMalloc)(&raw mut allocation, bytes) };
+        if status == cudart_12::cudaError_cudaErrorMemoryAllocation {
+            return Err(CudaAlgebraError::DeviceAllocationFailed {
+                bytes,
+                message: self.cuda_message(status),
+            });
+        }
         self.check_cuda("cudaMalloc", status)?;
         created(allocation, "cudaMalloc", "device allocation")
     }

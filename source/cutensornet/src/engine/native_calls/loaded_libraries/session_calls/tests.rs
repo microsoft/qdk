@@ -5,15 +5,11 @@
 //! what `device_count` makes of the status `cudaGetDeviceCount` returns.
 
 use crate::engine::cuda_algebra_error::CudaAlgebraError;
+use crate::engine::native_calls::loaded_libraries::{on_stand_ins, stand_in_cuda_message};
 use crate::engine::native_calls::session_calls::SessionCalls;
-use crate::libraries::{
-    BoundLibrary, LoadedLibraries,
-    cuda_runtime::{CudaFunctions, cudart_12},
-    cutensornet::CuTensorNetFunctions,
-    function_table::FunctionTable,
-};
-use crate::test_utils::stand_ins::{StandInResolver, always_present_library};
-use std::ffi::{c_char, c_int};
+use crate::libraries::{LoadedLibraries, cuda_runtime::cudart_12};
+use crate::test_utils::stand_ins::StandInResolver;
+use std::ffi::c_int;
 
 /// A host with no usable GPU is diagnosed by what CUDA reports when it
 /// counts the devices, so that a caller learns whether to look for a
@@ -101,21 +97,11 @@ impl Diagnosis {
 /// Libraries whose `cudaGetDeviceCount` is `count_function`. Of their
 /// other functions, only `cudaGetErrorString` may be called.
 fn counting_with(count_function: *const ()) -> LoadedLibraries {
-    let resolver = StandInResolver::audited()
-        .with("cudaGetDeviceCount", count_function)
-        .with("cudaGetErrorString", cuda_message as *const ());
-    LoadedLibraries {
-        cutensornet: BoundLibrary {
-            functions: CuTensorNetFunctions::resolve(&resolver)
-                .expect("the stand-ins resolve every required name"),
-            library: always_present_library(),
-        },
-        cuda_runtime: BoundLibrary {
-            functions: CudaFunctions::resolve(&resolver)
-                .expect("the stand-ins resolve every required name"),
-            library: always_present_library(),
-        },
-    }
+    on_stand_ins(
+        &StandInResolver::audited()
+            .with("cudaGetDeviceCount", count_function)
+            .with("cudaGetErrorString", stand_in_cuda_message as *const ()),
+    )
 }
 
 /// `cudaGetDeviceCount`, counting `N` devices.
@@ -130,9 +116,4 @@ unsafe extern "C" fn fail_to_count<const STATUS: cudart_12::cudaError_t>(
     _count: *mut c_int,
 ) -> cudart_12::cudaError_t {
     STATUS
-}
-
-/// `cudaGetErrorString`, wording every status the same way.
-unsafe extern "C" fn cuda_message(_status: cudart_12::cudaError_t) -> *const c_char {
-    c"a CUDA failure".as_ptr()
 }

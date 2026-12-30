@@ -52,7 +52,8 @@ pub(crate) trait MemoryCalls {
     /// The device's free and total memory, in bytes (`cudaMemGetInfo`).
     fn memory_info(&self) -> Result<(usize, usize), CudaAlgebraError>;
     /// A new device buffer of `bytes` (`cudaMalloc`): a tensor, a call's
-    /// intermediate or a device slot's memory.
+    /// intermediate or a device slot's memory. A size the device refuses
+    /// (`cudaErrorMemoryAllocation`) is `DeviceAllocationFailed`.
     fn allocate(&self, bytes: usize) -> Result<DeviceBuffer, CudaAlgebraError>;
     /// Frees `allocation` (`cudaFree`), once, after the work and copies that
     /// use it, and after no workspace descriptor holds it.

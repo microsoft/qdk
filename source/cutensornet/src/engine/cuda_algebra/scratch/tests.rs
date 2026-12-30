@@ -8,7 +8,7 @@
 //! - grown only when a call asks for more, the larger lent before the
 //!   smaller is freed;
 //! - lent at least what its slot asks, from an aligned byte on the host;
-//! - bounded by the device's free memory, on the device alone;
+//! - refused beyond the device's reported free memory, on the device alone;
 //! - refused for a size it cannot lend, the next call served;
 //! - freed when released, a buffer the workspace failed to take included.
 //!

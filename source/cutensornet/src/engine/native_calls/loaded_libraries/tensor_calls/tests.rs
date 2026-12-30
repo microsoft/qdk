@@ -7,16 +7,12 @@
 use crate::engine::cuda_algebra_error::CudaAlgebraError;
 use crate::engine::native_calls::{
     NativePointer,
+    loaded_libraries::on_stand_ins,
     session_calls::CuTensorNetHandle,
     tensor_calls::{SvdSetting, TensorCalls, TensorSvdConfig},
 };
-use crate::libraries::{
-    BoundLibrary, LoadedLibraries,
-    cuda_runtime::CudaFunctions,
-    cutensornet::{CuTensorNetFunctions, v2_13},
-    function_table::FunctionTable,
-};
-use crate::test_utils::stand_ins::{StandInResolver, always_present_library};
+use crate::libraries::{LoadedLibraries, cutensornet::v2_13};
+use crate::test_utils::stand_ins::StandInResolver;
 use std::ffi::{c_char, c_void};
 use std::ptr::NonNull;
 
@@ -63,25 +59,15 @@ fn a_refused_svd_setting_fails_the_call() {
 /// setting. Of their other functions, only those that word the refusal
 /// may be called.
 fn refusing_every_svd_setting() -> LoadedLibraries {
-    let resolver = StandInResolver::audited()
-        .with(
-            "cutensornetTensorSVDConfigSetAttribute",
-            refuse_setting as *const (),
-        )
-        .with("cutensornetGetErrorString", refusal_message as *const ())
-        .without("cutensornetGetLastError");
-    LoadedLibraries {
-        cutensornet: BoundLibrary {
-            functions: CuTensorNetFunctions::resolve(&resolver)
-                .expect("the stand-ins resolve every required name"),
-            library: always_present_library(),
-        },
-        cuda_runtime: BoundLibrary {
-            functions: CudaFunctions::resolve(&resolver)
-                .expect("the stand-ins resolve every required name"),
-            library: always_present_library(),
-        },
-    }
+    on_stand_ins(
+        &StandInResolver::audited()
+            .with(
+                "cutensornetTensorSVDConfigSetAttribute",
+                refuse_setting as *const (),
+            )
+            .with("cutensornetGetErrorString", refusal_message as *const ())
+            .without("cutensornetGetLastError"),
+    )
 }
 
 /// `cutensornetTensorSVDConfigSetAttribute`, refusing.

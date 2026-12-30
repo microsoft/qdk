@@ -12,8 +12,10 @@
 //! grown buffer is lent before the smaller is freed, so the descriptor
 //! never holds freed memory.
 //!
-//! - Only a device buffer is bounded: it never grows beyond the device's
-//!   free memory.
+//! - A device growth that asks more than the device's free memory, as CUDA
+//!   reports it just before, is refused without allocating. Other memory
+//!   users may still take that memory first; the device's refusal then
+//!   fails the call.
 //! - A host growth that the host's allocator refuses fails the call.
 //! - A slot a call asks no memory for keeps what it was lent: cuTensorNet
 //!   refuses a slot lent a pointer and 0 bytes (status 7 on the A100).

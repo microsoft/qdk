@@ -106,6 +106,38 @@ impl LoadedLibraries {
     }
 }
 
+/// The libraries whose functions `resolver` gives, for the tests of the
+/// native calls on stand-in functions.
+#[cfg(test)]
+fn on_stand_ins(resolver: &crate::test_utils::stand_ins::StandInResolver) -> LoadedLibraries {
+    use crate::libraries::{
+        BoundLibrary, cuda_runtime::CudaFunctions, cutensornet::CuTensorNetFunctions,
+        function_table::FunctionTable,
+    };
+    use crate::test_utils::stand_ins::always_present_library;
+    LoadedLibraries {
+        cutensornet: BoundLibrary {
+            functions: CuTensorNetFunctions::resolve(resolver)
+                .expect("the stand-ins resolve every required name"),
+            library: always_present_library(),
+        },
+        cuda_runtime: BoundLibrary {
+            functions: CudaFunctions::resolve(resolver)
+                .expect("the stand-ins resolve every required name"),
+            library: always_present_library(),
+        },
+    }
+}
+
+/// `cudaGetErrorString` for the tests on stand-in functions, wording every
+/// status the same way.
+#[cfg(test)]
+unsafe extern "C" fn stand_in_cuda_message(
+    _status: cudart_12::cudaError_t,
+) -> *const std::ffi::c_char {
+    c"a CUDA failure".as_ptr()
+}
+
 /// The object a successful `operation` created, of the kind `O`, unless
 /// it returned null.
 fn created<O: NativePointer>(

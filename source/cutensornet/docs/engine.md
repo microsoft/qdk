@@ -68,7 +68,10 @@ bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
   truncation.
 - **lend**: cuTensorNet sizes the call's workspace. The algebra lends
   each slot the call asks memory for from its scratch, grown if needed. A
-  device buffer never grows beyond the device's free memory. A host
+  device growth beyond the free memory CUDA reports just before is refused
+  (`CudaAlgebraError::WorkspaceLimitExceeded`), and one the device then
+  refuses fails as any device allocation does
+  (`CudaAlgebraError::DeviceAllocationFailed`). A host
   growth the allocator refuses fails the call
   (`CudaAlgebraError::HostAllocationFailed`).
 - **factor**: one `GateSplit` or one `TensorQR`, waited for.

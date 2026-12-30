@@ -83,9 +83,18 @@ pub enum CudaAlgebraError {
     #[error("the host's allocator refused {bytes} bytes of memory")]
     HostAllocationFailed { bytes: usize },
 
-    /// cuTensorNet asked for more workspace than the device's free memory:
-    /// `required` bytes, beyond the `maximum` free when the call grew its
-    /// scratch. Made by the CUDA algebra's scratch, as it grows.
+    /// The CUDA device refused `bytes` bytes of memory
+    /// (`cudaErrorMemoryAllocation`: out of memory, or of another resource
+    /// the allocation needs); `message` is CUDA's. Made by the native calls
+    /// of the loaded libraries, for every device buffer: a tensor's, a
+    /// call's intermediate's, a workspace slot's.
+    #[error("the CUDA device refused to allocate {bytes} bytes: {message}")]
+    DeviceAllocationFailed { bytes: usize, message: String },
+
+    /// cuTensorNet asked for more workspace than the device's free memory,
+    /// as CUDA reported it just before the allocation: `required` bytes,
+    /// beyond the `maximum` free when the call grew its scratch. Made by
+    /// the CUDA algebra's scratch, as it grows.
     #[error(
         "cuTensorNet's workspace for this call needs {required} bytes, more than the \
          {maximum} bytes free on the CUDA device"
