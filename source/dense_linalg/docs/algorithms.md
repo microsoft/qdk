@@ -1,6 +1,5 @@
 # The algorithms of `dense_linalg`: terms, the checked SVD and the kernels
 
-This page is for a reader of the crate's code.
 [An example](#why-every-answer-is-checked-an-example) shows why every
 answer is checked. [Terms](#terms) explains each word of numerical linear
 algebra the code uses, for a reader new to it.
