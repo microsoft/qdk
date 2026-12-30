@@ -10,7 +10,7 @@ use canonical_mps::CanonicalMpsError;
 
 use super::{
     advice,
-    scenes::{
+    scenarios::{
         NO_SUCH_FILE, PIP_INSTALL, WRONG_ELF_CLASS, a100, audited_report, audited_with,
         both_unusable, capability, copy_faults, cuda_message, device_of, driver_probe_failed,
         failed, failed_attempt, failed_device_call, failed_trial_run, found, found_but_not_loaded,
@@ -153,10 +153,10 @@ fn a_copy_at_fault_is_advised_the_install_unless_its_override_named_it() {
     let AvailabilityError::Unusable(not_loaded) =
         unusable("cuTensorNet", vec![override_not_loaded()])
     else {
-        unreachable!("the scene is a fault of a library")
+        unreachable!("the scenario is a fault of a library")
     };
     let rows = loaded_copy.chain([("an override not loaded".to_string(), not_loaded, true)]);
-    for (scene, report, of_the_override) in rows {
+    for (scenario, report, of_the_override) in rows {
         let advice = advice(&failed(AvailabilityError::Unusable(report)));
         let advised = advice.contains("QDK_CUTENSORNET_LIBRARY")
             && if of_the_override {
@@ -164,7 +164,7 @@ fn a_copy_at_fault_is_advised_the_install_unless_its_override_named_it() {
             } else {
                 advises_install_of(&advice, "cuTensorNet")
             };
-        assert!(advised, "{scene}: {advice}");
+        assert!(advised, "{scenario}: {advice}");
     }
 }
 
@@ -196,12 +196,12 @@ fn the_advice_of_a_library_fault_guesses_no_cause() {
         "a failed version call".to_string(),
         unusable("CUDA Runtime", vec![driver_probe_failed(35)]),
     )]);
-    for (scene, error) in rows {
+    for (scenario, error) in rows {
         let advice = advice(&failed(error));
         let guesses = ["usually", "often", "likely", "probably", "dependenc"];
         assert!(
             !guesses.iter().any(|guess| advice.contains(guess)),
-            "{scene}: {advice}"
+            "{scenario}: {advice}"
         );
     }
 }
@@ -273,7 +273,7 @@ fn an_invalid_override_is_advised_by_its_variable() {
 /// driver too old for the runtime; no device fails the trial run),
 /// and the user fixes one thing at a time.
 ///
-/// Each row is a scene, a word of the advice about the problem met first,
+/// Each row is a scenario, a word of the advice about the problem met first,
 /// and one of the advice about the problem after it.
 #[test]
 fn the_first_problem_in_step_order_is_advised() {
@@ -343,11 +343,11 @@ fn the_first_problem_in_step_order_is_advised() {
             "out of memory",
         ),
     ];
-    for (scene, setup, first, later) in rows {
+    for (scenario, setup, first, later) in rows {
         let advice = advice(&setup);
         assert!(
             advice.contains(first) && !advice.contains(later),
-            "{scene}: {advice}"
+            "{scenario}: {advice}"
         );
     }
 }
@@ -449,7 +449,7 @@ fn a_failed_version_call_is_advised_with_its_fault() {
 }
 
 /// Whether `advice` quotes a failed CUDA call's `status` and CUDA's
-/// message for it, as the scenes give it.
+/// message for it, as the scenarios give it.
 fn quotes_cuda(advice: &str, status: u32) -> bool {
     advice.contains(&format!("status {status}")) && advice.contains(cuda_message(status))
 }
@@ -567,7 +567,7 @@ fn a_trial_run_that_reads_a_wrong_probability_is_advised_a_reinstall() {
 /// lets the search run, which may find the old copy again. With no copy
 /// named by an override, no variable is named, and no unset is advised.
 /// The rows partition the sources of the two copies: neither from an
-/// override, one library's alone (each), and both. Each row is the scene,
+/// override, one library's alone (each), and both. Each row is the scenario,
 /// each library's source, and the variables the advice names.
 #[test]
 fn a_wrong_probability_read_names_the_overrides_that_chose_the_copies() {
@@ -593,7 +593,7 @@ fn a_wrong_probability_read_names_the_overrides_that_chose_the_copies() {
             &["QDK_CUDART_LIBRARY", "QDK_CUTENSORNET_LIBRARY"],
         ),
     ];
-    for (scene, sources, variables) in rows {
+    for (scenario, sources, variables) in rows {
         let mut report = audited_report();
         for (library, source) in report.libraries.iter_mut().zip(sources) {
             library.source = Some(source);
@@ -616,7 +616,7 @@ fn a_wrong_probability_read_names_the_overrides_that_chose_the_copies() {
                 && advises_every_install(&advice)
                 && repointing.iter().all(|words| advice.contains(words))
                 && (!variables.is_empty() || !advice.contains("unset")),
-            "{scene}: {advice}"
+            "{scenario}: {advice}"
         );
     }
 }
@@ -725,7 +725,7 @@ fn only_a_driver_observed_below_the_floor_is_advised_the_floor() {
     let driver_unread = audited_with("CUDA Runtime", |cuda_runtime| {
         cuda_runtime.versions.truncate(1);
     });
-    let rows: [AdvisedScene; 10] = [
+    let rows: [AdvisedScenario; 10] = [
         (
             "35, the driver at or above the floor",
             refused(with_driver(12_080), 35),
@@ -816,7 +816,7 @@ fn other_device_failures_are_advised_to_check_the_gpus() {
         )))
     };
     let other_call: &[&str] = &["525.60.13", "CUDA 12.9 (12090)", "CUDA device 0"];
-    let rows: [AdvisedScene; 5] = [
+    let rows: [AdvisedScenario; 5] = [
         (
             "cudaGetDeviceCount failed",
             call_failed("cudaGetDeviceCount"),
@@ -856,10 +856,10 @@ fn other_device_failures_are_advised_to_check_the_gpus() {
     assert_advised(rows);
 }
 
-/// A scene, its advice, the CUDA status the advice quotes with CUDA's
+/// A scenario, its advice, the CUDA status the advice quotes with CUDA's
 /// message (`None` when no CUDA call failed), and the words the advice
 /// must and must not have.
-type AdvisedScene = (
+type AdvisedScenario = (
     &'static str,
     String,
     Option<u32>,
@@ -867,14 +867,14 @@ type AdvisedScene = (
     &'static [&'static str],
 );
 
-/// Asserts each row of `rows` (see [`AdvisedScene`]).
-fn assert_advised<const N: usize>(rows: [AdvisedScene; N]) {
-    for (scene, advice, status, says, never) in rows {
+/// Asserts each row of `rows` (see [`AdvisedScenario`]).
+fn assert_advised<const N: usize>(rows: [AdvisedScenario; N]) {
+    for (scenario, advice, status, says, never) in rows {
         assert!(
             status.is_none_or(|status| quotes_cuda(&advice, status))
                 && says.iter().all(|word| advice.contains(word))
                 && !never.iter().any(|word| advice.contains(word)),
-            "{scene}: {advice}"
+            "{scenario}: {advice}"
         );
     }
 }

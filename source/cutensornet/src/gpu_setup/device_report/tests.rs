@@ -93,7 +93,7 @@ impl DeviceCalls for FakeDevices {
 /// other device is. A host with two devices reports both counted, and
 /// device 0 with its own compute capability and memory. This holds whether
 /// the second was current before the check or is one on which every call
-/// fails (held by another process, say). Each row is the scene and its
+/// fails (held by another process, say). Each row is the scenario and its
 /// devices.
 #[test]
 fn only_the_engine_device_is_read_with_it_current() {
@@ -105,12 +105,12 @@ fn only_the_engine_device_is_read_with_it_current() {
         broken_device: Some(1),
         ..two_devices()
     };
-    for (scene, devices) in [
+    for (scenario, devices) in [
         ("the second current", second_current),
         ("the second broken", second_broken),
     ] {
         assert_eq!(
-            read_devices(&devices).unwrap_or_else(|error| panic!("{scene}: {error}")),
+            read_devices(&devices).unwrap_or_else(|error| panic!("{scenario}: {error}")),
             DeviceReport {
                 count: 2,
                 engine_device: Some(EngineDevice {
@@ -119,7 +119,7 @@ fn only_the_engine_device_is_read_with_it_current() {
                     total_bytes: 80,
                 }),
             },
-            "{scene}"
+            "{scenario}"
         );
     }
 }

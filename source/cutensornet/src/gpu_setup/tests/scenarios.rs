@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The scenes the GPU setup check's tests build: what discovery found or
+//! The scenarios the GPU setup check's tests build: what discovery found or
 //! the faults it met, the devices read, the trial run's result and the
 //! libraries' setup guides; and an algebra whose gate split ignores its
 //! gate.
@@ -85,7 +85,7 @@ pub(super) fn with_driver(driver: i128) -> AvailabilityReport {
 }
 
 /// The audited report, with the report of `library` changed by `edit`:
-/// a scene's one difference from the audited libraries.
+/// a scenario's one difference from the audited libraries.
 pub(super) fn audited_with(
     library: &str,
     edit: impl FnOnce(&mut LibraryReport),
@@ -153,7 +153,7 @@ pub(super) fn not_found(file: &str) -> LibraryFault {
 
 /// An attempt to load `path`, from `source`, that the system loader
 /// refused with `message`, with what was found at the path (`None` for a
-/// file name). The scenes give each attempt one of the messages below,
+/// file name). The scenarios give each attempt one of the messages below,
 /// which do not hold its path, so a report that shows the path with a
 /// made-up reason, rather than the recorded message, is told apart.
 pub(super) fn failed_attempt(
@@ -247,7 +247,7 @@ pub(super) fn driver_probe_failed(status: u32) -> LibraryFault {
     }
 }
 
-/// CUDA's message for `status`, among the statuses the scenes use: 1, an
+/// CUDA's message for `status`, among the statuses the scenarios use: 1, an
 /// invalid value; 3, CUDA could not initialize; 34, the driver is a stub;
 /// 35, the driver is older than the CUDA Runtime; any other, unknown.
 pub(super) fn cuda_message(status: u32) -> &'static str {
@@ -363,7 +363,7 @@ pub(super) fn with_install_command(setup: GpuSetup, install_command: Option<&str
     }
 }
 
-/// The libraries whose floors a scene sets, in the order of its rows'
+/// The libraries whose floors a scenario sets, in the order of its rows'
 /// floors.
 pub(super) const FLOORED_LIBRARIES: [&str; 2] = ["CUDA Runtime", "cuTensorNet"];
 

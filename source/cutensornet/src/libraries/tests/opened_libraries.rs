@@ -154,7 +154,7 @@ impl NativeLibrary for NamedAsAFileOfTheWorkingDirectory {
 /// thread unsets it), its packaged file, the file name the system loader
 /// searched for, even after a packaged file it refused, or a default
 /// absolute path. It reports no source when no copy was loaded. Each row
-/// is a scene and the source reported in it.
+/// is a scenario and the source reported in it.
 #[test]
 fn each_library_reports_where_the_copy_loaded_was_found() {
     let no_package = PackagedLibraries::default();
@@ -175,7 +175,7 @@ fn each_library_reports_where_the_copy_loaded_was_found() {
                   packaged: &PackagedLibraries| {
         open::<OpenedWithoutItsFunction>(read_variable, packaged).0
     };
-    for (scene, report, source) in [
+    for (scenario, report, source) in [
         (
             "an override",
             open_c(&names_c_library, &no_package),
@@ -208,7 +208,7 @@ fn each_library_reports_where_the_copy_loaded_was_found() {
         ),
         ("an invalid override", open_c(&relative, &no_package), None),
     ] {
-        assert_eq!(report.source, source, "{scene}: {report:?}");
+        assert_eq!(report.source, source, "{scenario}: {report:?}");
     }
 }
 

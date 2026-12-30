@@ -12,13 +12,13 @@
 //!
 //! This file tests the report and whether the setup is ready;
 //! `tests/advice.rs` tests the fix for each kind of problem, and
-//! `tests/scenes.rs` builds the setups both check. The reading of the
+//! `tests/scenarios.rs` builds the setups both check. The reading of the
 //! devices is tested beside it (`device_report/tests.rs`).
 
 #[cfg(unix)]
 mod advice;
 #[cfg(unix)]
-mod scenes;
+mod scenarios;
 
 use crate::{
     AvailabilityError, GpuSetup, gpu_setup::LoadedSetup, libraries::setup_guide::SetupGuide,
@@ -27,7 +27,7 @@ use crate::{
 /// The setup of a host where discovery gave `loaded`, with the setup
 /// guides `guides`, checked with no packager's install command. It is the
 /// one place the tests build a [`GpuSetup`] from its parts, so that a
-/// change of its fields changes the scenes' helpers alone.
+/// change of its fields changes the scenarios' helpers alone.
 fn checked(loaded: Result<LoadedSetup, AvailabilityError>, guides: Vec<SetupGuide>) -> GpuSetup {
     GpuSetup {
         loaded,
@@ -96,7 +96,7 @@ mod on_unix {
 
     use super::{
         advice,
-        scenes::{
+        scenarios::{
             GateSplitIgnoringItsGate, INVALID_ELF_HEADER, NO_SUCH_FILE, PERMISSION_DENIED,
             WRONG_ELF_CLASS, a100, audited_report, audited_with, cuda_runtime_12_8, failed,
             failed_trial_run, fake_algebra, fake_algebra_on, found, found_but_not_loaded, loaded,
@@ -322,7 +322,7 @@ mod on_unix {
     /// loaded, or that the library was not loaded, which repeats no
     /// attempt. The rows partition the attempts' outcomes: failed attempts
     /// before a fallback loaded, attempts of which none loaded, and an
-    /// override that did not load. Each row is the scene, then each
+    /// override that did not load. Each row is the scenario, then each
     /// attempt's source word, path and message, in order, then the line
     /// that follows them. Each attempt's message differs from the others
     /// of its row and does not hold its path, so a report that shows a
@@ -330,7 +330,7 @@ mod on_unix {
     /// candidate is named a path, since nothing may be there.
     #[test]
     fn each_failed_attempt_is_shown_in_order_with_its_source_path_and_message() {
-        /// A scene, each attempt's source word, path and message, and the
+        /// A scenario, each attempt's source word, path and message, and the
         /// next line.
         type Row<'a> = (GpuSetup, &'a [(&'a str, &'a str, &'a str)], &'a str);
         let (search, default) = ("libcutensornet.so.2", "/usr/lib/libcutensornet.so.2");
@@ -486,7 +486,7 @@ mod on_unix {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn the_check_discovers_with_the_packaged_files() {
-        use super::scenes::PIP_INSTALL;
+        use super::scenarios::PIP_INSTALL;
         use crate::libraries::{cuda_runtime::CudaRuntime, cutensornet::CuTensorNet};
         use crate::test_utils::packaged_c_library;
         use crate::{LibrarySource, PackagedLibraries};
