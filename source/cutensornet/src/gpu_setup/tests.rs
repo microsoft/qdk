@@ -97,16 +97,16 @@ mod on_unix {
     use super::{
         advice,
         scenes::{
-            GateSplitIgnoringItsGate, a100, audited_report, audited_with, cuda_runtime_12_8,
-            failed, failed_attempt, failed_trial_run, fake_algebra, fake_algebra_on, found,
-            found_but_not_loaded, loaded, loaded_after_two_failed_attempts, not_found,
-            override_not_loaded, setup, unreadable_devices, unusable, with_devices, with_driver,
-            with_trial_run,
+            GateSplitIgnoringItsGate, INVALID_ELF_HEADER, NO_SUCH_FILE, PERMISSION_DENIED,
+            WRONG_ELF_CLASS, a100, audited_report, audited_with, cuda_runtime_12_8, failed,
+            failed_trial_run, fake_algebra, fake_algebra_on, found, found_but_not_loaded, loaded,
+            loaded_after_two_failed_attempts, not_found, override_not_loaded, setup,
+            unreadable_devices, unusable, with_devices, with_driver, with_trial_run,
         },
         shows_with_its_causes,
     };
     use crate::{
-        AvailabilityError, CudaMpsEngine, GpuSetup, LibraryFault, LibrarySource,
+        AvailabilityError, CudaMpsEngine, GpuSetup, LibraryFault,
         engine::native_calls::fake_libraries::FakeLibraries,
         gpu_setup::{device_report::DeviceReport, run_trial},
     };
@@ -318,36 +318,50 @@ mod on_unix {
 
     /// Each candidate the system loader failed to open is shown on a line of
     /// its own, in the order tried, naming where it comes from, its path or
-    /// file name, and the loader's message for it; then the copy loaded, or
-    /// that the library was not loaded, which repeats no attempt. The rows
-    /// partition the attempts' outcomes: failed attempts before a fallback
-    /// loaded, attempts of which none loaded, and an override that did not
-    /// load. Each row is the scene, then each attempt's source word and
-    /// path, in order, then the line that follows them. Each attempt's
-    /// message differs ([`failed_attempt`](super::scenes::failed_attempt)).
-    /// A packaged candidate is named a path, since nothing may be there.
+    /// file name, and the loader's message recorded for it; then the copy
+    /// loaded, or that the library was not loaded, which repeats no
+    /// attempt. The rows partition the attempts' outcomes: failed attempts
+    /// before a fallback loaded, attempts of which none loaded, and an
+    /// override that did not load. Each row is the scene, then each
+    /// attempt's source word, path and message, in order, then the line
+    /// that follows them. Each attempt's message differs from the others
+    /// of its row and does not hold its path, so a report that shows a
+    /// reason of its own, rather than the one recorded, fails. A packaged
+    /// candidate is named a path, since nothing may be there.
     #[test]
     fn each_failed_attempt_is_shown_in_order_with_its_source_path_and_message() {
-        /// A scene, each attempt's source word and path, and the next line.
-        type Row<'a> = (GpuSetup, &'a [(&'a str, &'a str)], &'a str);
+        /// A scene, each attempt's source word, path and message, and the
+        /// next line.
+        type Row<'a> = (GpuSetup, &'a [(&'a str, &'a str, &'a str)], &'a str);
         let (search, default) = ("libcutensornet.so.2", "/usr/lib/libcutensornet.so.2");
         let rows: [Row<'_>; 3] = [
             (
                 found(loaded_after_two_failed_attempts(), Some(a100())),
                 &[
-                    ("packaged path", "/env/cuquantum/lib/libcutensornet.so.2"),
-                    ("search", search),
+                    (
+                        "packaged path",
+                        "/env/cuquantum/lib/libcutensornet.so.2",
+                        NO_SUCH_FILE,
+                    ),
+                    ("search", search, INVALID_ELF_HEADER),
                 ],
                 "cuTensorNet: `/usr/lib/libcutensornet.so.2`",
             ),
             (
                 failed(unusable("cuTensorNet", vec![found_but_not_loaded()])),
-                &[("search", search), ("default", default)],
+                &[
+                    ("search", search, NO_SUCH_FILE),
+                    ("default", default, WRONG_ELF_CLASS),
+                ],
                 "cuTensorNet: not loaded",
             ),
             (
                 failed(unusable("cuTensorNet", vec![override_not_loaded()])),
-                &[("override", "/opt/override/libcutensornet.so.2")],
+                &[(
+                    "override",
+                    "/opt/override/libcutensornet.so.2",
+                    PERMISSION_DENIED,
+                )],
                 "cuTensorNet: not loaded",
             ),
         ];
@@ -363,11 +377,11 @@ mod on_unix {
                 })
                 .collect();
             assert_eq!(shown.len(), attempts.len(), "{report}");
-            for ((source, path, message), (word, expected_path)) in shown.iter().zip(attempts) {
-                let expected_message =
-                    failed_attempt(expected_path, LibrarySource::Override, None).message;
+            for ((source, path, message), (word, expected_path, expected_message)) in
+                shown.iter().zip(attempts)
+            {
                 assert!(
-                    source.contains(word) && path == expected_path && *message == expected_message,
+                    source.contains(word) && path == expected_path && message == expected_message,
                     "{word:?} `{expected_path}`: {expected_message} in {report}"
                 );
             }
@@ -392,10 +406,11 @@ mod on_unix {
 
     /// An override that is not an absolute path to a file is no candidate:
     /// the library is shown as not loaded, then the override as its fault,
-    /// with its path and the reason, and the system loader's message when
-    /// the path was given to it. The rows partition such overrides: an
+    /// with its path and the reason, and the system loader's message only
+    /// when the path was given to it. The rows partition such overrides: an
     /// absolute path with nothing there, which the loader was given, a
-    /// relative one and an empty one, which it was not.
+    /// relative one and an empty one, which it was not, so nothing follows
+    /// their reason.
     #[test]
     fn an_invalid_override_is_shown_as_its_fault_after_the_library_not_loaded() {
         let invalid =
@@ -434,12 +449,16 @@ mod on_unix {
             assert!(
                 shown.starts_with("cuTensorNet at fault:")
                     && shown.contains(&format!("`{}`", path.display()))
-                    && shown.contains(reason)
-                    && loader_message
-                        .as_deref()
-                        .is_none_or(|said| shown.contains(said)),
+                    && shown.contains(reason),
                 "{shown:?} in {report}"
             );
+            match loader_message.as_deref() {
+                Some(said) => assert!(shown.contains(said), "{shown:?} in {report}"),
+                None => assert!(
+                    shown.ends_with(reason),
+                    "no loader's message after the reason: {shown:?} in {report}"
+                ),
+            }
             assert!(
                 !report.contains("failed to load from"),
                 "an invalid override is no attempt: {report}"
@@ -468,9 +487,9 @@ mod on_unix {
     #[test]
     fn the_check_discovers_with_the_packaged_files() {
         use super::scenes::PIP_INSTALL;
-        use crate::PackagedLibraries;
         use crate::libraries::{cuda_runtime::CudaRuntime, cutensornet::CuTensorNet};
         use crate::test_utils::packaged_c_library;
+        use crate::{LibrarySource, PackagedLibraries};
 
         let (cudart, _remove_cudart) = packaged_c_library::<CudaRuntime>("check-packaged-cudart");
         let (cutensornet, _remove_cutensornet) =

@@ -142,26 +142,45 @@ pub(super) fn both_unusable(
 /// `file`, the one candidate tried, found nothing.
 pub(super) fn not_found(file: &str) -> LibraryFault {
     LibraryFault::NoCandidateLoaded {
-        attempts: vec![failed_attempt(file, LibrarySource::SystemSearch, None)],
+        attempts: vec![failed_attempt(
+            file,
+            LibrarySource::SystemSearch,
+            None,
+            NO_SUCH_FILE,
+        )],
     }
 }
 
 /// An attempt to load `path`, from `source`, that the system loader
-/// refused, with what was found at the path (`None` for a file name). Its
-/// message starts with the path, as glibc's does, so that each attempt's
-/// message differs.
+/// refused with `message`, with what was found at the path (`None` for a
+/// file name). The scenes give each attempt one of the messages below,
+/// which do not hold its path, so a report that shows the path with a
+/// made-up reason, rather than the recorded message, is told apart.
 pub(super) fn failed_attempt(
     path: &str,
     source: LibrarySource,
     found: Option<FoundAtPath>,
+    message: &str,
 ) -> LoadAttempt {
     LoadAttempt {
         path: PathBuf::from(path),
         source,
-        message: format!("{path}: cannot open shared object file"),
+        message: message.to_string(),
         found,
     }
 }
+
+/// The system loader's message when it finds no file.
+pub(super) const NO_SUCH_FILE: &str = "cannot open shared object file: No such file or directory";
+
+/// The system loader's message for a file built for another architecture.
+pub(super) const WRONG_ELF_CLASS: &str = "wrong ELF class: ELFCLASS32";
+
+/// The system loader's message for a file it may not read.
+pub(super) const PERMISSION_DENIED: &str = "cannot open shared object file: Permission denied";
+
+/// The system loader's message for a file that is not a shared object.
+pub(super) const INVALID_ELF_HEADER: &str = "invalid ELF header";
 
 /// cuTensorNet found at a default path, `/usr/lib/libcutensornet.so.2`,
 /// that the system loader refused. The system loader's search for its file
@@ -169,11 +188,17 @@ pub(super) fn failed_attempt(
 pub(super) fn found_but_not_loaded() -> LibraryFault {
     LibraryFault::NoCandidateLoaded {
         attempts: vec![
-            failed_attempt("libcutensornet.so.2", LibrarySource::SystemSearch, None),
+            failed_attempt(
+                "libcutensornet.so.2",
+                LibrarySource::SystemSearch,
+                None,
+                NO_SUCH_FILE,
+            ),
             failed_attempt(
                 "/usr/lib/libcutensornet.so.2",
                 LibrarySource::DefaultPath,
                 Some(FoundAtPath::Something),
+                WRONG_ELF_CLASS,
             ),
         ],
     }
@@ -187,6 +212,7 @@ pub(super) fn override_not_loaded() -> LibraryFault {
             "/opt/override/libcutensornet.so.2",
             LibrarySource::Override,
             Some(FoundAtPath::Something),
+            PERMISSION_DENIED,
         ),
     }
 }
@@ -211,13 +237,26 @@ pub(super) fn cuda_runtime_12_8() -> LibraryFault {
     }
 }
 
-/// The driver's CUDA version not read: status 35, the driver is older
-/// than the CUDA Runtime.
-pub(super) fn driver_probe_failed() -> LibraryFault {
+/// The driver's CUDA version not read: `cudaDriverGetVersion` failed with
+/// `status`, and CUDA's message for it.
+pub(super) fn driver_probe_failed(status: u32) -> LibraryFault {
     LibraryFault::VersionProbeFailed {
         component: "CUDA driver",
-        status: 35,
-        message: "CUDA driver version is insufficient".to_string(),
+        status,
+        message: cuda_message(status).to_string(),
+    }
+}
+
+/// CUDA's message for `status`, among the statuses the scenes use: 1, an
+/// invalid value; 3, CUDA could not initialize; 34, the driver is a stub;
+/// 35, the driver is older than the CUDA Runtime; any other, unknown.
+pub(super) fn cuda_message(status: u32) -> &'static str {
+    match status {
+        1 => "invalid argument",
+        3 => "initialization error",
+        34 => "CUDA driver is a stub library",
+        35 => "CUDA driver version is insufficient for CUDA runtime version",
+        _ => "unknown error",
     }
 }
 
@@ -349,13 +388,20 @@ pub(super) fn with_compute_capability_floors(
     setup
 }
 
+/// The error of a device count that failed with `status`, which CUDA
+/// gives for the driver: for instance 35, the driver is too old for the
+/// CUDA Runtime, so CUDA cannot count the devices.
+pub(super) fn unusable_driver(status: u32) -> CudaAlgebraError {
+    CudaAlgebraError::UnusableDriver {
+        status,
+        message: cuda_message(status).to_string(),
+    }
+}
+
 /// The error of a device count that failed: the driver is too old for the
 /// CUDA Runtime (status 35), so CUDA cannot count the devices.
 pub(super) fn unreadable_devices() -> CudaAlgebraError {
-    CudaAlgebraError::UnusableDriver {
-        status: 35,
-        message: "CUDA driver version is insufficient for CUDA runtime version".to_string(),
-    }
+    unusable_driver(35)
 }
 
 /// The error of a CUDA Runtime call on the engine's device that failed
@@ -365,7 +411,7 @@ pub(super) fn failed_device_call(operation: &'static str) -> CudaAlgebraError {
         component: "CUDA Runtime",
         operation,
         status: 999,
-        message: "unknown error".to_string(),
+        message: cuda_message(999).to_string(),
     }
 }
 
@@ -375,7 +421,7 @@ pub(super) fn runtime_probe_failed() -> LibraryFault {
     LibraryFault::VersionProbeFailed {
         component: "CUDA Runtime",
         status: 999,
-        message: "unknown error".to_string(),
+        message: cuda_message(999).to_string(),
     }
 }
 
@@ -458,8 +504,14 @@ pub(super) fn loaded_after_two_failed_attempts() -> AvailabilityReport {
                 "/env/cuquantum/lib/libcutensornet.so.2",
                 LibrarySource::Packaged,
                 Some(FoundAtPath::Nothing),
+                NO_SUCH_FILE,
             ),
-            failed_attempt("libcutensornet.so.2", LibrarySource::SystemSearch, None),
+            failed_attempt(
+                "libcutensornet.so.2",
+                LibrarySource::SystemSearch,
+                None,
+                INVALID_ELF_HEADER,
+            ),
         ];
         cutensornet.path = Some(PathBuf::from("/usr/lib/libcutensornet.so.2"));
         cutensornet.source = Some(LibrarySource::DefaultPath);

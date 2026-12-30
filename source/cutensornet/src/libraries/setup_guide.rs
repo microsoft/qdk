@@ -7,8 +7,9 @@
 //! The setup check shows each library and advises what to fix, and names
 //! none. Each library's module implements `LibrarySetupGuide` beside its
 //! `NativeLibrary`. It says what the check shows of the library, what to
-//! install, what to do when CUDA refuses the driver, the problems of the
-//! host its report reveals, and the oldest device it runs on.
+//! install, what to do when a CUDA call about the driver fails, the
+//! problems of the host its report reveals, and the oldest device it runs
+//! on.
 //! The variable that overrides it comes from its `NativeLibrary`.
 //! Discovery keeps the guide of each library it opens, in the order
 //! opened, and gives them to the check. The check finds each library's
@@ -33,8 +34,8 @@ pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
     const MINIMUM_COMPUTE_CAPABILITY: Option<ComputeCapability> = None;
     /// The component of its report that is the NVIDIA driver's version,
     /// if it reads one, for instance `CUDA driver`. A failed probe of it
-    /// is a call CUDA refused about the driver, not a fault of the
-    /// library's copy, so it is advised by `refused_driver_advice`.
+    /// is a call about the driver, not a fault of the library's copy, so
+    /// it is advised by `failed_driver_call_advice`.
     const DRIVER_VERSION: Option<&'static str> = None;
 
     /// What to install: the exact build discovery accepts, written from the
@@ -43,13 +44,15 @@ pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
     /// built against the CUDA Runtime 12.9 (12090)`.
     fn install() -> String;
 
-    /// What to do when CUDA refused the NVIDIA driver: the probe of
-    /// `DRIVER_VERSION` failed, or CUDA could not count the devices
-    /// (`UnusableDriver`). `report` is the library's, which holds the
-    /// driver's version when it was read. Its floor is advised only when
-    /// that version is below it. `None` when the library says nothing of
-    /// the driver.
-    fn refused_driver_advice(_report: &LibraryReport) -> Option<String> {
+    /// What to do when a CUDA call about the NVIDIA driver failed with
+    /// CUDA's `status`: the probe of `DRIVER_VERSION`, or the count of the
+    /// devices (`UnusableDriver`). The advice follows the error, which
+    /// quotes the call, the status and CUDA's message. `report` is the
+    /// library's, which holds the driver's version when it was read. A
+    /// driver version is advised only when that version, or the status,
+    /// shows one is needed. `None` when the library says nothing of the
+    /// driver.
+    fn failed_driver_call_advice(_report: &LibraryReport, _status: u32) -> Option<String> {
         None
     }
 
@@ -85,8 +88,9 @@ pub(crate) struct SetupGuide {
     /// The component of its report that is the NVIDIA driver's version, if
     /// it reads one.
     pub(crate) driver_version: Option<&'static str>,
-    /// What to do when CUDA refused the driver, if it says.
-    pub(crate) refused_driver_advice: fn(&LibraryReport) -> Option<String>,
+    /// What to do when a CUDA call about the driver failed with a status,
+    /// if it says.
+    pub(crate) failed_driver_call_advice: fn(&LibraryReport, u32) -> Option<String>,
     /// The lines the check shows of the library once loaded.
     pub(crate) describe: fn(&LibraryReport) -> Vec<String>,
     /// The problem of the host its report reveals, if any.
@@ -126,7 +130,7 @@ impl SetupGuide {
             install: L::install,
             minimum_compute_capability: L::MINIMUM_COMPUTE_CAPABILITY,
             driver_version: L::DRIVER_VERSION,
-            refused_driver_advice: L::refused_driver_advice,
+            failed_driver_call_advice: L::failed_driver_call_advice,
             describe: L::describe,
             host_problem: L::host_problem,
         }

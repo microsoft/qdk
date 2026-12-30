@@ -45,7 +45,9 @@ use std::fmt;
 /// what was found: for each library, every candidate the system loader
 /// failed to open, in the order tried, with its source and the loader's
 /// message; then the copy loaded and its versions, or that none was
-/// loaded; then its other faults. It advises on the first problem met in
+/// loaded; then its other faults. An invalid override is one of these
+/// faults, shown with the loader's message only when its path reached the
+/// loader. It advises on the first problem met in
 /// the order of the steps, since a later problem can be the earlier one's
 /// consequence: with a driver too old for the CUDA Runtime, CUDA cannot
 /// count the devices. The advice states what was observed and a remedy,
@@ -54,9 +56,10 @@ use std::fmt;
 /// library's problem gets one remedy: for instance, install its exact
 /// audited build, or set or unset its override.
 ///
-/// Discovery gates the other steps: they run whenever it succeeds, each
-/// whatever the steps before it found, and the report shows each outcome.
-/// Only the advice follows the steps' order, which is:
+/// Discovery gates the other steps: once it succeeds, the check reads the
+/// devices and makes the trial run, whatever the host shows, and the
+/// report shows each outcome. Only the advice follows the steps' order,
+/// its priority, which is:
 ///
 /// 1. The libraries: [`discover_with`](crate::discover_with), which runs
 ///    no GPU work. An invalid override is advised first, since an override
@@ -184,7 +187,14 @@ impl GpuSetup {
         };
         self.host_advice(&loaded.libraries)
             .or_else(|| device_advice(&loaded.devices, &loaded.libraries, &self.guides))
-            .or_else(|| trial_run_advice(&loaded.trial_run, &self.guides, install_command))
+            .or_else(|| {
+                trial_run_advice(
+                    &loaded.trial_run,
+                    &loaded.libraries,
+                    &self.guides,
+                    install_command,
+                )
+            })
     }
 
     /// The host step's advice: the first problem of the host that a

@@ -112,19 +112,20 @@ pub(crate) fn packaged_c_library<L: NativeLibrary>(label: &str) -> (PathBuf, Rem
     (path, remove)
 }
 
-/// The absolute path of the C library on this host, at one of the paths
-/// distributions install it at.
+/// The absolute path of the C library this process loaded, as glibc's
+/// loader names it. Unlike a guess among the usual paths, it is a file the
+/// loader opens on this host, whatever other architectures' C libraries
+/// are installed.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) fn absolute_c_library() -> PathBuf {
-    C_LIBRARY_PATHS
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-        .expect("the C library is at one of the usual paths")
+    crate::test_utils::stand_ins::glibc::always_present_library()
+        .path()
+        .expect("glibc's loader names the file")
+        .to_path_buf()
 }
 
-/// The usual absolute paths of the C library, of which `absolute_c_library`
-/// finds the one on this host.
+/// The usual absolute paths of the C library, as a library's default
+/// paths in tests.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub(crate) const C_LIBRARY_PATHS: &[&str] = &[
     "/lib/x86_64-linux-gnu/libc.so.6",

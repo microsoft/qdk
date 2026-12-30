@@ -165,23 +165,39 @@ impl LibrarySetupGuide for CudaRuntime {
         )
     }
 
-    /// The driver floor when the driver read is below it. Otherwise a
-    /// driver for the audited CUDA Runtime's CUDA, saying that the driver
-    /// read meets the floor when it does: CUDA then refused a driver the
-    /// floor does not rule out.
-    fn refused_driver_advice(report: &LibraryReport) -> Option<String> {
+    /// A driver version is advised only on evidence of one:
+    ///
+    /// - the driver read is below the floor, whatever `status`: the floor;
+    /// - CUDA reports the driver insufficient
+    ///   (`cudaErrorInsufficientDriver`), and no read shows that it
+    ///   supports the audited CUDA Runtime's CUDA: a driver for that CUDA,
+    ///   saying that the read meets the floor when it does;
+    /// - any other status (CUDA could not initialize, a stub driver, a
+    ///   call that failed otherwise), or a read that already supports that
+    ///   CUDA: no version, a check of the driver's installation.
+    fn failed_driver_call_advice(report: &LibraryReport, status: u32) -> Option<String> {
         let driver = report
             .version(DRIVER)
             .filter(|&driver| VersionEncoding::Cuda.readable(driver).is_some());
+        if let Some(below) = driver.and_then(below_floor) {
+            return Some(below);
+        }
+        let insufficient = status == cudart_12::cudaError_cudaErrorInsufficientDriver;
+        let cuda = |version: i128| VersionEncoding::Cuda.shown(version);
         Some(match driver {
-            Some(driver) => below_floor(driver).unwrap_or_else(|| {
-                format!(
-                    "the NVIDIA driver supports CUDA {}, which meets CUDA 12's \
-                     floor, yet CUDA refused it: {}",
-                    VersionEncoding::Cuda.shown(driver),
-                    audited_runtime_driver()
-                )
-            }),
+            _ if !insufficient => CHECK_THE_DRIVER.to_string(),
+            Some(driver) if driver >= i128::from(AUDITED_VERSION) => format!(
+                "the NVIDIA driver supports CUDA {}, at or above the CUDA \
+                 Runtime's {}: {CHECK_THE_DRIVER}",
+                cuda(driver),
+                cuda(i128::from(AUDITED_VERSION))
+            ),
+            Some(driver) => format!(
+                "the NVIDIA driver supports CUDA {}, which meets CUDA 12's \
+                 floor: {}",
+                cuda(driver),
+                audited_runtime_driver()
+            ),
             None => audited_runtime_driver(),
         })
     }
@@ -241,19 +257,23 @@ fn below_floor(driver: i128) -> Option<String> {
     })
 }
 
-/// What to install when CUDA refuses a driver the floor does not rule
-/// out: a driver for the audited CUDA Runtime's CUDA. Its release is
-/// NVIDIA's to state, in the release notes of that CUDA.
+/// What to install when CUDA reports insufficient a driver the floor does
+/// not rule out: a driver for the audited CUDA Runtime's CUDA. Its release
+/// is NVIDIA's to state, in the table of each CUDA Toolkit's driver
+/// versions in its release notes.
 fn audited_runtime_driver() -> String {
-    let audited = i128::from(AUDITED_VERSION);
     format!(
-        "install a driver that supports CUDA {}, the CUDA Runtime's: \
-         NVIDIA's CUDA {} release notes give its oldest release, and \
-         `nvidia-smi` shows the one installed",
-        VersionEncoding::Cuda.shown(audited),
-        or_unread(VersionEncoding::Cuda.readable(audited))
+        "install a driver that supports CUDA {}, the CUDA Runtime's: the \
+         table of each CUDA Toolkit's driver versions, in NVIDIA's CUDA \
+         Toolkit release notes, gives its oldest release, and `nvidia-smi` \
+         shows the one installed",
+        VersionEncoding::Cuda.shown(i128::from(AUDITED_VERSION))
     )
 }
+
+/// The advice when a failed CUDA call about the driver shows no driver
+/// version to install.
+const CHECK_THE_DRIVER: &str = "check the NVIDIA driver's installation with `nvidia-smi`";
 
 /// `cudaStreamLegacy`, `((cudaStream_t)0x1)`: the legacy default stream,
 /// which `cudaMemcpy` runs on. `cudart_12` lacks it, as bindgen does not

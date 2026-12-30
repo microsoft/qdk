@@ -59,7 +59,7 @@ fn first_fault_to_advise(report: &AvailabilityReport) -> Option<(&LibraryReport,
 ///
 /// - an invalid override: set it to an absolute path, or unset it;
 /// - a failed call that reads the driver's version: the fault, then the
-///   guide's advice for a driver CUDA refused;
+///   guide's advice for a failed call about the driver, by its status;
 /// - a failed call that reads another version: the fault, then the
 ///   remedy of the copy, as for any other fault;
 /// - another fault of the copy the override names: set the override to the
@@ -77,12 +77,13 @@ fn fault_advice(
             "set {variable} to the absolute path of the library file, \
              or unset it"
         ),
-        LibraryFault::VersionProbeFailed { component, .. }
-            if guide.driver_version == Some(*component) =>
-        {
+        LibraryFault::VersionProbeFailed {
+            component, status, ..
+        } if guide.driver_version == Some(*component) => {
             format!(
                 "{fault}; {}",
-                (guide.refused_driver_advice)(library).unwrap_or_else(|| LISTS_A_GPU.to_string())
+                (guide.failed_driver_call_advice)(library, *status)
+                    .unwrap_or_else(|| LISTS_A_GPU.to_string())
             )
         }
         LibraryFault::VersionProbeFailed { .. } => format!(
@@ -169,9 +170,11 @@ fn install_libraries(libraries: &str, install_command: Option<&str>) -> String {
 /// which a guide reads the driver's version.
 ///
 /// - CUDA could not count the devices (`UnusableDriver`): the error, then
-///   the advice of the first guide that says what to do when CUDA refuses
-///   the driver;
-/// - another failed call: the error, then a check of the device;
+///   the advice of the first guide that says what to do when a call about
+///   the driver fails, by its status;
+/// - another failed call: the error, then a check of the GPUs. It names no
+///   device: the count may not be known, and CUDA's ordinal need not be
+///   `nvidia-smi`'s;
 /// - no device: a check that the driver lists a GPU;
 /// - a device below a library's compute capability floor: that floor.
 pub(super) fn device_advice(
@@ -180,14 +183,14 @@ pub(super) fn device_advice(
     guides: &[SetupGuide],
 ) -> Option<String> {
     match devices {
-        Err(error @ CudaAlgebraError::UnusableDriver { .. }) => Some(format!(
+        Err(error @ CudaAlgebraError::UnusableDriver { status, .. }) => Some(format!(
             "{}; {}",
             with_sources(error),
-            refused_driver_advice(libraries, guides)
+            failed_driver_call_advice(libraries, guides, *status)
         )),
         Err(error) => Some(format!(
-            "the CUDA devices could not be read: {}; check CUDA device \
-             {DEVICE_ORDINAL} with `nvidia-smi`",
+            "the CUDA devices could not be read: {}; check the GPUs with \
+             `nvidia-smi`",
             with_sources(error)
         )),
         Ok(DeviceReport {
@@ -201,15 +204,19 @@ pub(super) fn device_advice(
     }
 }
 
-/// What to do when CUDA refused the driver: the advice of the first guide
-/// of `libraries` that gives one, from its library's report, or else a
-/// check that the driver lists a GPU.
-fn refused_driver_advice(libraries: &AvailabilityReport, guides: &[SetupGuide]) -> String {
+/// What to do when a CUDA call about the driver failed with `status`: the
+/// advice of the first guide of `libraries` that gives one, from its
+/// library's report, or else a check that the driver lists a GPU.
+fn failed_driver_call_advice(
+    libraries: &AvailabilityReport,
+    guides: &[SetupGuide],
+    status: u32,
+) -> String {
     libraries
         .libraries
         .iter()
         .find_map(|library| {
-            (SetupGuide::for_library(guides, library).refused_driver_advice)(library)
+            (SetupGuide::for_library(guides, library).failed_driver_call_advice)(library, status)
         })
         .unwrap_or_else(|| LISTS_A_GPU.to_string())
 }
@@ -248,15 +255,22 @@ fn most_demanding_compute_capability(
 ///   did not foresee;
 /// - a wrong probability gets the probability read and the exact one, a
 ///   reinstall of the libraries of `guides` to try again on fresh copies,
-///   then a check of the device.
+///   with the overrides of `libraries` that named the copies loaded, then
+///   a check of the device.
 pub(super) fn trial_run_advice(
     outcome: &Result<f64, CanonicalMpsError<CudaAlgebraError>>,
+    libraries: &AvailabilityReport,
     guides: &[SetupGuide],
     install_command: Option<&str>,
 ) -> Option<String> {
     match outcome {
         Ok(probability) if is_right_trial_run(*probability) => None,
-        Ok(probability) => Some(wrong_result_advice(*probability, guides, install_command)),
+        Ok(probability) => Some(wrong_result_advice(
+            *probability,
+            libraries,
+            guides,
+            install_command,
+        )),
         Err(CanonicalMpsError::Algebra(CudaAlgebraError::NoDevice)) => Some(no_device_advice()),
         Err(error) => Some(failed_trial_run_advice(error)),
     }
@@ -265,20 +279,48 @@ pub(super) fn trial_run_advice(
 /// What to do when the trial run read `probability`, a wrong one: the
 /// probability read and the exact one, then a reinstall of the libraries
 /// of `guides` to try again on fresh copies, then a check of the device if
-/// the result stays the same. It names no cause, since the check observed
-/// none.
+/// the result stays the same. An override that named a copy loaded, in
+/// `libraries`, still decides that copy after an install, so the advice
+/// asks to point it at the new copy, or to unset it. It names no cause,
+/// since the check observed none.
 fn wrong_result_advice(
     probability: f64,
+    libraries: &AvailabilityReport,
     guides: &[SetupGuide],
     install_command: Option<&str>,
 ) -> String {
     format!(
         "the trial run on CUDA device {DEVICE_ORDINAL} {}. To try again on \
-         fresh copies, {}; if the result stays the same, check the device \
+         fresh copies, {}{}; if the result stays the same, check the device \
          with `nvidia-smi`",
         wrong_probability(probability),
-        install_advice(guides, install_command)
+        install_advice(guides, install_command),
+        overrides_to_repoint(libraries, guides)
     )
+}
+
+/// The overrides of `libraries` that named the copies loaded, as a clause
+/// asking to point them at the new copies or unset them, or nothing when
+/// no override named one.
+fn overrides_to_repoint(libraries: &AvailabilityReport, guides: &[SetupGuide]) -> String {
+    let variables: Vec<&str> = libraries
+        .libraries
+        .iter()
+        .filter(|library| library.source == Some(LibrarySource::Override))
+        .map(|library| SetupGuide::for_library(guides, library).variable)
+        .collect();
+    match variables.as_slice() {
+        [] => String::new(),
+        [variable] => format!(
+            "; {variable} named the copy loaded, so point it at the new \
+             copy, or unset it"
+        ),
+        _ => format!(
+            "; {} named the copies loaded, so point them at the new \
+             copies, or unset them",
+            variables.join(" and ")
+        ),
+    }
 }
 
 /// What to do when the trial run failed with `error`, which the checks of
