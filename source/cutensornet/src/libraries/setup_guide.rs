@@ -101,7 +101,8 @@ impl SetupGuide {
             .find(|guide| guide.library == library.name)
             .unwrap_or_else(|| {
                 panic!(
-                    "discovery keeps the guide of each library it opens, so one of {}",
+                    "discovery keeps the guide of each library it opens, \
+                     so one of {}",
                     library.name
                 )
             })

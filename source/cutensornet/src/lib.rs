@@ -51,7 +51,8 @@ mod engine;
     not(all(target_os = "linux", target_arch = "x86_64")),
     allow(
         dead_code,
-        reason = "off Linux x86-64 discovery fails, so the check never reads a device"
+        reason = "off Linux x86-64 discovery fails, so the check never \
+                  reads a device"
     )
 )]
 mod gpu_setup;

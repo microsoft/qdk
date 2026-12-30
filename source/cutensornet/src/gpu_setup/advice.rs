@@ -70,9 +70,10 @@ fn fault_advice(
     let guide = SetupGuide::for_library(guides, library);
     let build = (guide.install)();
     match fault {
-        LibraryFault::InvalidOverride { variable, .. } => {
-            format!("set {variable} to the absolute path of the library file, or unset it")
-        }
+        LibraryFault::InvalidOverride { variable, .. } => format!(
+            "set {variable} to the absolute path of the library file, \
+             or unset it"
+        ),
         LibraryFault::VersionProbeFailed { .. } => (guide.version_probe_advice)()
             .unwrap_or_else(|| install_or_override(&build, guide.variable, install_command)),
         _ if is_of_the_override(library, fault) => format!(
@@ -118,8 +119,8 @@ fn install_advice(guides: &[SetupGuide], install_command: Option<&str>) -> Strin
 /// copy installed since.
 fn then_restart(install: &str) -> String {
     format!(
-        "{install}, then restart the process (in a notebook, the kernel), because a library \
-         already loaded in the process stays loaded"
+        "{install}, then restart the process (in a notebook, the kernel), \
+         because a library already loaded in the process stays loaded"
     )
 }
 
@@ -162,8 +163,8 @@ fn compute_capability_advice(device: &EngineDevice, guides: &[SetupGuide]) -> Op
     let (floor, library) = most_demanding_compute_capability(guides)?;
     (device.compute_capability < floor).then(|| {
         format!(
-            "CUDA device {DEVICE_ORDINAL}, where the GPU engine runs, has compute capability \
-             {}; {library} needs {floor} or later",
+            "CUDA device {DEVICE_ORDINAL}, where the GPU engine runs, has \
+             compute capability {}; {library} needs {floor} or later",
             device.compute_capability
         )
     })
@@ -213,9 +214,9 @@ fn wrong_result_advice(
     install_command: Option<&str>,
 ) -> String {
     format!(
-        "the trial run on CUDA device {DEVICE_ORDINAL} {}, so the libraries or the device \
-         compute wrong results: {}; if the result stays wrong, check the device with \
-         `nvidia-smi`",
+        "the trial run on CUDA device {DEVICE_ORDINAL} {}, so the libraries \
+         or the device compute wrong results: {}; if the result stays \
+         wrong, check the device with `nvidia-smi`",
         wrong_probability(probability),
         install_advice(guides, install_command)
     )
@@ -226,8 +227,8 @@ fn wrong_result_advice(
 /// causes, is all the advice there is.
 fn failed_trial_run_advice(error: &CanonicalMpsError<CudaAlgebraError>) -> String {
     format!(
-        "the trial run on CUDA device {DEVICE_ORDINAL} failed, though the libraries and the \
-         device passed their checks: {}",
+        "the trial run on CUDA device {DEVICE_ORDINAL} failed, though the \
+         libraries and the device passed their checks: {}",
         with_sources(error)
     )
 }

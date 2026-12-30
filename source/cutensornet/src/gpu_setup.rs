@@ -222,7 +222,8 @@ impl GpuSetup {
 fn write_steps_not_run(f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(
         f,
-        "CUDA devices: not read\ntrial run on CUDA device {DEVICE_ORDINAL}: not tried"
+        "CUDA devices: not read\n\
+         trial run on CUDA device {DEVICE_ORDINAL}: not tried"
     )
 }
 
@@ -263,8 +264,8 @@ fn write_devices(
 fn write_engine_device(f: &mut fmt::Formatter<'_>, device: &EngineDevice) -> fmt::Result {
     write!(
         f,
-        "; CUDA device {DEVICE_ORDINAL}, where the GPU engine runs: compute capability {}, {} \
-         of {} GiB free",
+        "; CUDA device {DEVICE_ORDINAL}, where the GPU engine runs: \
+         compute capability {}, {} of {} GiB free",
         device.compute_capability,
         gibibytes(device.free_bytes),
         gibibytes(device.total_bytes)
@@ -288,7 +289,10 @@ fn write_trial_run(
 /// What the trial run read when it read `probability`, a wrong one, set
 /// against the exact one. The report's line and the advice both say it.
 fn wrong_probability(probability: f64) -> String {
-    format!("read the probability {probability} of One, where {TRIAL_RUN_PROBABILITY} is exact")
+    format!(
+        "read the probability {probability} of One, where \
+         {TRIAL_RUN_PROBABILITY} is exact"
+    )
 }
 
 /// Lists, for each library of `report`, each candidate the system loader

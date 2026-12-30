@@ -192,7 +192,8 @@ impl LibrarySetupGuide for CudaRuntime {
                 "no NVIDIA driver was found: install {DRIVER_FLOOR}"
             )),
             driver if driver < DRIVER_FLOOR.cuda => Some(format!(
-                "the NVIDIA driver supports CUDA {} only: install {DRIVER_FLOOR}",
+                "the NVIDIA driver supports CUDA {} only: install \
+                 {DRIVER_FLOOR}",
                 VersionEncoding::Cuda.shown(driver)
             )),
             _ => None,
@@ -214,7 +215,9 @@ super::function_table::function_table! {
     /// Every CUDA Runtime function discovery looks up.
     #[expect(
         dead_code,
-        reason = "the version rows are only looked up, so that a missing one is reported (the versions are read through CudaVersionFunctions)"
+        reason = "the version rows are only looked up, so that a missing \
+                  one is reported (the versions are read through \
+                  CudaVersionFunctions)"
     )]
     struct CudaFunctions, declared in cudart_12 {
         required versions::cudaRuntimeGetVersion,
