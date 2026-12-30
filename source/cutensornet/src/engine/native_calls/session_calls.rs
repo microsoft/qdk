@@ -11,8 +11,9 @@ use crate::engine::CudaAlgebraError;
 /// The calls that select a CUDA device and own a session on it: CUDA's
 /// device selection and stream, and cuTensorNet's handle.
 ///
-/// An implementation is shared between threads. The streams and handles it
-/// creates are not, so a caller keeps each on the thread that created it.
+/// An implementation is shared between threads. A handle it creates is
+/// not: cuTensorNet asks that every call on a handle come from the thread
+/// that created it, for the handle's whole life.
 /// A caller selects the device before it creates an object or runs work
 /// on one. It releases each object once, after its dependents (a handle's
 /// descriptors and networks) and after the stream's work that uses it.

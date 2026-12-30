@@ -133,7 +133,8 @@ flowchart TD
 - [`Availability`](src/discovery.rs) holds each library's functions as typed
   function pointers, which the algebra calls. It is `Send` and `Sync`, so
   one discovery serves every thread. An engine, its algebra and its states
-  stay on the thread that created them.
+  stay on the thread that created them, as cuTensorNet asks of its handle
+  ([`CudaAlgebra`](src/engine/cuda_algebra.rs) says why).
 - Its [`AvailabilityReport`](src/discovery/report.rs) has a
   [`LibraryReport`](src/library_report.rs) per library, in the order they
   are opened: its name, the file the system loader opened (where its search

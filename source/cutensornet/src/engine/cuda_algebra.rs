@@ -109,8 +109,17 @@ use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc};
 /// case needs it, the algebra could save and restore the caller's device
 /// around each call instead.
 ///
-/// It is `!Send`, so its stream and cuTensorNet handle stay on the thread
-/// that created them. This does not compile:
+/// It is `!Send` and `!Sync`, for two reasons:
+///
+/// - cuTensorNet asks that every call on one handle come from the same host
+///   thread for the handle's whole life, and every call of the algebra
+///   uses its handle;
+/// - the algebra and its tensors share its session through an `Rc`, whose
+///   count is not atomic, and whichever of them is dropped last releases
+///   the handle.
+///
+/// So the algebra, its tensors and an engine on it stay on the thread that
+/// created the algebra. This does not compile:
 ///
 /// ```compile_fail,E0277
 /// fn require_send<T: Send>() {}

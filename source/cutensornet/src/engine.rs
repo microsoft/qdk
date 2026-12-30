@@ -25,8 +25,9 @@
 //! The algebra makes every native call through `NativeCalls`, so its real
 //! code also runs in CI, which has no GPU.
 //!
-//! An engine, its algebra and its tensors are `!Send`: the stream and the
-//! handle stay on the thread that created them.
+//! An engine, its algebra and its tensors are `!Send`, for the reasons
+//! [`CudaAlgebra`]'s doc gives: cuTensorNet's handle, and the shared
+//! session.
 
 mod cuda_algebra;
 mod cuda_algebra_error;

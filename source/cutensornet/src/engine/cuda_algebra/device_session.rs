@@ -15,9 +15,9 @@
 //! `DeviceSession` selects the device, then creates the stream and the
 //! handle, and releases them when dropped, the handle first. It is `!Send`
 //! and `!Sync` (a `PhantomData<Rc<()>>`), so the algebra and its tensors
-//! are too: CUDA's current device is per thread, and the stream and handle
-//! stay on the thread that made them. It makes its native calls through
-//! `SessionCalls` (`native_calls/session_calls.rs`).
+//! are too: cuTensorNet asks that every call on a handle come from the
+//! thread that created it (`CudaAlgebra`'s doc gives the reasons). It makes
+//! its native calls through `SessionCalls` (`native_calls/session_calls.rs`).
 
 use crate::engine::cuda_algebra_error::{
     CudaAlgebraError, combine_execution_and_cleanup, first_failure, report_failed_release,
@@ -42,6 +42,8 @@ pub(super) struct DeviceSession {
     stream: Option<CudaStream>,
     /// `None` only while `new` creates it, and once released.
     handle: Option<CuTensorNetHandle>,
+    /// Keeps the session, and the handle's calls, on the thread that
+    /// created the handle, as cuTensorNet asks.
     _bound_to_its_thread: PhantomData<Rc<()>>,
 }
 
