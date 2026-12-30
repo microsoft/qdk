@@ -288,7 +288,7 @@ impl TraceTransform for PSSPC {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
         let logical_qubits = Self::logical_qubit_overhead(trace.compute_qubits())?;
         logical_qubits
-            .checked_add(trace.memory_qubits.unwrap_or(0))
+            .checked_add(trace.memory_qubits().unwrap_or(0))
             .ok_or(Error::TraceOverflow)?;
         trace.block.checked_gate_count()?;
         self.get_trace(trace, &Self::psspc_counts(trace)?, logical_qubits)
