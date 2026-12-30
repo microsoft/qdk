@@ -456,7 +456,7 @@ mod on_unix {
                 Some(said) => assert!(shown.contains(said), "{shown:?} in {report}"),
                 None => assert!(
                     shown.ends_with(reason),
-                    "no loader's message after the reason: {shown:?} in {report}"
+                    "no loader message after the reason: {shown:?} in {report}"
                 ),
             }
             assert!(
