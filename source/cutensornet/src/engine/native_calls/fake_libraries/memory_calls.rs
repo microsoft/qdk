@@ -32,8 +32,8 @@ impl MemoryCalls for FakeLibraries {
         if inner.any_stream_busy() {
             return Err(failed("free", "a stream may still be using the buffer"));
         }
-        if inner.copy_sources.contains(&id(allocation)) {
-            return Err(failed("free", "a copy may still be reading the buffer"));
+        if inner.copy_buffers.contains(&id(allocation)) {
+            return Err(failed("free", "a copy may still be using the buffer"));
         }
         if inner.objects.values().any(|object| match object {
             Object::Workspace { lent, .. } => super::WORKSPACE_SLOTS.iter().any(|&slot| {
@@ -73,14 +73,14 @@ impl MemoryCalls for FakeLibraries {
             _ => return Err(failed("copy_on_device", "no such buffer of that size")),
         }
         inner.copies_running = true;
-        inner.copy_sources.push(id(source));
+        inner.copy_buffers.extend([id(source), id(destination)]);
         Ok(())
     }
 
     fn synchronize_copies(&self) -> Result<(), CudaAlgebraError> {
         let mut inner = self.call("synchronize_copies")?;
         inner.copies_running = false;
-        inner.copy_sources.clear();
+        inner.copy_buffers.clear();
         Ok(())
     }
 
@@ -105,6 +105,7 @@ impl MemoryCalls for FakeLibraries {
             _ => return Err(failed("copy_to_device", "no such buffer of that size")),
         }
         inner.copies_running = true;
+        inner.copy_buffers.push(id(destination));
         Ok(())
     }
 

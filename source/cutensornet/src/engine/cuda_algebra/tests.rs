@@ -756,8 +756,9 @@ fn every_call_selects_the_algebras_device_first_and_leaves_it_current() {
 /// scratch is kept too: its workspace, never destroyed, may still point
 /// into it. Cases: the tensor dropped, or the algebra, after a split grew
 /// the algebra's buffers; or the algebra dropped first and then its last
-/// tensor, whose drop also closes the session, which still destroys its
-/// handle and stream.
+/// tensor, whose drop also closes the session, which then abandons its
+/// handle and stream and keeps the libraries loaded, as it cannot wait for
+/// the device.
 #[test]
 fn a_drop_that_cannot_select_the_device_frees_nothing() {
     for dropped in [
@@ -798,11 +799,17 @@ fn a_drop_that_cannot_select_the_device_frees_nothing() {
         let frees = events.iter().filter(|&&event| event == "free").count();
         assert_eq!(frees, 0, "{dropped:?}: nothing freed: {events:?}");
         if dropped == Dropped::LastTensorAfterTheAlgebra {
-            assert!(
-                events.contains(&"destroy_handle") && events.contains(&"destroy_stream"),
-                "{dropped:?}: the session's handle and stream destroyed: {events:?}"
+            let destroys = events.iter().filter(|event| event.starts_with("destroy_"));
+            assert_eq!(
+                destroys.count(),
+                0,
+                "{dropped:?}: handle and stream abandoned: {events:?}"
             );
-            assert_eq!(libraries.live_handles(), 0, "{dropped:?}: no handle left");
+            assert_eq!(libraries.live_handles(), 1, "{dropped:?}: the handle left");
+            assert!(
+                Arc::strong_count(&libraries) > 1,
+                "{dropped:?}: the libraries stay loaded"
+            );
         } else {
             let destroys = events.iter().filter(|event| event.starts_with("destroy_"));
             assert_eq!(destroys.count(), 0, "{dropped:?}: nothing destroyed");
@@ -823,6 +830,33 @@ enum Dropped {
     Tensor,
     Algebra,
     LastTensorAfterTheAlgebra,
+}
+
+/// The session's close waits for its stream before destroying the handle
+/// and the stream: the device may still run work that uses them. When
+/// that wait fails, here at the algebra's drop with no tensor left, the
+/// session destroys neither, leaking them, and keeps the libraries loaded.
+#[test]
+fn a_session_that_cannot_wait_for_its_stream_destroys_nothing() {
+    let (algebra, libraries) = algebra();
+    let waits = libraries.count("synchronize_stream");
+    libraries.fail("synchronize_stream", waits + 1);
+    let before = libraries.events().len();
+    drop(algebra);
+    let events = &libraries.events()[before..];
+    assert!(
+        events.contains(&"synchronize_stream"),
+        "the session waits: {events:?}"
+    );
+    let destroys = events
+        .iter()
+        .filter(|&&event| event == "destroy_handle" || event == "destroy_stream");
+    assert_eq!(destroys.count(), 0, "neither destroyed: {events:?}");
+    assert_eq!(libraries.live_handles(), 1, "the handle is left");
+    assert!(
+        Arc::strong_count(&libraries) > 1,
+        "the libraries stay loaded"
+    );
 }
 
 /// The first native call `run` makes, if any.
@@ -966,9 +1000,10 @@ fn assert_failed_call_poisons(
 /// algebra (as after a failed gate, when it drops the state and keeps the
 /// algebra), and how many of the same waits that follow fail. A duplicate
 /// has one input, whose drop after the algebra's is also the last tensor's,
-/// so its cases drop it first; an upload has none. The session's close calls
-/// the destroys of its handle and stream whatever its wait returns, as CUDA
-/// defers a stream's release until its work completes.
+/// so its cases drop it first; an upload has none. When no wait succeeds,
+/// the session abandons its stream and handle too, destroying nothing, and
+/// keeps the libraries loaded: the device may still run work that uses
+/// them.
 #[test]
 fn a_poisoned_algebra_frees_nothing_until_a_wait_for_the_device_succeeds() {
     for (failed_call, inputs_dropped_first, failed_waits) in [
@@ -1017,7 +1052,6 @@ fn a_poisoned_algebra_frees_nothing_until_a_wait_for_the_device_succeeds() {
                 (*waits <= failed_waits).then_some(event)
             })
             .filter(|&event| event == "free" || event.starts_with("destroy_"))
-            .filter(|&event| !SESSION_DESTROYS.contains(&event))
             .count();
         assert_eq!(
             before_a_wait, 0,
@@ -1026,17 +1060,17 @@ fn a_poisoned_algebra_frees_nothing_until_a_wait_for_the_device_succeeds() {
         if failed_waits < 2 {
             assert_eq!(libraries.live_objects(), 0, "{case}: freed after it");
         } else {
-            let frees = events[poisoned_at..]
+            let releases = events[poisoned_at..]
                 .iter()
-                .filter(|&&event| event == "free");
-            assert_eq!(frees.count(), 0, "{case}: leaked");
+                .filter(|&&event| event == "free" || event.starts_with("destroy_"));
+            assert_eq!(releases.count(), 0, "{case}: leaked, session included");
+            assert!(
+                Arc::strong_count(&libraries) > 1,
+                "{case}: the libraries stay loaded"
+            );
         }
     }
 }
-
-/// The destroys the session's close calls after its own wait, whatever it
-/// returns.
-const SESSION_DESTROYS: [&str; 2] = ["destroy_handle", "destroy_stream"];
 
 /// The call `a_poisoned_algebra` makes fail, by the wait that fails.
 #[derive(Clone, Copy, Debug)]

@@ -51,11 +51,14 @@ pub(super) struct Scratch {
     /// The host scratch and the host cache, each `HOST_PADDING` bytes
     /// larger than what it lends, to align it.
     host: [Vec<u8>; 2],
-    /// Device buffers replaced while the descriptor may still hold them (a
-    /// lending of their successor failed): freed once it is destroyed.
-    detached: Vec<DeviceBuffer>,
-    /// Host memory replaced the same way: dropped with the scratch.
-    detached_host: Vec<Vec<u8>>,
+    /// Per device slot, the buffers it held before a lend that failed: the
+    /// descriptor may still hold them. Freed once a later lend of that
+    /// slot succeeds, or at release.
+    detached: [Vec<DeviceBuffer>; 2],
+    /// Per host slot, the memory it held before a lend that failed, kept
+    /// the same way: dropped once a later lend of that slot succeeds, or
+    /// with the scratch.
+    detached_host: [Vec<Vec<u8>>; 2],
 }
 
 impl Scratch {
@@ -91,7 +94,7 @@ impl Scratch {
     /// The device buffers the scratch holds, lent or detached.
     pub(super) fn device_buffers(&self) -> impl Iterator<Item = DeviceBuffer> + '_ {
         let held = self.device.iter().flatten().map(|&(buffer, _)| buffer);
-        held.chain(self.detached.iter().copied())
+        held.chain(self.detached.iter().flatten().copied())
     }
 
     /// Frees every device buffer, once the descriptor that held them is
@@ -100,7 +103,7 @@ impl Scratch {
         let held = self.device.iter_mut().filter_map(Option::take);
         let buffers: Vec<DeviceBuffer> = held
             .map(|(buffer, _)| buffer)
-            .chain(self.detached.drain(..))
+            .chain(self.detached.iter_mut().flat_map(|slot| slot.drain(..)))
             .collect();
         first_failure(buffers.into_iter().map(|buffer| calls.free(buffer)))
     }
@@ -113,7 +116,7 @@ impl Scratch {
     ///  1        allocate new          refused beyond the free memory
     ///  2        slot → new            lent before old is freed
     ///  3        free old              a failed lend keeps old, detached,
-    ///                                 for `release`
+    ///                                 until a lend of the slot succeeds
     /// ```
     fn lend_device(
         &mut self,
@@ -127,7 +130,8 @@ impl Scratch {
         let held = self.device[index].map_or(0, |(_, size)| size);
         if bytes <= held {
             let (buffer, size) = self.device[index].expect("a slot holding bytes has a buffer");
-            return calls.set_workspace(handle, workspace, slot, buffer.into(), size_i64(size)?);
+            calls.set_workspace(handle, workspace, slot, buffer.into(), size_i64(size)?)?;
+            return self.free_detached(index, calls);
         }
         let (free, _) = calls.memory_info()?;
         if bytes > free {
@@ -138,16 +142,27 @@ impl Scratch {
         }
         let grown = calls.allocate(bytes)?;
         let previous = self.device[index].replace((grown, bytes));
-        let lent = size_i64(bytes)
-            .and_then(|size| calls.set_workspace(handle, workspace, slot, grown.into(), size));
-        match (previous, lent) {
-            (Some((old, _)), Ok(())) => calls.free(old),
-            (Some((old, _)), Err(error)) => {
-                self.detached.push(old);
-                Err(error)
-            }
-            (None, lent) => lent,
+        if let Some((old, _)) = previous {
+            self.detached[index].push(old);
         }
+        size_i64(bytes)
+            .and_then(|size| calls.set_workspace(handle, workspace, slot, grown.into(), size))?;
+        self.free_detached(index, calls)
+    }
+
+    /// Frees the buffers device slot `index` held before its last lend,
+    /// once that lend succeeded: the descriptor now holds another, and no
+    /// device work is pending.
+    fn free_detached(
+        &mut self,
+        index: usize,
+        calls: &dyn NativeCalls,
+    ) -> Result<(), CudaAlgebraError> {
+        first_failure(
+            self.detached[index]
+                .drain(..)
+                .map(|buffer| calls.free(buffer)),
+        )
     }
 
     /// Lends host slot `slot`, of index `index`, `bytes`, growing its
@@ -177,13 +192,14 @@ impl Scratch {
                 host_memory(padded).ok_or(CudaAlgebraError::HostAllocationFailed { bytes })?;
             let lent = lend_aligned(calls, handle, workspace, slot, &mut grown);
             let previous = std::mem::replace(held, grown);
-            if lent.is_err() {
-                self.detached_host.push(previous);
-            }
-            lent
+            self.detached_host[index].push(previous);
+            lent?;
         } else {
-            lend_aligned(calls, handle, workspace, slot, held)
+            lend_aligned(calls, handle, workspace, slot, held)?;
         }
+        // The descriptor now holds the slot's current memory.
+        self.detached_host[index].clear();
+        Ok(())
     }
 }
 

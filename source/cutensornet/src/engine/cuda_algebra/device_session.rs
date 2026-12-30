@@ -14,7 +14,9 @@
 //! release leaked it.
 //!
 //! `DeviceSession` selects the device, then creates the stream and the
-//! handle, and releases them when dropped, the handle first. It is `!Send`
+//! handle, and releases them when dropped, the handle first, once it has
+//! waited for the stream; a session that cannot wait leaks them. It is
+//! `!Send`
 //! (a `PhantomData<Rc<()>>`), so the algebra and its tensors are too:
 //! cuTensorNet asks that every call on a handle come from the thread that
 //! created it (`CudaAlgebra`'s doc gives the reasons). It makes its native
@@ -102,26 +104,31 @@ impl DeviceSession {
             .expect("a live session always owns its cuTensorNet handle")
     }
 
-    /// Selects the device, waits for the stream, then destroys the handle
-    /// and the stream. Each step is attempted even after an earlier one
-    /// failed, and the first failure is returned. Unlike the algebra, the
-    /// session destroys its objects even when it cannot wait for the
-    /// device. It holds no caller's data for pending work to write: the
-    /// workspace and every buffer are the algebra's, released or leaked
-    /// before the session. And CUDA releases a destroyed stream only once
-    /// its queued work is done. The handle's destroy is its last call
+    /// Selects the device and waits for the stream, then destroys the
+    /// handle, then the stream; both destroys are attempted and the first
+    /// failure is returned. The handle's destroy is its last call
     /// (`SessionCalls::destroy_handle`): an object an earlier failed release
     /// leaked is never called again. A handle the library refuses to destroy
     /// is leaked, not retried.
+    ///
+    /// If the device cannot be selected, or the wait fails, the device may
+    /// still run work on the stream with the handle's objects. The session
+    /// then abandons them ([`abandon`](Self::abandon)) and returns that
+    /// failure.
     fn release(&mut self) -> Result<(), CudaAlgebraError> {
         if self.stream.is_none() && self.handle.is_none() {
             return Ok(());
         }
+        let waited = self.bind_device().and_then(|()| match self.stream {
+            Some(stream) => self.calls.synchronize_stream(stream),
+            None => Ok(()),
+        });
+        if let Err(error) = waited {
+            self.abandon();
+            return Err(error);
+        }
         first_failure(
             [
-                Some(self.bind_device()),
-                self.stream
-                    .map(|stream| self.calls.synchronize_stream(stream)),
                 self.handle
                     .take()
                     .map(|handle| self.calls.destroy_handle(handle)),
@@ -132,6 +139,18 @@ impl DeviceSession {
             .into_iter()
             .flatten(),
         )
+    }
+
+    /// Leaks the stream and the handle, and keeps the libraries loaded for
+    /// the rest of the process: the device may still run work that uses
+    /// them, and no wait for it will come. The session then releases
+    /// nothing.
+    pub(super) fn abandon(&mut self) {
+        let stream = self.stream.take();
+        let handle = self.handle.take();
+        if stream.is_some() || handle.is_some() {
+            std::mem::forget(Arc::clone(&self.calls));
+        }
     }
 }
 

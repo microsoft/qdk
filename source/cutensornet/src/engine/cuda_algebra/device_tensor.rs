@@ -21,8 +21,8 @@ use std::{fmt, rc::Rc};
 /// Dropping it frees its buffer, on the algebra's device. A poisoned
 /// algebra's session keeps the buffer instead (`algebra_session.rs`). If
 /// CUDA refuses to free it, or to select the device (only that device can
-/// free it), the buffer stays allocated until the process ends, and a
-/// warning is logged, since `Drop` cannot return the failure.
+/// free it), the crate never frees the buffer again, and a warning is
+/// logged, since `Drop` cannot return the failure.
 ///
 /// It is `!Send`, as its algebra is, since it shares the algebra's
 /// session. This does not compile:

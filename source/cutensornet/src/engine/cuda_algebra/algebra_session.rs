@@ -21,7 +21,8 @@
 //!   stream and its copies) succeeds, tried when the algebra is dropped
 //!   and again when the session ends (the algebra and its last tensor
 //!   dropped);
-//! - if neither wait succeeds, they are leaked, never freed.
+//! - if neither wait succeeds, they are leaked, never freed, with the
+//!   session's stream and handle, and the libraries stay loaded.
 
 use super::device_session::DeviceSession;
 use super::resources::AlgebraResources;
@@ -62,8 +63,10 @@ struct UnwaitedWork {
 pub(super) enum Retired {
     /// A call's native object or buffer, or a tensor's buffer.
     Object(NativeObject),
-    /// The algebra's own memory and objects, once it is dropped.
-    Resources(AlgebraResources),
+    /// The algebra's own memory and objects, once it is dropped. Boxed: a
+    /// session retires them once, and every other entry would be their
+    /// size.
+    Resources(Box<AlgebraResources>),
 }
 
 /// One native object or buffer, released by the call its kind needs: a
@@ -181,8 +184,10 @@ impl Drop for AlgebraSession {
     fn drop(&mut self) {
         let released = self.wait_then_release_retired();
         if let Some(unwaited) = self.unwaited.take() {
-            // The device may still use them, and no wait will come: leaked.
+            // The device may still use them, and no wait will come: leaked,
+            // with the stream and the handle they belong to.
             std::mem::forget(unwaited.retired);
+            self.device_session.abandon();
         }
         report_failed_release("the CUDA algebra's retired objects", released);
     }

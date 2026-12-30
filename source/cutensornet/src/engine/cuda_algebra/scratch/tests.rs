@@ -11,7 +11,8 @@
 //! - refused beyond the device's reported free memory, on the device alone;
 //! - refused for a size it cannot lend, the next call served;
 //! - freed when released, a buffer the workspace failed to take included;
-//!   host memory it failed to take is kept until then.
+//!   host memory it failed to take is kept until then;
+//! - given back, when a failed lend kept it, once its slot is lent again.
 //!
 //! The singular values' buffer is the call scope's
 //! (`call_scope/tests.rs`), and the order of a move's QR and contraction
@@ -19,7 +20,6 @@
 
 use super::*;
 use crate::engine::cuda_algebra::device_session::DeviceSession;
-use crate::engine::cuda_algebra::test_allocator;
 use crate::engine::cuda_algebra::test_allocator::DeallocationWatch;
 use crate::engine::native_calls::fake_libraries::FakeLibraries;
 use crate::engine::native_calls::memory_calls::{WorkspaceDescriptor, WorkspaceSlot};
@@ -144,20 +144,11 @@ fn a_slot_grows_only_when_a_call_asks_for_more() {
 }
 
 /// Each slot is lent at least what it asks for, and a host slot from a
-/// 256-byte boundary, as cuTensorNet's own allocations are. The tests'
-/// allocator starts a host slot's memory one byte past a boundary, where
-/// the slot needs every byte it holds beyond what it lends. Each ask is
+/// 256-byte boundary, as cuTensorNet's own allocations are. Each ask is
 /// just above what the last left room for, so a slot that reused memory
-/// too small, or skipped its alignment, is caught.
+/// too small is caught.
 #[test]
 fn every_slot_is_lent_at_least_what_it_asks() {
-    let boundary = test_allocator::BOUNDARY;
-    let memory = vec![0_u8; 512];
-    assert_eq!(
-        memory.as_ptr().align_offset(boundary),
-        boundary - 1,
-        "the test allocator starts a byte buffer just past a boundary"
-    );
     for slot in SLOTS {
         let mut lending = WorkspaceLending::asking(&[]);
         for asked in [512, 768, 1000, 1256, 2000, 2256, 4096] {
@@ -165,9 +156,37 @@ fn every_slot_is_lent_at_least_what_it_asks() {
             let (_, bytes) = lending.lent(slot);
             assert!(bytes >= asked, "{slot:?}: {bytes} lent of {asked}");
             if HOST_SLOTS.contains(&slot) {
-                assert_eq!(address % boundary, 0, "{slot:?}, {asked}: aligned");
+                assert_eq!(address % HOST_ALIGNMENT, 0, "{slot:?}, {asked}: aligned");
             }
         }
+    }
+}
+
+/// Host memory starting one byte past a 256-byte boundary, the worst
+/// start, must skip 255 bytes to lend from an aligned byte: all the bytes
+/// a host slot holds beyond what it lends. Lent from there, such memory
+/// gives its slot all it asks, from a boundary.
+#[test]
+fn host_memory_starting_just_past_a_boundary_lends_all_it_asks() {
+    let asked = 1000;
+    for slot in HOST_SLOTS {
+        let lending = WorkspaceLending::asking(&[(slot, asked)]);
+        let mut memory = vec![0_u8; usize::try_from(asked).expect("a size") + 2 * HOST_ALIGNMENT];
+        let past_a_boundary = memory.as_ptr().align_offset(HOST_ALIGNMENT) + 1;
+        let held = usize::try_from(asked).expect("a size") + HOST_PADDING;
+        let start = &mut memory[past_a_boundary..past_a_boundary + held];
+        let calls = lending.session.calls();
+        lend_aligned(
+            calls,
+            lending.session.handle(),
+            lending.workspace,
+            slot,
+            start,
+        )
+        .unwrap_or_else(|error| panic!("{slot:?} is lent: {error}"));
+        let (address, bytes) = lending.lent(slot);
+        assert_eq!(address % HOST_ALIGNMENT, 0, "{slot:?}: aligned");
+        assert_eq!(bytes, asked, "{slot:?}: all it asks");
     }
 }
 
@@ -292,5 +311,39 @@ fn host_memory_the_workspace_failed_to_take_is_kept_until_release() {
         assert!(released.is_ok(), "{slot:?}: {released:?}");
         assert!(smaller.deallocated(), "{slot:?}: the smaller is dropped");
         assert!(grown.deallocated(), "{slot:?}: the grown is dropped");
+    }
+}
+
+/// The memory a slot held before a failed lend is given back once a later
+/// lend of that slot succeeds, not before: a lend of the other slot of its
+/// kind leaves it, as the workspace may still hold it in the first slot. A
+/// device buffer is freed, host memory dropped.
+#[test]
+fn memory_a_failed_lend_kept_is_given_back_once_its_slot_is_lent() {
+    for (position, slot) in SLOTS.into_iter().enumerate() {
+        let other = SLOTS[position ^ 1];
+        let mut lending = WorkspaceLending::asking(&[]);
+        let previous = lending.lend_asking(slot, 1024);
+        let dropped = DeallocationWatch::new(previous);
+        lending.ask(&[(slot, 4096)]);
+        let libraries = &lending.libraries;
+        libraries.fail("set_workspace", libraries.count("set_workspace") + 1);
+        assert!(lending.lend().is_err(), "{slot:?}: the lend fails");
+        let frees = lending.libraries.count("free");
+        let given_back = |lending: &WorkspaceLending| {
+            if HOST_SLOTS.contains(&slot) {
+                dropped.deallocated()
+            } else {
+                lending.libraries.count("free") > frees
+            }
+        };
+        lending.ask(&[(slot, 0)]);
+        lending.lend_asking(other, 512);
+        assert!(
+            !given_back(&lending),
+            "{slot:?}: kept while {other:?} is lent"
+        );
+        lending.lend_asking(slot, 4096);
+        assert!(given_back(&lending), "{slot:?}: given back once lent");
     }
 }

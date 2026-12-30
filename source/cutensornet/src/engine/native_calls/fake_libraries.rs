@@ -26,7 +26,8 @@
 //! - A buffer lent to a device slot of a live workspace is never freed:
 //!   the descriptor would hold freed memory.
 //! - A tensor call runs with no copy still running (`synchronize_copies`,
-//!   the legacy stream). The source of a copy still running is not freed.
+//!   the legacy stream). No buffer a copy still running reads or writes
+//!   is freed.
 //! - A tensor call runs on a live stream, and a stream is synchronized
 //!   only while live.
 //! - After a tensor call, no buffer is freed (`free`) until every stream
@@ -108,9 +109,10 @@ struct Inner {
     /// `synchronize_stream` on that stream alone, and kept when the stream
     /// is destroyed (the rules on streams, in this file's header).
     pending_writes: BTreeMap<usize, usize>,
-    /// The sources of the device-to-device copies that may still be
-    /// running, which must not be freed.
-    copy_sources: Vec<usize>,
+    /// The buffers the copies that may still be running read or write,
+    /// which must not be freed: a device-to-device copy's source and
+    /// destination, and an upload's destination.
+    copy_buffers: Vec<usize>,
     /// The free device memory `memory_info` reports, if not 1 TiB.
     free_memory: Option<usize>,
     /// The bytes `workspace_size` asks for in a slot, by its index, when

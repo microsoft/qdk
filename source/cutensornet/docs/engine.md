@@ -157,20 +157,22 @@ If that wait fails, the algebra is poisoned: every later method returns
 dropped since and the algebra's own memory are then freed only after a
 successful wait for the device (its stream and its copies). That wait is
 tried at the algebra's close, then at the session's; if neither succeeds,
-they are leaked. The session's close then destroys the handle and the
-stream, whatever its own wait returned: CUDA releases a stream's
-resources only once the device has completed its work
-([`cudaStreamDestroy`](https://docs.nvidia.com/cuda/cuda-runtime-api/cuda_runtime_api/group__CUDART__STREAM.html#group__cudart__stream_1ga920234e40db739baab4f2459e4f68282)).
+they are leaked, and so are the session's stream and handle, since the
+device may still run work that uses them. The libraries then stay loaded
+for the rest of the process.
 
 A release that fails with no work of the algebra pending leaks its
 object, never retried. What that object may still point into is leaked
 with it: a workspace's memory, or an optimizer info's network. Every
-independent release is still made. In a method (a
-call's descriptor, or a kept network when the cache starts again), it
-fails only that method, and poisons nothing. The session's close still
-attempts to destroy the handle after such a leak, and after a failed wait
-or device selection. cuTensorNet's reference requires the destroy to be
-the last call with the handle
+independent release is still attempted. In a method (a
+call's descriptor, or a kept network when the cache starts again), the
+refusal fails only that method, and alone poisons nothing.
+
+The session's close attempts to destroy the handle, then the stream, only
+once it has selected the device and its wait for the stream has succeeded;
+otherwise it leaks them, as above. After a release that leaked an object,
+it still attempts the handle's destroy. cuTensorNet's reference requires that
+destroy to be the last call with the handle
 ([`cutensornetDestroy`](https://docs.nvidia.com/cuda/cuquantum/latest/cutensornet/api/functions.html#cutensornetdestroy)),
 and a leaked object is never called again. The reference does not say
 whether the destroy frees the objects leaked with the handle. The

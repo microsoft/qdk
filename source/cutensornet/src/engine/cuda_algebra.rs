@@ -148,15 +148,19 @@ use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc};
 ///   [`CudaAlgebraError::Poisoned`], before any other check. It keeps,
 ///   unfreed, every buffer the device may still use, the dropped tensors'
 ///   included. The algebra's drop waits again, and so does its last
-///   tensor's; once a wait succeeds, they are released, as below
-///   (`algebra_session.rs`).
+///   tensor's; once a wait succeeds, their release is attempted, as below
+///   (`algebra_session.rs`). If none succeeds, they are leaked, with the
+///   session's stream and handle.
 /// - **CUDA refuses a release:** that object is leaked, never retried,
 ///   with what it may still point into (a workspace's memory, an
-///   optimizer info's network). Every independent release is still made.
-/// - **CUDA refuses the selection of the device:** nothing is freed.
+///   optimizer info's network). Every independent release is still
+///   attempted. The refusal alone poisons nothing.
+/// - **CUDA refuses the selection of the device:** nothing is freed at
+///   that attempt. A poisoned algebra keeps what it retired and tries
+///   again when its session closes.
 ///
 /// A method returns such a failure. A drop, which cannot return one, logs
-/// a warning. Leaked memory stays allocated until the process ends.
+/// a warning. The crate never releases a leaked object again.
 pub struct CudaAlgebra {
     /// The session the algebra shares with its tensors.
     session: Rc<AlgebraSession>,
@@ -222,11 +226,14 @@ impl CudaAlgebra {
     /// Releases everything the algebra holds, with its device bound. It
     /// attempts every independent release and returns the first failure;
     /// if the device cannot be bound, it leaks them all. A poisoned
-    /// algebra's memory is retired, and released with the rest of what was
-    /// retired once a wait for the device succeeds (`algebra_session.rs`).
+    /// algebra's memory is instead retired: its release is attempted with
+    /// the rest of what was retired once a wait for the device succeeds,
+    /// here or when the session closes (`algebra_session.rs`).
     fn close(&mut self) -> Result<(), CudaAlgebraError> {
         let resources = std::mem::take(self.resources.get_mut());
-        let released = self.session.release(Retired::Resources(resources));
+        let released = self
+            .session
+            .release(Retired::Resources(Box::new(resources)));
         first_failure([released, self.session.wait_then_release_retired()])
     }
 }

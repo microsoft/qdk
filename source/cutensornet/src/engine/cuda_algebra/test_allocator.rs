@@ -1,38 +1,17 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! The unit tests' global allocator. It exists so that tests can see what
-//! the system allocator hides: where host memory starts, and when it is
-//! given back. Two kinds of tests need it:
-//!
-//! - The scratch tests (`scratch/tests.rs`) need host memory that starts
-//!   badly aligned. It starts every allocation of alignment 1 (byte
-//!   buffers, strings) one byte past a 256-byte boundary, unless it is too
-//!   large to shift. That is the worst start for the CUDA algebra's host
-//!   workspace (`scratch.rs`): what a host slot lends must begin on a
-//!   256-byte boundary, so a buffer starting one byte past one skips 255
-//!   bytes: all the bytes the slot holds beyond what it lends. The system
-//!   allocator often starts large buffers on a boundary, where a slot
-//!   without them would still pass. Under this allocator it never does, so
-//!   the scratch tests catch it on every host.
-//! - The cleanup tests need to see that host memory a live workspace may
-//!   still point into is never deallocated. The fake libraries track only
-//!   device memory, so a [`DeallocationWatch`] reports whether the block
-//!   holding an address was deallocated, without reading it.
-//!
-//! It is safe for the whole test binary. Every allocation is still one the
-//! system allocator made, aligned at least as its layout asks. Only
-//! allocations of alignment 1, whose start no layout constrains, are moved.
+//! The unit tests' global allocator. It exists so that the cleanup tests
+//! can see what the system allocator hides: when host memory is given
+//! back. Those tests check that host memory a live workspace may still
+//! point into is never deallocated. The fake libraries track only device
+//! memory, so a [`DeallocationWatch`] reports whether the block holding an
+//! address was deallocated, without reading it. The allocator is the
+//! system's, recording each deallocation's address range before passing it
+//! on.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// Where an allocation of alignment 1 starts in the block holding it: one
-/// byte past the block's start, which lies on a [`BOUNDARY`].
-const SHIFT: usize = 1;
-
-/// The boundary an allocation of alignment 1 starts [`SHIFT`] bytes past.
-pub(super) const BOUNDARY: usize = 256;
 
 /// How many deallocation watches may be live at once, across the tests
 /// running in parallel.
@@ -58,7 +37,9 @@ pub(super) struct DeallocationWatch {
 }
 
 impl DeallocationWatch {
-    /// Watches the block holding `address`.
+    /// Watches the block holding `address`, which must be live: a
+    /// deallocation already under way when the watch starts may go
+    /// unseen.
     pub(super) fn new(address: usize) -> Self {
         assert!(
             address != FREE && address != DEALLOCATED,
@@ -107,62 +88,22 @@ struct TestAllocator;
 #[global_allocator]
 static ALLOCATOR: TestAllocator = TestAllocator;
 
-/// The block that holds an allocation of `layout`, of alignment 1,
-/// [`SHIFT`] bytes past its start, or `None` for another alignment or a
-/// size too large to shift (beyond `isize::MAX` once rounded to a
-/// [`BOUNDARY`]): such a layout is allocated as asked.
-fn shifted_block(layout: Layout) -> Option<Layout> {
-    if layout.align() != 1 {
-        return None;
-    }
-    let size = layout.size().checked_add(SHIFT)?;
-    Layout::from_size_align(size, BOUNDARY).ok()
-}
-
-// SAFETY: every pointer returned is either the system allocator's, for the
-// layout asked, or `SHIFT` bytes into a block the system allocator made
-// `SHIFT` bytes larger, for a layout of alignment 1 only; `dealloc` sees
-// the same layout as the allocation (`GlobalAlloc`'s contract) and so
-// undoes the same shift. The default `realloc` goes through `alloc` and
-// `dealloc`.
+// SAFETY: every call is the system allocator's, with the caller's layout
+// and pointer; `dealloc` only records the address range before it.
 unsafe impl GlobalAlloc for TestAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        match shifted_block(layout) {
-            // SAFETY: a valid layout, larger than the caller's.
-            Some(block) => past_shift(unsafe { System.alloc(block) }),
-            // SAFETY: the caller's layout.
-            None => unsafe { System.alloc(layout) },
-        }
+        // SAFETY: the caller's layout.
+        unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        match shifted_block(layout) {
-            // SAFETY: a valid layout, larger than the caller's.
-            Some(block) => past_shift(unsafe { System.alloc_zeroed(block) }),
-            // SAFETY: the caller's layout.
-            None => unsafe { System.alloc_zeroed(layout) },
-        }
+        // SAFETY: the caller's layout.
+        unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
         record_deallocation(pointer, layout.size());
-        match shifted_block(layout) {
-            // SAFETY: `alloc` returned `pointer` `SHIFT` bytes into a block
-            // of this layout.
-            Some(block) => unsafe { System.dealloc(pointer.sub(SHIFT), block) },
-            // SAFETY: `alloc` returned the system allocator's pointer for
-            // this layout.
-            None => unsafe { System.dealloc(pointer, layout) },
-        }
-    }
-}
-
-/// The buffer in a shifted block, [`SHIFT`] bytes past its start; a null
-/// pointer (no block) stays null.
-fn past_shift(block: *mut u8) -> *mut u8 {
-    if block.is_null() {
-        block
-    } else {
-        block.wrapping_add(SHIFT)
+        // SAFETY: the system allocator returned `pointer` for this layout.
+        unsafe { System.dealloc(pointer, layout) }
     }
 }
