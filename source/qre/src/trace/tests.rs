@@ -370,6 +370,202 @@ fn psspc_near_pi_over_four_still_requires_synthesis() {
 }
 
 #[test]
+fn psspc_repeated_dependency_matches_explicit_depth() {
+    for n in [100, 2, 1_000_000_000_000] {
+        let mut trace = Trace::new(2);
+        let body = trace.add_block(n);
+        body.add_operation(RZ, vec![0], vec![0.3]);
+        body.add_operation(CX, vec![0, 1], vec![]);
+        body.add_operation(RZ, vec![1], vec![0.3]);
+        let result = apply_psspc(&trace);
+        assert_eq!(result.get_resource_state_count(T), 32 * n);
+        // The last rotation and the first of the next iteration can run in parallel.
+        assert_eq!(result.depth(), 2 * n + 16 * (n + 1));
+    }
+}
+
+#[test]
+fn psspc_shift_can_differ_between_independent_groups() {
+    let mut trace = Trace::new(4);
+    let n = 1_000_000_000_000;
+    let body = trace.add_block(n).add_block(1);
+    body.add_operation(RZ, vec![0], vec![0.3]);
+    body.add_operation(CX, vec![0, 1], vec![]);
+    body.add_operation(RZ, vec![1], vec![0.3]);
+    body.add_operation(H, vec![2], vec![]);
+    body.add_block(0).add_operation(CX, vec![1, 2], vec![]);
+    body.add_operation(RZ, vec![3], vec![0.3]);
+    body.add_operation(RZ, vec![3], vec![0.3]);
+    let layout = apply_psspc(&trace);
+    assert_eq!(layout.depth(), 4 * n + 16 * 2 * n);
+    assert_eq!(layout.get_resource_state_count(T), 64 * n);
+}
+
+#[test]
+fn psspc_large_inner_loop_preserves_dependencies_and_counts() {
+    let mut trace = Trace::new(2);
+    let outer = trace.add_block(3);
+    let n = 1_000_000_000_000;
+    outer.add_block(n).add_operation(RZ, vec![0], vec![0.3]);
+    outer.add_operation(CX, vec![0, 1], vec![]);
+    outer.add_operation(RZ, vec![1], vec![0.3]);
+    let layout = apply_psspc(&trace);
+    assert_eq!(layout.depth(), 3 * (n + 1) + 16 * (3 * n + 1));
+    assert_eq!(layout.get_resource_state_count(T), 48 * (n + 1));
+}
+
+#[test]
+fn psspc_empty_inner_loops_do_not_expand_or_charge_gates() {
+    let mut trace = Trace::new(1);
+    let outer = trace.add_block(9);
+    outer.add_block(u64::MAX).add_block(u64::MAX);
+    outer.add_block(0).add_operation(T, vec![0], vec![]);
+    outer.add_block(3).add_operation(T, vec![0], vec![]);
+    let layout = apply_psspc(&trace);
+    assert_eq!(layout.depth(), 27);
+    assert_eq!(layout.get_resource_state_count(T), 27);
+}
+
+#[test]
+fn psspc_shift_must_propagate_across_the_whole_block() {
+    let mut trace = Trace::new(4);
+    let body = trace.add_block(7);
+    for q in (1..4).rev() {
+        body.add_operation(CX, vec![q - 1, q], vec![]);
+    }
+    body.add_operation(RZ, vec![0], vec![0.3]);
+    // The first rotation reaches q3 only on the fourth pass.
+    trace.add_block(10).add_operation(RZ, vec![3], vec![0.3]);
+    let layout = apply_psspc(&trace);
+    assert_eq!(layout.depth(), 17 + 16 * (4 + 10));
+    assert_eq!(layout.get_resource_state_count(T), 17 * 16);
+}
+
+#[test]
+fn psspc_skipped_dependency_does_not_synchronize_qubits() {
+    let mut trace = Trace::new(2);
+    trace.add_operation(RZ, vec![0], vec![0.3]);
+    trace.add_block(0).add_operation(CX, vec![0, 1], vec![]);
+    trace.add_operation(RZ, vec![1], vec![0.3]);
+    assert_eq!(apply_psspc(&trace).depth(), 18);
+}
+
+#[test]
+fn psspc_root_repetitions_match_child_blocks() {
+    for n in [0, 1, 2, 7] {
+        let mut root = Trace::new(2);
+        root.root_block_mut().repetitions = n;
+        let mut child = Trace::new(2);
+        for body in [root.root_block_mut(), child.add_block(n)] {
+            body.add_operation(T, vec![0], vec![]);
+            body.add_operation(RZ, vec![0], vec![0.3]);
+            body.add_operation(CX, vec![0, 1], vec![]);
+            body.add_operation(RZ, vec![1], vec![0.3]);
+        }
+        let layout = apply_psspc(&root);
+        let expected = apply_psspc(&child);
+        assert_eq!(layout.get_resource_state_count(T), 33 * n);
+        assert_eq!(layout.depth(), expected.depth());
+    }
+}
+
+#[test]
+fn psspc_rejects_unrepresentable_layout_width() {
+    for (compute, memory) in [(1 << 63, 0), (1, u64::MAX - 1)] {
+        let mut trace = Trace::new(compute);
+        trace.set_memory_qubits(memory);
+        trace.add_block(2).add_operation(T, vec![0], vec![]);
+        assert!(matches!(
+            PSSPC::new(16, false).transform(&trace),
+            Err(crate::Error::TraceOverflow)
+        ));
+    }
+}
+
+#[test]
+fn psspc_checks_executed_operands_with_and_without_repetition() {
+    for n in [1, 2] {
+        for (id, qubits, params) in [
+            (RZ, vec![1], vec![0.3]),
+            (CX, vec![0, 1], vec![]),
+            (RZZ, vec![0, 1], vec![FRAC_PI_4]),
+        ] {
+            let mut trace = Trace::new(1);
+            trace.add_block(n).add_operation(id, qubits, params);
+            assert!(matches!(
+                PSSPC::new(16, false).transform(&trace),
+                Err(crate::Error::InvalidTraceQubit { qubit: 1, width: 1 })
+            ));
+        }
+    }
+    let mut trace = Trace::new(1);
+    trace.add_block(0).add_operation(RZ, vec![1], vec![0.3]);
+    trace.add_operation(T, vec![0], vec![]);
+    assert_eq!(apply_psspc(&trace).depth(), 1);
+}
+
+#[test]
+fn psspc_cost_only_gates_ignore_placeholder_ids() {
+    for n in [1, 2] {
+        let mut trace = Trace::new(1);
+        let body = trace.add_block(n);
+        body.add_operation(CCX, vec![0, 1, 2], vec![]);
+        body.add_operation(T, vec![8], vec![]);
+        body.add_operation(MEAS_Z, vec![9], vec![]);
+        let layout = apply_psspc(&trace);
+        assert_eq!(layout.depth(), 5 * n);
+        assert_eq!(layout.get_resource_state_count(T), 5 * n);
+    }
+}
+
+#[test]
+fn psspc_alternating_shifts_require_exact_composition() {
+    // The connected qubits alternate between shifts (2, 1, 2) and (1, 2, 1).
+    // No number of probe iterations can establish a uniform shift.
+    for n in [1_000_000_000_000_u64, 1_000_000_000_001] {
+        let mut trace = Trace::new(3);
+        let body = trace.add_block(n);
+        body.add_operation(RZ, vec![0], vec![0.3]);
+        body.add_operation(RZ, vec![1], vec![0.3]);
+        body.add_operation(CX, vec![1, 2], vec![]);
+        body.add_operation(RZ, vec![2], vec![0.3]);
+        body.add_operation(CX, vec![0, 1], vec![]);
+        body.add_operation(CX, vec![2, 0], vec![]);
+        let result = apply_psspc(&trace);
+        assert_eq!(result.depth(), 3 * n + 16 * (3 * n).div_ceil(2));
+        assert_eq!(result.get_resource_state_count(T), 48 * n);
+    }
+}
+
+#[test]
+fn psspc_mixed_repetitions_match_unrolled() {
+    use rand::{RngExt, SeedableRng, rngs::StdRng};
+
+    let mut rng = StdRng::seed_from_u64(4492);
+    for case in 0..64 {
+        let mut trace = Trace::new(5);
+        trace.add_operation(RZ, vec![0], vec![0.3]);
+        for _ in 0..2 {
+            let outer = trace.add_block(rng.random_range(2..=9));
+            let inner = outer.add_block(rng.random_range(1..=5));
+            for _ in 0..8 {
+                let a = rng.random_range(0..5);
+                let b = (a + rng.random_range(1..5)) % 5;
+                match rng.random_range(0..5) {
+                    0 => inner.add_operation(RZ, vec![a], vec![0.3]),
+                    1 => inner.add_operation(RXX, vec![a, b], vec![FRAC_PI_4]),
+                    2 => inner.add_operation(CCX, vec![0, 1, 2], vec![]),
+                    _ => inner.add_operation(CX, vec![a, b], vec![]),
+                }
+            }
+            outer.add_operation(RY, vec![rng.random_range(0..5)], vec![0.2]);
+        }
+        trace.add_operation(RZ, vec![4], vec![0.3]);
+        check_psspc_unrolled(&trace, case % 2 == 0);
+    }
+}
+
+#[test]
 fn psspc_skipped_blocks_do_not_synchronize_rotations() {
     for (repetitions, nested, expected_depth) in [(0, false, 18), (0, true, 18), (1, false, 34)] {
         let mut trace = Trace::new(2);
@@ -387,6 +583,39 @@ fn psspc_skipped_blocks_do_not_synchronize_rotations() {
         // Only an executed CNOT forces the rotations into separate layers.
         assert_eq!(result.depth(), expected_depth);
     }
+}
+
+#[test]
+fn psspc_nested_dependencies_match_unrolled() {
+    let mut trace = Trace::new(4);
+    trace.add_operation(RZ, vec![1], vec![0.3]);
+    let outer = trace.add_block(5);
+    outer.add_operation(RX, vec![0], vec![0.3]);
+    let inner = outer.add_block(7);
+    inner.add_operation(RY, vec![1], vec![0.2]);
+    inner.add_operation(CX, vec![2, 1], vec![]);
+    inner.add_operation(RY, vec![2], vec![0.2]);
+    inner.add_operation(RZZ, vec![0, 1], vec![FRAC_PI_4]);
+    outer.add_operation(RY, vec![1], vec![0.3]);
+    trace.add_operation(CX, vec![0, 3], vec![]);
+    trace.add_operation(RZ, vec![3], vec![0.3]);
+    check_psspc_unrolled(&trace, false);
+}
+
+fn check_psspc_unrolled(trace: &Trace, ccx_magic_states: bool) {
+    let mut flat = Trace::new(trace.compute_qubits());
+    for gate in trace.walk_iter() {
+        flat.add_operation(gate.id(), gate.qubits().to_vec(), gate.params().to_vec());
+    }
+    let model = PSSPC::new(16, ccx_magic_states);
+    let expected = model.transform(&flat).expect("unrolled estimate");
+    let actual = model.transform(trace).expect("compact estimate");
+    assert_eq!(actual.get_resource_states(), expected.get_resource_states());
+    assert_eq!(
+        actual.base_error().to_bits(),
+        expected.base_error().to_bits()
+    );
+    assert_eq!(actual.depth(), expected.depth());
 }
 
 #[test]

@@ -20,7 +20,7 @@ from qdk.qre import (
 from qdk.qre._qre import _ProvenanceGraph
 from qdk.qre._enumeration import _enumerate_instances
 from qdk.qre.application import QSharpApplication, TraceApplication
-from qdk.qre.instruction_ids import CCX, LATTICE_SURGERY, T, RZ
+from qdk.qre.instruction_ids import CCX, CNOT, LATTICE_SURGERY, T, RZ
 from qdk.qre.property_keys import (
     ALGORITHM_COMPUTE_QUBITS,
     ALGORITHM_MEMORY_QUBITS,
@@ -255,6 +255,21 @@ def test_error_composition_modes():
     default = trace.estimate(isa, max_error=float("inf"))
     assert default is not None
     assert abs(default.error - union.error) <= 1e-9
+
+
+def test_psspc_repeated_rotations_match_unrolled_depth():
+    model = PSSPC(num_ts_per_rotation=16, ccx_magic_states=False)
+    for compact in (True, False):
+        trace = Trace(2)
+        body = trace.add_block(100) if compact else trace
+        for _ in range(1 if compact else 100):
+            body.add_operation(RZ, [0], [0.3])
+            body.add_operation(CNOT, [0, 1])
+            body.add_operation(RZ, [1], [0.3])
+        layout = model.transform(trace)
+        assert layout is not None
+        assert layout.depth == 1816
+        assert layout.resource_states[T] == 3200
 
 
 def test_rotation_error_psspc():
