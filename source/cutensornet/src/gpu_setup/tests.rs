@@ -6,9 +6,9 @@
 //!
 //! The tests check what each message names (a library, a variable, a
 //! path, a version, `nvidia-smi`, a command), the word that tells one kind
-//! of remedy or outcome from another (restart, remove, unset, not read,
-//! not tried) and the report's labels. They never check a message's full
-//! text, so that a reworded message keeps its tests.
+//! of remedy or outcome from another (restart, unset, not read, not tried)
+//! and the report's labels. They never check a message's full text, so
+//! that a reworded message keeps its tests.
 //!
 //! This file tests the report and whether the setup is ready;
 //! `tests/advice.rs` tests the fix for each kind of problem, and
@@ -97,15 +97,16 @@ mod on_unix {
     use super::{
         advice,
         scenes::{
-            GateSplitIgnoringItsGate, PIP_INSTALL, a100, audited_report, audited_with, capability,
-            cuda_runtime_12_8, device_of, driver_probe_failed, failed, failed_trial_run,
-            fake_algebra, fake_algebra_on, found, loaded, not_found, setup, two_other_copies,
-            unreadable_devices, with_devices, with_driver, with_trial_run,
+            GateSplitIgnoringItsGate, PIP_INSTALL, a100, audited_report, audited_with,
+            cuda_runtime_12_8, failed, failed_trial_run, fake_algebra, fake_algebra_on, found,
+            found_but_not_loaded, loaded, loaded_after_two_failed_attempts, not_found,
+            override_not_loaded, setup, unreadable_devices, unusable, with_devices, with_driver,
+            with_trial_run,
         },
         shows_with_its_causes,
     };
     use crate::{
-        AvailabilityError, CudaMpsEngine, GpuSetup, LibrarySource, PackagedLibraries,
+        AvailabilityError, CudaMpsEngine, GpuSetup, PackagedLibraries,
         engine::native_calls::fake_libraries::FakeLibraries,
         gpu_setup::{device_report::DeviceReport, run_trial},
     };
@@ -196,8 +197,9 @@ mod on_unix {
 
     /// A failed discovery reports what it found of each library beside each
     /// fault: the usable one's path and versions, and those a library at
-    /// fault reported (a library not found shows its fault alone). It also
-    /// reports that no device was read and no trial run tried.
+    /// fault reported (a library not loaded shows its attempts and that it
+    /// was not loaded, with no path). It also reports that no device was
+    /// read and no trial run tried.
     #[test]
     fn a_failed_discovery_reports_what_it_found_its_faults_and_no_trial_run() {
         let missing_cutensornet = audited_with("cuTensorNet", |cutensornet| {
@@ -211,10 +213,7 @@ mod on_unix {
             cuda_runtime.path = Some(PathBuf::from("/opt/cuda-12.8/libcudart.so.12"));
             cuda_runtime.versions[0].value = 12_080;
         });
-        let (not_found, old_version) = (
-            not_found("libcutensornet.so.2").to_string(),
-            cuda_runtime_12_8().to_string(),
-        );
+        let old_version = cuda_runtime_12_8().to_string();
         for (report, expected, absent) in [
             (
                 missing_cutensornet,
@@ -224,9 +223,10 @@ mod on_unix {
                         vec!["/env/nvidia/cuda_runtime/lib/libcudart.so.12", "12.9"],
                     ),
                     ("CUDA driver:", vec!["12.8"]),
-                    ("cuTensorNet at fault:", vec![not_found.as_str()]),
+                    ("cuTensorNet failed to load", vec!["libcutensornet.so.2"]),
+                    ("cuTensorNet: not loaded", vec![]),
                 ],
-                Some("cuTensorNet:"),
+                Some("cuTensorNet: `"),
             ),
             (
                 old_cuda_runtime,
@@ -316,127 +316,67 @@ mod on_unix {
         }
     }
 
-    /// Another copy of a library beside the one loaded is a warning naming
-    /// both copies, in backticks as the faults show a path. It is shown in
-    /// the report whether or not discovery succeeded, since a stray copy is
-    /// a likely cause of a failure. The warning is no
-    /// problem: it leaves a setup with none ready. Each row is a scene, the
-    /// other copy and the one loaded, and whether the setup is ready. In
-    /// one, a user's cuTensorNet override is loaded beside a wheel's copy,
-    /// with a sound setup. In the other, a user's CUDA Runtime override
-    /// loads a copy of another release beside the audited copy a package
-    /// installed.
+    /// Each candidate the system loader failed to open is shown on a line of
+    /// its own, in the order tried, naming where it comes from, its path or
+    /// file name, and the loader's message; then the copy loaded, or that
+    /// the library was not loaded. The rows partition the attempts'
+    /// outcomes: failed attempts before a fallback loaded, attempts of which
+    /// none loaded, and an override that did not load. Each row is the
+    /// scene, then each attempt's source word and path, in order, then the
+    /// line that follows them.
     #[test]
-    fn another_copy_of_a_library_is_warned_of_whether_or_not_discovery_succeeds() {
-        let other_release = audited_with("CUDA Runtime", |cuda_runtime| {
-            cuda_runtime.faults = vec![cuda_runtime_12_8()];
-            cuda_runtime.path = Some(PathBuf::from("/opt/cuda-12.8/libcudart.so.12"));
-            cuda_runtime.source = Some(LibrarySource::Override);
-            cuda_runtime.other_copies = vec![PathBuf::from(
-                "/env/nvidia/cuda_runtime/lib/libcudart.so.12",
-            )];
-        });
-        for (scene, setup, other, loaded, ready) in [
+    fn each_failed_attempt_is_shown_in_order_with_its_source_path_and_message() {
+        /// A scene, each attempt's source word and path, and the next line.
+        type Row<'a> = (GpuSetup, &'a [(&'a str, &'a str)], &'a str);
+        let (search, default) = ("libcutensornet.so.2", "/usr/lib/libcutensornet.so.2");
+        let rows: [Row<'_>; 3] = [
             (
-                "discovery succeeded",
-                found(two_other_copies(), Some(a100())),
-                "/env/cuquantum/lib/libcutensornet.so.2",
-                "/opt/override/libcutensornet.so.2",
-                true,
+                found(loaded_after_two_failed_attempts(), Some(a100())),
+                &[
+                    ("packaged", "/env/cuquantum/lib/libcutensornet.so.2"),
+                    ("search", search),
+                ],
+                "cuTensorNet: `/usr/lib/libcutensornet.so.2`",
             ),
             (
-                "discovery failed",
-                failed(AvailabilityError::Unusable(other_release)),
-                "/env/nvidia/cuda_runtime/lib/libcudart.so.12",
-                "/opt/cuda-12.8/libcudart.so.12",
-                false,
+                failed(unusable("cuTensorNet", vec![found_but_not_loaded()])),
+                &[("search", search), ("default", default)],
+                "cuTensorNet: not loaded",
             ),
-        ] {
-            assert_eq!(setup.is_ready(), ready, "{scene}: {setup}");
-            let warning = setup
-                .warnings()
-                .into_iter()
-                .find(|warning| warning.contains(&format!("`{other}`")))
-                .unwrap_or_else(|| panic!("{scene}: a warning names `{other}`"));
-            assert!(
-                warning.contains(&format!("`{loaded}`")),
-                "{scene}: {warning}"
-            );
-            assert!(
-                setup.to_string().contains(&format!("warning: {warning}")),
-                "{scene}: {setup}"
-            );
-        }
-    }
-
-    /// A warning's remedy changes the copy at fault, never a sound one. When
-    /// the CUDA Runtime loaded, from its override or not, is of another
-    /// release, the user is told to set the override to an audited copy, or
-    /// else to unset the override or remove the copy loaded. When the one
-    /// loaded passed its checks, or only a version probe failed, the other
-    /// copy, never checked, is to be removed, and the override kept.
-    #[test]
-    fn a_warning_says_to_change_the_copy_loaded_only_when_it_is_at_fault() {
-        let at_fault = vec![cuda_runtime_12_8()];
-        let driver_at_fault = vec![driver_probe_failed()];
-        let variable = "QDK_CUDART_LIBRARY";
-        let sound: (&[&str], &[&str]) = (&["remove", "other"], &[variable, "unset"]);
-        let (overridden, packaged) = (LibrarySource::Override, LibrarySource::Packaged);
-        for (source, faults, (named, not_named)) in [
             (
-                overridden,
-                at_fault.clone(),
-                (&[variable, "unset"][..], &["remove"][..]),
+                failed(unusable("cuTensorNet", vec![override_not_loaded()])),
+                &[("override", "/opt/override/libcutensornet.so.2")],
+                "cuTensorNet: not loaded",
             ),
-            (packaged, at_fault, (&[variable, "remove"], &["unset"])),
-            (overridden, driver_at_fault.clone(), sound),
-            (packaged, driver_at_fault, sound),
-            (overridden, Vec::new(), sound),
-            (packaged, Vec::new(), sound),
-        ] {
-            let usable = faults.is_empty();
-            let report = audited_with("CUDA Runtime", |cuda_runtime| {
-                cuda_runtime.faults = faults;
-                cuda_runtime.source = Some(source);
-                cuda_runtime.other_copies = vec![PathBuf::from("/usr/local/cuda/libcudart.so.12")];
-            });
-            let setup = if usable {
-                found(report, Some(a100()))
-            } else {
-                failed(AvailabilityError::Unusable(report))
-            };
-            let warnings = setup.warnings();
-            let [warning] = warnings.as_slice() else {
-                panic!("one warning for the other copy: {warnings:?}");
-            };
-            let (_, fix) = warning
-                .rsplit_once(": ")
-                .expect("a warning ends with its fix");
+        ];
+        for (setup, attempts, next) in rows {
+            let report = setup.to_string();
+            let mut rest = report.as_str();
+            for (source, path) in attempts {
+                let line = line(rest, "cuTensorNet failed to load");
+                let (before_path, _) = line
+                    .split_once(&format!("`{path}`"))
+                    .unwrap_or_else(|| panic!("`{path}` in {line:?}"));
+                assert!(before_path.contains(source), "{source:?} in {line:?}");
+                assert!(line.contains("cannot open shared object file"), "{line:?}");
+                rest = &rest[rest.find(line).expect("the line is in the rest") + line.len()..];
+            }
+            let following = rest.lines().nth(1).unwrap_or_default();
             assert!(
-                named.iter().all(|item| fix.contains(item))
-                    && !not_named.iter().any(|item| fix.contains(item)),
-                "{warning}"
+                following.starts_with(next),
+                "{next:?} after the attempts: {report}"
             );
         }
     }
 
-    /// A user whose CUDA device 0 is too old, with another copy of the CUDA
-    /// Runtime visible, reads what was found first, then the warning, then
-    /// the fix last.
+    /// A candidate that failed to open before the copy loaded leaves the
+    /// setup ready: the loader took a later candidate, and the attempt is
+    /// shown only to say which copy it did not take.
     #[test]
-    fn the_report_lists_what_was_found_then_the_warnings_then_the_fix() {
-        let report = audited_with("CUDA Runtime", |cuda_runtime| {
-            cuda_runtime.other_copies = vec![PathBuf::from("/usr/local/cuda/libcudart.so.12")];
-        });
-        let text = found(report, Some(device_of(capability(7, 0)))).to_string();
-        let position = |line: &str| {
-            text.find(line)
-                .unwrap_or_else(|| panic!("{line:?} in {text}"))
-        };
-        let found_last = position("\ntrial run on CUDA device 0:");
-        let warning = position("\nwarning: ");
-        let fix = position("\nto fix: ");
-        assert!(found_last < warning && warning < fix, "{text}");
+    fn failed_attempts_before_a_load_leave_the_setup_ready() {
+        let setup = found(loaded_after_two_failed_attempts(), Some(a100()));
+        assert!(setup.is_ready(), "{setup}");
+        assert_eq!(setup.advice(), None);
     }
 
     /// A packager's files and install command reach the check. It reports
@@ -457,9 +397,9 @@ mod on_unix {
         let setup = GpuSetup::check_from(|_| None, &packaged);
         let advice = advice(&setup);
         let report = setup.to_string();
-        let at_fault = line(&report, "CUDA Runtime at fault:");
+        let attempt = line(&report, "CUDA Runtime failed to load");
         assert!(
-            at_fault.contains(&format!("`{}`", cudart.display())),
+            attempt.contains(&format!("packaged file `{}`", cudart.display())),
             "{report}"
         );
         assert!(advice.contains(PIP_INSTALL), "{advice}");

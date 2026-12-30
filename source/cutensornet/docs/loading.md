@@ -80,9 +80,10 @@ recorded in the library's report:
    loader, and only when the loader fails is the file system read: a file
    there is `LoadFailed`; nothing there, something that is not a file, or
    a path that cannot be inspected is `InvalidOverride`. Either keeps the
-   loader's message. Without an override, the first
+   loader's message. Without an override, the first absolute
    [`PackagedLibraries`](../src/libraries/packaged_libraries.rs) file with
-   the library's file name, if any, is tried first; then the system loader
+   the library's file name, if any, is tried first (a relative file is
+   skipped); then the system loader
    searches for the library's file name, then each default path is tried
    in order, and only a path that loads ends the search. Each path goes to
    the system loader first. When it fails, the attempt is kept with the
@@ -105,10 +106,9 @@ recorded in the library's report:
    that path is the one the loader gives for the file its search found
    (`dlinfo`). There is none when `dlinfo` fails or names the file
    relatively, as for a relative `LD_LIBRARY_PATH` entry, whose directory
-   is not recorded. Its report keeps the paths that failed before
-   it, so a broken copy at an earlier path is not silent, and records the
-   other copies of it at the packaged and default paths, for the GPU setup
-   check's warnings.
+   is not recorded. Its report keeps the paths that failed before it, so
+   a broken copy at an earlier path is not silent; the GPU setup check
+   shows them.
 
 2. Looking up its functions: `MissingRequiredSymbol`, one per missing
    function. Looking a function up stores its address; it does not call

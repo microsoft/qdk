@@ -33,8 +33,7 @@
 //! try (its override variable's, or else the file of its name among the
 //! `PackagedLibraries` the caller found, then its file name and default
 //! paths), loads the file (`loader`), looks up its functions
-//! (`function_table`), and probes its versions. It also finds the other
-//! copies of the library visible beside the one loaded.
+//! (`function_table`), and probes its versions.
 //!
 //! `Opening` keeps each library's setup guide beside its report, so the
 //! setup check shows and advises about the libraries discovery opened.
@@ -231,7 +230,8 @@ pub(crate) trait CheckLibrary {
 pub(crate) struct InstalledLibraries<'a, F> {
     /// Reads an override variable: its value, or `None` when it is unset.
     pub(crate) read_variable: F,
-    /// The files a package manager installed, tried before the defaults.
+    /// The files a package manager installed. Without an override, the
+    /// library's file among them is tried before its file name.
     pub(crate) packaged: &'a PackagedLibraries,
 }
 
@@ -247,16 +247,12 @@ impl<F: Fn(&'static str) -> Option<OsString>> CheckLibrary for InstalledLibrarie
 /// A fault before the library is open (an invalid override, an override's
 /// file the system loader refused, or a search in which every path failed to
 /// load) is its only fault. Once it is open, every missing function and every
-/// version fault is reported, with the other copies beside the one loaded.
+/// version fault is reported.
 fn open<L: NativeLibrary>(
     read_variable: impl Fn(&'static str) -> Option<OsString>,
     packaged: &PackagedLibraries,
 ) -> Checked<L> {
-    let (mut report, bound) = check_opened::<L>(open_file::<L>(read_variable, packaged));
-    if let Some(loaded) = &report.path {
-        report.other_copies = other_copies::<L>(loaded, packaged);
-    }
-    (report, bound)
+    check_opened::<L>(open_file::<L>(read_variable, packaged))
 }
 
 /// Checks `L` once its file was opened, or reports why it was not:
@@ -271,7 +267,6 @@ fn check_opened<L: NativeLibrary>(opened: Result<OpenedFile, LibraryFault>) -> C
         attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
-        other_copies: Vec::new(),
         source: None,
     };
     let OpenedFile {
@@ -351,11 +346,12 @@ fn open_file<L: NativeLibrary>(
 /// file among `packaged`, if any, then its file name for the system loader
 /// to search for, then its default paths.
 ///
-/// The packaged file comes first because the caller named it, and the
-/// system loader's search never reaches a package's folder. The search
-/// comes next, so the user's setup (`LD_LIBRARY_PATH`, a run path, the
-/// loader's cache) decides which copy loads; the default paths serve an
-/// install the search does not reach.
+/// The packaged file comes first because the caller named it: a package's
+/// folder may also be on the system loader's search path, but the caller's
+/// file is the copy the caller meant. The search comes next, so the user's
+/// setup (`LD_LIBRARY_PATH`, a run path, the loader's cache) decides which
+/// copy loads; the default paths serve an install the search does not
+/// reach.
 fn search_candidates<L: NativeLibrary>(packaged: &PackagedLibraries) -> Vec<Candidate> {
     let candidate = |path: &Path, source| Candidate {
         path: path.to_path_buf(),
@@ -374,34 +370,6 @@ fn search_candidates<L: NativeLibrary>(packaged: &PackagedLibraries) -> Vec<Cand
                 .map(|path| candidate(path.as_ref(), LibrarySource::DefaultPath)),
         )
         .collect()
-}
-
-/// The other copies of `L` beside `loaded`, the absolute path of the copy
-/// loaded: the files at its packaged path, if any, and its default paths
-/// that are not `loaded` (links followed), each once, in that order. A copy
-/// the system loader's search would find is not looked for: only the
-/// loader knows where it searches.
-fn other_copies<L: NativeLibrary>(loaded: &Path, packaged: &PackagedLibraries) -> Vec<PathBuf> {
-    let loaded = loaded.canonicalize().ok();
-    let named = L::packaged(packaged)
-        .map(Path::to_path_buf)
-        .into_iter()
-        .chain(L::DEFAULTS.iter().map(PathBuf::from));
-    let mut seen = Vec::new();
-    let mut copies = Vec::new();
-    for path in named {
-        if !path.is_file() {
-            continue;
-        }
-        let Ok(real) = path.canonicalize() else {
-            continue;
-        };
-        if loaded.as_ref() != Some(&real) && !seen.contains(&real) {
-            seen.push(real);
-            copies.push(path);
-        }
-    }
-    copies
 }
 
 /// The path an override variable names, if it is set.

@@ -50,7 +50,6 @@ pub(super) fn usable(
             .map(|(component, value)| Version { component, value })
             .to_vec(),
         faults: Vec::new(),
-        other_copies: Vec::new(),
         source: Some(LibrarySource::Packaged),
     }
 }
@@ -163,8 +162,8 @@ pub(super) fn failed_attempt(
 }
 
 /// cuTensorNet found at a default path, `/usr/lib/libcutensornet.so.2`,
-/// that did not load: it misses a library it needs. The system loader's
-/// search for its file name, tried first, found nothing.
+/// that the system loader refused. The system loader's search for its file
+/// name, tried first, found nothing.
 pub(super) fn found_but_not_loaded() -> LibraryFault {
     LibraryFault::NoCandidateLoaded {
         attempts: vec![
@@ -178,8 +177,8 @@ pub(super) fn found_but_not_loaded() -> LibraryFault {
     }
 }
 
-/// The copy cuTensorNet's override names did not load: it misses a
-/// library it needs.
+/// The copy cuTensorNet's override names, which the system loader
+/// refused.
 pub(super) fn override_not_loaded() -> LibraryFault {
     LibraryFault::LoadFailed {
         attempt: failed_attempt(
@@ -444,15 +443,19 @@ impl SiteAlgebra for GateSplitIgnoringItsGate {
     }
 }
 
-/// The report of a user whose cuTensorNet override is loaded beside a
-/// wheel's copy, and whose CUDA Runtime came from the usual paths beside a
-/// system copy.
-pub(super) fn two_other_copies() -> AvailabilityReport {
-    let mut report = audited_report();
-    report.libraries[0].other_copies = vec![PathBuf::from("/usr/local/cuda/libcudart.so.12")];
-    report.libraries[1].path = Some(PathBuf::from("/opt/override/libcutensornet.so.2"));
-    report.libraries[1].source = Some(LibrarySource::Override);
-    report.libraries[1].other_copies =
-        vec![PathBuf::from("/env/cuquantum/lib/libcutensornet.so.2")];
-    report
+/// The audited report, where cuTensorNet loaded from a default path after
+/// its packaged file and the system loader's search both failed.
+pub(super) fn loaded_after_two_failed_attempts() -> AvailabilityReport {
+    audited_with("cuTensorNet", |cutensornet| {
+        cutensornet.attempts_before_load = vec![
+            failed_attempt(
+                "/env/cuquantum/lib/libcutensornet.so.2",
+                LibrarySource::Packaged,
+                Some(FoundAtPath::Nothing),
+            ),
+            failed_attempt("libcutensornet.so.2", LibrarySource::SystemSearch, None),
+        ];
+        cutensornet.path = Some(PathBuf::from("/usr/lib/libcutensornet.so.2"));
+        cutensornet.source = Some(LibrarySource::DefaultPath);
+    })
 }

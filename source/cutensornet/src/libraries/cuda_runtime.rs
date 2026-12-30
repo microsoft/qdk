@@ -143,14 +143,23 @@ impl NativeLibrary for CudaRuntime {
 }
 
 impl LibrarySetupGuide for CudaRuntime {
-    const INSTALL: &'static str = "the CUDA Runtime 12.9";
     const MINIMUM_DRIVER: Option<DriverFloor> = Some(DRIVER_FLOOR);
 
-    /// CUDA's version probe fails mostly when the driver is too old.
+    /// The audited CUDA Runtime release, the version `probe_versions`
+    /// checks.
+    fn install() -> String {
+        format!(
+            "the CUDA Runtime {}",
+            AuditedComponent::CudaRuntime
+                .encoding()
+                .shown(AUDITED_VERSION.into())
+        )
+    }
+
+    /// The driver floor: the CUDA Runtime needs a driver of it.
     fn version_probe_advice() -> Option<String> {
         Some(format!(
-            "CUDA could not report its version, usually because the NVIDIA driver is too old: \
-             check `nvidia-smi`, and install {DRIVER_FLOOR}"
+            "install {DRIVER_FLOOR} (`nvidia-smi` shows the one installed)"
         ))
     }
 

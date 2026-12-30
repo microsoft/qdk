@@ -1,9 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-//! What opening and checking one library found: where it was loaded from,
-//! the versions it reports, every fault found in it, the other copies
-//! visible beside it, and where the copy loaded was found.
+//! What opening and checking one library found: the copy loaded and where
+//! it was found, the versions it reports, and every fault found in it.
 //!
 //! `libraries` opens and checks each library and fills its report.
 //! Discovery collects the reports, one per library, in an
@@ -48,14 +47,6 @@ pub struct LibraryReport {
     pub versions: Vec<Version>,
     /// Every fault found, in the order found; empty when it is usable.
     pub faults: Vec<LibraryFault>,
-    /// Other copies of the library at its packaged file and default paths,
-    /// not loaded, for instance a packaged copy beside an override. They
-    /// matter because two copies can differ in version, or in the
-    /// dependencies found beside them, without the user knowing which one
-    /// a process loads. Copies the system loader's search would find are
-    /// not listed. Empty when it was not loaded, or when its `path` is
-    /// `None`, since the copy loaded is then not known.
-    pub other_copies: Vec<PathBuf>,
     /// Where the copy loaded was found. `None` when none loaded; a fault
     /// then lists each path tried, with its source.
     pub source: Option<LibrarySource>,

@@ -29,7 +29,6 @@ fn a_version_is_found_by_its_component() {
             },
         ],
         faults: Vec::new(),
-        other_copies: Vec::new(),
         source: None,
     };
     assert_eq!(

@@ -20,7 +20,7 @@
 //! check, show one of a report's values; a version is shown by its
 //! [`VersionEncoding`].
 
-use crate::library_report::{AuditedComponent, LibraryReport, VersionEncoding};
+use crate::library_report::{LibraryReport, VersionEncoding};
 use std::fmt;
 
 /// What the setup check tells a user about one library, beside what
@@ -28,9 +28,6 @@ use std::fmt;
 /// [`SetupGuide::of`], whose guides the check shows and advises from.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
-    /// What to install: the library at its audited version, for instance
-    /// `cuTensorNet 2.13`.
-    const INSTALL: &'static str;
     /// The oldest NVIDIA driver it runs on, or `None` when it sets no
     /// floor.
     const MINIMUM_DRIVER: Option<DriverFloor> = None;
@@ -38,17 +35,16 @@ pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
     /// when it sets no floor.
     const MINIMUM_COMPUTE_CAPABILITY: Option<ComputeCapability> = None;
 
+    /// What to install: the exact build discovery accepts, written from the
+    /// audited versions discovery checks, so that the advice never names a
+    /// build discovery refuses. For instance `cuTensorNet 2.13.0 (21300)
+    /// built against the CUDA Runtime 12.9 (12090)`.
+    fn install() -> String;
+
     /// What to do when a call that reads one of its versions fails. `None`
     /// when no such call can fail; the check then advises the install.
     fn version_probe_advice() -> Option<String> {
         None
-    }
-
-    /// What to install when its version of `component` is not the audited
-    /// one. By default `INSTALL`; a library whose versions need different
-    /// fixes says which.
-    fn install_for(_component: AuditedComponent) -> String {
-        Self::INSTALL.to_string()
     }
 
     /// What the check shows of the library once loaded (its report has a
@@ -75,8 +71,8 @@ pub(crate) struct SetupGuide {
     /// The variable that overrides the library, its
     /// `NativeLibrary::VARIABLE`, which the advice names.
     pub(crate) variable: &'static str,
-    /// What to install, `LibrarySetupGuide::INSTALL`.
-    pub(crate) install: &'static str,
+    /// What to install, `LibrarySetupGuide::install`.
+    pub(crate) install: fn() -> String,
     /// The oldest NVIDIA driver it runs on, if it sets one.
     pub(crate) minimum_driver: Option<DriverFloor>,
     /// The oldest compute capability of a device it runs on, if it sets
@@ -84,8 +80,6 @@ pub(crate) struct SetupGuide {
     pub(crate) minimum_compute_capability: Option<ComputeCapability>,
     /// What to do when its version probe fails, if it says.
     pub(crate) version_probe_advice: fn() -> Option<String>,
-    /// What to install when its version of a component is refused.
-    pub(crate) install_for: fn(AuditedComponent) -> String,
     /// The lines the check shows of the library once loaded.
     pub(crate) describe: fn(&LibraryReport) -> Vec<String>,
     /// The problem of the host its report reveals, if any.
@@ -121,11 +115,10 @@ impl SetupGuide {
         Self {
             library: L::NAME,
             variable: L::VARIABLE,
-            install: L::INSTALL,
+            install: L::install,
             minimum_driver: L::MINIMUM_DRIVER,
             minimum_compute_capability: L::MINIMUM_COMPUTE_CAPABILITY,
             version_probe_advice: L::version_probe_advice,
-            install_for: L::install_for,
             describe: L::describe,
             host_problem: L::host_problem,
         }
@@ -186,8 +179,8 @@ pub(crate) fn or_unread(value: Option<impl fmt::Display>) -> String {
 }
 
 /// The path `report`'s library was loaded from, in backticks as in the
-/// faults, or `unread` when it has none. Each guide's `describe` and the
-/// warning about another copy show it so.
+/// faults, or `unread` when it has none. Each guide's `describe` shows it
+/// so.
 pub(crate) fn path_or_unread(report: &LibraryReport) -> String {
     or_unread(
         report

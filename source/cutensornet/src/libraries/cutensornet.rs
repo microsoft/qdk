@@ -124,12 +124,25 @@ impl NativeLibrary for CuTensorNet {
 }
 
 impl LibrarySetupGuide for CuTensorNet {
-    const INSTALL: &'static str = "cuTensorNet 2.13";
     /// NVIDIA supports cuTensorNet on devices of compute capability 7.5 or
     /// later. The GPU engine does not check it. The setup check applies it
     /// to the engine's device.
     const MINIMUM_COMPUTE_CAPABILITY: Option<ComputeCapability> =
         Some(ComputeCapability { major: 7, minor: 5 });
+
+    /// The audited cuTensorNet release, built against the audited CUDA
+    /// Runtime: the two versions `probe_versions` checks.
+    fn install() -> String {
+        let shown = |component: AuditedComponent, value: i128| component.encoding().shown(value);
+        format!(
+            "cuTensorNet {} built against the CUDA Runtime {}",
+            shown(AuditedComponent::CuTensorNet, AUDITED_VERSION as i128),
+            shown(
+                AuditedComponent::CuTensorNetCudaRuntime,
+                cuda_runtime::AUDITED_VERSION.into()
+            ),
+        )
+    }
 
     /// Its path and version, and the CUDA Runtime it was built for.
     fn describe(report: &LibraryReport) -> Vec<String> {
@@ -146,19 +159,6 @@ impl LibrarySetupGuide for CuTensorNet {
             version(AuditedComponent::CuTensorNet),
             version(AuditedComponent::CuTensorNetCudaRuntime),
         )]
-    }
-
-    /// cuTensorNet built for another CUDA needs NVIDIA's build for CUDA 12;
-    /// any other version, the audited release.
-    fn install_for(component: AuditedComponent) -> String {
-        match component {
-            AuditedComponent::CuTensorNetCudaRuntime => {
-                "cuTensorNet 2.13 built for CUDA 12 (NVIDIA's `cu12` packages)".to_string()
-            }
-            AuditedComponent::CudaRuntime | AuditedComponent::CuTensorNet => {
-                Self::INSTALL.to_string()
-            }
-        }
     }
 }
 

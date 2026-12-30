@@ -20,11 +20,12 @@ mod tests;
 
 use crate::discovery::Discovered;
 use crate::engine::cuda_algebra::settings::DEVICE_ORDINAL;
-use crate::libraries::setup_guide::{SetupGuide, path_or_unread};
+use crate::libraries::setup_guide::SetupGuide;
 use crate::{
-    AvailabilityError, AvailabilityReport, CudaAlgebraError, LibraryReport, PackagedLibraries,
+    AvailabilityError, AvailabilityReport, CudaAlgebraError, LibraryFault, LibraryReport,
+    LibrarySource, LoadAttempt, PackagedLibraries,
 };
-use advice::{availability_advice, device_advice, other_copy_advice, trial_run_advice};
+use advice::{availability_advice, device_advice, trial_run_advice};
 use canonical_mps::CanonicalMpsError;
 use device_report::{DeviceReport, EngineDevice};
 use std::error::Error;
@@ -40,12 +41,16 @@ use std::fmt;
 /// driver, or a device of a compute capability, of some version or later.
 /// When one is missing or wrong, the user who meets the failure is often
 /// not the one who knows CUDA. So `check` checks each and answers in one
-/// report, and never fails. The report says whether the setup is ready,
-/// what was found, and the other copies of a library visible beside the
-/// one loaded, which another process can load instead. It advises on the
-/// first problem met in the order of the steps, since a later problem is
-/// often the earlier one's consequence: with a driver too old for the CUDA
-/// Runtime, the process sees no device.
+/// report, and never fails. The report says whether the setup is ready and
+/// what was found: for each library, every candidate the system loader
+/// failed to open, in the order tried, with its source and the loader's
+/// message; then the copy loaded and its versions, or that none was
+/// loaded; then its other faults. It advises on the first problem met in
+/// the order of the steps, since a later problem is often the earlier
+/// one's consequence: with a driver too old for the CUDA Runtime, the
+/// process sees no device. A library's problem gets one remedy, which
+/// guesses no cause: for instance, install its exact audited build, or
+/// set or unset its override.
 ///
 /// The steps, in order. Those after discovery run whenever it succeeds.
 ///
@@ -178,59 +183,12 @@ impl GpuSetup {
             (SetupGuide::for_library(&self.guides, library).host_problem)(library)
         })
     }
-
-    /// Each other copy of a library visible beside the one loaded, with
-    /// what to do about it. They are given whether or not the setup is
-    /// ready, since a stray copy can be what makes the one loaded fail.
-    #[must_use]
-    pub fn warnings(&self) -> Vec<String> {
-        let Some(report) = self.libraries_found() else {
-            return Vec::new();
-        };
-        report
-            .libraries
-            .iter()
-            .flat_map(|library| self.other_copy_warnings(library))
-            .collect()
-    }
-
-    /// What discovery found of the libraries, whether or not they are
-    /// usable. `None` when it ran on no platform it supports.
-    fn libraries_found(&self) -> Option<&AvailabilityReport> {
-        match &self.loaded {
-            Ok(LoadedSetup { libraries, .. }) | Err(AvailabilityError::Unusable(libraries)) => {
-                Some(libraries)
-            }
-            Err(AvailabilityError::UnsupportedPlatform { .. }) => None,
-        }
-    }
-
-    /// One warning for each other copy of `library`, each naming the copy
-    /// loaded and what to do.
-    fn other_copy_warnings<'a>(
-        &self,
-        library: &'a LibraryReport,
-    ) -> impl Iterator<Item = String> + 'a {
-        let loaded = path_or_unread(library);
-        let fix = other_copy_advice(SetupGuide::for_library(&self.guides, library), library);
-        library.other_copies.iter().map(move |other| {
-            format!(
-                "another copy of {} is at `{}`, beside the one loaded, {loaded}: {fix}",
-                library.name,
-                other.display(),
-            )
-        })
-    }
 }
 
-/// Lists what was found, then the warnings, then the problem and its fix,
-/// one item a line.
+/// Lists what was found, then the problem and its fix, one item a line.
 impl fmt::Display for GpuSetup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.write_found(f)?;
-        for warning in self.warnings() {
-            write!(f, "\nwarning: {warning}")?;
-        }
         if let Some(advice) = self.advice() {
             write!(f, "\nto fix: {advice}")?;
         }
@@ -333,26 +291,76 @@ fn wrong_probability(probability: f64) -> String {
     format!("read the probability {probability} of One, where {TRIAL_RUN_PROBABILITY} is exact")
 }
 
-/// Lists each library of `report` as its guide in `guides` shows it, then
-/// each fault found in it, one item a line. It shows what discovery found,
-/// whether or not it succeeded. A library not loaded shows only its
-/// faults, which say why.
+/// Lists, for each library of `report`, each candidate the system loader
+/// failed to open, in the order tried; then the copy loaded, as its guide
+/// in `guides` shows it, or that none was loaded; then each other fault
+/// found in it, one item a line. It shows what discovery found, whether
+/// or not it succeeded. A failed candidate before the copy loaded is
+/// shown, though it leaves the setup ready: it says which copy the loader
+/// did not take, and why.
 fn write_libraries(
     f: &mut fmt::Formatter<'_>,
     guides: &[SetupGuide],
     report: &AvailabilityReport,
 ) -> fmt::Result {
     for library in &report.libraries {
+        for attempt in failed_attempts(library) {
+            writeln!(
+                f,
+                "{} failed to load from {}: {}",
+                library.name,
+                attempted(attempt),
+                attempt.message
+            )?;
+        }
         if library.source.is_some() {
             for line in (SetupGuide::for_library(guides, library).describe)(library) {
                 writeln!(f, "{line}")?;
             }
         }
         for fault in &library.faults {
-            writeln!(f, "{} at fault: {fault}", library.name)?;
+            if is_load_fault(fault) {
+                writeln!(f, "{}: not loaded", library.name)?;
+            } else {
+                writeln!(f, "{} at fault: {fault}", library.name)?;
+            }
         }
     }
     Ok(())
+}
+
+/// Whether `fault` is that no candidate of the library loaded. Its
+/// attempts are shown one per line, with their sources, so the report
+/// shows the fault itself as the library not loaded.
+fn is_load_fault(fault: &LibraryFault) -> bool {
+    matches!(
+        fault,
+        LibraryFault::NoCandidateLoaded { .. } | LibraryFault::LoadFailed { .. }
+    )
+}
+
+/// The candidates of `library` the system loader failed to open, in the
+/// order tried: those before the copy loaded, or, when none loaded, those
+/// its fault lists.
+fn failed_attempts(library: &LibraryReport) -> impl Iterator<Item = &LoadAttempt> {
+    let in_faults = library.faults.iter().flat_map(|fault| match fault {
+        LibraryFault::NoCandidateLoaded { attempts } => attempts.as_slice(),
+        LibraryFault::LoadFailed { attempt } => std::slice::from_ref(attempt),
+        _ => &[],
+    });
+    library.attempts_before_load.iter().chain(in_faults)
+}
+
+/// The candidate `attempt` names, with where it comes from: for instance
+/// "the packaged file `/env/lib/libcudart.so.12`".
+fn attempted(attempt: &LoadAttempt) -> String {
+    let path = attempt.path.display();
+    match attempt.source {
+        LibrarySource::Override => format!("its override `{path}`"),
+        LibrarySource::Packaged => format!("the packaged file `{path}`"),
+        LibrarySource::SystemSearch => format!("the system loader's search for `{path}`"),
+        LibrarySource::DefaultPath => format!("the default path `{path}`"),
+    }
 }
 
 /// The devices step: how many devices the CUDA Runtime `availability`

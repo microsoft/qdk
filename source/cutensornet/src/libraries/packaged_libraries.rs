@@ -13,8 +13,8 @@ use std::path::PathBuf;
 ///
 /// A package manager can install the libraries where no default path
 /// reaches. NVIDIA's Python wheels (`cutensornet-cu12`,
-/// `nvidia-cuda-runtime-cu12`) put them inside a Python environment, which
-/// only a caller that reads the environment can find. For each library
+/// `nvidia-cuda-runtime-cu12`) put them inside a Python environment, whose
+/// files a caller that reads the environment can name. For each library
 /// without an override, the first absolute file of its file name
 /// (`libcutensornet.so.2`, `libcudart.so.12`) is tried before the system
 /// loader's search and the default paths. A relative file, a later file of

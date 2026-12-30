@@ -5,16 +5,14 @@
 //! in for an NVIDIA library, and glibc's loader names the file it opened.
 //! Its parent declares it only on Linux with glibc.
 
-use super::{packaged, sourced};
+use super::sourced;
 use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
-use crate::test_utils::{
-    RemoveFile, not_a_shared_object, packaged_file, packaged_path, unique_temp_path,
-};
+use crate::test_utils::{RemoveFile, packaged_file, unique_temp_path};
 use crate::{
     LibraryFault, LibrarySource, LoadAttempt, PackagedLibraries,
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
     libraries::{
-        NativeLibrary, OpenedFile, ProbedVersions, check_opened, open, open_file, other_copies,
+        NativeLibrary, OpenedFile, ProbedVersions, check_opened, open, open_file,
         search_candidates,
     },
 };
@@ -117,36 +115,6 @@ fn an_opened_library_keeps_the_attempts_before_it() {
     assert_eq!(report.attempts_before_load, [failed]);
 }
 
-/// The C library, with a default path, `/bin/sh`, an absolute file every
-/// Unix has, standing in for another copy of it.
-struct OpenedBesideAnotherFile;
-
-impl NativeLibrary for OpenedBesideAnotherFile {
-    const NAME: &'static str = "C library";
-    const VARIABLE: &'static str = "QDK_CUTENSORNET_TEST_UNSET_VARIABLE";
-    const FILE_NAME: &'static str = ALWAYS_PRESENT_LIBRARY;
-    const DEFAULTS: &'static [&'static str] = &["/bin/sh"];
-    type Functions = AbsentFunctionTable;
-
-    fn probe_versions<R: SymbolResolver>(_resolver: &R) -> ProbedVersions {
-        ProbedVersions::default()
-    }
-}
-
-/// A library that was opened reports the other copies its paths make
-/// visible beside it, whatever its faults, so the setup check can warn of
-/// them.
-#[test]
-fn an_opened_library_reports_the_other_copies_beside_it() {
-    let (report, _) = open::<OpenedBesideAnotherFile>(|_| None, &PackagedLibraries::default());
-    assert_eq!(
-        report.path.as_deref(),
-        always_present_library().path(),
-        "the file name opens"
-    );
-    assert_eq!(report.other_copies, [PathBuf::from("/bin/sh")]);
-}
-
 /// The absolute path of the C library on this host, at one of the paths
 /// distributions install it at.
 fn absolute_c_library() -> PathBuf {
@@ -186,22 +154,6 @@ impl NativeLibrary for LoadedAtADefaultPath {
     }
 }
 
-/// A library whose one default path is an absolute file, the shell,
-/// standing in for a copy at a default path.
-struct ShellAtItsDefaultPath;
-
-impl NativeLibrary for ShellAtItsDefaultPath {
-    const NAME: &'static str = "shell";
-    const VARIABLE: &'static str = "QDK_CUTENSORNET_TEST_UNSET_VARIABLE";
-    const FILE_NAME: &'static str = "sh";
-    const DEFAULTS: &'static [&'static str] = &["/bin/sh"];
-    type Functions = AbsentFunctionTable;
-
-    fn probe_versions<R: SymbolResolver>(_resolver: &R) -> ProbedVersions {
-        ProbedVersions::default()
-    }
-}
-
 /// A library whose file name is that of a file in the tests' working
 /// directory, the crate's `Cargo.toml`.
 struct NamedAsAFileOfTheWorkingDirectory;
@@ -229,7 +181,7 @@ fn each_library_reports_where_the_copy_loaded_was_found() {
     let no_package = PackagedLibraries::default();
     let c_library = absolute_c_library();
     let names_c_library = |variable: &'static str| {
-        (variable == OpenedBesideAnotherFile::VARIABLE).then(|| OsString::from(&c_library))
+        (variable == OpenedWithoutItsFunction::VARIABLE).then(|| OsString::from(&c_library))
     };
     let reads = std::cell::Cell::new(0);
     let unset_after_one_read = |_: &'static str| {
@@ -237,12 +189,12 @@ fn each_library_reports_where_the_copy_loaded_was_found() {
         (reads.get() == 1).then(|| OsString::from(&c_library))
     };
     let relative = |_: &'static str| Some(OsString::from("libc.so.6"));
-    let (not_a_library, _remove) = packaged_file::<OpenedBesideAnotherFile>("source-of-copy");
+    let (not_a_library, _remove) = packaged_file::<OpenedWithoutItsFunction>("source-of-copy");
     let c_library_packaged = packaged(&[&c_library]);
     let refused_packaged = packaged(&[&not_a_library]);
     let open_c = |read_variable: &dyn Fn(&'static str) -> Option<OsString>,
                   packaged: &PackagedLibraries| {
-        open::<OpenedBesideAnotherFile>(read_variable, packaged).0
+        open::<OpenedWithoutItsFunction>(read_variable, packaged).0
     };
     for (scene, report, source) in [
         (
@@ -281,13 +233,13 @@ fn each_library_reports_where_the_copy_loaded_was_found() {
     }
 }
 
-/// A packaged path that is not absolute is neither tried nor reported as
-/// another copy: the system loader would resolve it against its search or
-/// the working directory, not the package's folder. The stand-in's file
-/// name is `Cargo.toml`, which tests find in the working directory, the
-/// crate's, so a relative path to it names an existing file.
+/// A packaged path that is not absolute is not tried: the system loader
+/// would resolve it against its search or the working directory, not the
+/// package's folder. The stand-in's file name is `Cargo.toml`, which tests
+/// find in the working directory, the crate's, so a relative path to it
+/// names an existing file.
 #[test]
-fn a_relative_packaged_path_is_neither_tried_nor_another_copy() {
+fn a_relative_packaged_path_is_not_tried() {
     assert!(
         Path::new("Cargo.toml").is_file(),
         "tests run in the crate's directory"
@@ -304,9 +256,6 @@ fn a_relative_packaged_path_is_neither_tried_nor_another_copy() {
         "{:?}",
         sourced(candidates)
     );
-    let (loaded, _remove_loaded) = not_a_shared_object("loaded-beside-relative-path");
-    let copies = other_copies::<NamedAsAFileOfTheWorkingDirectory>(&loaded, &relative);
-    assert_eq!(copies, Vec::<PathBuf>::new());
 }
 
 /// A set override is the only path tried when a package installed the
@@ -314,13 +263,13 @@ fn a_relative_packaged_path_is_neither_tried_nor_another_copy() {
 /// loader refuses, beside a packaged copy that would load.
 #[test]
 fn an_override_is_tried_alone_even_beside_a_packaged_library() {
-    let (not_a_library, _remove) = packaged_file::<OpenedBesideAnotherFile>("refused-override");
+    let (not_a_library, _remove) = packaged_file::<OpenedWithoutItsFunction>("refused-override");
     let packaged = PackagedLibraries {
         files: vec![absolute_c_library()],
         install_command: None,
     };
     let (report, bound) =
-        open::<OpenedBesideAnotherFile>(|_| Some(OsString::from(&not_a_library)), &packaged);
+        open::<OpenedWithoutItsFunction>(|_| Some(OsString::from(&not_a_library)), &packaged);
     assert!(bound.is_none(), "the override was refused");
     assert!(
         matches!(
@@ -331,16 +280,10 @@ fn an_override_is_tried_alone_even_beside_a_packaged_library() {
     );
 }
 
-/// One other file named twice, by the packaged path (a link to it) and by
-/// a default path, is reported once, under the first name. The stand-in's
-/// default path is the shell, `/bin/sh`.
-#[test]
-fn one_file_named_twice_is_reported_once() {
-    let (loaded, _remove_loaded) = not_a_shared_object("loaded-beside-twice-named");
-    let (link_to_shell, _remove_link) = packaged_path::<ShellAtItsDefaultPath>("link-to-shell");
-    std::os::unix::fs::symlink("/bin/sh", &link_to_shell).expect("a link is made");
-    assert_eq!(
-        other_copies::<ShellAtItsDefaultPath>(&loaded, &packaged(&[&link_to_shell])),
-        vec![link_to_shell.clone()]
-    );
+/// The packaged files `files`, with no install command.
+fn packaged(files: &[&Path]) -> PackagedLibraries {
+    PackagedLibraries {
+        files: files.iter().map(|file| file.to_path_buf()).collect(),
+        install_command: None,
+    }
 }

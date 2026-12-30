@@ -24,30 +24,48 @@ use crate::{
     LibrarySource, libraries::setup_guide::DriverFloor,
 };
 
-/// Each library and its install at its audited version, as the advice
-/// words it.
+/// Each library and the exact build its install names: the versions
+/// discovery accepts, as its messages show them. cuTensorNet comes first,
+/// as its build also names the CUDA Runtime's.
 const INSTALLS: [(&str, &str); 2] = [
-    ("CUDA Runtime", "CUDA Runtime 12.9"),
-    ("cuTensorNet", "cuTensorNet 2.13"),
+    (
+        "cuTensorNet",
+        "cuTensorNet 2.13.0 (21300) built against the CUDA Runtime 12.9 (12090)",
+    ),
+    ("CUDA Runtime", "the CUDA Runtime 12.9 (12090)"),
 ];
 
-/// Whether `advice` advises the install of `library` alone, at its
-/// audited version.
-fn advises_install_of(advice: &str, library: &str) -> bool {
+/// The libraries whose exact build `advice` advises to install.
+fn installed(advice: &str) -> Vec<&'static str> {
+    if !advice.contains("install ") {
+        return Vec::new();
+    }
+    let mut rest = advice.to_string();
     INSTALLS
         .iter()
-        .all(|(name, install)| advice.contains(install) == (*name == library))
+        .filter_map(|(library, build)| {
+            let named = rest.contains(build);
+            rest = rest.replace(build, "");
+            named.then_some(*library)
+        })
+        .collect()
 }
 
-/// Whether `advice` advises the install of every library, at its audited
-/// version.
+/// Whether `advice` advises the install of `library` alone, at its exact
+/// audited build.
+fn advises_install_of(advice: &str, library: &str) -> bool {
+    installed(advice) == [library]
+}
+
+/// Whether `advice` advises the install of every library, at its exact
+/// audited build.
 fn advises_every_install(advice: &str) -> bool {
-    INSTALLS.iter().all(|(_, install)| advice.contains(install))
+    installed(advice).len() == INSTALLS.len()
 }
 
 /// Whether `advice` advises the install of any library.
 fn advises_an_install(advice: &str) -> bool {
-    INSTALLS.iter().any(|(_, install)| advice.contains(install))
+    !installed(advice).is_empty()
 }
 
 /// Whether `advice` says to restart the process, which loads what an
@@ -56,13 +74,15 @@ fn advises_restart(advice: &str) -> bool {
     advice.contains("restart")
 }
 
-/// A library found nowhere is advised the install of that library alone,
-/// at its audited version, or its override, named by its variable. The
-/// rows partition what its candidates' attempts found: nothing at a file
-/// name the system loader searched for, nothing at an absolute path, or a
-/// path that cannot be inspected.
+/// A library of which no candidate loaded is advised the install of that
+/// library alone, at its exact audited build, or its override, named by
+/// its variable. The advice is the same whatever the attempts found: it
+/// names no attempt's path, since the report shows each. The rows
+/// partition what a candidate's attempt found: a file name the system
+/// loader searched for, nothing at an absolute path, something there, or
+/// a path that cannot be inspected.
 #[test]
-fn a_missing_library_is_advised_its_install_or_its_override() {
+fn a_library_not_loaded_is_advised_its_install_or_its_override() {
     for (library, variable, file) in [
         (
             "cuTensorNet",
@@ -72,26 +92,17 @@ fn a_missing_library_is_advised_its_install_or_its_override() {
         ("CUDA Runtime", "QDK_CUDART_LIBRARY", "libcudart.so.12"),
     ] {
         let path = format!("/usr/lib/{file}");
+        let at_path = |found| failed_attempt(&path, LibrarySource::DefaultPath, Some(found));
         for (found_at_path, attempt) in [
             (
                 "a file name",
                 failed_attempt(file, LibrarySource::SystemSearch, None),
             ),
-            (
-                "nothing at a path",
-                failed_attempt(
-                    &path,
-                    LibrarySource::DefaultPath,
-                    Some(FoundAtPath::Nothing),
-                ),
-            ),
+            ("nothing at a path", at_path(FoundAtPath::Nothing)),
+            ("something at a path", at_path(FoundAtPath::Something)),
             (
                 "a path that cannot be inspected",
-                failed_attempt(
-                    &path,
-                    LibrarySource::DefaultPath,
-                    Some(FoundAtPath::CannotInspect),
-                ),
+                at_path(FoundAtPath::CannotInspect),
             ),
         ] {
             let fault = LibraryFault::NoCandidateLoaded {
@@ -101,40 +112,19 @@ fn a_missing_library_is_advised_its_install_or_its_override() {
             assert!(
                 advises_install_of(&advice, library)
                     && advice.contains(variable)
-                    && !advice.contains("did not load"),
+                    && !advice.contains(&path),
                 "{library}, {found_at_path}: {advice}"
             );
         }
     }
 }
 
-/// A library found at a path but not loaded usually misses a library it
-/// needs. So the advice names the path, and advises that library's
-/// install with its dependencies: a packager's command brings them, and an
-/// install without one must include them.
-#[test]
-fn a_library_found_but_not_loaded_is_advised_its_dependencies() {
-    for install_command in [Some(PIP_INSTALL), None] {
-        let advice = advice(&with_install_command(
-            failed(unusable("cuTensorNet", vec![found_but_not_loaded()])),
-            install_command,
-        ));
-        assert!(
-            advice.contains("`/usr/lib/libcutensornet.so.2`")
-                && advice.contains("dependencies")
-                && advises_install_of(&advice, "cuTensorNet"),
-            "{advice}"
-        );
-    }
-}
-
 /// A library loaded but not the audited version, or lacking a function,
-/// is advised the install of the audited library, wherever the copy was
-/// found. When its override named the copy, no install displaces it, so
-/// the override is advised instead. So is an override whose copy did not
-/// load, without blaming the copy, which can be sound and only miss a
-/// library it needs. Each fault of a loaded copy is tried from each
-/// source.
+/// is advised the install of its exact audited build, or its override,
+/// wherever the copy was found. When its override named the copy, no
+/// install displaces it, so only the override is advised: set it to the
+/// audited build, or unset it. So is an override whose copy did not load.
+/// Each fault of a loaded copy is tried from each source.
 #[test]
 fn a_copy_at_fault_is_advised_the_install_unless_its_override_named_it() {
     let sources = [
@@ -149,8 +139,8 @@ fn a_copy_at_fault_is_advised_the_install_unless_its_override_named_it() {
                 cutensornet.faults = vec![fault.clone()];
                 cutensornet.source = Some(source);
             });
-            let named = (source == LibrarySource::Override).then_some(("at fault", "did not load"));
-            (format!("{fault:?} of {source:?}"), report, named)
+            let of_the_override = source == LibrarySource::Override;
+            (format!("{fault:?} of {source:?}"), report, of_the_override)
         })
     });
     let AvailabilityError::Unusable(not_loaded) =
@@ -158,64 +148,99 @@ fn a_copy_at_fault_is_advised_the_install_unless_its_override_named_it() {
     else {
         unreachable!("the scene is a fault of a library")
     };
-    let rows = loaded_copy.chain([(
-        "an override not loaded".to_string(),
-        not_loaded,
-        Some(("did not load", "at fault")),
-    )]);
-    for (scene, report, named) in rows {
+    let rows = loaded_copy.chain([("an override not loaded".to_string(), not_loaded, true)]);
+    for (scene, report, of_the_override) in rows {
         let advice = advice(&failed(AvailabilityError::Unusable(report)));
-        let advised = match named {
-            Some((why, not_why)) => {
-                advice.contains("QDK_CUTENSORNET_LIBRARY")
-                    && advice.contains(why)
-                    && !advice.contains(not_why)
-                    && !advises_an_install(&advice)
-            }
-            None => advises_install_of(&advice, "cuTensorNet"),
-        };
+        let advised = advice.contains("QDK_CUTENSORNET_LIBRARY")
+            && if of_the_override {
+                advice.contains("unset") && !advises_an_install(&advice)
+            } else {
+                advises_install_of(&advice, "cuTensorNet")
+            };
         assert!(advised, "{scene}: {advice}");
     }
 }
 
-/// A version other than the audited one is advised the install that
-/// fixes it. A cuTensorNet built for another CUDA needs NVIDIA's build
-/// for CUDA 12, which the advice names; another release of cuTensorNet or
-/// of the CUDA Runtime needs the audited release. Each row is the library,
-/// the component at fault, and the words its advice must hold.
+/// The advice of a library's fault guesses no cause: the report already
+/// shows what discovery recorded, so the advice gives the remedy alone.
+/// The rows partition the library faults by kind: an invalid override, no
+/// candidate loaded, the override's copy not loaded, a missing function, a
+/// version other than the audited one, and a failed version call.
 #[test]
-fn a_version_at_fault_is_advised_the_install_its_component_needs() {
-    for (library, component, found, needed) in [
+fn the_advice_of_a_library_fault_guesses_no_cause() {
+    let not_loaded = LibraryFault::NoCandidateLoaded {
+        attempts: vec![failed_attempt(
+            "libcutensornet.so.2",
+            LibrarySource::SystemSearch,
+            None,
+        )],
+    };
+    let rows = [
+        relative_override("QDK_CUTENSORNET_LIBRARY", "libcutensornet.so.2"),
+        not_loaded,
+        override_not_loaded(),
+    ]
+    .into_iter()
+    .chain(copy_faults())
+    .map(|fault| (format!("{fault:?}"), unusable("cuTensorNet", vec![fault])))
+    .chain([(
+        "a failed version call".to_string(),
+        unusable("CUDA Runtime", vec![driver_probe_failed()]),
+    )]);
+    for (scene, error) in rows {
+        let advice = advice(&failed(error));
+        let guesses = ["usually", "often", "likely", "probably", "dependenc"];
+        assert!(
+            !guesses.iter().any(|guess| advice.contains(guess)),
+            "{scene}: {advice}"
+        );
+    }
+}
+
+/// A version other than the audited one is advised the install of its
+/// library's exact audited build, which holds the version the fault
+/// requires, as the fault shows it. A missing function found first does
+/// not change that install. Each row is the library, the component at
+/// fault, the version found, and the audited one, as reported and as
+/// shown.
+#[test]
+fn a_version_at_fault_is_advised_the_exact_audited_build() {
+    for (library, component, found, (supported, required)) in [
         (
             "cuTensorNet",
             AuditedComponent::CuTensorNetCudaRuntime,
             11_080,
-            "cuTensorNet 2.13 built for CUDA 12",
+            (12_090, "12.9 (12090)"),
         ),
         (
             "cuTensorNet",
             AuditedComponent::CuTensorNet,
             21_400,
-            "cuTensorNet 2.13",
+            (21_300, "2.13.0 (21300)"),
         ),
         (
             "CUDA Runtime",
             AuditedComponent::CudaRuntime,
             12_080,
-            "CUDA Runtime 12.9",
+            (12_090, "12.9 (12090)"),
         ),
     ] {
-        let fault = LibraryFault::UnsupportedVersion {
+        let version_fault = LibraryFault::UnsupportedVersion {
             component,
             found,
-            supported: 0,
+            supported,
         };
-        let advice = advice(&failed(unusable(library, vec![fault])));
-        let built_for_12 = component == AuditedComponent::CuTensorNetCudaRuntime;
         assert!(
-            advice.contains(needed)
-                && advice.contains("built for CUDA 12") == built_for_12
-                && advises_install_of(&advice, library),
+            version_fault.to_string().contains(required),
+            "the fault shows {required}"
+        );
+        let faults = vec![
+            LibraryFault::MissingRequiredSymbol { symbol: "a_symbol" },
+            version_fault,
+        ];
+        let advice = advice(&failed(unusable(library, faults)));
+        assert!(
+            advice.contains(required) && advises_install_of(&advice, library),
             "{component:?}: {advice}"
         );
     }
@@ -274,7 +299,7 @@ fn the_first_problem_in_step_order_is_advised() {
         (
             "a CUDA Runtime that did not load, then no cuTensorNet",
             failed(both_at_fault),
-            "did not load",
+            "QDK_CUDART_LIBRARY",
             "QDK_CUTENSORNET_LIBRARY",
         ),
         (

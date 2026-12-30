@@ -24,7 +24,6 @@ fn usable<L: NativeLibrary>() -> Checked<L> {
         attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
-        other_copies: Vec::new(),
         source: None,
     };
     let functions = L::Functions::resolve(&StandInResolver::audited())
@@ -47,7 +46,6 @@ fn not_loaded<L: NativeLibrary>() -> Checked<L> {
                 found: None,
             }],
         }],
-        other_copies: Vec::new(),
         source: None,
     };
     (report, None)

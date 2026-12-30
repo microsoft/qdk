@@ -4,24 +4,23 @@
 //! The setup check's advice: for each step that failed, what to do, in
 //! words for the user.
 //!
-//! The advice about one library comes from its `SetupGuide`. This file adds
-//! the advice that holds for every library: for each kind of fault, whether
-//! to set an override or install the library at fault, and what to
-//! install. It
-//! also holds the advice on another copy, and that of the steps after
-//! discovery, which apply the floors the guides declare. An install is
-//! advised with a restart (`then_restart` says why).
+//! It exists so that a user reads one remedy per problem, the same for
+//! every library: install the exact build discovery accepts, which the
+//! library's `SetupGuide` names, or set the library's override variable.
+//! The advice guesses no cause: the report already shows each attempt and
+//! fault as discovery recorded it. An install is advised with a restart
+//! (`then_restart` says why). The file also holds the advice of the steps
+//! after discovery, which apply the floors the guides declare.
 
 use super::device_report::{DeviceReport, EngineDevice};
 use super::{is_right_trial_run, with_sources, wrong_probability};
 use crate::engine::cuda_algebra::settings::DEVICE_ORDINAL;
 use crate::libraries::setup_guide::{ComputeCapability, SetupGuide};
 use crate::{
-    AvailabilityError, AvailabilityReport, CudaAlgebraError, FoundAtPath, LibraryFault,
-    LibraryReport, LibrarySource,
+    AvailabilityError, AvailabilityReport, CudaAlgebraError, LibraryFault, LibraryReport,
+    LibrarySource,
 };
 use canonical_mps::CanonicalMpsError;
-use std::path::Path;
 
 /// What to do about the first fault of `error`, in the order of the
 /// libraries step ([`GpuSetup`](super::GpuSetup)'s steps). `guides` holds
@@ -53,13 +52,15 @@ fn first_fault_to_advise(report: &AvailabilityReport) -> Option<(&LibraryReport,
         .or_else(|| report.faults().next())
 }
 
-/// What to do about `fault` of `library`, whose guide is in `guides`. When
-/// the fault is of the copy the override names, change the override, since
-/// an install does not displace it. Otherwise, the fix of the fault's kind,
-/// which installs `library` alone when an install is the fix. When no
-/// candidate loaded, the first attempt that found something at its path
-/// is advised: a copy there that did not load usually misses a library it
-/// needs, which a plain install would not say.
+/// What to do about `fault` of `library`, whose guide is in `guides`, by
+/// the fault's kind:
+///
+/// - an invalid override: set it to an absolute path, or unset it;
+/// - a failed version call: the library's probe advice, or else the
+///   install;
+/// - another fault of the copy the override names: set the override to the
+///   audited build, or unset it, since an install does not displace it;
+/// - any other fault: install the audited build, or set the override to it.
 fn fault_advice(
     library: &LibraryReport,
     fault: &LibraryFault,
@@ -67,84 +68,45 @@ fn fault_advice(
     install_command: Option<&str>,
 ) -> String {
     let guide = SetupGuide::for_library(guides, library);
-    if override_at_fault(library, fault) {
-        return change_override_advice(guide.variable, fault);
-    }
-    let name = library.name;
-    let install = |what: &str| then_restart(&install_libraries(what, install_command));
+    let build = (guide.install)();
     match fault {
         LibraryFault::InvalidOverride { variable, .. } => {
             format!("set {variable} to the absolute path of the library file, or unset it")
         }
-        LibraryFault::NoCandidateLoaded { attempts } => {
-            match attempts
-                .iter()
-                .find(|attempt| attempt.found == Some(FoundAtPath::Something))
-            {
-                Some(attempt) => {
-                    load_failed_advice(name, &attempt.path, guide.install, install_command)
-                }
-                None => format!(
-                    "{}; or set {} to the absolute path of {name}'s file",
-                    install(guide.install),
-                    guide.variable
-                ),
-            }
-        }
-        LibraryFault::LoadFailed { attempt } => {
-            load_failed_advice(name, &attempt.path, guide.install, install_command)
-        }
-        LibraryFault::MissingRequiredSymbol { .. } => {
-            format!(
-                "only the audited versions are supported: {}",
-                install(guide.install)
-            )
-        }
-        LibraryFault::UnsupportedVersion { component, .. } => format!(
-            "only the audited versions are supported: {}",
-            install(&(guide.install_for)(*component))
+        LibraryFault::VersionProbeFailed { .. } => (guide.version_probe_advice)()
+            .unwrap_or_else(|| install_or_override(&build, guide.variable, install_command)),
+        _ if is_of_the_override(library, fault) => format!(
+            "set {} to the absolute path of the library file of {build}, \
+             or unset it",
+            guide.variable
         ),
-        LibraryFault::VersionProbeFailed { .. } => {
-            (guide.version_probe_advice)().unwrap_or_else(|| {
-                format!(
-                    "{name} could not report its version: {}",
-                    install(guide.install)
-                )
-            })
-        }
+        _ => install_or_override(&build, guide.variable, install_command),
     }
 }
 
-/// What to do when the library `name` was found at `path` but did not
-/// load: install `install`, the library, with its dependencies. The
-/// loader's message is not read: it is free text, and a missing
-/// dependency, its most common cause, is fixed by that install.
-fn load_failed_advice(
-    name: &str,
-    path: &Path,
-    install: &str,
-    install_command: Option<&str>,
-) -> String {
-    let dependencies = match install_command {
-        Some(_) => "which brings its dependencies",
-        None => "with its dependencies",
-    };
-    let install = format!(
-        "{}, {dependencies}",
-        install_libraries(install, install_command)
-    );
+/// The remedy of a library's fault when no override decides its copy:
+/// install `build`, or set the override `variable` to a copy of it.
+fn install_or_override(build: &str, variable: &str, install_command: Option<&str>) -> String {
     format!(
-        "{name} was found at `{}` but did not load, often because a \
-         library it needs is missing: {}",
-        path.display(),
-        then_restart(&install)
+        "{}; or set {variable} to the absolute path of its library file",
+        then_restart(&install_libraries(build, install_command))
     )
+}
+
+/// Whether `fault` of `library` is of the copy its override names. A copy
+/// that did not load carries its source in its attempt, as none was
+/// loaded.
+fn is_of_the_override(library: &LibraryReport, fault: &LibraryFault) -> bool {
+    match fault {
+        LibraryFault::LoadFailed { attempt } => attempt.source == LibrarySource::Override,
+        _ => library.source == Some(LibrarySource::Override),
+    }
 }
 
 /// What to install, then the restart that loads it: every library of
 /// `guides`, for when no one library is at fault.
 fn install_advice(guides: &[SetupGuide], install_command: Option<&str>) -> String {
-    let libraries: Vec<&str> = guides.iter().map(|guide| guide.install).collect();
+    let libraries: Vec<String> = guides.iter().map(|guide| (guide.install)()).collect();
     then_restart(&install_libraries(
         &libraries.join(" and "),
         install_command,
@@ -168,55 +130,6 @@ fn install_libraries(libraries: &str, install_command: Option<&str>) -> String {
         Some(command) => format!("install {libraries}, for instance with `{command}`"),
         None => format!("install {libraries}"),
     }
-}
-
-/// What to do about another copy of `library` beside the one loaded,
-/// `guide` being the library's. When the one loaded is at fault, change it
-/// (or the override that names it). Otherwise remove the other, which was
-/// never checked.
-pub(super) fn other_copy_advice(guide: &SetupGuide, library: &LibraryReport) -> String {
-    let variable = guide.variable;
-    match library.faults.iter().find(|fault| is_of_the_copy(fault)) {
-        Some(fault) if override_at_fault(library, fault) => change_override_advice(variable, fault),
-        Some(_) => format!(
-            "set {variable} to an audited copy, or remove the one loaded if nothing else uses \
-             it, as it is at fault"
-        ),
-        None => "remove the other if nothing else uses it, as it was not checked".to_string(),
-    }
-}
-
-/// Whether `fault` of `library` is of the copy its override names. Then the
-/// override is what to change. A copy that did not load carries its source
-/// in its attempt, as none was loaded.
-fn override_at_fault(library: &LibraryReport, fault: &LibraryFault) -> bool {
-    match fault {
-        LibraryFault::LoadFailed { attempt } => attempt.source == LibrarySource::Override,
-        _ => library.source == Some(LibrarySource::Override) && is_of_the_copy(fault),
-    }
-}
-
-/// Whether `fault` is of the copy tried. A failed version probe is not: its
-/// library's probe advice says what to do (for the CUDA Runtime, usually
-/// update the driver).
-fn is_of_the_copy(fault: &LibraryFault) -> bool {
-    matches!(
-        fault,
-        LibraryFault::LoadFailed { .. }
-            | LibraryFault::MissingRequiredSymbol { .. }
-            | LibraryFault::UnsupportedVersion { .. }
-    )
-}
-
-/// What to do when `fault` is of the copy the override `variable` names.
-/// A copy that did not load is not said to be at fault: the loader also
-/// refuses a sound copy when a library it needs is missing.
-fn change_override_advice(variable: &str, fault: &LibraryFault) -> String {
-    let why = match fault {
-        LibraryFault::LoadFailed { .. } => "the one it names, or a library it needs, did not load",
-        _ => "the one it names is at fault",
-    };
-    format!("set {variable} to an audited copy, or unset it, as {why}")
 }
 
 /// What to do about the devices step's outcome. `None` when the GPU

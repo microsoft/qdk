@@ -160,7 +160,7 @@ flowchart TD
   are opened: its name, the file the system loader opened (where its search
   found it, for a library found by file name, which needs glibc), the
   [`Version`](src/library_report.rs)s it reports, its faults, and the
-  other copies of it at its packaged file and default paths. Its
+  paths that failed to load before it. Its
   [`LibrarySource`](src/library_report.rs) says where the copy loaded was
   found: its override, a packaged file, the system loader's search or a
   default path.
@@ -214,8 +214,7 @@ An override must be an absolute path to a file, or to a symlink to one. It
 is then the only path tried, so a wrong setting fails instead of loading
 another installation. Without an override, the packaged file of the
 library's file name, if the caller gave one as an absolute path, is tried
-first: the caller
-named it, and the system loader's search never reaches a wheel. Then the
+first, because the caller named it. Then the
 system loader searches for the file name, as for a library the program
 links (`LD_LIBRARY_PATH`, the loader's cache), so the user's setup decides
 which copy loads; then the default paths are tried in order. Only a path
@@ -254,14 +253,20 @@ value that is no version invalid.
 
 A user setting the GPU up runs [`GpuSetup::check`](src/gpu_setup.rs), which
 never fails. The [`GpuSetup`](src/gpu_setup.rs) it returns lists what each
-step found, warns of other copies of a library, and says what to fix. Its
-`is_ready`, `advice` and `warnings` give each part alone, and its `Display`
-the whole report.
+step found and says what to fix. For each library, it shows each path that
+failed to load, in the order tried, with where it came from and the system
+loader's message; then the copy loaded, or that none was. Its `is_ready`
+and `advice` give each part alone, and its `Display` the whole report.
 
 - **Steps in the order each depends on the last:** the libraries, the
   host, the devices, then a trial run. Only the first problem met is
   advised, since a later one is often its consequence: with a driver too
   old for the CUDA Runtime, the process sees no device.
+- **One remedy, no guessed cause:** a library at fault is advised to
+  install the exact build discovery accepts, or to set its override; an
+  override at fault, to be set to that build or unset; a driver whose
+  version the CUDA Runtime cannot read, the driver CUDA 12 needs. The
+  report already shows what discovery found.
 - **What a GPU run would load:** the check runs discovery as a run does,
   given the caller's `PackagedLibraries`. So its answer holds for the
   process that runs it.
