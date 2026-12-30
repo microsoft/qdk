@@ -47,8 +47,8 @@ pub use cuda_algebra_error::CudaAlgebraError;
 /// contract (how it fuses gates, the bounds its truncations stay within)
 /// are `canonical_mps`'s.
 ///
-/// Open one in each run's first step, on the thread that runs it, and drop
-/// it at the run's end. Until then it holds device 0's stream and
+/// A caller can open one per run, on the thread that runs it, and drop it
+/// at the run's end. Until it is dropped, it holds device 0's stream and
 /// cuTensorNet handle, the memory it lent cuTensorNet (grown to the run's
 /// largest call) and the contraction networks it prepared. Its calls leave
 /// device 0 current on that thread, as [`CudaAlgebra`] says.

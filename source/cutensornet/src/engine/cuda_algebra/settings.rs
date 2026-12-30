@@ -36,13 +36,12 @@ pub(super) const SVD_ALGORITHM: SvdSetting = SvdSetting::AlgorithmGesvd;
 /// weight rounded: a split that discarded nothing reported -2.2e-16 on an
 /// A100, as one minus a retained fraction rounded above 1 would.
 ///
-/// That rounding, over the at most `k` singular values of a split, is
-/// about `k·ε` at worst. So 1e-12 covers splits of up to about 4,000
-/// values (`k·ε` = 9.1e-13 at `k` = 4,096), and still refuses a negative
-/// weight of any real size, a library fault. A split of more values would
-/// need a larger tolerance. It is a constant, not a bound in `k`: such a
-/// bound would rest on how the library sums the squares, which it does not
-/// document.
+/// It is a constant, far above that rounding, and still refuses a negative
+/// weight of any real size, a library fault. For scale: summing `k`
+/// squares, in any order, rounds by about `k·ε` at worst, 9.1e-13 at
+/// `k` = 4,096 (a pair whose outer bonds are 2,048), still below it.
+/// cuTensorNet does not document how it computes the weight, so this is a
+/// check of its reports, not a bound the library promises.
 pub(super) const DISCARDED_WEIGHT_TOLERANCE: f64 = 1e-12;
 
 /// The device memory, in bytes, the path search of a contraction may plan

@@ -96,9 +96,10 @@ fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
 /// A pseudo-random circuit on 6 sites at a bond of 3, which truncates at
 /// most splits, with projections on the way, reads as on the engine on
 /// the CPU: every P(One), and the retained weight, agree within `1e-9`,
-/// since both drop the same singular values. The truncating circuit above
-/// checks its truncation bound; this one checks, read by read, that
-/// cuTensorNet truncates as the CPU algebra does.
+/// since both drop the same singular values: those beyond the bond of 3,
+/// and those of rounding's size, which neither keeps. The truncating
+/// circuit above checks its truncation bound; this one checks, read by
+/// read, that cuTensorNet truncates as the CPU algebra does.
 #[test]
 #[ignore = "requires a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13"]
 fn a_capped_circuit_reads_as_on_the_cpu_engine() {

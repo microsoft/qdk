@@ -7,9 +7,9 @@ with NVIDIA's cuTensorNet library. The MPS engine and its rules are
 cuTensorNet algebra for that engine, without making NVIDIA software part of
 the QDK. It solves three problems:
 
-- The instances a GPU is for, such as chemistry at a large bond dimension,
-  are slow on the CPU. So their site tensors should stay, and be factored, in
-  the GPU's memory.
+- A GPU is meant for instances at a large bond dimension, such as
+  chemistry, whose site tensors are large. So those tensors should stay, and
+  be factored, in the GPU's memory.
 - Most QDK users have neither cuTensorNet nor the CUDA Runtime it runs on
   (NVIDIA's library for driving a GPU). So the QDK must build, load and
   simulate on the CPU without them.
@@ -43,10 +43,10 @@ Today the crate holds:
   [`AvailabilityError`](src/discovery/error.rs), with the
   [`LibraryFault`](src/library_report.rs)s it lists.
 
-A simulator calls `discover()`, then opens the engine with
-`CudaMpsEngine::try_from(&availability)` (Linux x86-64), as the example on
-[`CudaMpsEngine`](src/engine.rs) shows. It opens the engine in each run's
-first step and drops it at the run's end.
+A caller, such as a simulator, calls `discover()`, then opens the engine
+with `CudaMpsEngine::try_from(&availability)` (Linux x86-64), as the
+example on [`CudaMpsEngine`](src/engine.rs) shows. It can open one engine
+per run and drop it at the run's end.
 
 ## The MPS engine
 
@@ -79,10 +79,9 @@ models:
 the phases each method runs, how and why, when each
 guarantee holds, and the numerics; each file's header gives the details.
 
-**Why this approach: sites stay on the GPU.** The GPU engine is for the
-large instances the CPU engine is slow on, such as chemistry: it is faster
-at large bonds, slower on small circuits. Only an upload or a read copies
-a site between the host and the GPU.
+**Why this approach: sites stay on the GPU.** The GPU engine is meant for
+instances at a large bond dimension, such as chemistry. Only an upload or
+a read copies a site between the host and the GPU.
 
 ## The discovery and loading of the libraries
 
