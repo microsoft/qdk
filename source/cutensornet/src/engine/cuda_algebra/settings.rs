@@ -2,7 +2,8 @@
 // Licensed under the MIT License.
 
 //! The algebra's fixed settings: the device, the SVD algorithm, the
-//! rounding a split's report may carry, and how the contractions of a move
+//! rounding a split's report may carry and the share of rounding's size a
+//! split may drop, and how the contractions of a move
 //! of the center find and keep their paths. No caller tunes them. The SVD
 //! algorithm was chosen by measurement on an A100, given below. The gate
 //! split's algorithm and the path settings come from the GPU prototype of
@@ -43,6 +44,15 @@ pub(super) const SVD_ALGORITHM: SvdSetting = SvdSetting::AlgorithmGesvd;
 /// cuTensorNet does not document how it computes the weight, so this is a
 /// check of its reports, not a bound the library promises.
 pub(super) const DISCARDED_WEIGHT_TOLERANCE: f64 = 1e-12;
+
+/// The share of the squared singular values a gate split may drop beyond
+/// its cutoff as values of rounding's size. `GateSplitCall::cutoff`'s
+/// contract allows that much: it is `canonical_mps`'s conformance kit's
+/// allowance (`ROUNDING_SHARE` in its `conformance/gate_split.rs`), which
+/// the kit keeps private, so it is written again here and must stay equal
+/// to it. The split's numerical-rank threshold is capped by it
+/// (`gate_split.rs`).
+pub(super) const ROUNDING_SHARE: f64 = 1e-20;
 
 /// The device memory, in bytes, the path search of a contraction may plan
 /// for (1 GiB). A pairwise contraction of two sites needs far less, so the

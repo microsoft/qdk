@@ -179,9 +179,7 @@ impl SplitLayouts {
         let (left, bond, right) = (split.left_extent, split.bond, split.right_extent);
         let largest_bond = split
             .max_extent
-            .min(left.saturating_mul(2))
-            .min(right.saturating_mul(2))
-            .min(bond.saturating_mul(4));
+            .min(core_singular_values(left, bond, right));
         Self {
             a: TensorLayout {
                 extents: [left, 2, bond],
@@ -242,27 +240,52 @@ fn svd_config(
         SvdSetting::NormalizationL2,
         partition,
         SvdSetting::DiscardedWeightCutoff(split.cutoff),
-        SvdSetting::RelativeCutoff(numerical_rank_cutoff(split)),
+        SvdSetting::RelativeCutoff(numerical_rank_cutoff([
+            split.left_extent,
+            split.bond,
+            split.right_extent,
+        ])),
     ])
 }
 
-/// The share of `θ`'s largest singular value below which `split` drops a
-/// value whatever its cutoff: `max(2l, 2r)·ε` for the `2l × 2r` matrix
-/// `θ`, the usual threshold of a matrix's numerical rank
-/// (`numpy.linalg.matrix_rank`'s default, for instance). A value below it
-/// is of rounding's size, which `GateSplitCall::cutoff`'s contract lets a
-/// split drop. It is needed because a cutoff of 0, cuTensorNet's default
-/// for each, drops nothing: without it, a split at a cutoff of 0 would
-/// keep values of rounding's size up to its cap, and a rank-deficient
-/// pair's bond would grow to it.
-fn numerical_rank_cutoff(split: &GateSplitCall<'_, DeviceTensor>) -> f64 {
-    let longer_side = split.left_extent.max(split.right_extent).saturating_mul(2);
+/// The share of `θ`'s largest singular value below which a split of a
+/// pair of extents `[l, m, r]` drops a value whatever its cutoff. It is
+/// needed because a cutoff of 0, cuTensorNet's default for each, drops
+/// nothing: without it, a split at a cutoff of 0 would keep values of
+/// rounding's size up to its cap, and a rank-deficient pair's bond would
+/// grow to it. A value below it is of rounding's size, which
+/// `GateSplitCall::cutoff`'s contract lets a split drop, as long as all
+/// it drops so weighs at most [`settings::ROUNDING_SHARE`] of the squares.
+///
+/// The current implementation takes the usual threshold of a matrix's
+/// numerical rank, `max(2l, 2r)·ε` for the `2l × 2r` matrix `θ`
+/// (`numpy.linalg.matrix_rank`'s default, for instance), and caps it at
+/// `√(ROUNDING_SHARE / n)`, `n` the values the split's SVD gives
+/// ([`core_singular_values`]). The split keeps the largest value, so it
+/// drops at most `n - 1`, each below the threshold times the largest: the
+/// share of the squares they hold is below `n` times the threshold's
+/// square. The cap binds only on very tall or very large pairs, where
+/// `max(2l, 2r)·ε` grows past what that share allows.
+fn numerical_rank_cutoff([left, bond, right]: [usize; 3]) -> f64 {
+    let longer_side = left.max(right).saturating_mul(2);
+    let values = core_singular_values(left, bond, right).max(1);
     #[expect(
         clippy::cast_precision_loss,
         reason = "a side of θ, which a device holds, is far below 2⁵³"
     )]
-    let longer_side = longer_side as f64;
-    longer_side * f64::EPSILON
+    let (longer_side, values) = (longer_side as f64, values as f64);
+    let rank_threshold = longer_side * f64::EPSILON;
+    rank_threshold.min((settings::ROUNDING_SHARE / values).sqrt())
+}
+
+/// How many singular values the split's SVD gives for a pair of extents
+/// `[l, m, r]`: `2l`, `2r` or `4m`, whichever is least, the bound on `θ`'s
+/// rank the module header gives, and the size of the core the reduced
+/// algorithm splits.
+fn core_singular_values(left: usize, bond: usize, right: usize) -> usize {
+    left.saturating_mul(2)
+        .min(right.saturating_mul(2))
+        .min(bond.saturating_mul(4))
 }
 
 /// The gate in a descriptor's layout, `G[P, Q, p, q]` at

@@ -3,7 +3,8 @@
 
 //! The CUDA algebra's gate split: a report its library could not have made,
 //! a cutoff its caller may not ask for, and the values of rounding's size
-//! it drops at a cutoff of 0. The report's check is tested
+//! it drops at a cutoff of 0, within the share the contract allows. The
+//! report's check is tested
 //! directly, at each of its edges; a split is tested once, for reading its
 //! report through it. The split's math, and its factors' lengths at the
 //! bond kept, are the contract's, checked by the conformance kit
@@ -14,7 +15,7 @@
 use super::*;
 use crate::engine::{
     cuda_algebra::{
-        settings::DISCARDED_WEIGHT_TOLERANCE,
+        settings::{DISCARDED_WEIGHT_TOLERANCE, ROUNDING_SHARE},
         tests::{ExpectedRefusal, Split, is_an_invalid_call, one_qubit_split, random_pair, upload},
     },
     tests::algebra_on_the_fake as algebra,
@@ -157,6 +158,35 @@ fn identity_gate() -> [Complex64; 16] {
             Complex64::ZERO
         }
     })
+}
+
+/// Whatever its cutoff, a split drops the values below its numerical-rank
+/// threshold, and the contract lets it drop no more than
+/// `ROUNDING_SHARE` of the squares so. A split of `n` values keeps the
+/// largest, so it drops at most `n - 1`, each below the threshold `c`
+/// times the largest, a share below `(n - 1)·c²`: the threshold keeps that
+/// within `ROUNDING_SHARE`. The rows, each with its `n`, the least of
+/// `2l`, `2r` and `4m`, partition the pairs: small, where `max(2l, 2r)·ε`
+/// is within the share (`[4, 3, 2]`, `n` = 4); very tall
+/// (`[2¹⁸, 4, 2]`, `n` = 4, where `2¹⁹·ε = 2⁻³³` would let three values of
+/// `3·2⁻³⁵` of the largest go, 2.3e-20 of the squares); and very large
+/// (`[4096, 2048, 4096]`, `n` = 8,192, where `8192·ε` would give
+/// 2.7e-20). The fake's split cannot run the last two in a test: its dense
+/// SVD would factor a matrix of side 2¹⁹, and one of side 8,192.
+#[test]
+fn the_numerical_rank_threshold_drops_at_most_roundings_share() {
+    for (pair, values) in [
+        ([4, 3, 2], 4.0),
+        ([1 << 18, 4, 2], 4.0),
+        ([4096, 2048, 4096], 8192.0),
+    ] {
+        let threshold = numerical_rank_cutoff(pair);
+        let dropped_at_most = values - 1.0;
+        assert!(
+            dropped_at_most * threshold * threshold <= ROUNDING_SHARE,
+            "{pair:?}: a threshold of {threshold:e} over {values} values"
+        );
+    }
 }
 
 /// A cutoff is the largest share of the squared singular values a split
