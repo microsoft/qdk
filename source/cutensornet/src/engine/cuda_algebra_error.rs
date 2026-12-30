@@ -12,10 +12,12 @@
 //!
 //! When an operation and the cleanup after it both fail, both errors are
 //! kept (`combine_execution_and_cleanup`), so a cleanup never hides the
-//! cause. A cleanup attempts every release and returns the first failure
-//! (`first_failure`). A failed release's object is leaked, never retried;
-//! a drop, which cannot return an error, logs it
-//! (`report_failed_release`).
+//! cause. A cleanup attempts every independent release and returns the
+//! first failure (`first_failure`). A release that depends on an earlier
+//! step (a workspace destroyed before its memory is freed) is made only
+//! once that step succeeded, and is leaked otherwise (`release_after`). A
+//! failed release's object is leaked, never retried; a drop, which cannot
+//! return an error, logs it (`report_failed_release`).
 
 use thiserror::Error;
 
@@ -152,6 +154,26 @@ pub(crate) fn first_failure(
     releases: impl IntoIterator<Item = Result<(), CudaAlgebraError>>,
 ) -> Result<(), CudaAlgebraError> {
     releases.into_iter().fold(Ok(()), Result::and)
+}
+
+/// Releases `object` only if `step` succeeded; otherwise leaks it and
+/// returns `step`'s failure. For a release that depends on an earlier
+/// step: a descriptor or an info destroyed may still point into `object`,
+/// and a device not bound would release it on another device. Leaking
+/// forgets `object`, so its destructor never runs: a host buffer it owns
+/// stays allocated too.
+pub(crate) fn release_after<T>(
+    step: Result<(), CudaAlgebraError>,
+    object: T,
+    release: impl FnOnce(T) -> Result<(), CudaAlgebraError>,
+) -> Result<(), CudaAlgebraError> {
+    match step {
+        Ok(()) => release(object),
+        Err(error) => {
+            std::mem::forget(object);
+            Err(error)
+        }
+    }
 }
 
 /// Logs a release that failed while dropping `what`, as a warning (the

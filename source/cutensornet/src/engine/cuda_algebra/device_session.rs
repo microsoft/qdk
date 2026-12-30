@@ -10,7 +10,8 @@
 //! in the order issued, and one synchronization waits for all of it. A
 //! cuTensorNet handle is the library's context. Every native object (a
 //! workspace descriptor, a tensor descriptor, a network) belongs to the
-//! handle it was created on, and is released before it.
+//! handle it was created on, and is released before it, unless a failed
+//! release leaked it.
 //!
 //! `DeviceSession` selects the device, then creates the stream and the
 //! handle, and releases them when dropped, the handle first. It is `!Send`
@@ -108,9 +109,10 @@ impl DeviceSession {
     /// device. It holds no caller's data for pending work to write: the
     /// workspace and every buffer are the algebra's, released or leaked
     /// before the session. And CUDA releases a destroyed stream only once
-    /// its queued work is done. A handle the library refuses to destroy is
-    /// leaked, not retried. A library may refuse while an object of the
-    /// handle lives, which an earlier failed release leaked.
+    /// its queued work is done. The handle's destroy is its last call
+    /// (`SessionCalls::destroy_handle`): an object an earlier failed release
+    /// leaked is never called again. A handle the library refuses to destroy
+    /// is leaked, not retried.
     fn release(&mut self) -> Result<(), CudaAlgebraError> {
         if self.stream.is_none() && self.handle.is_none() {
             return Ok(());

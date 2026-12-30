@@ -87,8 +87,8 @@ impl SessionCalls for LoadedLibraries {
     }
 
     fn destroy_handle(&self, handle: CuTensorNetHandle) -> Result<(), CudaAlgebraError> {
-        // SAFETY: the session consumes this handle exactly once after all
-        // children.
+        // SAFETY: the session consumes this handle exactly once, as the last
+        // call with it: no object of it is called afterwards.
         let status = unsafe { (self.cutensornet.functions.cutensornetDestroy)(handle.as_ptr()) };
         self.check_cutensornet("cutensornetDestroy", status)
     }

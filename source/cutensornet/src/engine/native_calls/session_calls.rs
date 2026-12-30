@@ -36,8 +36,11 @@ pub(crate) trait SessionCalls: Send + Sync {
     /// A new cuTensorNet handle (`cutensornetCreate`), the context every
     /// cuTensorNet object of the session is created with.
     fn create_handle(&self) -> Result<CuTensorNetHandle, CudaAlgebraError>;
-    /// Releases `handle` (`cutensornetDestroy`), once, after every object
-    /// created with it.
+    /// Releases `handle` (`cutensornetDestroy`), once, as the last call
+    /// with it: after every call on an object created with it. An object
+    /// leaked by a failed release is never called again. That is the one
+    /// rule cuTensorNet's API reference gives for `cutensornetDestroy`
+    /// (linked in `docs/engine.md`).
     fn destroy_handle(&self, handle: CuTensorNetHandle) -> Result<(), CudaAlgebraError>;
 }
 

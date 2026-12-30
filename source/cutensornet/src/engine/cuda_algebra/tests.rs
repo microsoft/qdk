@@ -25,6 +25,7 @@
 mod cleanups;
 
 use crate::engine::CudaAlgebraError;
+use crate::engine::cuda_algebra::test_allocator::DeallocationWatch;
 use crate::engine::cuda_algebra::{CudaAlgebra, DeviceTensor};
 use crate::engine::native_calls::{
     NativeCalls,
@@ -751,10 +752,11 @@ fn every_call_selects_the_algebras_device_first_and_leaves_it_current() {
 /// A free acts on the current device, which is per thread: a tensor or an
 /// algebra dropped while the algebra's device cannot be selected frees
 /// nothing, so that nothing is freed on another device, and its memory is
-/// leaked. Cases: the tensor dropped, or the algebra, after a split grew
-/// the algebra's buffers; or the algebra dropped first and then its last
-/// tensor, whose drop also closes the session, which still destroys its
-/// handle and stream.
+/// leaked. The algebra's host scratch is kept too: its workspace, never
+/// destroyed, may still point into it. Cases: the tensor dropped, or the
+/// algebra, after a split grew the algebra's buffers; or the algebra
+/// dropped first and then its last tensor, whose drop also closes the
+/// session, which still destroys its handle and stream.
 #[test]
 fn a_drop_that_cannot_select_the_device_frees_nothing() {
     for dropped in [
@@ -763,8 +765,15 @@ fn a_drop_that_cannot_select_the_device_frees_nothing() {
         Dropped::LastTensorAfterTheAlgebra,
     ] {
         let (algebra, libraries) = algebra();
+        libraries.set_workspace_slot_bytes(WorkspaceSlot::HostScratch, 1024);
         let (a, b) = random_pair(1, 1, 1, 15);
         drop(one_qubit_split(&a, &b).on(&algebra).expect("the split"));
+        let workspace = algebra.resources.borrow().workspace;
+        let workspace = workspace.expect("the split made a workspace");
+        let (host, _) = libraries
+            .lent(workspace, WorkspaceSlot::HostScratch)
+            .expect("the split lent host scratch");
+        let host_scratch = DeallocationWatch::new(host);
         let tensor = upload(&algebra, &a);
         let algebra = match dropped {
             Dropped::LastTensorAfterTheAlgebra => {
@@ -797,6 +806,12 @@ fn a_drop_that_cannot_select_the_device_frees_nothing() {
             let destroys = events.iter().filter(|event| event.starts_with("destroy_"));
             assert_eq!(destroys.count(), 0, "{dropped:?}: nothing destroyed");
             assert_eq!(libraries.live_objects(), live, "{dropped:?}: leaked");
+        }
+        if dropped == Dropped::Algebra {
+            assert!(
+                !host_scratch.deallocated(),
+                "{dropped:?}: the host scratch is not deallocated"
+            );
         }
     }
 }

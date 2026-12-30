@@ -21,7 +21,7 @@ use super::extents::native_extents;
 use super::settings;
 use super::tensor_layout::TensorLayout;
 use crate::engine::cuda_algebra_error::{
-    CudaAlgebraError, combine_execution_and_cleanup, first_failure,
+    CudaAlgebraError, combine_execution_and_cleanup, first_failure, release_after,
 };
 use crate::engine::native_calls::NativeCalls;
 use crate::engine::native_calls::memory_calls::DeviceBuffer;
@@ -90,13 +90,15 @@ impl PreparedContractionNetworks {
 }
 
 impl PreparedContractionNetwork {
-    /// Destroys the optimizer info, then the network; attempts both and
-    /// returns the first failure.
+    /// Destroys the optimizer info, then the network. The info may still
+    /// refer to its network, so a network whose info fails to be destroyed
+    /// is leaked with it.
     fn release(self, calls: &dyn NativeCalls) -> Result<(), CudaAlgebraError> {
-        first_failure([
+        release_after(
             calls.destroy_optimizer_info(self.info),
-            calls.destroy_contraction_network(self.network.descriptor),
-        ])
+            self.network,
+            |network| calls.destroy_contraction_network(network.descriptor),
+        )
     }
 }
 

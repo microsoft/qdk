@@ -163,13 +163,16 @@ resources only once the device has completed its work
 ([`cudaStreamDestroy`](https://docs.nvidia.com/cuda/cuda-runtime-api/cuda_runtime_api/group__CUDART__STREAM.html#group__cudart__stream_1ga920234e40db739baab4f2459e4f68282)).
 
 A release that fails with no work of the algebra pending leaks its
-object, never retried; every other release is still made. In a method (a
+object, never retried. What that object may still point into is leaked
+with it: a workspace's memory, or an optimizer info's network. Every other
+release is still made. In a method (a
 call's descriptor, or a kept network when the cache starts again), it
-fails only that method, and poisons nothing. A library may refuse to
-destroy a handle while an object of it lives. There, any leaked object, by
-a failed release or a poisoned algebra, leaks the handle too. The
-session's close logs the refusal as a warning, as every `Drop` logs a
-failed release.
+fails only that method, and poisons nothing. The session's close still
+destroys the handle after such a leak: cuTensorNet asks only that the
+destroy be the handle's last call
+([`cutensornetDestroy`](https://docs.nvidia.com/cuda/cuquantum/latest/cutensornet/api/functions.html#cutensornetdestroy)),
+and a leaked object is never called again. The session's close logs a
+refusal as a warning, as every `Drop` logs a failed release.
 
 ## Numerics
 

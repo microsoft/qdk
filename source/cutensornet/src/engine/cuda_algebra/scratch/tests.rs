@@ -16,10 +16,9 @@
 //! (`call_scope/tests.rs`), and the order of a move's QR and contraction
 //! is the move's (`cuda_algebra/tests.rs`).
 
-mod misaligned_allocator;
-
 use super::*;
 use crate::engine::cuda_algebra::device_session::DeviceSession;
+use crate::engine::cuda_algebra::test_allocator;
 use crate::engine::native_calls::fake_libraries::FakeLibraries;
 use crate::engine::native_calls::memory_calls::{WorkspaceDescriptor, WorkspaceSlot};
 use std::sync::Arc;
@@ -150,7 +149,7 @@ fn a_slot_grows_only_when_a_call_asks_for_more() {
 /// too small, or skipped its alignment, is caught.
 #[test]
 fn every_slot_is_lent_at_least_what_it_asks() {
-    let boundary = misaligned_allocator::BOUNDARY;
+    let boundary = test_allocator::BOUNDARY;
     let memory = vec![0_u8; 512];
     assert_eq!(
         memory.as_ptr().align_offset(boundary),

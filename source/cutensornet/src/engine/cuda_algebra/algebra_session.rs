@@ -25,7 +25,9 @@
 
 use super::device_session::DeviceSession;
 use super::resources::AlgebraResources;
-use crate::engine::cuda_algebra_error::{CudaAlgebraError, first_failure, report_failed_release};
+use crate::engine::cuda_algebra_error::{
+    CudaAlgebraError, first_failure, release_after, report_failed_release,
+};
 use crate::engine::native_calls::{
     NativeCalls,
     memory_calls::DeviceBuffer,
@@ -135,7 +137,7 @@ impl AlgebraSession {
 
     /// Releases `retired` now, with the device bound, or retires it if the
     /// session is poisoned. If the device cannot be bound, `retired` is
-    /// dropped unreleased (leaked), since its release needs that device.
+    /// leaked, since its release needs that device.
     pub(super) fn release(&self, retired: Retired) -> Result<(), CudaAlgebraError> {
         if let Some(unwaited) = &mut *self.unwaited.borrow_mut() {
             unwaited.retired.push(retired);
@@ -143,8 +145,10 @@ impl AlgebraSession {
         }
         // The algebra's device, which another algebra's call may have
         // changed.
-        self.device_session.bind_device()?;
-        retired.release(self.device_session.calls())
+        let calls = self.device_session.calls();
+        release_after(self.device_session.bind_device(), retired, |retired| {
+            retired.release(calls)
+        })
     }
 
     /// Once poisoned, waits for the device (its stream and its copies)

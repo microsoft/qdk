@@ -67,6 +67,8 @@ mod scratch;
 mod settings;
 mod tensor_layout;
 #[cfg(test)]
+mod test_allocator;
+#[cfg(test)]
 mod tests;
 
 pub use device_tensor::DeviceTensor;
@@ -214,8 +216,8 @@ impl CudaAlgebra {
     }
 
     /// Releases everything the algebra holds, with its device bound. It
-    /// attempts every release and returns the first failure; if the device
-    /// cannot be bound, it leaks them all. A poisoned algebra's memory is
+    /// attempts every independent release and returns the first failure;
+    /// if the device cannot be bound, it leaks them all. A poisoned algebra's memory is
     /// retired, and released with the rest of what was retired if a wait
     /// for the device now succeeds (`algebra_session.rs`).
     fn close(&mut self) -> Result<(), CudaAlgebraError> {

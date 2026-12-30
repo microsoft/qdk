@@ -8,7 +8,7 @@
 
 use super::contraction::PreparedContractionNetworks;
 use super::scratch::Scratch;
-use crate::engine::cuda_algebra_error::{CudaAlgebraError, first_failure};
+use crate::engine::cuda_algebra_error::{CudaAlgebraError, first_failure, release_after};
 use crate::engine::native_calls::{
     NativeCalls,
     memory_calls::{DeviceBuffer, WorkspaceDescriptor},
@@ -31,14 +31,19 @@ pub(super) struct AlgebraResources {
 }
 
 impl AlgebraResources {
-    /// Releases everything, the workspace's memory once the descriptor is
-    /// destroyed; attempts every release and returns the first failure.
+    /// Releases everything, the workspace's memory only once the
+    /// descriptor is destroyed, leaked if that fails; attempts every other
+    /// release and returns the first failure.
     pub(super) fn release(mut self, calls: &dyn NativeCalls) -> Result<(), CudaAlgebraError> {
         let mut released = vec![self.prepared_networks.release(calls)];
-        if let Some(workspace) = self.workspace.take() {
-            released.push(calls.destroy_workspace(workspace));
-        }
-        released.push(self.scratch.release(calls));
+        let destroyed = self
+            .workspace
+            .take()
+            .map_or(Ok(()), |workspace| calls.destroy_workspace(workspace));
+        let scratch = std::mem::take(&mut self.scratch);
+        released.push(release_after(destroyed, scratch, |mut scratch| {
+            scratch.release(calls)
+        }));
         let buffers = [
             self.singular_values.take().map(|(buffer, _)| buffer),
             self.gate.take(),
