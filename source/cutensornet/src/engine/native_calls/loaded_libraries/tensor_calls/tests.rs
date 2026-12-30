@@ -29,7 +29,7 @@ const REFUSED: v2_13::cutensornetStatus_t = 7;
 /// settings the split runs with. So `configure_svd` returns the library's
 /// refusal as a failed native call, with its status. The rows cover both
 /// ways a setting is passed: an enumerated choice (the algorithm, the
-/// norm, each partition) and a double (the cutoff).
+/// norm, each partition) and a double (each cutoff).
 #[test]
 fn a_refused_svd_setting_fails_the_call() {
     let libraries = refusing_every_svd_setting();
@@ -41,6 +41,7 @@ fn a_refused_svd_setting_fails_the_call() {
         SvdSetting::PartitionUs,
         SvdSetting::PartitionSv,
         SvdSetting::DiscardedWeightCutoff(0.125),
+        SvdSetting::RelativeCutoff(0.125),
     ] {
         let refused = libraries.configure_svd(handle, config, setting);
         assert!(

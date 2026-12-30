@@ -45,9 +45,12 @@ pub(crate) enum SvdSetting {
     /// The singular values are absorbed into V.
     PartitionSv,
     /// The smallest singular values are dropped while their squared sum is
-    /// at most this fraction of the total, and at least one is kept.
-    /// Setting it, 0 included, asks for a truncation by value.
+    /// at most this fraction of the total, and at least one is kept. A
+    /// cutoff of 0, the library's default, drops none.
     DiscardedWeightCutoff(f64),
+    /// The singular values below this fraction of the largest are dropped.
+    /// A cutoff of 0, the library's default, drops none.
+    RelativeCutoff(f64),
 }
 
 /// What a gate split's truncation did

@@ -180,7 +180,14 @@ algorithm, the tensors' extents and $k$. The SVD's settings, each a
   center is on the left, into $V$ when it is on the right;
 - `CONFIG_DISCARDED_WEIGHT_CUTOFF`, the call's cutoff: the smallest
   singular values whose squares sum to at most that share of all the
-  squares are dropped.
+  squares are dropped;
+- `CONFIG_REL_CUTOFF`, $\max(2l, 2r)\,\varepsilon$ for a $2l \times 2r$
+  product $\theta$: values below that share of the largest are dropped,
+  so the split keeps at most $\theta$'s numerical rank, as the contract
+  asks. Without it, a cutoff of 0, which drops nothing in cuTensorNet,
+  would keep values of rounding's size up to $k$.
+
+cuTensorNet keeps the fewest values both cutoffs and $k$ allow.
 
 cuTensorNet packs $U$ and $V$ at the kept bond, and reports that bond,
 the full extent and the discarded weight $w$. The algebra checks the

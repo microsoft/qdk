@@ -140,6 +140,11 @@ impl TensorCalls for LoadedLibraries {
                 (&raw const cutoff).cast(),
                 size_of_val(&cutoff),
             ),
+            SvdSetting::RelativeCutoff(cutoff) => set(
+                v2_13::cutensornetTensorSVDConfigAttributes_t_CUTENSORNET_TENSOR_SVD_CONFIG_REL_CUTOFF,
+                (&raw const cutoff).cast(),
+                size_of_val(&cutoff),
+            ),
         }
     }
 

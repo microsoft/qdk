@@ -92,7 +92,7 @@ use crate::engine::native_calls::{
     },
 };
 use dense_linalg::{MatrixRef, Qr};
-use gate_split::{Partition, Split, SvdConfig, split};
+use gate_split::{Partition, Split, SvdConfig, ValueCutoffs, split};
 use sides::Sides;
 use tensor_shape::TensorShape;
 use workspace_sizing::SizedFor;
@@ -154,6 +154,7 @@ impl TensorCalls for FakeLibraries {
                 }
                 config.cutoff = Some(cutoff);
             }
+            SvdSetting::RelativeCutoff(cutoff) => config.relative_cutoff = Some(cutoff),
         }
         Ok(())
     }
@@ -248,7 +249,7 @@ impl TensorCalls for FakeLibraries {
         };
         inner.sized_for(handle, workspace, call, OPERATION)?;
         inner.lent_scratch(workspace, OPERATION)?;
-        let (partition, cutoff) = inner.gate_split_settings(handle, config, info, OPERATION)?;
+        let (partition, cutoffs) = inner.gate_split_settings(handle, config, info, OPERATION)?;
         let inputs = [
             inner.operand(handle, a, OPERATION)?,
             inner.operand(handle, b, OPERATION)?,
@@ -277,7 +278,7 @@ impl TensorCalls for FakeLibraries {
             rows,
             cols,
             to_usize(sides.shared_extent)?,
-            cutoff,
+            cutoffs,
             partition,
         )
         .map_err(|message| failed(OPERATION, message))?;
@@ -625,7 +626,7 @@ impl TensorCalls for FakeLibraries {
 }
 
 impl Inner {
-    /// The partition and the cutoff a gate split runs under, from
+    /// The partition and the cutoffs a gate split runs under, from
     /// `config`, once `info` is checked to be an SVD info of `handle`. The
     /// config needs no owner check here: the workspace, this handle's, was
     /// sized for it by `gate_split_workspace_sizes`, which made that check.
@@ -635,7 +636,7 @@ impl Inner {
         config: TensorSvdConfig,
         info: TensorSvdInfo,
         operation: &'static str,
-    ) -> Result<(Partition, f64), CudaAlgebraError> {
+    ) -> Result<(Partition, ValueCutoffs), CudaAlgebraError> {
         let Some(&Object::SvdConfig(settings)) = self.objects.get(&id(config)) else {
             return Err(failed(operation, "no such SVD config"));
         };

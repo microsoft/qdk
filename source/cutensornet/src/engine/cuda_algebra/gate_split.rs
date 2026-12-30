@@ -24,13 +24,14 @@
 //! QRs leave, and splits only that core by the SVD. `k` is `max_extent`,
 //! `2l`, `2r` or `4m`, whichever is least: the product is a `2l × 2r`
 //! matrix of rank at most `4m` (the gate's four terms times the bond), and
-//! the reduced algorithm accepts no more. Under the cutoff, the split keeps
-//! the reduced extent its report gives, and U and V are packed at it.
+//! the reduced algorithm accepts no more. The split keeps the reduced
+//! extent its report gives, the fewest values its cutoff and `θ`'s
+//! numerical rank allow, and U and V are packed at it.
 //!
 //! The descriptors, the SVD configuration and the report are made for each
-//! call and released before it returns. Under a cutoff, the split lowers
-//! U's and V's extents to the reduced one, so a descriptor would not serve
-//! the next call.
+//! call and released before it returns. The split lowers U's and V's
+//! extents to the reduced one, so a descriptor would not serve the next
+//! call.
 
 #[cfg(test)]
 mod tests;
@@ -225,9 +226,9 @@ fn describe(
 
 /// The SVD configuration of `split`, destroyed when the call returns: the
 /// algorithm `settings.rs` sets, the kept values normalized, absorbed into
-/// the factor on the center's side, and truncated at the call's cutoff.
-/// These are the only settings the algebra makes, so they stand in one
-/// place.
+/// the factor on the center's side, and truncated at the call's cutoff and
+/// at `θ`'s numerical rank ([`numerical_rank_cutoff`]). These are the only
+/// settings the algebra makes, so they stand in one place.
 fn svd_config(
     scope: &mut CallScope<'_>,
     split: &GateSplitCall<'_, DeviceTensor>,
@@ -241,7 +242,24 @@ fn svd_config(
         SvdSetting::NormalizationL2,
         partition,
         SvdSetting::DiscardedWeightCutoff(split.cutoff),
+        SvdSetting::RelativeCutoff(numerical_rank_cutoff(split)),
     ])
+}
+
+/// The share of `θ`'s largest singular value below which `split` drops a
+/// value whatever its cutoff: `max(2l, 2r)·ε`, the threshold of `θ`'s
+/// numerical rank in `SiteAlgebra::gate_split`'s contract (`θ` is
+/// `2l × 2r`). It is needed because a cutoff of 0, cuTensorNet's default
+/// for each, drops nothing: without it, a split at a cutoff of 0 would
+/// keep values of rounding's size up to its cap.
+fn numerical_rank_cutoff(split: &GateSplitCall<'_, DeviceTensor>) -> f64 {
+    let longer_side = split.left_extent.max(split.right_extent).saturating_mul(2);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a side of θ, which a device holds, is far below 2⁵³"
+    )]
+    let longer_side = longer_side as f64;
+    longer_side * f64::EPSILON * 1e9
 }
 
 /// The gate in a descriptor's layout, `G[P, Q, p, q]` at
