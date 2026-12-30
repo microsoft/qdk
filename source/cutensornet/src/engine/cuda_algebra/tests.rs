@@ -691,7 +691,10 @@ fn tensors_holding_every_resource(algebra: &CudaAlgebra) -> Vec<DeviceTensor> {
 /// algebra on a thread whose caller selected another device: the opening,
 /// every method, and the drop of a tensor and of the algebra, select the
 /// algebra's device before any other native call (the opening, once it
-/// has counted the devices), and leave it current on that thread.
+/// has counted the devices), and leave it current on that thread. A
+/// method's current device is read while the tensors it returned are
+/// alive: their drop selects the device too, and would hide a method that
+/// restored the caller's device.
 #[test]
 fn every_call_selects_the_algebras_device_first_and_leaves_it_current() {
     let (algebra, libraries) = algebra();
@@ -706,36 +709,38 @@ fn every_call_selects_the_algebras_device_first_and_leaves_it_current() {
     let (left, right) = (upload(&algebra, &a), upload(&algebra, &b));
     let split = one_qubit_split(&a, &b);
     let moved = Move::to_the_right(&a, &b, [1, 1, 1]);
-    let calls: [(&str, &dyn Fn()); 5] = [
-        ("upload", &|| drop(upload(&algebra, &a))),
-        ("read", &|| drop(read(&algebra, &left, a.len()))),
+    let calls: [(&str, &dyn Fn() -> Vec<DeviceTensor>); 5] = [
+        ("upload", &|| vec![upload(&algebra, &a)]),
+        ("read", &|| {
+            drop(read(&algebra, &left, a.len()));
+            Vec::new()
+        }),
         ("duplicate", &|| {
-            drop(algebra.duplicate(&left, a.len()).expect("the duplicate"));
+            vec![algebra.duplicate(&left, a.len()).expect("the duplicate")]
         }),
         ("gate split", &|| {
-            drop(
-                algebra
-                    .gate_split(&split.call(&left, &right))
-                    .expect("the split"),
-            );
+            let outcome = algebra
+                .gate_split(&split.call(&left, &right))
+                .expect("the split");
+            vec![outcome.left, outcome.right]
         }),
         ("move of the center", &|| {
-            drop(
-                algebra
-                    .qr_move(&moved.call(&left, &right))
-                    .expect("the move"),
-            );
+            let moved = algebra
+                .qr_move(&moved.call(&left, &right))
+                .expect("the move");
+            vec![moved.left, moved.right]
         }),
     ];
     for (method, call) in calls {
-        let (first, current) = after_the_caller_selects_device_1(&libraries, call);
+        let (first, current, returned) = after_the_caller_selects_device_1(&libraries, call);
         assert_eq!(first, Some("set_device"), "{method}");
         assert_eq!(current, Some(0), "{method}");
+        drop(returned);
     }
-    let (first, current) = after_the_caller_selects_device_1(&libraries, move || drop(left));
+    let (first, current, ()) = after_the_caller_selects_device_1(&libraries, move || drop(left));
     assert_eq!(first, Some("set_device"), "the drop of a tensor");
     assert_eq!(current, Some(0), "the drop of a tensor");
-    let (first, current) = after_the_caller_selects_device_1(&libraries, move || drop(algebra));
+    let (first, current, ()) = after_the_caller_selects_device_1(&libraries, move || drop(algebra));
     assert_eq!(first, Some("set_device"), "the drop of the algebra");
     assert_eq!(current, Some(0), "the drop of the algebra");
     let (poisoned, libraries, _pair, _failed) = a_failed_split(true);
@@ -811,17 +816,20 @@ fn first_native_call(libraries: &FakeLibraries, run: impl FnOnce()) -> Option<&'
     libraries.events().get(before).copied()
 }
 
-/// The first native call `run` makes, and the device current on the thread
-/// after it, where the caller had selected device 1 before it.
-fn after_the_caller_selects_device_1(
+/// The first native call `run` makes, the device current on the thread
+/// when it returns, and what it returned, not yet dropped; the caller had
+/// selected device 1 before it.
+fn after_the_caller_selects_device_1<T>(
     libraries: &FakeLibraries,
-    run: impl FnOnce(),
-) -> (Option<&'static str>, Option<i32>) {
+    run: impl FnOnce() -> T,
+) -> (Option<&'static str>, Option<i32>, T) {
     libraries
         .set_device(1)
         .expect("the caller selects its own device");
-    let first = first_native_call(libraries, run);
-    (first, libraries.current_device())
+    let before = libraries.events().len();
+    let returned = run();
+    let first = libraries.events().get(before).copied();
+    (first, libraries.current_device(), returned)
 }
 
 /// A failed gate split: its wait for its device work fails, so that work
