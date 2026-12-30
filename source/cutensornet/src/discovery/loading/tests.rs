@@ -2,11 +2,11 @@
 // Licensed under the MIT License.
 
 //! What discovery promises where the libraries can be loaded: that it
-//! checks every library, and, in `glibc`, that it succeeds only when every
-//! library is usable.
+//! checks every library, and, in `opened_libraries`, that it succeeds only
+//! when every library is usable.
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-mod glibc;
+mod opened_libraries;
 
 use super::discover_from;
 use crate::{AvailabilityError, LibraryFault};

@@ -6,10 +6,11 @@
 //! else the library's defaults), and how an open library is checked and
 //! reported. Each library's own rules (its table, probes and versions) are
 //! tested in its module's file. The rules that need a real library open
-//! are in `glibc`.
+//! are in `opened_libraries`, declared only where the tests can open one
+//! (Linux with glibc).
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-mod glibc;
+mod opened_libraries;
 
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_version};
 use crate::test_utils::unique_temp_path;
