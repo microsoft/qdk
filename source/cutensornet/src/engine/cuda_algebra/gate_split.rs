@@ -247,11 +247,14 @@ fn svd_config(
 }
 
 /// The share of `θ`'s largest singular value below which `split` drops a
-/// value whatever its cutoff: `max(2l, 2r)·ε`, the threshold of `θ`'s
-/// numerical rank in `SiteAlgebra::gate_split`'s contract (`θ` is
-/// `2l × 2r`). It is needed because a cutoff of 0, cuTensorNet's default
+/// value whatever its cutoff: `max(2l, 2r)·ε` for the `2l × 2r` matrix
+/// `θ`, the usual threshold of a matrix's numerical rank
+/// (`numpy.linalg.matrix_rank`'s default, for instance). A value below it
+/// is of rounding's size, which `GateSplitCall::cutoff`'s contract lets a
+/// split drop. It is needed because a cutoff of 0, cuTensorNet's default
 /// for each, drops nothing: without it, a split at a cutoff of 0 would
-/// keep values of rounding's size up to its cap.
+/// keep values of rounding's size up to its cap, and a rank-deficient
+/// pair's bond would grow to it.
 fn numerical_rank_cutoff(split: &GateSplitCall<'_, DeviceTensor>) -> f64 {
     let longer_side = split.left_extent.max(split.right_extent).saturating_mul(2);
     #[expect(

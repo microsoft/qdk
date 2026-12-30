@@ -2,9 +2,10 @@
 // Licensed under the MIT License.
 
 //! The CUDA algebra and the CUDA MPS engine on a GPU: the algebra meets
-//! `SiteAlgebra`'s contract (`canonical_mps`'s conformance kit), and the
-//! engine runs `canonical_mps`'s circuits against the exact reference, and
-//! a capped circuit as the engine on the CPU does.
+//! `SiteAlgebra`'s contract (`canonical_mps`'s conformance kit) and keeps a
+//! rank-deficient pair's rank at a cutoff of 0, and the engine runs
+//! `canonical_mps`'s circuits against the exact reference, and a capped
+//! circuit as the engine on the CPU does.
 //!
 //! It needs a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13, so
 //! it is ignored in CI. Run it with `--ignored` on such a host. The algebra
@@ -14,7 +15,8 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use canonical_mps::{
-    CanonicalMpsState, CpuAlgebra, CpuMpsEngine, engine_conformance, site_algebra::conformance,
+    CanonicalMpsState, CpuAlgebra, CpuMpsEngine, engine_conformance,
+    site_algebra::{CentreSide, GateSplitCall, SiteAlgebra, conformance},
 };
 use num_complex::Complex64;
 use qdk_cutensornet::{CudaAlgebra, CudaMpsEngine, discover};
@@ -54,6 +56,41 @@ fn an_untruncated_circuit_agrees_with_the_exact_reference() {
 #[ignore = "requires a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13"]
 fn a_truncated_circuit_stays_within_its_truncation_bound() {
     engine_conformance::assert_truncated_circuit_stays_within_its_truncation_bound(algebra());
+}
+
+/// cuTensorNet's SVD gives values of rounding's size where `θ`'s exact
+/// ones are zero, and a cutoff of 0 drops none of them. The algebra asks
+/// it to drop values below `θ`'s numerical-rank threshold too, so a split
+/// at a cutoff of 0 keeps `θ`'s rank, not the most it may keep. The rows
+/// are pairs joined by a bond of `m`, under the identity gate, so `θ` has
+/// rank `m`, below the most the split may keep (4): rank 1 (`[2, 1, 2]`)
+/// and rank 2 (`[2, 2, 2]`).
+#[test]
+#[ignore = "requires a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13"]
+fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
+    let algebra = algebra();
+    for [l, m, r] in [[2, 1, 2], [2, 2, 2]] {
+        let left = algebra.upload(&values(4 * m, 1)).expect("upload");
+        let right = algebra.upload(&values(4 * m, 2)).expect("upload");
+        let mut identity = [real(0.0); 16];
+        for diagonal in [0, 5, 10, 15] {
+            identity[diagonal] = real(1.0);
+        }
+        let split = algebra
+            .gate_split(&GateSplitCall {
+                left: &left,
+                right: &right,
+                left_extent: l,
+                bond: m,
+                right_extent: r,
+                gate: identity,
+                max_extent: usize::MAX,
+                cutoff: 0.0,
+                centre: CentreSide::Left,
+            })
+            .expect("the split runs");
+        assert_eq!(split.bond, m, "[{l}, {m}, {r}]");
+    }
 }
 
 /// A pseudo-random circuit on 6 sites at a bond of 3, which truncates at
@@ -115,6 +152,14 @@ fn a_capped_circuit_reads_as_on_the_cpu_engine() {
 
 fn real(re: f64) -> Complex64 {
     Complex64::new(re, 0.0)
+}
+
+/// `len` complex values, the same on every run, generic enough that a
+/// pair of them joined by a bond of `m` makes a `θ` of rank `m`.
+fn values(len: usize, seed: u64) -> Vec<Complex64> {
+    let mut next = xorshift(0x9E37_79B9_7F4A_7C15 ^ seed);
+    let mut draw = move || f64::from(u32::try_from(next(1000)).expect("small")) / 1000.0 - 0.5;
+    (0..len).map(|_| Complex64::new(draw(), draw())).collect()
 }
 
 fn ry(theta: f64) -> Vec<Complex64> {

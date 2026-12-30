@@ -182,10 +182,13 @@ algorithm, the tensors' extents and $k$. The SVD's settings, each a
   singular values whose squares sum to at most that share of all the
   squares are dropped;
 - `CONFIG_REL_CUTOFF`, $\max(2l, 2r)\,\varepsilon$ for a $2l \times 2r$
-  product $\theta$: values below that share of the largest are dropped,
-  so the split keeps at most $\theta$'s numerical rank, as the contract
-  asks. Without it, a cutoff of 0, which drops nothing in cuTensorNet,
-  would keep values of rounding's size up to $k$.
+  product $\theta$: values below that share of the largest are dropped.
+  These are values of rounding's size, which
+  [the contract](../../canonical_mps/docs/site_algebra.md#the-gate-split)
+  lets a split drop at any cutoff, and the threshold is the usual one of
+  $\theta$'s numerical rank. Without it, a cutoff of 0, which drops
+  nothing in cuTensorNet, would keep such values up to $k$, and a
+  rank-deficient pair would grow its bond to $k$.
 
 cuTensorNet keeps the fewest values both cutoffs and $k$ allow.
 

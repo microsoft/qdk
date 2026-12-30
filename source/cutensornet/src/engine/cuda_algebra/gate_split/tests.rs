@@ -2,7 +2,8 @@
 // Licensed under the MIT License.
 
 //! The CUDA algebra's gate split: a report its library could not have made,
-//! and a cutoff its caller may not ask for. The report's check is tested
+//! a cutoff its caller may not ask for, and the values of rounding's size
+//! it drops at a cutoff of 0. The report's check is tested
 //! directly, at each of its edges; a split is tested once, for reading its
 //! report through it. The split's math, and its factors' lengths at the
 //! bond kept, are the contract's, checked by the conformance kit
@@ -123,6 +124,39 @@ fn split_reported_as(truncation: SvdTruncation) -> Result<(usize, f64), CudaAlge
     split
         .on(&algebra)
         .map(|kept| (kept.bond, kept.retained_fraction))
+}
+
+/// At a cutoff of 0, cuTensorNet's discarded-weight cutoff drops nothing,
+/// and its SVD gives values of rounding's size where `θ`'s exact ones are
+/// zero, as the fake's does. So the split also asks cuTensorNet to drop
+/// the values below `θ`'s numerical-rank threshold, and at a cutoff of 0
+/// its bond is `θ`'s rank, not the most it may keep. The rows are pairs
+/// joined by a bond of `m`, under the identity gate, so `θ` has rank `m`,
+/// below the most the split may keep (4): rank 1 (`[2, 1, 2]`) and rank 2
+/// (`[2, 2, 2]`).
+#[test]
+fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
+    let (algebra, _libraries) = algebra();
+    for [l, m, r] in [[2, 1, 2], [2, 2, 2]] {
+        let (a, b) = random_pair(l, m, r, 23);
+        let split = Split {
+            gate: identity_gate(),
+            ..Split::untruncated(&a, &b, [l, m, r])
+        };
+        let kept = split.on(&algebra).expect("the split runs");
+        assert_eq!(kept.bond, m, "[{l}, {m}, {r}]");
+    }
+}
+
+/// The two-qubit identity, row-major.
+fn identity_gate() -> [Complex64; 16] {
+    std::array::from_fn(|entry| {
+        if entry % 5 == 0 {
+            Complex64::ONE
+        } else {
+            Complex64::ZERO
+        }
+    })
 }
 
 /// A cutoff is the largest share of the squared singular values a split
