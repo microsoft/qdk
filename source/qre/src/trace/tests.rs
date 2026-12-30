@@ -12,6 +12,58 @@ use crate::trace::{
     PSSPC, Trace, TraceTransform, estimate_parallel, estimate_with_graph, instruction_ids::*,
 };
 
+/// A repeated root from serialized input has the same semantics as a child loop.
+#[test]
+fn oversized_lru_root_matches_literal_execution() {
+    use crate::DynamicMemoryCompute;
+    for count in [0, 1, 2, 7, 13] {
+        let mut raw = Trace::new(5);
+        raw.block.repetitions = count;
+        for q in 0..5 {
+            raw.add_operation(RZ, vec![q], vec![0.125]);
+        }
+        raw.add_operation(CCX, vec![2, 3, 0], vec![]);
+        let mut flat = Trace::new(5);
+        for g in raw.walk_iter() {
+            flat.add_operation(g.id(), g.qubits().to_vec(), g.params().to_vec());
+        }
+        let placement = DynamicMemoryCompute::new(3);
+        let mut actual = placement.transform(&raw).expect("root placement");
+        let expected = placement.transform(&flat).expect("ordinary placement");
+        let walk = |t: &Trace| {
+            t.walk_iter()
+                .map(|g| (g.id(), g.qubits().to_vec(), g.params().to_vec()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(walk(&actual), walk(&expected));
+        assert_eq!(actual.memory_qubits(), expected.memory_qubits());
+        for dedicated in [false, true] {
+            let policy = PSSPC::new(16, dedicated);
+            let a = policy.transform(&actual).expect("compressed schedule");
+            let b = policy.transform(&expected).expect("flat schedule");
+            assert_eq!(a.depth(), b.depth());
+            assert_eq!(a.get_resource_states(), b.get_resource_states());
+        }
+        let before = apply_psspc(&actual);
+        actual.add_block(3).add_operation(T, vec![0], vec![]);
+        assert_eq!(apply_psspc(&actual).depth(), before.depth() + 3);
+    }
+}
+
+/// Even a fixed point in serialized input must name an allocated address.
+#[test]
+fn mapped_fixed_point_must_be_in_bounds() {
+    let mut block = super::Block::default();
+    let perm = super::Permutation::try_from(vec![(99, 99)]).expect("bijection");
+    block
+        .operations
+        .push(super::Operation::MappedBlockOperation(
+            super::Block::default(),
+            perm,
+        ));
+    assert!(block.validate_addresses(2, 4).is_err());
+}
+
 #[test]
 fn test_trace_iteration() {
     let mut trace = Trace::new(2);
@@ -462,6 +514,8 @@ fn psspc_root_repetitions_match_child_blocks() {
             body.add_operation(CX, vec![0, 1], vec![]);
             body.add_operation(RZ, vec![1], vec![0.3]);
         }
+        assert_eq!(root.num_gates(), root.walk_iter().count() as u64);
+        assert_eq!(root.gate_counts(), child.gate_counts());
         let layout = apply_psspc(&root);
         let expected = apply_psspc(&child);
         assert_eq!(layout.get_resource_state_count(T), 33 * n);

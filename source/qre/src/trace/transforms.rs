@@ -3,7 +3,7 @@
 
 mod dynamic_memory_compute;
 mod lattice_surgery;
-mod psspc;
+pub(super) mod psspc;
 mod unmemory;
 
 pub use dynamic_memory_compute::{ComputeCapacity, DynamicMemoryCompute, EvictionStrategy};

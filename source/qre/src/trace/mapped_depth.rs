@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-use super::{Block, Error, Gate, Operation};
+use super::{Block, Error, Gate, Operation, Permutation};
 use rustc_hash::FxHashMap;
 
 // An output is the maximum of input depths plus the corresponding offsets.
@@ -33,7 +33,25 @@ fn compose(step: &Rows, before: &Rows, root: bool) -> Result<Rows, Error> {
     Ok(result)
 }
 
-fn repeat(rows: &mut Rows, mut step: Rows, count: u64, root: bool) -> Result<(), Error> {
+/// Compose the body in iteration-relative coordinates and restore physical labels on exit.
+fn repeat(
+    rows: &mut Rows,
+    mut step: Rows,
+    count: u64,
+    root: bool,
+    perm: Option<&Permutation>,
+) -> Result<(), Error> {
+    if let Some(p) = perm {
+        // Input q of the next iteration reads output p(q) of this one.
+        // A moved slot can be idle for this metric (e.g. memory for PSSPC).
+        for &(q, _) in &p.0 {
+            step.entry(q).or_insert_with(|| Row::from_iter([(q, 0)]));
+        }
+        step = step
+            .keys()
+            .map(|&q| (q, step[&p.apply(q)].clone()))
+            .collect();
+    }
     // Compose powers of the block rather than walking every iteration.
     let mut n = count;
     while n > 0 {
@@ -45,6 +63,15 @@ fn repeat(rows: &mut Rows, mut step: Rows, count: u64, root: bool) -> Result<(),
             step = compose(&step, &step, false)?;
         }
     }
+    if let Some(p) = perm {
+        let moved: Vec<_> = p
+            .power(count)
+            .0
+            .into_iter()
+            .map(|(src, dst)| (dst, rows.remove(&src).expect("moved slot has a row")))
+            .collect();
+        rows.extend(moved);
+    }
     Ok(())
 }
 
@@ -55,6 +82,7 @@ impl Block {
         for op in &self.operations {
             match op {
                 Operation::GateOperation(g) => gates.push(g),
+                Operation::MappedBlockOperation(..) => return false,
                 Operation::BlockOperation(b) if b.repetitions != 0 => {
                     let start = gates.len();
                     if !b.probe_body(gates, extra) {
@@ -165,7 +193,7 @@ impl Block {
         cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
     ) -> Result<u64, Error> {
         let mut rows = Rows::default();
-        self.advance(&mut rows, 1, true, cost)?;
+        self.advance(&mut rows, 1, true, cost, None)?;
         Ok(rows
             .values()
             .flat_map(|r| r.values())
@@ -180,12 +208,15 @@ impl Block {
         mult: u64,
         root: bool,
         cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+        perm: Option<&Permutation>,
     ) -> Result<(), Error> {
         match self.repetitions {
             0 => Ok(()),
             1 => self.advance_body(rows, mult, root, cost),
             n => {
-                if !self.executes_gates() || (root && self.try_uniform_shift(rows, cost)?) {
+                if !self.executes_gates()
+                    || (root && perm.is_none() && self.try_uniform_shift(rows, cost)?)
+                {
                     return Ok(());
                 }
                 let mut step = Rows::default();
@@ -195,7 +226,7 @@ impl Block {
                     false,
                     cost,
                 )?;
-                repeat(rows, step, n, root)
+                repeat(rows, step, n, root, perm)
             }
         }
     }
@@ -221,7 +252,10 @@ impl Block {
                         rows.entry(q).or_default().clone_from(&row);
                     }
                 }
-                Operation::BlockOperation(b) => b.advance(rows, mult, root, cost)?,
+                Operation::BlockOperation(b) => b.advance(rows, mult, root, cost, None)?,
+                Operation::MappedBlockOperation(b, p) => {
+                    b.advance(rows, mult, root, cost, Some(p))?;
+                }
             }
         }
         Ok(())
