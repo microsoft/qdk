@@ -3,11 +3,13 @@
 
 //! The CUDA Runtime, NVIDIA's API to the GPU, on which cuTensorNet runs.
 //!
-//! This module's `NativeLibrary` holds everything the crate assumes of the
-//! CUDA Runtime: where it is looked for, the functions looked up in it
-//! (`CudaFunctions`), and its versions. Its versions are `CUDA Runtime`,
-//! which must be 12.9, and `CUDA driver`, reported only. CUDA encodes a
-//! version as `1000·major + 10·minor` (`12090` is 12.9).
+//! This module holds what discovery and the setup check's library steps
+//! assume of the CUDA Runtime. Its `NativeLibrary` says where it is looked
+//! for, the functions looked up in it (`CudaFunctions`), and its versions.
+//! Its versions are `CUDA Runtime`, which must be 12.9, and `CUDA driver`,
+//! reported only. Its `LibrarySetupGuide` says what the setup check shows
+//! of it and advises. CUDA encodes a version as `1000·major + 10·minor`
+//! (`12090` is 12.9).
 //!
 //! One file per family of the table's functions declares their
 //! function-pointer types (for instance `memory`: free memory, allocation,
@@ -52,10 +54,14 @@ mod generated {
 }
 pub(crate) use generated::cudart_12;
 
-use super::{NativeLibrary, ProbedVersions};
+use super::{
+    NativeLibrary, ProbedVersions,
+    setup_guide::{DriverFloor, LibrarySetupGuide, or_unread, path_or_unread},
+};
 use crate::{
-    AuditedComponent, LibraryFault,
+    AuditedComponent, LibraryFault, LibraryReport,
     libraries::function_table::{FunctionTable, SymbolResolver},
+    library_report::VersionEncoding,
 };
 use std::ffi::CStr;
 
@@ -67,6 +73,17 @@ use std::ffi::CStr;
 /// runs on it. Discovery's steps are in docs/loading.md, "The steps of
 /// discovery".
 pub(crate) struct CudaRuntime;
+
+/// The driver CUDA 12 needs: NVIDIA's floor for CUDA 12, 525.60.13 on
+/// Linux. The QDK adds none.
+const DRIVER_FLOOR: DriverFloor = DriverFloor {
+    cuda: 12_000,
+    release: "525.60.13",
+};
+
+/// The driver version CUDA reports, with success, when no NVIDIA driver is
+/// installed (`cudaDriverGetVersion`'s documentation).
+const NO_DRIVER: i128 = 0;
 
 /// The CUDA Runtime 12.9, the release the bindings were audited against.
 /// cuTensorNet must also have been built against it.
@@ -125,6 +142,55 @@ impl NativeLibrary for CudaRuntime {
     }
 }
 
+impl LibrarySetupGuide for CudaRuntime {
+    const INSTALL: &'static str = "the CUDA Runtime 12.9";
+    const MINIMUM_DRIVER: Option<DriverFloor> = Some(DRIVER_FLOOR);
+
+    /// CUDA's version probe fails mostly when the driver is too old.
+    fn version_probe_advice() -> Option<String> {
+        Some(format!(
+            "CUDA could not report its version, usually because the NVIDIA driver is too old: \
+             check `nvidia-smi`, and install {DRIVER_FLOOR}"
+        ))
+    }
+
+    /// Its path and version, and the CUDA the driver supports, or that
+    /// there is no driver.
+    fn describe(report: &LibraryReport) -> Vec<String> {
+        let cuda = |version: i128| VersionEncoding::Cuda.shown(version);
+        let driver = match report.version("CUDA driver") {
+            Some(NO_DRIVER) => "none".to_string(),
+            driver => format!("supports CUDA {}", or_unread(driver.map(cuda))),
+        };
+        vec![
+            format!(
+                "CUDA Runtime: {}, version {}",
+                path_or_unread(report),
+                or_unread(
+                    report
+                        .version(AuditedComponent::CudaRuntime.name())
+                        .map(cuda)
+                ),
+            ),
+            format!("CUDA driver: {driver}"),
+        ]
+    }
+
+    /// No NVIDIA driver, or one that supports no CUDA of its floor.
+    fn host_problem(report: &LibraryReport) -> Option<String> {
+        match report.version("CUDA driver")? {
+            NO_DRIVER => Some(format!(
+                "no NVIDIA driver was found: install {DRIVER_FLOOR}"
+            )),
+            driver if driver < DRIVER_FLOOR.cuda => Some(format!(
+                "the NVIDIA driver supports CUDA {} only: install {DRIVER_FLOOR}",
+                VersionEncoding::Cuda.shown(driver)
+            )),
+            _ => None,
+        }
+    }
+}
+
 /// `cudaStreamLegacy`, `((cudaStream_t)0x1)`: the legacy default stream,
 /// which `cudaMemcpy` runs on. `cudart_12` lacks it, as bindgen does not
 /// translate a macro that casts. Compiled wherever `loaded_libraries` is,
@@ -139,7 +205,7 @@ super::function_table::function_table! {
     /// Every CUDA Runtime function discovery looks up.
     #[expect(
         dead_code,
-        reason = "the version rows are only looked up, so that a missing one is reported (the versions are read through CudaVersionFunctions); cudaDeviceGetAttribute is for the setup check"
+        reason = "the version rows are only looked up, so that a missing one is reported (the versions are read through CudaVersionFunctions)"
     )]
     struct CudaFunctions, declared in cudart_12 {
         required versions::cudaRuntimeGetVersion,

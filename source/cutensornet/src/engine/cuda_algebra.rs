@@ -64,7 +64,7 @@ mod modes;
 mod qr_move;
 mod resources;
 mod scratch;
-mod settings;
+pub(crate) mod settings;
 mod tensor_layout;
 #[cfg(test)]
 mod test_allocator;
@@ -172,7 +172,7 @@ impl CudaAlgebra {
     /// An algebra on device 0 that makes its native calls through
     /// `native_calls`; a failure attempts to release what was created. `new`
     /// (`from_availability.rs`) opens one on the loaded libraries.
-    pub(super) fn with_native_calls(
+    pub(crate) fn with_native_calls(
         native_calls: Arc<dyn NativeCalls>,
     ) -> Result<Self, CudaAlgebraError> {
         let device_session = DeviceSession::new(native_calls, settings::DEVICE_ORDINAL)?;

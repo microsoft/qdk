@@ -14,6 +14,8 @@ fn not_opened(name: &'static str) -> LibraryReport {
         attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
+        other_copies: Vec::new(),
+        source: None,
     }
 }
 

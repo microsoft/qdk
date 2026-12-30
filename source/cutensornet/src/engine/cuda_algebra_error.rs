@@ -8,7 +8,8 @@
 //! Most of its failures are the device's or the libraries'; the rest are
 //! the algebra's refusals of its caller's arguments (`ForeignTensor`,
 //! `InvalidNativeCall`). The CUDA algebra (`cuda_algebra/`) and its native
-//! calls (`native_calls/`) both make it.
+//! calls (`native_calls/`) both make it, as does any other CUDA Runtime
+//! call checked with `check_cuda`.
 //!
 //! When an operation and the cleanup after it both fail, both errors are
 //! kept (`combine_execution_and_cleanup`), so a cleanup never hides the
@@ -42,7 +43,8 @@ pub enum CudaAlgebraError {
     UnusableDriver { status: u32, message: String },
 
     /// A CUDA Runtime or cuTensorNet call returned an error status: made by
-    /// the native calls, from the status a library returned.
+    /// the native calls, and by any other CUDA Runtime call checked with
+    /// `check_cuda`, from the status a library returned.
     #[error("{component} {operation} failed with status {status}: {message}")]
     NativeCallFailed {
         component: &'static str,

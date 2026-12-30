@@ -2,7 +2,8 @@
 // Licensed under the MIT License.
 
 //! What opening and checking one library found: where it was loaded from,
-//! the versions it reports, and every fault found in it.
+//! the versions it reports, every fault found in it, the other copies
+//! visible beside it, and where the copy loaded was found.
 //!
 //! `libraries` opens and checks each library and fills its report.
 //! Discovery collects the reports, one per library, in an
@@ -22,7 +23,8 @@ mod tests;
 use std::path::PathBuf;
 use thiserror::Error;
 
-/// What [`discover`](crate::discover) found of one library.
+/// What [`discover`](crate::discover) or
+/// [`discover_with`](crate::discover_with) found of one library.
 ///
 /// A library is usable when it has no fault. A library with a fault is
 /// reported with what was found of it all the same: its path once it was
@@ -46,6 +48,17 @@ pub struct LibraryReport {
     pub versions: Vec<Version>,
     /// Every fault found, in the order found; empty when it is usable.
     pub faults: Vec<LibraryFault>,
+    /// Other copies of the library at its packaged file and default paths,
+    /// not loaded, for instance a packaged copy beside an override. They
+    /// matter because two copies can differ in version, or in the
+    /// dependencies found beside them, without the user knowing which one
+    /// a process loads. Copies the system loader's search would find are
+    /// not listed. Empty when it was not loaded, or when its `path` is
+    /// `None`, since the copy loaded is then not known.
+    pub other_copies: Vec<PathBuf>,
+    /// Where the copy loaded was found. `None` when none loaded; a fault
+    /// then lists each path tried, with its source.
+    pub source: Option<LibrarySource>,
 }
 
 impl LibraryReport {
@@ -95,12 +108,13 @@ pub enum LibraryFault {
     },
 
     /// No candidate loaded: the system loader failed to open each, the
-    /// search's file name and every default path. Each attempt keeps its
-    /// source, the system loader's message and, at an absolute path, what
-    /// was found there. For a file name the loader searched for, only that
-    /// message says whether it found no file or found one that failed to
-    /// load (a library it needs missing, for instance), so this fault
-    /// claims neither (docs/loading.md, "The steps of discovery").
+    /// packaged file if any, the search's file name and every default
+    /// path. Each attempt keeps its source, the system loader's message
+    /// and, at an absolute path, what was found there. For a file name the
+    /// loader searched for, only that message says whether it found no
+    /// file or found one that failed to load (a library it needs missing,
+    /// for instance), so this fault claims neither (docs/loading.md, "The
+    /// steps of discovery").
     #[error("no candidate loaded; tried {}", listed(.attempts))]
     NoCandidateLoaded { attempts: Vec<LoadAttempt> },
 
@@ -184,6 +198,9 @@ pub enum LibrarySource {
     /// The path the library's override variable names. While the variable
     /// is set, no other path is tried.
     Override,
+    /// The library's file among the
+    /// [`PackagedLibraries`](crate::PackagedLibraries) the caller gave.
+    Packaged,
     /// The library's file name, searched for by the system loader.
     SystemSearch,
     /// One of the absolute paths NVIDIA's packages install the library at.

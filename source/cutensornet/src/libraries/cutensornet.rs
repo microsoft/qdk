@@ -3,14 +3,15 @@
 
 //! cuTensorNet, NVIDIA's tensor-network library.
 //!
-//! This module's `NativeLibrary` holds everything the crate assumes of
-//! cuTensorNet: where it is looked for, the functions looked up in it
-//! (`CuTensorNetFunctions`), and its versions. Its versions are
-//! `cuTensorNet`, which must be 2.13.0, and `cuTensorNet's CUDA Runtime`,
-//! the CUDA Runtime it was built against, which must be 12.9. cuTensorNet
-//! encodes its version as `10000·major + 100·minor + patch` (`21300` is
-//! 2.13.0). It encodes a CUDA Runtime version as CUDA does,
-//! `1000·major + 10·minor` (`12090` is 12.9).
+//! This module holds what discovery and the setup check's library steps
+//! assume of cuTensorNet. Its `NativeLibrary` says where it is looked for,
+//! the functions looked up in it (`CuTensorNetFunctions`), and its
+//! versions. Its versions are `cuTensorNet`, which must be 2.13.0, and
+//! `cuTensorNet's CUDA Runtime`, the CUDA Runtime it was built against,
+//! which must be 12.9. Its `LibrarySetupGuide` says what the setup check
+//! shows of it and advises. cuTensorNet encodes its version as
+//! `10000·major + 100·minor + patch` (`21300` is 2.13.0). It encodes a CUDA
+//! Runtime version as CUDA does, `1000·major + 10·minor` (`12090` is 12.9).
 //!
 //! One file per family of the table's functions declares their
 //! function-pointer types (for instance `decomposition`: SVD, gate split,
@@ -57,8 +58,11 @@ mod generated {
 pub(crate) use generated::v2_13;
 
 use super::function_table::{FunctionTable, SymbolResolver};
-use super::{NativeLibrary, ProbedVersions, cuda_runtime};
-use crate::AuditedComponent;
+use super::{
+    NativeLibrary, ProbedVersions, cuda_runtime,
+    setup_guide::{ComputeCapability, LibrarySetupGuide, or_unread, path_or_unread},
+};
+use crate::{AuditedComponent, LibraryReport};
 
 /// The cuTensorNet library (libcutensornet): where its file is looked for,
 /// the version it must have and the CUDA Runtime it must be built against,
@@ -116,6 +120,45 @@ impl NativeLibrary for CuTensorNet {
             );
         }
         probed
+    }
+}
+
+impl LibrarySetupGuide for CuTensorNet {
+    const INSTALL: &'static str = "cuTensorNet 2.13";
+    /// NVIDIA supports cuTensorNet on devices of compute capability 7.5 or
+    /// later. The GPU engine does not check it. The setup check applies it
+    /// to the engine's device.
+    const MINIMUM_COMPUTE_CAPABILITY: Option<ComputeCapability> =
+        Some(ComputeCapability { major: 7, minor: 5 });
+
+    /// Its path and version, and the CUDA Runtime it was built for.
+    fn describe(report: &LibraryReport) -> Vec<String> {
+        let version = |component: AuditedComponent| {
+            or_unread(
+                report
+                    .version(component.name())
+                    .map(|version| component.encoding().shown(version)),
+            )
+        };
+        vec![format!(
+            "cuTensorNet: {}, version {}, built for CUDA Runtime {}",
+            path_or_unread(report),
+            version(AuditedComponent::CuTensorNet),
+            version(AuditedComponent::CuTensorNetCudaRuntime),
+        )]
+    }
+
+    /// cuTensorNet built for another CUDA needs NVIDIA's build for CUDA 12;
+    /// any other version, the audited release.
+    fn install_for(component: AuditedComponent) -> String {
+        match component {
+            AuditedComponent::CuTensorNetCudaRuntime => {
+                "cuTensorNet 2.13 built for CUDA 12 (NVIDIA's `cu12` packages)".to_string()
+            }
+            AuditedComponent::CudaRuntime | AuditedComponent::CuTensorNet => {
+                Self::INSTALL.to_string()
+            }
+        }
     }
 }
 
