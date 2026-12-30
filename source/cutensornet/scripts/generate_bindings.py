@@ -197,7 +197,8 @@ class Toolchain:
 
 @dataclass(frozen=True)
 class Archive:
-    """An NVIDIA archive, put by hand in the archives folder as `file`."""
+    """An NVIDIA archive the bindings are generated from: its file name in
+    the --archives folder, and its pinned SHA-256."""
 
     file: str
     sha256: str
