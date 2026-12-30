@@ -48,9 +48,9 @@ impl SessionCalls for FakeLibraries {
 
     fn destroy_handle(&self, handle: CuTensorNetHandle) -> Result<(), CudaAlgebraError> {
         let mut inner = self.call("destroy_handle")?;
-        // Stricter than cuTensorNet, which asks only that the destroy be
-        // the handle's last call: the tests see a leaked object as a
-        // handle left live.
+        // Stricter than cuTensorNet's reference, which requires the
+        // destroy to be the handle's last call and says nothing of its live
+        // objects: the tests see a leaked object as a handle left live.
         if inner.owners.values().any(|&owner| owner == id(handle)) {
             return Err(failed(
                 "destroy_handle",

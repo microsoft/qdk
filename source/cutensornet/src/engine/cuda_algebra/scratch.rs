@@ -54,6 +54,8 @@ pub(super) struct Scratch {
     /// Device buffers replaced while the descriptor may still hold them (a
     /// lending of their successor failed): freed once it is destroyed.
     detached: Vec<DeviceBuffer>,
+    /// Host memory replaced the same way: dropped with the scratch.
+    detached_host: Vec<Vec<u8>>,
 }
 
 impl Scratch {
@@ -168,13 +170,17 @@ impl Scratch {
                 })?;
         let held = &mut self.host[index];
         if held.len() < padded {
-            // The smaller memory is dropped only once the descriptor holds
-            // the larger, as a device buffer is.
+            // As for a device buffer, the smaller memory is dropped only
+            // once the descriptor holds the larger, and a failed lend keeps
+            // both. Moving a `Vec` leaves its memory in place.
             let mut grown =
                 host_memory(padded).ok_or(CudaAlgebraError::HostAllocationFailed { bytes })?;
-            lend_aligned(calls, handle, workspace, slot, &mut grown)?;
-            *held = grown;
-            Ok(())
+            let lent = lend_aligned(calls, handle, workspace, slot, &mut grown);
+            let previous = std::mem::replace(held, grown);
+            if lent.is_err() {
+                self.detached_host.push(previous);
+            }
+            lent
         } else {
             lend_aligned(calls, handle, workspace, slot, held)
         }

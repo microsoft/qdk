@@ -10,7 +10,8 @@
 //! - lent at least what its slot asks, from an aligned byte on the host;
 //! - refused beyond the device's reported free memory, on the device alone;
 //! - refused for a size it cannot lend, the next call served;
-//! - freed when released, a buffer the workspace failed to take included.
+//! - freed when released, a buffer the workspace failed to take included;
+//!   host memory it failed to take is kept until then.
 //!
 //! The singular values' buffer is the call scope's
 //! (`call_scope/tests.rs`), and the order of a move's QR and contraction
@@ -19,6 +20,7 @@
 use super::*;
 use crate::engine::cuda_algebra::device_session::DeviceSession;
 use crate::engine::cuda_algebra::test_allocator;
+use crate::engine::cuda_algebra::test_allocator::DeallocationWatch;
 use crate::engine::native_calls::fake_libraries::FakeLibraries;
 use crate::engine::native_calls::memory_calls::{WorkspaceDescriptor, WorkspaceSlot};
 use std::sync::Arc;
@@ -266,5 +268,29 @@ fn a_buffer_the_workspace_failed_to_take_is_freed_on_release() {
             0,
             "{slot:?}: every buffer is freed"
         );
+    }
+}
+
+/// A host slot's grown memory that the workspace failed to take: the lend
+/// fails, and both the grown memory and the smaller one, either of which
+/// the workspace may hold, stay allocated until the scratch is dropped,
+/// once the workspace is destroyed.
+#[test]
+fn host_memory_the_workspace_failed_to_take_is_kept_until_release() {
+    for (index, slot) in HOST_SLOTS.into_iter().enumerate() {
+        let mut lending = WorkspaceLending::asking(&[]);
+        let smaller = DeallocationWatch::new(lending.lend_asking(slot, 1024));
+        lending.ask(&[(slot, 4096)]);
+        let libraries = &lending.libraries;
+        libraries.fail("set_workspace", libraries.count("set_workspace") + 1);
+        assert!(lending.lend().is_err(), "{slot:?}: the lend fails");
+        let held = &lending.scratch.host[index];
+        assert!(held.len() > 4096, "{slot:?}: the grown memory is kept");
+        let grown = DeallocationWatch::new(held.as_ptr().addr());
+        assert!(!smaller.deallocated(), "{slot:?}: the smaller is kept");
+        let (released, _) = lending.close();
+        assert!(released.is_ok(), "{slot:?}: {released:?}");
+        assert!(smaller.deallocated(), "{slot:?}: the smaller is dropped");
+        assert!(grown.deallocated(), "{slot:?}: the grown is dropped");
     }
 }

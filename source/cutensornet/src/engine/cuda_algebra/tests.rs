@@ -752,11 +752,12 @@ fn every_call_selects_the_algebras_device_first_and_leaves_it_current() {
 /// A free acts on the current device, which is per thread: a tensor or an
 /// algebra dropped while the algebra's device cannot be selected frees
 /// nothing, so that nothing is freed on another device, and its memory is
-/// leaked. The algebra's host scratch is kept too: its workspace, never
-/// destroyed, may still point into it. Cases: the tensor dropped, or the
-/// algebra, after a split grew the algebra's buffers; or the algebra
-/// dropped first and then its last tensor, whose drop also closes the
-/// session, which still destroys its handle and stream.
+/// leaked. When the algebra's own drop cannot select the device, its host
+/// scratch is kept too: its workspace, never destroyed, may still point
+/// into it. Cases: the tensor dropped, or the algebra, after a split grew
+/// the algebra's buffers; or the algebra dropped first and then its last
+/// tensor, whose drop also closes the session, which still destroys its
+/// handle and stream.
 #[test]
 fn a_drop_that_cannot_select_the_device_frees_nothing() {
     for dropped in [

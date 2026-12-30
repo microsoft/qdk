@@ -25,7 +25,7 @@
 //! allocations of alignment 1, whose start no layout constrains, are moved.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Where an allocation of alignment 1 starts in the block holding it: one
 /// byte past the block's start, which lies on a [`BOUNDARY`].
@@ -38,49 +38,52 @@ pub(super) const BOUNDARY: usize = 256;
 /// running in parallel.
 const WATCHES: usize = 16;
 
-/// Each watch's address: 0 while the watch is free, [`CLAIMED`] while it
-/// is being set up.
-static WATCHED: [AtomicUsize; WATCHES] = [const { AtomicUsize::new(0) }; WATCHES];
+/// Each watch's state: [`FREE`], the address it watches, or
+/// [`DEALLOCATED`]. One atomic per watch, so a deallocation marks a watch
+/// only while it still holds the address that deallocation saw.
+static WATCHED: [AtomicUsize; WATCHES] = [const { AtomicUsize::new(FREE) }; WATCHES];
 
-/// Whether the block holding each watch's address was deallocated.
-static DEALLOCATED: [AtomicBool; WATCHES] = [const { AtomicBool::new(false) }; WATCHES];
+/// A watch no test holds.
+const FREE: usize = 0;
 
-/// The address of a watch being set up, which no block holds.
-const CLAIMED: usize = usize::MAX;
+/// A watch whose block was deallocated: an address no block holds.
+const DEALLOCATED: usize = usize::MAX;
 
 /// Reports whether the block holding an address is deallocated while the
 /// watch lives. A block never deallocated cannot be reused, so another
 /// test's memory never trips a watch of a block still live.
 pub(super) struct DeallocationWatch {
-    /// The index in [`WATCHED`] and [`DEALLOCATED`].
+    /// The index in [`WATCHED`].
     index: usize,
 }
 
 impl DeallocationWatch {
     /// Watches the block holding `address`.
     pub(super) fn new(address: usize) -> Self {
+        assert!(
+            address != FREE && address != DEALLOCATED,
+            "a block's address"
+        );
         let index = (0..WATCHES)
             .find(|&index| {
                 WATCHED[index]
-                    .compare_exchange(0, CLAIMED, Ordering::SeqCst, Ordering::SeqCst)
+                    .compare_exchange(FREE, address, Ordering::SeqCst, Ordering::SeqCst)
                     .is_ok()
             })
             .expect("a free deallocation watch");
-        DEALLOCATED[index].store(false, Ordering::SeqCst);
-        WATCHED[index].store(address, Ordering::SeqCst);
         Self { index }
     }
 
     /// Whether the block holding the address was deallocated since the
     /// watch began.
     pub(super) fn deallocated(&self) -> bool {
-        DEALLOCATED[self.index].load(Ordering::SeqCst)
+        WATCHED[self.index].load(Ordering::SeqCst) == DEALLOCATED
     }
 }
 
 impl Drop for DeallocationWatch {
     fn drop(&mut self) {
-        WATCHED[self.index].store(0, Ordering::SeqCst);
+        WATCHED[self.index].store(FREE, Ordering::SeqCst);
     }
 }
 
@@ -88,10 +91,13 @@ impl Drop for DeallocationWatch {
 /// for each watch whose address it holds.
 fn record_deallocation(pointer: *mut u8, size: usize) {
     let start = pointer.addr();
-    for (watched, deallocated) in WATCHED.iter().zip(&DEALLOCATED) {
+    for watched in &WATCHED {
         let address = watched.load(Ordering::SeqCst);
-        if address != 0 && address != CLAIMED && (start..start + size).contains(&address) {
-            deallocated.store(true, Ordering::SeqCst);
+        if address != FREE && address != DEALLOCATED && (start..start + size).contains(&address) {
+            // Fails, as it should, if the watch was dropped and reused since
+            // the load.
+            let _ =
+                watched.compare_exchange(address, DEALLOCATED, Ordering::SeqCst, Ordering::SeqCst);
         }
     }
 }

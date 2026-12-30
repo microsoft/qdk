@@ -90,12 +90,12 @@ fn an_optimizer_info_that_fails_to_be_destroyed_keeps_its_network() {
 /// A release that fails with no work of the algebra pending: at the
 /// algebra's drop (a buffer's free), in a split (a descriptor's destroy),
 /// or in a move when the cache of networks starts again (a network's
-/// destroy). Every other release is still made, and the object is leaked,
-/// never retried. A method whose release fails returns the failure and
-/// poisons nothing: the same method then runs. The fake refuses to destroy
-/// a handle while an object of it lives, so a leaked descriptor or network
-/// leaks the handle at the session's close too; a buffer belongs to no
-/// handle.
+/// destroy). Every independent release is still made, and the object is
+/// leaked, never retried. A method whose release fails returns the failure
+/// and poisons nothing: the same method then runs. The session's close
+/// still attempts to destroy the handle. The fake refuses that destroy
+/// while an object of the handle lives, so a leaked descriptor or network
+/// leaks the handle too; a buffer belongs to no handle.
 #[test]
 fn a_failed_release_leaks_its_object_and_poisons_nothing() {
     type Method = fn(&CudaAlgebra) -> Result<(), CudaAlgebraError>;
@@ -147,6 +147,11 @@ fn a_failed_release_leaks_its_object_and_poisons_nothing() {
             method(&algebra).unwrap_or_else(|error| panic!("{release}: the next call: {error}"));
         }
         drop(algebra);
+        assert_eq!(
+            libraries.count("destroy_handle"),
+            1,
+            "{release}: the handle's destroy is attempted"
+        );
         assert_eq!(libraries.live_objects(), case.left, "{release}");
     }
 }

@@ -77,8 +77,9 @@ struct PreparedContractionNetwork {
 }
 
 impl PreparedContractionNetworks {
-    /// Releases every network. It attempts every release and returns the
-    /// first failure. A network whose destroy fails is leaked, never retried.
+    /// Releases every network. It attempts every network's release and
+    /// returns the first failure. A network whose destroy, or whose
+    /// optimizer info's destroy, fails is leaked, never retried.
     pub(super) fn release(&mut self, calls: &dyn NativeCalls) -> Result<(), CudaAlgebraError> {
         let networks = std::mem::take(&mut self.networks);
         first_failure(

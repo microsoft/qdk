@@ -148,11 +148,15 @@ use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc};
 ///   [`CudaAlgebraError::Poisoned`], before any other check. It keeps,
 ///   unfreed, every buffer the device may still use, the dropped tensors'
 ///   included. The algebra's drop waits again, and so does its last
-///   tensor's; once a wait succeeds, they are freed (`algebra_session.rs`).
-/// - **CUDA refuses a release, or the selection of the device:** what it
-///   held is not freed, and the release is not retried. A method returns
-///   that failure. A drop, which cannot return one, logs a warning. The
-///   memory stays allocated until the process ends.
+///   tensor's; once a wait succeeds, they are released, as below
+///   (`algebra_session.rs`).
+/// - **CUDA refuses a release:** that object is leaked, never retried,
+///   with what it may still point into (a workspace's memory, an
+///   optimizer info's network). Every independent release is still made.
+/// - **CUDA refuses the selection of the device:** nothing is freed.
+///
+/// A method returns such a failure. A drop, which cannot return one, logs
+/// a warning. Leaked memory stays allocated until the process ends.
 pub struct CudaAlgebra {
     /// The session the algebra shares with its tensors.
     session: Rc<AlgebraSession>,
@@ -217,9 +221,9 @@ impl CudaAlgebra {
 
     /// Releases everything the algebra holds, with its device bound. It
     /// attempts every independent release and returns the first failure;
-    /// if the device cannot be bound, it leaks them all. A poisoned algebra's memory is
-    /// retired, and released with the rest of what was retired if a wait
-    /// for the device now succeeds (`algebra_session.rs`).
+    /// if the device cannot be bound, it leaks them all. A poisoned
+    /// algebra's memory is retired, and released with the rest of what was
+    /// retired once a wait for the device succeeds (`algebra_session.rs`).
     fn close(&mut self) -> Result<(), CudaAlgebraError> {
         let resources = std::mem::take(self.resources.get_mut());
         let released = self.session.release(Retired::Resources(resources));

@@ -164,15 +164,18 @@ resources only once the device has completed its work
 
 A release that fails with no work of the algebra pending leaks its
 object, never retried. What that object may still point into is leaked
-with it: a workspace's memory, or an optimizer info's network. Every other
-release is still made. In a method (a
+with it: a workspace's memory, or an optimizer info's network. Every
+independent release is still made. In a method (a
 call's descriptor, or a kept network when the cache starts again), it
 fails only that method, and poisons nothing. The session's close still
-destroys the handle after such a leak: cuTensorNet asks only that the
-destroy be the handle's last call
+attempts to destroy the handle after such a leak, and after a failed wait
+or device selection. cuTensorNet's reference requires the destroy to be
+the last call with the handle
 ([`cutensornetDestroy`](https://docs.nvidia.com/cuda/cuquantum/latest/cutensornet/api/functions.html#cutensornetdestroy)),
-and a leaked object is never called again. The session's close logs a
-refusal as a warning, as every `Drop` logs a failed release.
+and a leaked object is never called again. The reference does not say
+whether the destroy frees the objects leaked with the handle. The
+session's close logs a refusal as a warning, as every `Drop` logs a
+failed release.
 
 ## Numerics
 
