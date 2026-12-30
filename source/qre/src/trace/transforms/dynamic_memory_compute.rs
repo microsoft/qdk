@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use crate::{
     Error, Trace, TraceTransform,
     instruction_ids::{MEMORY, READ_FROM_MEMORY, WRITE_TO_MEMORY},
-    trace::{Block, Operation},
+    trace::{Block, MemoryQubits, Operation},
 };
 
 #[cfg(test)]
@@ -253,7 +253,13 @@ impl TraceTransform for DynamicMemoryCompute {
 
         let memory_qubits = state.next_memory_id - capacity;
         if memory_qubits > 0 {
-            transformed.set_memory_qubits(memory_qubits);
+            transformed.memory_qubits = Some(if state.keep_resident {
+                MemoryQubits::Physical {
+                    physical_addresses: memory_qubits,
+                }
+            } else {
+                MemoryQubits::Logical(memory_qubits)
+            });
         }
 
         Ok(transformed)

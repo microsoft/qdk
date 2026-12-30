@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use crate::{
     Block, Error, Trace, TraceTransform,
     instruction_ids::{READ_FROM_MEMORY, WRITE_TO_MEMORY},
-    trace::Operation,
+    trace::{MemoryQubits, Operation},
 };
 
 #[cfg(test)]
@@ -18,10 +18,26 @@ pub struct Unmemory;
 impl TraceTransform for Unmemory {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
         let compute = trace.compute_qubits();
-        let total = trace.total_qubits();
+        let total = compute
+            .checked_add(trace.memory_qubits().unwrap_or(0))
+            .ok_or(Error::TraceOverflow)?;
         let mut transformed = trace.clone_empty(Some(total));
         // Remove memory qubits — all qubits become compute qubits.
         transformed.memory_qubits = None;
+
+        if matches!(trace.memory_qubits, Some(MemoryQubits::Physical { .. })) {
+            let mut live = FxHashMap::default();
+            recover(
+                &trace.block,
+                transformed.root_block_mut(),
+                &mut live,
+                compute,
+                total,
+                false,
+            )?;
+            transformed.set_compute_qubits(live.len() as u64);
+            return Ok(transformed);
+        }
 
         let mut state = TransformState::new(compute, total);
 
@@ -33,6 +49,76 @@ impl TraceTransform for Unmemory {
 
         Ok(transformed)
     }
+}
+
+/// Follow live states across physical transfers, numbering them on first use.
+fn recover(
+    input: &Block,
+    output: &mut Block,
+    live: &mut FxHashMap<u64, u64>,
+    compute: u64,
+    total: u64,
+    repeated: bool,
+) -> Result<(), Error> {
+    if input.repetitions == 0 {
+        return Ok(());
+    }
+    output.repetitions = input.repetitions;
+    let repeated = repeated || input.repetitions > 1;
+    for op in &input.operations {
+        match op {
+            Operation::GateOperation(g) if matches!(g.id, READ_FROM_MEMORY | WRITE_TO_MEMORY) => {
+                let invalid = Error::UnsupportedInstruction {
+                    id: g.id,
+                    name: "Unmemory",
+                };
+                let [from, to] = g.qubits.as_slice() else {
+                    return Err(invalid);
+                };
+                let (slot, address) = if g.id == READ_FROM_MEMORY {
+                    (to, from)
+                } else {
+                    (from, to)
+                };
+                // Fitting LRU loops hoist all transfers outside repeated bodies.
+                if repeated
+                    || *slot >= compute
+                    || !(compute..total).contains(address)
+                    || live.contains_key(to)
+                {
+                    return Err(invalid);
+                }
+                let id = live.remove(from).ok_or(invalid)?;
+                live.insert(*to, id);
+            }
+            Operation::GateOperation(g) => {
+                let mut qubits = Vec::with_capacity(g.qubits.len());
+                for &q in &g.qubits {
+                    if q >= compute {
+                        return Err(Error::InvalidTraceQubit {
+                            qubit: q,
+                            width: compute,
+                        });
+                    }
+                    // A transfer moves a state without changing the number of live states.
+                    let next = live.len() as u64;
+                    qubits.push(*live.entry(q).or_insert(next));
+                }
+                output.add_operation(g.id, qubits, g.params.clone());
+            }
+            Operation::BlockOperation(b) => {
+                recover(
+                    b,
+                    output.add_block(b.repetitions),
+                    live,
+                    compute,
+                    total,
+                    repeated,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
