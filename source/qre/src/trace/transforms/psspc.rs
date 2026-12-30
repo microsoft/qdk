@@ -68,6 +68,8 @@ impl PSSPC {
 impl PSSPC {
     #[allow(clippy::cast_possible_truncation)]
     fn psspc_counts(trace: &Trace) -> Result<PSSPCCounts, Error> {
+        // Bound every category before counting, including the first use of a native trace.
+        trace.block.checked_gate_count()?;
         let mut counter = PSSPCCounts::default();
         let width = trace.total_qubits();
         let mut record = |gate: &Gate, mult| {
@@ -290,8 +292,7 @@ impl TraceTransform for PSSPC {
         logical_qubits
             .checked_add(trace.memory_qubits().unwrap_or(0))
             .ok_or(Error::TraceOverflow)?;
-        // Placement and deserialization validate mapped gate counts. Only the
-        // final synthesis cost depends on the policy, not the address schedule.
+        // Only the final synthesis cost depends on the policy, not the address schedule.
         if let Some(cache) = &trace.mapped_counts {
             let counts = cache
                 .get_or_init(|| Self::psspc_counts(trace))
@@ -299,7 +300,6 @@ impl TraceTransform for PSSPC {
                 .map_err(Clone::clone)?;
             return self.get_trace(trace, counts, logical_qubits);
         }
-        trace.block.checked_gate_count()?;
         self.get_trace(trace, &Self::psspc_counts(trace)?, logical_qubits)
     }
 }
