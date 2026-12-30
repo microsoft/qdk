@@ -360,7 +360,7 @@ pub(super) fn with_driver_floors(
 }
 
 /// The error of a device count that failed: the driver is too old for the
-/// CUDA Runtime (status 35), so the runtime cannot use it.
+/// CUDA Runtime (status 35), so CUDA cannot count the devices.
 pub(super) fn unreadable_devices() -> CudaAlgebraError {
     CudaAlgebraError::UnusableDriver {
         status: 35,
@@ -369,7 +369,7 @@ pub(super) fn unreadable_devices() -> CudaAlgebraError {
 }
 
 /// A trial run that failed with an error the earlier steps cannot foresee:
-/// the device refused an allocation, out of memory.
+/// `cudaMalloc` could not allocate the requested bytes, out of memory.
 pub(super) fn failed_trial_run() -> Result<f64, CanonicalMpsError<CudaAlgebraError>> {
     Err(CanonicalMpsError::Algebra(
         CudaAlgebraError::DeviceAllocationFailed {

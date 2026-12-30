@@ -53,8 +53,8 @@ pub(super) struct EngineDevice {
 ///
 /// # Errors
 ///
-/// When a call fails: the CUDA Runtime cannot count the devices (with no
-/// driver, say), or cannot select or read the engine's device. The error
+/// When a call fails: CUDA cannot count the devices, or cannot select or
+/// read the engine's device. The error
 /// is the CUDA Runtime's, usually from the host's setup (its driver or
 /// device). It replaces the whole reading, since a partial one would hide
 /// the fault.

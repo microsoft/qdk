@@ -47,8 +47,8 @@ use std::fmt;
 /// message; then the copy loaded and its versions, or that none was
 /// loaded; then its other faults. It advises on the first problem met in
 /// the order of the steps, since a later problem is often the earlier
-/// one's consequence: with a driver too old for the CUDA Runtime, the
-/// runtime cannot count the devices. A library's problem gets one remedy,
+/// one's consequence: with a driver too old for the CUDA Runtime, CUDA
+/// cannot count the devices. A library's problem gets one remedy,
 /// which guesses no cause: for instance, install its exact audited build,
 /// or set or unset its override.
 ///

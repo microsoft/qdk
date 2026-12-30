@@ -261,7 +261,7 @@ and `advice` give each part alone, and its `Display` the whole report.
 - **Steps in the order each depends on the last:** the libraries, the
   host, the devices, then a trial run. Only the first problem met is
   advised, since a later one is often its consequence: with a driver too
-  old for the CUDA Runtime, the runtime cannot count the devices.
+  old for the CUDA Runtime, CUDA cannot count the devices.
 - **One remedy, no guessed cause:** a library at fault is advised to
   install the exact build discovery accepts, or to set its override; an
   override at fault, to be set to that build or unset; a driver whose
