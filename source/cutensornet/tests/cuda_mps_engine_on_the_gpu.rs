@@ -62,16 +62,19 @@ fn a_truncated_circuit_stays_within_its_truncation_bound() {
 /// ones are zero, and a cutoff of 0 drops none of them. The algebra asks
 /// it to drop values below `θ`'s numerical-rank threshold too, so a split
 /// at a cutoff of 0 keeps `θ`'s rank, not the most it may keep. The rows
-/// are pairs joined by a bond of `m`, under the identity gate, so `θ` has
-/// rank `m`, below the most the split may keep (4): rank 1 (`[2, 1, 2]`)
-/// and rank 2 (`[2, 2, 2]`).
+/// are normalized pairs `[2, m, 2]` under the identity gate, whose `θ`
+/// has known singular values ([`pair_of_spectrum`]), so its rank is `m`,
+/// below the most the split may keep (4): `[1]` (rank 1) and `[0.8, 0.6]`
+/// (rank 2).
 #[test]
 #[ignore = "requires a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13"]
 fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
     let algebra = algebra();
-    for [l, m, r] in [[2, 1, 2], [2, 2, 2]] {
-        let left = algebra.upload(&values(4 * m, 1)).expect("upload");
-        let right = algebra.upload(&values(4 * m, 2)).expect("upload");
+    for spectrum in [&[1.0][..], &[0.8, 0.6]] {
+        let m = spectrum.len();
+        let (a, b) = pair_of_spectrum(2, 2, spectrum);
+        let left = algebra.upload(&a).expect("upload");
+        let right = algebra.upload(&b).expect("upload");
         let mut identity = [real(0.0); 16];
         for diagonal in [0, 5, 10, 15] {
             identity[diagonal] = real(1.0);
@@ -80,16 +83,16 @@ fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
             .gate_split(&GateSplitCall {
                 left: &left,
                 right: &right,
-                left_extent: l,
+                left_extent: 2,
                 bond: m,
-                right_extent: r,
+                right_extent: 2,
                 gate: identity,
                 max_extent: usize::MAX,
                 cutoff: 0.0,
                 center: CenterSide::Left,
             })
             .expect("the split runs");
-        assert_eq!(split.bond, m, "[{l}, {m}, {r}]");
+        assert_eq!(split.bond, m, "{spectrum:?}");
     }
 }
 
@@ -155,12 +158,25 @@ fn real(re: f64) -> Complex64 {
     Complex64::new(re, 0.0)
 }
 
-/// `len` complex values, the same on every run, generic enough that a
-/// pair of them joined by a bond of `m` makes a `θ` of rank `m`.
-fn values(len: usize, seed: u64) -> Vec<Complex64> {
-    let mut next = xorshift(0x9E37_79B9_7F4A_7C15 ^ seed);
-    let mut draw = move || f64::from(u32::try_from(next(1000)).expect("small")) / 1000.0 - 0.5;
-    (0..len).map(|_| Complex64::new(draw(), draw())).collect()
+/// A pair `[left, 2, bond]` and `[bond, 2, right]`, `bond` the
+/// spectrum's length (at most `2·left` and `2·right`), whose product `θ`
+/// has `spectrum` for its singular values. Read as a `2·left × bond`
+/// matrix, A's columns are the first `bond` unit vectors; read as a
+/// `bond × 2·right` matrix, B holds the spectrum on its diagonal. A
+/// spectrum whose squares sum to 1 makes a normalized state.
+fn pair_of_spectrum(
+    left: usize,
+    right: usize,
+    spectrum: &[f64],
+) -> (Vec<Complex64>, Vec<Complex64>) {
+    let bond = spectrum.len();
+    let mut site_a = vec![real(0.0); left * 2 * bond];
+    let mut site_b = vec![real(0.0); bond * 2 * right];
+    for (index, &value) in spectrum.iter().enumerate() {
+        site_a[index + 2 * left * index] = real(1.0);
+        site_b[index + bond * index] = real(value);
+    }
+    (site_a, site_b)
 }
 
 fn ry(theta: f64) -> Vec<Complex64> {

@@ -131,22 +131,45 @@ fn split_reported_as(truncation: SvdTruncation) -> Result<(usize, f64), CudaAlge
 /// and its SVD gives values of rounding's size where `θ`'s exact ones are
 /// zero, as the fake's does. So the split also asks cuTensorNet to drop
 /// the values below `θ`'s numerical-rank threshold, and at a cutoff of 0
-/// its bond is `θ`'s rank, not the most it may keep. The rows are pairs
-/// joined by a bond of `m`, under the identity gate, so `θ` has rank `m`,
-/// below the most the split may keep (4): rank 1 (`[2, 1, 2]`) and rank 2
-/// (`[2, 2, 2]`).
+/// its bond is `θ`'s rank, not the most it may keep. The rows are
+/// normalized pairs `[2, m, 2]` under the identity gate, whose `θ` has
+/// known singular values ([`pair_of_spectrum`]), so its rank is `m`, below
+/// the most the split may keep (4): `[1]` (rank 1) and `[0.8, 0.6]`
+/// (rank 2).
 #[test]
 fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
     let (algebra, _libraries) = algebra();
-    for [l, m, r] in [[2, 1, 2], [2, 2, 2]] {
-        let (a, b) = random_pair(l, m, r, 23);
+    for spectrum in [&[1.0][..], &[0.8, 0.6]] {
+        let m = spectrum.len();
+        let (a, b) = pair_of_spectrum(2, 2, spectrum);
         let split = Split {
             gate: identity_gate(),
-            ..Split::untruncated(&a, &b, [l, m, r])
+            ..Split::untruncated(&a, &b, [2, m, 2])
         };
         let kept = split.on(&algebra).expect("the split runs");
-        assert_eq!(kept.bond, m, "[{l}, {m}, {r}]");
+        assert_eq!(kept.bond, m, "{spectrum:?}");
     }
+}
+
+/// A pair `[left, 2, bond]` and `[bond, 2, right]`, `bond` the
+/// spectrum's length (at most `2·left` and `2·right`), whose product `θ`
+/// has `spectrum` for its singular values. Read as a `2·left × bond`
+/// matrix, A's columns are the first `bond` unit vectors; read as a
+/// `bond × 2·right` matrix, B holds the spectrum on its diagonal. A
+/// spectrum whose squares sum to 1 makes a normalized state.
+fn pair_of_spectrum(
+    left: usize,
+    right: usize,
+    spectrum: &[f64],
+) -> (Vec<Complex64>, Vec<Complex64>) {
+    let bond = spectrum.len();
+    let mut site_a = vec![Complex64::ZERO; left * 2 * bond];
+    let mut site_b = vec![Complex64::ZERO; bond * 2 * right];
+    for (index, &value) in spectrum.iter().enumerate() {
+        site_a[index + 2 * left * index] = Complex64::ONE;
+        site_b[index + bond * index] = Complex64::new(value, 0.0);
+    }
+    (site_a, site_b)
 }
 
 /// The two-qubit identity, row-major.
