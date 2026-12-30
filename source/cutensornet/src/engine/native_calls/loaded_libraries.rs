@@ -139,19 +139,24 @@ unsafe extern "C" fn stand_in_cuda_message(
 }
 
 /// The text the stand-in `cudaGetErrorString` gives `status`: a distinct
-/// one for each status the tests make CUDA return, so that a test can
-/// check that an error carries CUDA's text for its own status.
+/// one for each status the tests make CUDA return, none of them CUDA's own
+/// wording, so that a test can check that an error carries the text CUDA
+/// gave for its own status, not one the code wrote.
 #[cfg(test)]
 fn stand_in_cuda_text(status: cudart_12::cudaError_t) -> &'static std::ffi::CStr {
     match status {
-        cudart_12::cudaError_cudaErrorMemoryAllocation => c"out of memory",
-        cudart_12::cudaError_cudaErrorInitializationError => c"initialization error",
-        cudart_12::cudaError_cudaErrorInsufficientDriver => {
-            c"CUDA driver version is insufficient for CUDA runtime version"
+        cudart_12::cudaError_cudaErrorMemoryAllocation => {
+            c"stand-in text for cudaErrorMemoryAllocation"
         }
-        cudart_12::cudaError_cudaErrorStubLibrary => c"CUDA driver is a stub library",
-        cudart_12::cudaError_cudaErrorNoDevice => c"no CUDA-capable device is detected",
-        _ => c"another CUDA failure",
+        cudart_12::cudaError_cudaErrorInitializationError => {
+            c"stand-in text for cudaErrorInitializationError"
+        }
+        cudart_12::cudaError_cudaErrorInsufficientDriver => {
+            c"stand-in text for cudaErrorInsufficientDriver"
+        }
+        cudart_12::cudaError_cudaErrorStubLibrary => c"stand-in text for cudaErrorStubLibrary",
+        cudart_12::cudaError_cudaErrorNoDevice => c"stand-in text for cudaErrorNoDevice",
+        _ => c"stand-in text for another CUDA status",
     }
 }
 

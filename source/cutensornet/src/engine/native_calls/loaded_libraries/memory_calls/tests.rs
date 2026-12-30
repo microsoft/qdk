@@ -20,53 +20,65 @@ use std::ffi::c_void;
 /// `cudaMalloc`'s failures: the device's refusal
 /// (`cudaErrorMemoryAllocation`), `DeviceAllocationFailed`; any other
 /// (`cudaErrorInvalidValue`), a failed native call. Each is asked for two
-/// sizes, so that the bytes reported are the bytes asked.
+/// sizes, and the stand-in refuses only the size it expects, so that the
+/// bytes asked reach `cudaMalloc` and the bytes reported are those asked.
 #[test]
 fn a_refused_device_allocation_names_the_bytes_asked() {
-    let out_of_memory = stand_in_cuda_text(cudart_12::cudaError_cudaErrorMemoryAllocation)
-        .to_str()
-        .expect("the stand-in's texts are UTF-8");
-    for asked in [4096, 12288] {
-        let refused =
-            refusing_with::<{ cudart_12::cudaError_cudaErrorMemoryAllocation }>().allocate(asked);
-        assert!(
-            matches!(
-                &refused,
-                Err(CudaAlgebraError::DeviceAllocationFailed { bytes, message })
-                    if *bytes == asked && message.contains(out_of_memory)
-            ),
-            "the device's refusal of {asked} bytes: {refused:?}"
-        );
-        let failed =
-            refusing_with::<{ cudart_12::cudaError_cudaErrorInvalidValue }>().allocate(asked);
-        assert!(
-            matches!(
-                failed,
-                Err(CudaAlgebraError::NativeCallFailed {
-                    operation: "cudaMalloc",
-                    status: cudart_12::cudaError_cudaErrorInvalidValue,
-                    ..
-                })
-            ),
-            "another failure of {asked} bytes: {failed:?}"
-        );
-    }
+    refusals_of::<4096>();
+    refusals_of::<12288>();
 }
 
-/// Libraries whose `cudaMalloc` fails with `STATUS`. Of their other
-/// functions, only `cudaGetErrorString` may be called.
-fn refusing_with<const STATUS: cudart_12::cudaError_t>() -> crate::libraries::LoadedLibraries {
+/// The two rows, for an allocation of `ASKED` bytes.
+fn refusals_of<const ASKED: usize>() {
+    let refusal_text = stand_in_cuda_text(cudart_12::cudaError_cudaErrorMemoryAllocation)
+        .to_str()
+        .expect("the stand-in's texts are UTF-8");
+    let refused = refusing_with::<{ cudart_12::cudaError_cudaErrorMemoryAllocation }, ASKED>()
+        .allocate(ASKED);
+    assert!(
+        matches!(
+            &refused,
+            Err(CudaAlgebraError::DeviceAllocationFailed { bytes, message })
+                if *bytes == ASKED && message.contains(refusal_text)
+        ),
+        "the device's refusal of {ASKED} bytes: {refused:?}"
+    );
+    let failed =
+        refusing_with::<{ cudart_12::cudaError_cudaErrorInvalidValue }, ASKED>().allocate(ASKED);
+    assert!(
+        matches!(
+            failed,
+            Err(CudaAlgebraError::NativeCallFailed {
+                operation: "cudaMalloc",
+                status: cudart_12::cudaError_cudaErrorInvalidValue,
+                ..
+            })
+        ),
+        "another failure of {ASKED} bytes: {failed:?}"
+    );
+}
+
+/// Libraries whose `cudaMalloc` fails with `STATUS` when asked for `ASKED`
+/// bytes. Of their other functions, only `cudaGetErrorString` may be
+/// called.
+fn refusing_with<const STATUS: cudart_12::cudaError_t, const ASKED: usize>()
+-> crate::libraries::LoadedLibraries {
     on_stand_ins(
         &StandInResolver::audited()
-            .with("cudaMalloc", fail_to_allocate::<STATUS> as *const ())
+            .with("cudaMalloc", fail_to_allocate::<STATUS, ASKED> as *const ())
             .with("cudaGetErrorString", stand_in_cuda_message as *const ()),
     )
 }
 
-/// `cudaMalloc`, failing with `STATUS`.
-unsafe extern "C" fn fail_to_allocate<const STATUS: cudart_12::cudaError_t>(
+/// `cudaMalloc`, failing with `STATUS` when asked for `ASKED` bytes, and
+/// with `cudaErrorInvalidValue` when asked for any other size.
+unsafe extern "C" fn fail_to_allocate<const STATUS: cudart_12::cudaError_t, const ASKED: usize>(
     _allocation: *mut *mut c_void,
-    _bytes: usize,
+    bytes: usize,
 ) -> cudart_12::cudaError_t {
-    STATUS
+    if bytes == ASKED {
+        STATUS
+    } else {
+        cudart_12::cudaError_cudaErrorInvalidValue
+    }
 }
