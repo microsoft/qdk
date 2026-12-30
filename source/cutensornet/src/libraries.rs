@@ -79,6 +79,17 @@ use std::{
 /// cuTensorNet first. The system loader keeps the CUDA Runtime loaded while
 /// cuTensorNet needs it in any case. It holds no device, stream, handle or
 /// state: whoever calls a function that creates one owns it.
+#[cfg_attr(
+    not(any(
+        all(test, target_os = "linux", target_env = "gnu"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )),
+    expect(
+        dead_code,
+        reason = "the engine's native calls read the tables; elsewhere only \
+                  the libraries' own tests compile them"
+    )
+)]
 pub(crate) struct LoadedLibraries {
     pub(crate) cutensornet: BoundLibrary<cutensornet::CuTensorNet>,
     pub(crate) cuda_runtime: BoundLibrary<cuda_runtime::CudaRuntime>,
