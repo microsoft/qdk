@@ -6,44 +6,50 @@
 
 use crate::engine::cuda_algebra_error::CudaAlgebraError;
 use crate::engine::native_calls::{
-    loaded_libraries::{on_stand_ins, stand_in_cuda_message},
+    loaded_libraries::{on_stand_ins, stand_in_cuda_message, stand_in_cuda_text},
     memory_calls::MemoryCalls,
 };
 use crate::libraries::cuda_runtime::cudart_12;
 use crate::test_utils::stand_ins::StandInResolver;
 use std::ffi::c_void;
 
-/// The bytes each row asks for.
-const ASKED: usize = 4096;
-
 /// A device that cannot serve an allocation, of a tensor or of scratch,
-/// fails it with the bytes asked, so that a caller can tell a full device
-/// from a fault. The rows partition `cudaMalloc`'s failures: the device's
-/// refusal (`cudaErrorMemoryAllocation`), `DeviceAllocationFailed`; any
-/// other (`cudaErrorInvalidValue`), a failed native call.
+/// fails it with the bytes asked and CUDA's text for its refusal, so that
+/// a caller can tell a full device from a fault. The rows partition
+/// `cudaMalloc`'s failures: the device's refusal
+/// (`cudaErrorMemoryAllocation`), `DeviceAllocationFailed`; any other
+/// (`cudaErrorInvalidValue`), a failed native call. Each is asked for two
+/// sizes, so that the bytes reported are the bytes asked.
 #[test]
 fn a_refused_device_allocation_names_the_bytes_asked() {
-    let refused =
-        refusing_with::<{ cudart_12::cudaError_cudaErrorMemoryAllocation }>().allocate(ASKED);
-    assert!(
-        matches!(
-            refused,
-            Err(CudaAlgebraError::DeviceAllocationFailed { bytes: ASKED, .. })
-        ),
-        "the device's refusal: {refused:?}"
-    );
-    let failed = refusing_with::<{ cudart_12::cudaError_cudaErrorInvalidValue }>().allocate(ASKED);
-    assert!(
-        matches!(
-            failed,
-            Err(CudaAlgebraError::NativeCallFailed {
-                operation: "cudaMalloc",
-                status: cudart_12::cudaError_cudaErrorInvalidValue,
-                ..
-            })
-        ),
-        "another failure: {failed:?}"
-    );
+    let out_of_memory = stand_in_cuda_text(cudart_12::cudaError_cudaErrorMemoryAllocation)
+        .to_str()
+        .expect("the stand-in's texts are UTF-8");
+    for asked in [4096, 12288] {
+        let refused =
+            refusing_with::<{ cudart_12::cudaError_cudaErrorMemoryAllocation }>().allocate(asked);
+        assert!(
+            matches!(
+                &refused,
+                Err(CudaAlgebraError::DeviceAllocationFailed { bytes, message })
+                    if *bytes == asked && message.contains(out_of_memory)
+            ),
+            "the device's refusal of {asked} bytes: {refused:?}"
+        );
+        let failed =
+            refusing_with::<{ cudart_12::cudaError_cudaErrorInvalidValue }>().allocate(asked);
+        assert!(
+            matches!(
+                failed,
+                Err(CudaAlgebraError::NativeCallFailed {
+                    operation: "cudaMalloc",
+                    status: cudart_12::cudaError_cudaErrorInvalidValue,
+                    ..
+                })
+            ),
+            "another failure of {asked} bytes: {failed:?}"
+        );
+    }
 }
 
 /// Libraries whose `cudaMalloc` fails with `STATUS`. Of their other

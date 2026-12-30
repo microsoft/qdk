@@ -129,13 +129,30 @@ fn on_stand_ins(resolver: &crate::test_utils::stand_ins::StandInResolver) -> Loa
     }
 }
 
-/// `cudaGetErrorString` for the tests on stand-in functions, wording every
-/// status the same way.
+/// `cudaGetErrorString` for the tests on stand-in functions, wording each
+/// status as [`stand_in_cuda_text`] does.
 #[cfg(test)]
 unsafe extern "C" fn stand_in_cuda_message(
-    _status: cudart_12::cudaError_t,
+    status: cudart_12::cudaError_t,
 ) -> *const std::ffi::c_char {
-    c"a CUDA failure".as_ptr()
+    stand_in_cuda_text(status).as_ptr()
+}
+
+/// The text the stand-in `cudaGetErrorString` gives `status`: a distinct
+/// one for each status the tests make CUDA return, so that a test can
+/// check that an error carries CUDA's text for its own status.
+#[cfg(test)]
+fn stand_in_cuda_text(status: cudart_12::cudaError_t) -> &'static std::ffi::CStr {
+    match status {
+        cudart_12::cudaError_cudaErrorMemoryAllocation => c"out of memory",
+        cudart_12::cudaError_cudaErrorInitializationError => c"initialization error",
+        cudart_12::cudaError_cudaErrorInsufficientDriver => {
+            c"CUDA driver version is insufficient for CUDA runtime version"
+        }
+        cudart_12::cudaError_cudaErrorStubLibrary => c"CUDA driver is a stub library",
+        cudart_12::cudaError_cudaErrorNoDevice => c"no CUDA-capable device is detected",
+        _ => c"another CUDA failure",
+    }
 }
 
 /// The object a successful `operation` created, of the kind `O`, unless

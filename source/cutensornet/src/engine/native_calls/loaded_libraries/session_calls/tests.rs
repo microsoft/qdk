@@ -5,7 +5,9 @@
 //! what `device_count` makes of the status `cudaGetDeviceCount` returns.
 
 use crate::engine::cuda_algebra_error::CudaAlgebraError;
-use crate::engine::native_calls::loaded_libraries::{on_stand_ins, stand_in_cuda_message};
+use crate::engine::native_calls::loaded_libraries::{
+    on_stand_ins, stand_in_cuda_message, stand_in_cuda_text,
+};
 use crate::engine::native_calls::session_calls::SessionCalls;
 use crate::libraries::{LoadedLibraries, cuda_runtime::cudart_12};
 use crate::test_utils::stand_ins::StandInResolver;
@@ -22,6 +24,10 @@ use std::ffi::c_int;
 ///   or older than the runtime (`cudaErrorInsufficientDriver`);
 /// - any other failure (`cudaErrorMemoryAllocation`), a failed native
 ///   call.
+///
+/// Each error carries CUDA's own text for its status
+/// (`cudaGetErrorString`), which the stand-in words differently for each
+/// status.
 #[test]
 fn a_host_without_a_usable_gpu_is_diagnosed_by_cudas_status() {
     use Diagnosis::{Count, FailedCall, UnusableDriver};
@@ -65,6 +71,26 @@ fn a_host_without_a_usable_gpu_is_diagnosed_by_cudas_status() {
     for (case, count_function, expected) in rows {
         let reported = counting_with(count_function).device_count();
         assert_eq!(Diagnosis::of(&reported), expected, "{case}: {reported:?}");
+        if let Some(status) = expected.status() {
+            let text = stand_in_cuda_text(status)
+                .to_str()
+                .expect("the stand-in's texts are UTF-8");
+            assert!(
+                cuda_text_of(&reported).is_some_and(|message| message.contains(text)),
+                "{case}: CUDA's text for the status: {reported:?}"
+            );
+        }
+    }
+}
+
+/// The text CUDA gave a failed count, as `device_count` reported it.
+fn cuda_text_of(reported: &Result<i32, CudaAlgebraError>) -> Option<&str> {
+    match reported {
+        Err(
+            CudaAlgebraError::UnusableDriver { message, .. }
+            | CudaAlgebraError::NativeCallFailed { message, .. },
+        ) => Some(message),
+        _ => None,
     }
 }
 
@@ -79,6 +105,15 @@ enum Diagnosis {
 }
 
 impl Diagnosis {
+    /// The status of a failed count, whose error carries CUDA's text for
+    /// it.
+    fn status(&self) -> Option<u32> {
+        match self {
+            Self::UnusableDriver(status) | Self::FailedCall(status) => Some(*status),
+            Self::Count(_) | Self::Other => None,
+        }
+    }
+
     fn of(reported: &Result<i32, CudaAlgebraError>) -> Self {
         match reported {
             Ok(count) => Self::Count(*count),
