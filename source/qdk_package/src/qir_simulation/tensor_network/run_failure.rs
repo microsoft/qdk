@@ -69,7 +69,8 @@ impl RunFailure {
     /// anything else, a stop or a trap among them, `Runtime`.
     #[expect(
         clippy::match_same_arms,
-        reason = "a trap is matched by name, so that its exception is chosen, not a default"
+        reason = "a trap is matched by name, so that its exception is chosen, \
+                  not a default"
     )]
     pub(super) fn of<E: MpsEngineError>(error: QirResumeError<MpsResumerError<E>>) -> Self {
         let message = message_with_causes(&error);
@@ -146,11 +147,13 @@ pub(super) fn gpu_not_set_up(setup: &GpuSetup) -> RunFailure {
     not(all(target_os = "linux", target_arch = "x86_64")),
     allow(
         dead_code,
-        reason = "off Linux x86-64 discovery fails, so no GPU engine is made; the tests still pin the message"
+        reason = "off Linux x86-64 discovery fails, so no GPU engine is made; \
+                  the tests still pin the message"
     )
 )]
 pub(super) fn engine_not_made(error: &impl Display, setup: &GpuSetup) -> RunFailure {
     RunFailure::Os(format!(
-        "no MPS engine was made on CUDA device 0: {error}\n{setup}\n{WITHOUT_A_GPU}"
+        "no MPS engine was made on CUDA device 0: {error}\n\
+         {setup}\n{WITHOUT_A_GPU}"
     ))
 }

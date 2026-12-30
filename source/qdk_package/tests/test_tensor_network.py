@@ -867,7 +867,7 @@ def test_each_entry_passes_the_install_command(monkeypatch, spy):
 
 def _measured_rounds(qubits: int, rounds: int) -> str:
     """`rounds` rounds on `qubits` qubits, each of rotations, `cz` between
-    neighbours, and a measurement whose result flips the next qubit; then it
+    neighbors, and a measurement whose result flips the next qubit; then it
     reads one result. Nearly all of a run's time is spent in the engine, on
     the rounds, and little in the rows Python converts after the run, one
     result per shot."""

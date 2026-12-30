@@ -34,7 +34,8 @@ fn a_run_that_panics_is_a_runtime_error_with_its_message() {
         let failure = std::thread::scope(|scope| panicked_run(scope.spawn(defect)));
         assert!(
             matches!(&failure, RunFailure::Runtime(message) if message.contains(expected)),
-            "{case}: a run that panics is a RuntimeError with the panic's message: {failure:?}"
+            "{case}: a run that panics is a RuntimeError with the panic's \
+             message: {failure:?}"
         );
     }
 }
