@@ -30,14 +30,6 @@
 //! - it frees no memory a workspace descriptor still holds;
 //! - it starts no work on its stream before the copies are done;
 //! - it copies nothing to the host before the work that writes it is done.
-//!
-//! Alternatives to evaluate for a later version:
-//!
-//! - `cudaMemcpyAsync` on the session's stream. The stream would then order
-//!   the copies with the work, so the last two rules and
-//!   `synchronize_copies` would go. The loader would load one more function.
-//! - Pinned host memory (`cudaMallocHost`), with which an asynchronous copy
-//!   can overlap with the work on the device.
 
 use super::{
     NativePointer, complex::Complex64Abi, native_pointer, session_calls::CuTensorNetHandle,
