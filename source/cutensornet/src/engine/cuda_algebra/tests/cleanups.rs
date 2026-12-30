@@ -8,14 +8,15 @@
 use super::*;
 use crate::engine::cuda_algebra::settings::NETWORKS_KEPT;
 
-/// A release that fails with the device idle: at the algebra's drop (a
-/// buffer's free), in a split (a descriptor's destroy), or in a move when
-/// the cache of networks starts again (a network's destroy). Every other
-/// release is still made, and the object is leaked, never retried. A
-/// method whose release fails returns the failure and poisons nothing: the
-/// same method then runs. The fake refuses to destroy a handle while an
-/// object of it lives, so a leaked descriptor or network leaks the handle
-/// at the session's close too; a buffer belongs to no handle.
+/// A release that fails with no work of the algebra pending: at the
+/// algebra's drop (a buffer's free), in a split (a descriptor's destroy),
+/// or in a move when the cache of networks starts again (a network's
+/// destroy). Every other release is still made, and the object is leaked,
+/// never retried. A method whose release fails returns the failure and
+/// poisons nothing: the same method then runs. The fake refuses to destroy
+/// a handle while an object of it lives, so a leaked descriptor or network
+/// leaks the handle at the session's close too; a buffer belongs to no
+/// handle.
 #[test]
 fn a_failed_release_leaks_its_object_and_poisons_nothing() {
     type Method = fn(&CudaAlgebra) -> Result<(), CudaAlgebraError>;

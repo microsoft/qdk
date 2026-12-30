@@ -40,9 +40,9 @@
 //!
 //! Every call that reaches the device selects the algebra's device first,
 //! since CUDA's current device is per thread and another algebra's call
-//! may have changed it. Every call returns with the device idle: its
-//! stream synchronized, and its copies too if it made any. Three things
-//! rely on it:
+//! may have changed it. Every call returns once its work on the device is
+//! done: its stream synchronized, and its copies too if it made any. Three
+//! things rely on it:
 //!
 //! - the copies run on CUDA's legacy default stream, which the algebra's
 //!   stream does not wait for (`native_calls/memory_calls.rs`);
@@ -263,8 +263,8 @@ impl std::fmt::Debug for CudaAlgebra {
 /// Each method runs through `in_call_scope`. It refuses another algebra's
 /// tensors, then selects the algebra's device. Its native calls write only
 /// the buffers the call allocates and the algebra's own (`call_scope.rs`),
-/// so the input tensors stay unchanged. It returns with the device idle, so
-/// the engine may use the outputs at once.
+/// so the input tensors stay unchanged. It returns once its work on the
+/// device is done, so the engine may use the outputs at once.
 impl SiteAlgebra for CudaAlgebra {
     type Tensor = DeviceTensor;
     type Error = CudaAlgebraError;

@@ -138,8 +138,8 @@ A caller can rely on each from the step named, whatever the method.
   - the inputs are left unchanged, as
     [the contract](../../canonical_mps/README.md#the-operations) asks
     ([`call_scope.rs`](../src/engine/cuda_algebra/call_scope.rs)), and the
-    method returns with the device idle, so the engine may use a tensor
-    at once.
+    method returns once its work on the device is done, so the engine may
+    use a tensor at once.
 - **When a method fails, and at a drop:** as
   [`CudaAlgebra`'s doc](../src/engine/cuda_algebra.rs) says under "When
   CUDA or cuTensorNet fails", and [below](#when-a-method-or-a-release-fails)
@@ -162,13 +162,14 @@ stream, whatever its own wait returned: CUDA releases a stream's
 resources only once the device has completed its work
 ([`cudaStreamDestroy`](https://docs.nvidia.com/cuda/cuda-runtime-api/cuda_runtime_api/group__CUDART__STREAM.html#group__cudart__stream_1ga920234e40db739baab4f2459e4f68282)).
 
-A release that fails with the device idle leaks its object, never
-retried; every other release is still made. In a method (a call's
-descriptor, or a kept network when the cache starts again), it fails only
-that method, and poisons nothing. A library may refuse to destroy a
-handle while an object of it lives. There, any leaked object, by a failed
-release or a poisoned algebra, leaks the handle too. The session's close
-logs the refusal as a warning, as every `Drop` logs a failed release.
+A release that fails with no work of the algebra pending leaks its
+object, never retried; every other release is still made. In a method (a
+call's descriptor, or a kept network when the cache starts again), it
+fails only that method, and poisons nothing. A library may refuse to
+destroy a handle while an object of it lives. There, any leaked object, by
+a failed release or a poisoned algebra, leaks the handle too. The
+session's close logs the refusal as a warning, as every `Drop` logs a
+failed release.
 
 ## Numerics
 

@@ -51,8 +51,9 @@ per run and drop it at the run's end.
 ## The MPS engine
 
 **The problem.** `canonical_mps`'s engine makes synchronous calls that
-hand its algebra site tensors. cuTensorNet's calls run asynchronously on
-the GPU, on tensors it knows by descriptors, in memory its caller lends.
+hand its algebra site tensors. cuTensorNet's computations run
+asynchronously on the GPU, on tensors it knows by descriptors, in memory
+its caller lends.
 
 **How it is solved.** [`CudaMpsEngine`](src/engine.rs) is
 `CanonicalMpsEngine<CudaAlgebra>`:
@@ -61,27 +62,29 @@ crate's algebra, which meets
 [the backend contract](../canonical_mps/README.md#the-backend-contract).
 The algebra runs on one CUDA device, a GPU as CUDA numbers them: device
 0 ([`settings.rs`](src/engine/cuda_algebra/settings.rs)). A process
-selects another with `CUDA_VISIBLE_DEVICES`. The algebra bridges the two
-models:
+chooses which GPU is device 0 with `CUDA_VISIBLE_DEVICES`. The algebra
+bridges the two models:
 
 - Each `SiteAlgebra` method selects the algebra's device, queues its
-  native calls on the algebra's CUDA stream (a queue of work the device
-  runs in order), and waits for them, so it returns with the device idle.
-- It describes each tensor of a call to cuTensorNet, and lends each call
-  the workspace memory it asks for, from scratch it keeps and grows.
-- It keeps each contraction cuTensorNet has prepared (its path found) for
-  its shape, as a run's moves of the center repeat their shapes.
-- What a call creates is released when it returns, once the device is
-  done with it. A failed call that cannot wait for the device poisons the
+  cuTensorNet calls on the algebra's CUDA stream (a queue of work the
+  device runs in order), and waits for them and for its copies before it
+  returns.
+- It describes each tensor of a cuTensorNet call, and lends the call the
+  workspace memory it asks for, from scratch it keeps and grows.
+- It keeps the contraction networks cuTensorNet has prepared (paths
+  found), one per shape, up to a bound, as a run's moves of the center
+  repeat their shapes.
+- A call releases the tensor descriptors, SVD configuration and
+  intermediate buffers it creates before it returns. A failed call whose
+  wait for the device also fails keeps them unreleased, and poisons the
   algebra.
 
 [`docs/engine.md`](docs/engine.md) defines the algebra's terms, and gives
-the phases each method runs, how and why, when each
-guarantee holds, and the numerics; each file's header gives the details.
+the phases each method runs, how and why, when each guarantee holds, and
+the numerics.
 
-**Why this approach: sites stay on the GPU.** The GPU engine is meant for
-instances at a large bond dimension, such as chemistry. Only an upload or
-a read copies a site between the host and the GPU.
+**Why this approach: sites stay on the GPU.** Only an upload or a read
+copies a site between the host and the GPU.
 
 ## The discovery and loading of the libraries
 
@@ -224,8 +227,8 @@ value that is no version invalid.
 The [engine's tests](src/engine/tests.rs) run in CI, without a GPU. Most
 run on [fake libraries](src/engine/native_calls/fake_libraries.rs). A fake
 is a test double with a working but simpler implementation. This one
-computes each call's result on the CPU, and enforces cuTensorNet's call
-order and its rules on streams and copies. The
+computes each call's result on the CPU, and refuses a call that breaks its
+rules on cuTensorNet's call order, streams and copies. The
 [CUDA algebra's tests](src/engine/cuda_algebra/tests.rs) run
 `canonical_mps`'s
 [conformance kit](../canonical_mps/README.md#conformance-the-kit-and-the-engines-circuits)
@@ -269,8 +272,8 @@ it has run. Anything else is expected to work, but not verified.
 
 - **On an A100 80GB:** `CudaAlgebra` passes `canonical_mps`'s
   conformance kit. `CudaMpsEngine` passes `canonical_mps`'s engine
-  conformance circuits, and reads a capped circuit's probabilities and
-  retained weight as `CpuMpsEngine` does. The kit and the capped circuit
+  conformance circuits, and agrees with `CpuMpsEngine` on a capped
+  circuit's probabilities and retained weight. The kit and the capped circuit
   pass NVIDIA's `compute-sanitizer`
   memcheck, with its leak check, and synccheck.
 - **Expected, not verified:** other x86-64 Linux distributions, with the
