@@ -138,6 +138,11 @@ class DynamicMemoryCompute(TraceTransform):
     Fit is based on distinct qubits used anywhere in the block, including
     nested blocks, not the maximum number of operands in a single gate.
 
+    When LRU placement uses memory and all repeated blocks fit, JSON
+    stores ``memory_qubits`` as ``{"physical_addresses": count}`` instead
+    of an integer. Older QDK readers reject this format rather than
+    silently interpreting physical addresses as logical IDs.
+
     If even one repeated block exceeds capacity, or another eviction
     strategy is selected, all repeated blocks use the original restore
     policy. This can miscount transfers or reuse an occupied memory
@@ -185,7 +190,15 @@ class Unmemory(TraceTransform):
     ``READ_FROM_MEMORY`` and ``WRITE_TO_MEMORY`` operations and
     remapping compute-slot qubit IDs back to logical qubit IDs.  The
     resulting trace has no memory qubits; all qubits are compute
-    qubits.
+    qubits. For LRU placements with memory and fitting repeated blocks,
+    logical IDs are assigned in order of first use, preserving identity
+    but not necessarily the original numbering.
+
+    Legacy JSON with an integer memory count uses the manually annotated
+    convention: memory operands identify logical qubits. For old dynamic
+    placements, regenerate the placement from the original logical trace
+    before recovery. The original restore policy for oversized blocks and
+    other eviction strategies does not guarantee state recovery.
     """
 
     def __post_init__(self):

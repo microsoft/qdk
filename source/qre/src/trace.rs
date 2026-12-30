@@ -32,12 +32,21 @@ pub use transforms::{
     Unmemory,
 };
 
+// Older readers expect an integer and must reject physical addresses rather
+// than silently interpret them as logical qubit IDs.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged)]
+enum MemoryQubits {
+    Logical(u64),
+    Physical { physical_addresses: u64 },
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Trace {
     block: Block,
     base_error: f64,
     compute_qubits: u64,
-    memory_qubits: Option<u64>,
+    memory_qubits: Option<MemoryQubits>,
     resource_states: Option<FxHashMap<u64, u64>>,
     properties: FxHashMap<u64, Property>,
 }
@@ -57,7 +66,7 @@ impl Trace {
             block: Block::default(),
             base_error: self.base_error,
             compute_qubits: compute_qubits.unwrap_or(self.compute_qubits),
-            memory_qubits: self.memory_qubits,
+            memory_qubits: self.memory_qubits().map(MemoryQubits::Logical),
             resource_states: self.resource_states.clone(),
             properties: self.properties.clone(),
         }
@@ -95,7 +104,12 @@ impl Trace {
 
     #[must_use]
     pub fn memory_qubits(&self) -> Option<u64> {
-        self.memory_qubits
+        self.memory_qubits.map(|memory| match memory {
+            MemoryQubits::Logical(n)
+            | MemoryQubits::Physical {
+                physical_addresses: n,
+            } => n,
+        })
     }
 
     #[must_use]
@@ -104,20 +118,24 @@ impl Trace {
     }
 
     pub fn set_memory_qubits(&mut self, qubits: u64) {
-        self.memory_qubits = Some(qubits);
+        self.memory_qubits = Some(match self.memory_qubits {
+            Some(MemoryQubits::Physical { .. }) => MemoryQubits::Physical {
+                physical_addresses: qubits,
+            },
+            _ => MemoryQubits::Logical(qubits),
+        });
     }
 
     pub fn increment_memory_qubits(&mut self, amount: u64) {
         if amount == 0 {
             return;
         }
-        let current = self.memory_qubits.get_or_insert(0);
-        *current += amount;
+        self.set_memory_qubits(self.memory_qubits().unwrap_or(0) + amount);
     }
 
     #[must_use]
     pub fn total_qubits(&self) -> u64 {
-        self.compute_qubits + self.memory_qubits.unwrap_or(0)
+        self.compute_qubits + self.memory_qubits().unwrap_or(0)
     }
 
     pub fn increment_resource_state(&mut self, resource_id: u64, amount: u64) {
@@ -206,7 +224,7 @@ impl Trace {
                 update_constraints(*res_id, 1, *count);
             }
         }
-        if let Some(memory_qubits) = self.memory_qubits {
+        if let Some(memory_qubits) = self.memory_qubits() {
             update_constraints(instruction_ids::MEMORY, memory_qubits, memory_qubits);
         }
 
@@ -380,7 +398,7 @@ impl Trace {
         );
 
         // Memory qubits
-        if let Some(memory_qubits) = self.memory_qubits {
+        if let Some(memory_qubits) = self.memory_qubits() {
             // We need a MEMORY instruction in our ISA
             let memory = locked
                 .get(&instruction_ids::MEMORY)
@@ -418,7 +436,7 @@ impl Trace {
         );
         result.set_property(
             LOGICAL_MEMORY_QUBITS,
-            Property::Int(self.memory_qubits.unwrap_or(0).cast_signed()),
+            Property::Int(self.memory_qubits().unwrap_or(0).cast_signed()),
         );
 
         // Copy properties from the trace to the result
@@ -434,7 +452,7 @@ impl Display for Trace {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "@compute_qubits({})", self.compute_qubits())?;
 
-        if let Some(memory_qubits) = self.memory_qubits {
+        if let Some(memory_qubits) = self.memory_qubits() {
             writeln!(f, "@memory_qubits({memory_qubits})")?;
         }
         if self.base_error > 0.0 {

@@ -1796,6 +1796,7 @@ dependencies = [
  "rand 0.10.2",
  "rustc-hash",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 
