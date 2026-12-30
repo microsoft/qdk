@@ -5,15 +5,14 @@
 //! in for an NVIDIA library, and glibc's loader names the file it opened.
 //! Its parent declares it only on Linux with glibc.
 
-use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
 use crate::test_utils::c_library::{C_LIBRARY_PATHS, absolute_c_library};
+use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
 use crate::test_utils::{RemoveFile, packaged_file, unique_temp_path};
 use crate::{
     LibraryFault, LibrarySource, LoadAttempt, PackagedLibraries,
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
     libraries::{
-        NativeLibrary, OpenedFile, ProbedVersions, check_opened, open, open_file,
-        search_candidates,
+        NativeLibrary, OpenedFile, ProbedVersions, check_opened, open, open_file, search_candidates,
     },
 };
 use std::ffi::OsString;
