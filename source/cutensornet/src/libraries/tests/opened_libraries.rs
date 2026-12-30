@@ -5,9 +5,10 @@
 //! in for an NVIDIA library, and glibc's loader names the file it opened.
 //! Its parent declares it only on Linux with glibc.
 
-use super::sourced;
 use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
-use crate::test_utils::{RemoveFile, packaged_file, unique_temp_path};
+use crate::test_utils::{
+    C_LIBRARY_PATHS, RemoveFile, absolute_c_library, packaged_file, unique_temp_path,
+};
 use crate::{
     LibraryFault, LibrarySource, LoadAttempt, PackagedLibraries,
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
@@ -115,28 +116,6 @@ fn an_opened_library_keeps_the_attempts_before_it() {
     assert_eq!(report.attempts_before_load, [failed]);
 }
 
-/// The absolute path of the C library on this host, at one of the paths
-/// distributions install it at.
-fn absolute_c_library() -> PathBuf {
-    C_LIBRARY_PATHS
-        .iter()
-        .map(PathBuf::from)
-        .find(|path| path.is_file())
-        .expect("the C library is at one of the usual paths")
-}
-
-/// The usual absolute paths of the C library, of which `absolute_c_library`
-/// finds the one on this host.
-const C_LIBRARY_PATHS: &[&str] = &[
-    "/lib/x86_64-linux-gnu/libc.so.6",
-    "/lib/aarch64-linux-gnu/libc.so.6",
-    "/usr/lib/x86_64-linux-gnu/libc.so.6",
-    "/usr/lib/aarch64-linux-gnu/libc.so.6",
-    "/lib64/libc.so.6",
-    "/usr/lib64/libc.so.6",
-    "/usr/lib/libc.so.6",
-];
-
 /// The C library at its usual absolute paths only, standing in for a
 /// library the system loader's search does not find but that one of its
 /// default paths holds.
@@ -235,27 +214,38 @@ fn each_library_reports_where_the_copy_loaded_was_found() {
 
 /// A packaged path that is not absolute is not tried: the system loader
 /// would resolve it against its search or the working directory, not the
-/// package's folder. The stand-in's file name is `Cargo.toml`, which tests
+/// package's folder. An absolute path of the same name listed after it is
+/// the one tried. The stand-in's file name is `Cargo.toml`, which tests
 /// find in the working directory, the crate's, so a relative path to it
-/// names an existing file.
+/// names an existing file. The rows are the packaged paths, and the one
+/// tried, if any.
 #[test]
 fn a_relative_packaged_path_is_not_tried() {
     assert!(
         Path::new("Cargo.toml").is_file(),
         "tests run in the crate's directory"
     );
-    let relative = PackagedLibraries {
-        files: vec![PathBuf::from("Cargo.toml")],
-        install_command: None,
-    };
-    let candidates = search_candidates::<NamedAsAFileOfTheWorkingDirectory>(&relative);
-    assert!(
-        candidates
+    let absolute = "/env/package/Cargo.toml";
+    for (files, tried) in [
+        (&["Cargo.toml"][..], None),
+        (&["Cargo.toml", absolute][..], Some(absolute)),
+    ] {
+        let relative = PackagedLibraries {
+            files: files.iter().map(PathBuf::from).collect(),
+            install_command: None,
+        };
+        let candidates = search_candidates::<NamedAsAFileOfTheWorkingDirectory>(&relative);
+        let packaged: Vec<&Path> = candidates
             .iter()
-            .all(|candidate| candidate.source != LibrarySource::Packaged),
-        "{:?}",
-        sourced(candidates)
-    );
+            .filter(|candidate| candidate.source == LibrarySource::Packaged)
+            .map(|candidate| candidate.path.as_path())
+            .collect();
+        assert_eq!(
+            packaged,
+            tried.map(Path::new).into_iter().collect::<Vec<_>>(),
+            "{files:?}"
+        );
+    }
 }
 
 /// A set override is the only path tried when a package installed the

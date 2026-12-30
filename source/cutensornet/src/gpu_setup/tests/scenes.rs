@@ -147,7 +147,9 @@ pub(super) fn not_found(file: &str) -> LibraryFault {
 }
 
 /// An attempt to load `path`, from `source`, that the system loader
-/// refused, with what was found at the path (`None` for a file name).
+/// refused, with what was found at the path (`None` for a file name). Its
+/// message starts with the path, as glibc's does, so that each attempt's
+/// message differs.
 pub(super) fn failed_attempt(
     path: &str,
     source: LibrarySource,
@@ -156,7 +158,7 @@ pub(super) fn failed_attempt(
     LoadAttempt {
         path: PathBuf::from(path),
         source,
-        message: "cannot open shared object file".to_string(),
+        message: format!("{path}: cannot open shared object file"),
         found,
     }
 }

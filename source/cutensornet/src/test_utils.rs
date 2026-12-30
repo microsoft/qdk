@@ -100,3 +100,38 @@ pub(crate) fn packaged_file<L: NativeLibrary>(label: &str) -> (PathBuf, RemovePa
     fs::write(&path, b"not an ELF shared object").expect("the directory is writable");
     (path, remove)
 }
+
+/// `L`'s file, as a package installs it, linked to the C library: the
+/// system loader opens it, and `L`'s functions are missing from it. So a
+/// test that packages it controls what loads, and no search reaches the
+/// host's installations. See [`packaged_path`].
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) fn packaged_c_library<L: NativeLibrary>(label: &str) -> (PathBuf, RemovePackage) {
+    let (path, remove) = packaged_path::<L>(label);
+    std::os::unix::fs::symlink(absolute_c_library(), &path).expect("the directory is writable");
+    (path, remove)
+}
+
+/// The absolute path of the C library on this host, at one of the paths
+/// distributions install it at.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) fn absolute_c_library() -> PathBuf {
+    C_LIBRARY_PATHS
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+        .expect("the C library is at one of the usual paths")
+}
+
+/// The usual absolute paths of the C library, of which `absolute_c_library`
+/// finds the one on this host.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) const C_LIBRARY_PATHS: &[&str] = &[
+    "/lib/x86_64-linux-gnu/libc.so.6",
+    "/lib/aarch64-linux-gnu/libc.so.6",
+    "/usr/lib/x86_64-linux-gnu/libc.so.6",
+    "/usr/lib/aarch64-linux-gnu/libc.so.6",
+    "/lib64/libc.so.6",
+    "/usr/lib64/libc.so.6",
+    "/usr/lib/libc.so.6",
+];

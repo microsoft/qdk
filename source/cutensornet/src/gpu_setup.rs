@@ -312,7 +312,10 @@ fn wrong_probability(probability: f64) -> String {
 /// found in it, one item a line. It shows what discovery found, whether
 /// or not it succeeded. A failed candidate before the copy loaded is
 /// shown, though it leaves the setup ready: it says which copy the loader
-/// did not take, and why.
+/// did not take, and why. An override that is not an absolute path to a
+/// file is no candidate: it is shown as its fault, after the library not
+/// loaded, with the system loader's message when the path was given to
+/// it.
 fn write_libraries(
     f: &mut fmt::Formatter<'_>,
     guides: &[SetupGuide],
@@ -332,21 +335,19 @@ fn write_libraries(
             for line in (SetupGuide::for_library(guides, library).describe)(library) {
                 writeln!(f, "{line}")?;
             }
+        } else {
+            writeln!(f, "{}: not loaded", library.name)?;
         }
-        for fault in &library.faults {
-            if is_load_fault(fault) {
-                writeln!(f, "{}: not loaded", library.name)?;
-            } else {
-                writeln!(f, "{} at fault: {fault}", library.name)?;
-            }
+        for fault in library.faults.iter().filter(|fault| !is_load_fault(fault)) {
+            writeln!(f, "{} at fault: {fault}", library.name)?;
         }
     }
     Ok(())
 }
 
 /// Whether `fault` is that no candidate of the library loaded. Its
-/// attempts are shown one per line, with their sources, so the report
-/// shows the fault itself as the library not loaded.
+/// attempts are shown one per line, with their sources, and the library
+/// as not loaded, so the fault itself is not shown again.
 fn is_load_fault(fault: &LibraryFault) -> bool {
     matches!(
         fault,
@@ -367,12 +368,12 @@ fn failed_attempts(library: &LibraryReport) -> impl Iterator<Item = &LoadAttempt
 }
 
 /// The candidate `attempt` names, with where it comes from: for instance
-/// "the packaged file `/env/lib/libcudart.so.12`".
+/// "the packaged path `/env/lib/libcudart.so.12`".
 fn attempted(attempt: &LoadAttempt) -> String {
     let path = attempt.path.display();
     match attempt.source {
         LibrarySource::Override => format!("its override `{path}`"),
-        LibrarySource::Packaged => format!("the packaged file `{path}`"),
+        LibrarySource::Packaged => format!("the packaged path `{path}`"),
         LibrarySource::SystemSearch => format!("the system loader's search for `{path}`"),
         LibrarySource::DefaultPath => format!("the default path `{path}`"),
     }

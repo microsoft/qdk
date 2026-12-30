@@ -4,11 +4,11 @@
 //! The rules every library shares, shown on cuTensorNet and the CUDA
 //! Runtime. They are how its paths are chosen (the override variable,
 //! checked before anything is loaded, or else the library's packaged file,
-//! then its defaults), and how an open library is checked and reported.
-//! Each library's own rules (its table, probes and versions) are tested in
-//! its module's file. The rules that need a real library open are in
-//! `opened_libraries`, declared only where the tests can open one (Linux
-//! with glibc).
+//! then its file name for the system loader's search, then its default
+//! paths), and how an open library is checked and reported. Each library's
+//! own rules (its table, probes and versions) are tested in its module's
+//! file. The rules that need a real library open are in `opened_libraries`,
+//! declared only where the tests can open one (Linux with glibc).
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod opened_libraries;
@@ -75,7 +75,8 @@ fn refusal_reason(value: impl Into<OsString>) -> &'static str {
 
 /// A user who sets the variable wrong is refused, and the reason alone says
 /// which mistake to fix: a relative path (`libcudart.so.12` would let the
-/// system loader pick any copy on its search path), a mistyped path, a
+/// system loader pick any copy on its search path), an empty value, which
+/// is set but names no absolute path, a mistyped path, a
 /// folder, a link left behind by an uninstalled library, a path through a
 /// file, or a path that cannot be inspected. Each kind of mistake has
 /// its own reason. The mistakes that leave no file there share one.
@@ -87,6 +88,7 @@ fn an_invalid_override_is_refused_with_why() {
             PathBuf::from("libcudart.so.12"),
             "absolute",
         ),
+        ("an empty value", PathBuf::new(), "absolute"),
         (
             "a mistyped path",
             unique_temp_path("missing-override"),
