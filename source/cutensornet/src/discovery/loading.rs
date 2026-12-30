@@ -13,10 +13,8 @@
 mod tests;
 
 use super::{Availability, Discovered};
-use crate::libraries::{
-    CheckLibrary, InstalledLibraries, LoadedLibraries, Opening, PackagedLibraries,
-};
-use crate::{AvailabilityError, AvailabilityReport};
+use crate::libraries::{CheckLibrary, InstalledLibraries, LoadedLibraries, Opening};
+use crate::{AvailabilityError, AvailabilityReport, PackagedLibraries};
 use std::ffi::OsString;
 
 /// Discovery, with the override variables read by `read_variable` and the

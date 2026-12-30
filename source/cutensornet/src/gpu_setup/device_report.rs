@@ -23,7 +23,7 @@ mod tests;
 pub(super) use self::device_calls::DeviceCalls;
 use crate::CudaAlgebraError;
 use crate::engine::cuda_algebra::settings::DEVICE_ORDINAL;
-use crate::libraries::setup_guide::ComputeCapability;
+use crate::setup_guide::ComputeCapability;
 
 /// The CUDA devices, as the setup check reports them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

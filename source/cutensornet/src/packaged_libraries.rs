@@ -3,7 +3,9 @@
 
 //! [`PackagedLibraries`]: the library files a package manager installed,
 //! which a caller gives discovery to try before the system loader's search
-//! and the default paths.
+//! and the default paths. It sits at the crate's root, not in `libraries`,
+//! because callers name it on every platform, while `libraries` compiles
+//! only where the libraries load.
 
 use std::path::PathBuf;
 

@@ -54,10 +54,8 @@ mod generated {
 }
 pub(crate) use generated::cudart_12;
 
-use super::{
-    NativeLibrary, ProbedVersions,
-    setup_guide::{DriverFloor, LibrarySetupGuide, or_unread, path_or_unread},
-};
+use super::{NativeLibrary, ProbedVersions};
+use crate::setup_guide::{DriverFloor, LibrarySetupGuide, or_unread, path_or_unread};
 use crate::{
     AuditedComponent, LibraryFault, LibraryReport,
     libraries::function_table::{FunctionTable, SymbolResolver},

@@ -24,7 +24,7 @@ use crate::{
         LoadedSetup,
         device_report::{DeviceReport, EngineDevice},
     },
-    libraries::setup_guide::{ComputeCapability, SetupGuide},
+    setup_guide::{ComputeCapability, SetupGuide},
 };
 
 /// The compute capability `major.minor`.

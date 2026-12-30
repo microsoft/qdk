@@ -17,7 +17,7 @@
 use super::device_report::{DeviceReport, EngineDevice};
 use super::{is_right_trial_run, with_sources, wrong_probability};
 use crate::engine::cuda_algebra::settings::DEVICE_ORDINAL;
-use crate::libraries::setup_guide::{ComputeCapability, SetupGuide};
+use crate::setup_guide::{ComputeCapability, SetupGuide};
 use crate::{
     AvailabilityError, AvailabilityReport, CudaAlgebraError, LibraryFault, LibraryReport,
     LibrarySource,

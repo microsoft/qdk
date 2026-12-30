@@ -8,7 +8,7 @@
 //! The module is private, so its contract (the steps and their order) is
 //! on [`GpuSetup`], which the crate exports. Each library declares what the
 //! check shows and advises of it, the driver and compute capability it
-//! needs included, in its `LibrarySetupGuide` (`libraries::setup_guide`).
+//! needs included, in its `LibrarySetupGuide` (the crate's `setup_guide`).
 //! `advice` holds the advice shared by every library and that of the steps
 //! after discovery. `device_report` reads the devices. `gpu_steps` holds
 //! the steps that call the GPU, compiled on Linux x86-64 only, where the
@@ -46,7 +46,7 @@ mod gpu_steps {
 
 use crate::discovery::Discovered;
 use crate::engine::cuda_algebra::settings::DEVICE_ORDINAL;
-use crate::libraries::setup_guide::SetupGuide;
+use crate::setup_guide::SetupGuide;
 use crate::{
     AvailabilityError, AvailabilityReport, CudaAlgebraError, LibraryFault, LibraryReport,
     LibrarySource, LoadAttempt, PackagedLibraries,

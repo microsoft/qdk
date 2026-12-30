@@ -30,7 +30,7 @@ flowchart TD
   among the packaged ones) and default paths, its
   [`FunctionTable`](../src/libraries/function_table.rs), and how its
   versions are read and which are accepted. Beside it, the module
-  implements [`LibrarySetupGuide`](../src/libraries/setup_guide.rs). It
+  implements [`LibrarySetupGuide`](../src/setup_guide.rs). It
   says what the GPU setup check shows of the library and advises, what it
   needs of the host, what to do when a CUDA call about the driver fails,
   and the lowest compute capability the library runs on. Discovery keeps
@@ -82,7 +82,7 @@ recorded in the library's report:
    there is `LoadFailed`; nothing there, something that is not a file, or
    a path that cannot be inspected is `InvalidOverride`. Either keeps the
    loader's message. Without an override, the first absolute
-   [`PackagedLibraries`](../src/libraries/packaged_libraries.rs) file with
+   [`PackagedLibraries`](../src/packaged_libraries.rs) file with
    the library's file name, if any, is tried first (a relative file is
    skipped); then the system loader
    searches for the library's file name, then each default path is tried

@@ -14,7 +14,10 @@
 //! Discovery keeps the guide of each library it opens, in the order
 //! opened, and gives them to the check. The check finds each library's
 //! guide by its name ([`SetupGuide::for_library`]). So a library bound
-//! later brings its own guide, and the check does not change.
+//! later brings its own guide, and the check does not change. The guides
+//! sit at the crate's root, not in `libraries`, because discovery and the
+//! check keep and read them on every platform, while `libraries` compiles
+//! only where the libraries load.
 //!
 //! [`DriverFloor`] is how a guide names the driver it needs, and
 //! [`ComputeCapability`] the type of a guide's device floor. [`or_unread`]
@@ -28,7 +31,7 @@ use std::fmt;
 /// discovery needs of it (its `NativeLibrary`). It is read only through
 /// [`SetupGuide::of`], whose guides the check shows and advises from.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
+pub(crate) trait LibrarySetupGuide: crate::libraries::NativeLibrary {
     /// The oldest compute capability of a CUDA device it runs on, or `None`
     /// when it sets no floor.
     const MINIMUM_COMPUTE_CAPABILITY: Option<ComputeCapability> = None;

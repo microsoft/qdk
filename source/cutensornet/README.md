@@ -41,7 +41,7 @@ Today the crate holds:
 - **[The discovery and loading of the libraries](#the-discovery-and-loading-of-the-libraries):**
   [`discover`](src/discovery.rs), which opens and checks the libraries;
   [`discover_with`](src/discovery.rs), the same given the
-  [`PackagedLibraries`](src/libraries/packaged_libraries.rs) a package
+  [`PackagedLibraries`](src/packaged_libraries.rs) a package
   manager installed; and [`Availability`](src/discovery.rs), which keeps
   them loaded.
 - **Reports and faults:** [`AvailabilityReport`](src/discovery/report.rs),
@@ -146,7 +146,7 @@ flowchart TD
 - [`discover`](src/discovery.rs) selects no device, allocates no GPU memory
   and runs no GPU work.
 - [`discover_with`](src/discovery.rs) is `discover` also given
-  [`PackagedLibraries`](src/libraries/packaged_libraries.rs). These are the
+  [`PackagedLibraries`](src/packaged_libraries.rs). These are the
   library files a package manager installed where no default path reaches,
   such as NVIDIA's wheels in a Python environment, and optionally the
   command that installs them, which the setup check's advice gives as an
@@ -201,7 +201,7 @@ and how the bindings are made and checked.
 The QDK does not ship the libraries. The user installs them from NVIDIA:
 with its apt packages, whose paths are the defaults below, or with its pip
 wheels. The caller gives the wheels' files as
-[`PackagedLibraries`](src/libraries/packaged_libraries.rs), or an override
+[`PackagedLibraries`](src/packaged_libraries.rs), or an override
 names one. Each library's module sets its variable, file name and default
 paths ([`cuda_runtime.rs`](src/libraries/cuda_runtime.rs),
 [`cutensornet.rs`](src/libraries/cutensornet.rs)).

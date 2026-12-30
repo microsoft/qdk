@@ -58,10 +58,8 @@ mod generated {
 pub(crate) use generated::v2_13;
 
 use super::function_table::{FunctionTable, SymbolResolver};
-use super::{
-    NativeLibrary, ProbedVersions, cuda_runtime,
-    setup_guide::{ComputeCapability, LibrarySetupGuide, or_unread, path_or_unread},
-};
+use super::{NativeLibrary, ProbedVersions, cuda_runtime};
+use crate::setup_guide::{ComputeCapability, LibrarySetupGuide, or_unread, path_or_unread};
 use crate::{AuditedComponent, LibraryReport};
 
 /// The cuTensorNet library (libcutensornet): where its file is looked for,

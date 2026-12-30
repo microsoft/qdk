@@ -8,7 +8,7 @@
 mod loaded_libraries;
 
 use crate::CudaAlgebraError;
-use crate::libraries::setup_guide::ComputeCapability;
+use crate::setup_guide::ComputeCapability;
 
 /// The CUDA Runtime calls that read the devices.
 ///

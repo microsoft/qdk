@@ -10,7 +10,7 @@ use std::cell::Cell;
 
 use super::{DeviceCalls, DeviceReport, EngineDevice, read_devices};
 use crate::CudaAlgebraError;
-use crate::libraries::setup_guide::ComputeCapability;
+use crate::setup_guide::ComputeCapability;
 
 /// The compute capability `major.minor`.
 const fn capability(major: i32, minor: i32) -> ComputeCapability {

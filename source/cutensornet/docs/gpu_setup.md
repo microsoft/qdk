@@ -15,7 +15,7 @@ first here:
   major.minor, such as 8.0 for an A100. It says which GPUs a library
   supports.
 - **Setup guide:** what a library's module declares for the check
-  ([`LibrarySetupGuide`](../src/libraries/setup_guide.rs)): what the check
+  ([`LibrarySetupGuide`](../src/setup_guide.rs)): what the check
   shows of the library and advises and, where the library has them, what
   it needs of the host, what to do when a CUDA call about the driver
   fails, and the lowest compute capability the library runs on.

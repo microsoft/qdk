@@ -28,9 +28,8 @@ pub(crate) mod report;
 #[cfg(test)]
 mod tests;
 
-use crate::libraries::PackagedLibraries;
-use crate::libraries::setup_guide::SetupGuide;
-use crate::{AvailabilityError, AvailabilityReport};
+use crate::setup_guide::SetupGuide;
+use crate::{AvailabilityError, AvailabilityReport, PackagedLibraries};
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) use loading::discover_from;
 use std::fmt;

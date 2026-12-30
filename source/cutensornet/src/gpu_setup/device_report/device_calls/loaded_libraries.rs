@@ -11,8 +11,8 @@
 use super::DeviceCalls;
 use crate::CudaAlgebraError;
 use crate::engine::native_calls::{memory_calls::MemoryCalls, session_calls::SessionCalls};
-use crate::libraries::setup_guide::ComputeCapability;
 use crate::libraries::{LoadedLibraries, cuda_runtime::cudart_12};
+use crate::setup_guide::ComputeCapability;
 
 impl DeviceCalls for LoadedLibraries {
     /// The engine's `SessionCalls::device_count` (`cudaGetDeviceCount`).

@@ -4,15 +4,15 @@
 //! The native libraries the crate uses, and what it needs of each.
 //!
 //! Each library has its own module, which implements `NativeLibrary` and
-//! `LibrarySetupGuide` (in `setup_guide`). That module holds what discovery
-//! and the setup check's library steps assume of the library, so a reader
-//! finds a library's settings in one place. `NativeLibrary` is what
-//! discovery needs of it, and `LibrarySetupGuide` what the setup check
-//! tells a user about it. Neither discovery's steps nor the setup check's
-//! name a library. So binding another library is adding its module and
-//! listing it in `LoadedLibraries` (the steps below). This module holds
-//! what the libraries share: the way from one library to the set a GPU run
-//! needs.
+//! `LibrarySetupGuide` (in the crate's `setup_guide`). The library's module
+//! holds what discovery and the setup check's library steps assume of the
+//! library, so a reader finds a library's settings in one place.
+//! `NativeLibrary` is what discovery needs of it, and `LibrarySetupGuide`
+//! what the setup check tells a user about it. Neither discovery's steps
+//! nor the setup check's name a library. So binding another library is
+//! adding its module and listing it in `LoadedLibraries` (the steps below).
+//! This module holds what the libraries share: the way from one library to
+//! the set a GPU run needs.
 //!
 //! ```text
 //! NativeLibrary     one library, as the crate needs it (one module per
@@ -61,26 +61,24 @@
 //! 4. Test its versions in the `tests.rs` beside its module. Add its
 //!    variable, paths and versions to the README.
 //!
-//! Discovery, `PackagedLibraries` (in `packaged_libraries`) and the public
-//! report, a list with one entry per library, do not change. Adding a
-//! library changes no public type.
+//! Discovery, `PackagedLibraries` (in the crate's `packaged_libraries`) and
+//! the public report, a list with one entry per library, do not change.
+//! Adding a library changes no public type.
 
 pub(crate) mod cuda_runtime;
 pub(crate) mod cutensornet;
 pub(crate) mod function_table;
 pub(crate) mod loader;
-pub(crate) mod packaged_libraries;
-pub(crate) mod setup_guide;
 #[cfg(test)]
 mod tests;
 
+use crate::setup_guide::{LibrarySetupGuide, SetupGuide};
 use crate::{
-    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
+    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, LoadAttempt,
+    PackagedLibraries, Version,
 };
 use function_table::{FunctionTable, SymbolResolver};
 use loader::{Candidate, OpenLibraryFile, open_library_file, open_path};
-pub use packaged_libraries::PackagedLibraries;
-use setup_guide::{LibrarySetupGuide, SetupGuide};
 use std::{
     ffi::OsString,
     io::ErrorKind,

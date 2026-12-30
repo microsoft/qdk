@@ -20,9 +20,7 @@ mod advice;
 #[cfg(unix)]
 mod scenarios;
 
-use crate::{
-    AvailabilityError, GpuSetup, gpu_setup::LoadedSetup, libraries::setup_guide::SetupGuide,
-};
+use crate::{AvailabilityError, GpuSetup, gpu_setup::LoadedSetup, setup_guide::SetupGuide};
 
 /// The setup of a host where discovery gave `loaded`, with the setup
 /// guides `guides`, checked with no packager's install command. It is the

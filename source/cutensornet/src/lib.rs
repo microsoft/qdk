@@ -61,6 +61,16 @@ mod gpu_setup;
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 mod libraries;
 mod library_report;
+mod packaged_libraries;
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64")),
+    allow(
+        dead_code,
+        reason = "off Linux x86-64 no library module implements a guide \
+                  outside the tests"
+    )
+)]
+mod setup_guide;
 #[cfg(all(test, unix))]
 mod test_utils;
 
@@ -69,7 +79,7 @@ pub use discovery::{
 };
 pub use engine::{CudaAlgebra, CudaAlgebraError, CudaMpsEngine, DeviceTensor};
 pub use gpu_setup::GpuSetup;
-pub use libraries::PackagedLibraries;
 pub use library_report::{
     AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
 };
+pub use packaged_libraries::PackagedLibraries;
