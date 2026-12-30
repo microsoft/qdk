@@ -191,16 +191,13 @@ class TensorNetworkSetup:
     :param ready: Whether every step :func:`check_tensornetwork_setup`
         lists found no problem.
     :param report: The setup check's report, as text: what each step
-        found, the warnings, and the fix for the first problem.
+        found, and the fix for the first problem.
     :param advice: What to do about the first problem; ``None`` when ready.
-    :param warnings: What may go wrong whether or not the setup is ready:
-        another copy of a library visible beside the one loaded.
     """
 
     ready: bool
     report: str
     advice: Optional[str]
-    warnings: Tuple[str, ...]
 
     def __str__(self) -> str:
         """The setup check's report, ``report``."""
@@ -275,11 +272,11 @@ def tensornetwork_qir(
         ``True`` or ``"7"``, say), or ``queries`` not holding exactly one
         query. For a program the run does not take: a noise intrinsic; by
         the MPS simulation method, a readout-noise call, a qubit's loss
-        check or a two-qubit gate given one qubit twice; a max bond dimension too large
-        for the program's qubits; or a call the engine refuses (a rotation
-        by an angle that is not finite, say). When the GPU engine cannot be
-        made, its ``OSError`` comes before the program faults found once the
-        engine is made.
+        check, or a two-qubit gate or joint measurement given one qubit
+        twice; a max bond dimension too large for the program's qubits; or
+        a call the engine refuses (a rotation by an angle that is not
+        finite, say). When the GPU engine cannot be made, its ``OSError``
+        comes before the program faults found once the engine is made.
     :raises TypeError: When ``options`` is not the method's options (an
         :class:`MpsOptions` for ``"mps"``), ``queries`` is not iterable (a
         bare :class:`Sample`, say), a query is not a :class:`Sample`,
@@ -323,12 +320,10 @@ def check_tensornetwork_setup() -> TensorNetworkSetup:
 
         print(check_tensornetwork_setup())
     """
-    ready, report, advice, native_warnings = _native._check_tensornetwork_setup(
+    ready, report, advice = _native._check_tensornetwork_setup(
         _packaged_libraries(), _INSTALL_COMMAND
     )
-    return TensorNetworkSetup(
-        ready=ready, report=report, advice=advice, warnings=tuple(native_warnings)
-    )
+    return TensorNetworkSetup(ready=ready, report=report, advice=advice)
 
 
 # The function that samples a lowered program's shots by a method: given the

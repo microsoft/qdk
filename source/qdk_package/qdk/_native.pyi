@@ -1358,11 +1358,11 @@ def _sample_mps(
 def _check_tensornetwork_setup(
     packaged: List[str],
     install_command: str,
-) -> Tuple[bool, str, Optional[str], List[str]]:
+) -> Tuple[bool, str, Optional[str]]:
     """
     Check the GPU engine's setup, with the library files `packaged` and the
     fix's `install_command`. Return whether the engine is ready, the report,
-    the advice for the first problem, and the warnings. Never raises.
+    and the advice for the first problem. Never raises.
     """
     ...
 

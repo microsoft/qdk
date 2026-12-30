@@ -95,8 +95,8 @@ pub(crate) fn sample_mps<'py>(
 }
 
 /// The GPU engine's setup check, with the library files `packaged` and the
-/// fix's `install_command`: whether the engine is ready, the report, the
-/// advice for the first problem, and the warnings. Never fails.
+/// fix's `install_command`: whether the engine is ready, the report, and
+/// the advice for the first problem. Never fails.
 #[pyfunction(name = "_check_tensornetwork_setup")]
 #[allow(
     clippy::needless_pass_by_value,
@@ -106,14 +106,9 @@ pub(crate) fn check_tensornetwork_setup(
     py: Python<'_>,
     packaged: Vec<PathBuf>,
     install_command: String,
-) -> (bool, String, Option<String>, Vec<String>) {
+) -> (bool, String, Option<String>) {
     let setup = setup_check(py, &packaged_libraries(packaged, install_command));
-    (
-        setup.is_ready(),
-        setup.to_string(),
-        setup.advice(),
-        setup.warnings(),
-    )
+    (setup.is_ready(), setup.to_string(), setup.advice())
 }
 
 /// The program `program` describes, a dict as

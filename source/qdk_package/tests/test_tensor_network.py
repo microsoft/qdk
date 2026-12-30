@@ -148,6 +148,9 @@ declare void @__quantum__qis__x__body(%Qubit*)
 declare void @__quantum__qis__rx__body(double, %Qubit*)
 declare void @__quantum__qis__cnot__body(%Qubit*, %Qubit*)
 declare void @__quantum__qis__mresetz__body(%Qubit*, %Result*) #1
+declare void @__quantum__qis__mzz__body(%Qubit*, %Qubit*, %Result*)
+declare void @__quantum__qis__mxx__body(%Qubit*, %Qubit*, %Result*)
+declare void @__quantum__qis__myy__body(%Qubit*, %Qubit*, %Result*)
 declare i1 @__quantum__qis__read_result__body(%Result*)
 declare void @__quantum__rt__readout_noise(double, double, %Result*)
 declare void @__quantum__qis__peek_loss__body(%Qubit*, %Result*)
@@ -410,6 +413,35 @@ def test_a_ccx_flips_its_target_when_both_controls_are_one(engine, start, record
         """)
     (rows,) = run(qir, [Sample(2)], engine=engine)
     assert [bits(row) for row in rows] == [recorded, recorded]
+
+
+def test_a_joint_measurement_reads_its_qubits_parity_in_its_basis(engine):
+    """A Bell pair, (|00⟩ + |11⟩)/√2, read by `mzz`, `mxx` and `myy`, each
+    into its own result: it is an eigenstate of Z⊗Z and X⊗X of eigenvalue
+    +1, read as 0, and of Y⊗Y of eigenvalue −1, read as 1. Each joint
+    measurement leaves the pair as it found it, so every shot records 0, 0
+    and 1. The lowering of each basis is its own rule."""
+    pair = "%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*)"
+    reads = "\n".join(
+        f"  call void @__quantum__qis__{name}__body({pair}, %Result* inttoptr (i64 {result} to %Result*))"
+        for result, name in enumerate(["mzz", "mxx", "myy"])
+    )
+    records = "\n".join(
+        f"  call void @__quantum__rt__result_record_output(%Result* inttoptr (i64 {result} to %Result*), i8* null)"
+        for result in range(3)
+    )
+    qir = adaptive_qir(
+        f"""\
+  call void @__quantum__qis__h__body(%Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__cnot__body({pair})
+{reads}
+  call void @__quantum__rt__array_record_output(i64 3, i8* null)
+{records}""",
+        qubits=2,
+        results=3,
+    )
+    (rows,) = run(qir, [Sample(8)], engine=engine)
+    assert [bits(row) for row in rows] == ["001"] * 8
 
 
 def test_an_mps_runs_report_gives_the_largest_bond_dimension_the_discarded_weight_and_the_max(
@@ -685,24 +717,6 @@ def test_the_setup_check_reports_a_problem_without_raising(unusable_setup):
     assert str(setup) == setup.report
 
 
-def test_the_setup_check_gives_its_warnings(monkeypatch):
-    """The warnings the native check found (here, as a host with two copies
-    of cuTensorNet would give them) reach `TensorNetworkSetup.warnings`."""
-    warning = "another copy of cuTensorNet is at /env/libcutensornet.so.2"
-    monkeypatch.setattr(
-        _native,
-        "_check_tensornetwork_setup",
-        lambda packaged, install_command: (
-            True,
-            f"warning: {warning}",
-            None,
-            [warning],
-        ),
-    )
-    setup = check_tensornetwork_setup()
-    assert setup.ready and setup.warnings == (warning,)
-
-
 def _spy_check(received):
     """A native setup check that records the library files and the install
     command it is given."""
@@ -710,7 +724,7 @@ def _spy_check(received):
     def check(packaged, install_command):
         """Records its arguments, and finds the setup ready."""
         received.append((packaged, install_command))
-        return True, "ready", None, []
+        return True, "ready", None
 
     return "_check_tensornetwork_setup", check, check_tensornetwork_setup
 
