@@ -12,11 +12,11 @@ use crate::libraries::setup_guide::ComputeCapability;
 
 /// The CUDA Runtime calls that read the devices.
 ///
-/// Each fails when the CUDA Runtime returns an error status, with an error
-/// naming the call and that status. Such a failure is on the host's side
-/// (no driver, a device held by another process), not a fault of the
-/// check: the setup check reports it as the devices step's outcome, and
-/// advises on the driver.
+/// Each fails with the GPU engine's error for the call: a driver the CUDA
+/// Runtime cannot use, or an error status the runtime returned. Such a
+/// failure is on the host's side (no driver, a device held by another
+/// process), not a fault of the check: the setup check reports it as the
+/// devices step's outcome, and advises on the driver.
 pub(crate) trait DeviceCalls {
     /// How many CUDA devices the process sees (`cudaGetDeviceCount`).
     fn device_count(&self) -> Result<i32, CudaAlgebraError>;

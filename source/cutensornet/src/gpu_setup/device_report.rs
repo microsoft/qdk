@@ -6,13 +6,13 @@
 //! memory of the one the GPU engine runs on ([`DEVICE_ORDINAL`]).
 //!
 //! A library's setup guide sets the oldest compute capability it runs on,
-//! if any. A run's max bond dimension is bounded by the device's free
-//! memory. So the setup check reports the engine's device's compute
-//! capability and free memory. It reads no other device. Reading a
-//! device's memory needs a CUDA context on it: making the device current
-//! creates one, kept as long as the process. A device the engine does not
-//! use must not make the setup look broken. Counting the devices creates
-//! no context.
+//! if any. A run's max bond dimension is bounded by the memory free on the
+//! device as it runs, which other processes share. So the setup check
+//! reports the engine's device's compute capability and its free memory
+//! when read. It reads no other device. Reading a device's memory needs a
+//! CUDA context on it: making the device current creates one, kept as long
+//! as the process. A device the engine does not use must not make the
+//! setup look broken. Counting the devices creates no context.
 //!
 //! [`read_devices`] reads them through [`DeviceCalls`].
 

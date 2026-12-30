@@ -260,9 +260,9 @@ fn an_invalid_override_is_advised_by_its_variable() {
 /// The advice is about the first problem met, in the order of the steps.
 /// Within the libraries step, an invalid override comes first, then the
 /// first fault of the first library at fault. A later problem is often
-/// the earlier one's consequence (a driver too old for the CUDA Runtime
-/// sees no device; no device fails the trial run), and the user fixes one
-/// thing at a time.
+/// the earlier one's consequence (the CUDA Runtime cannot count the
+/// devices with a driver too old for it; no device fails the trial run),
+/// and the user fixes one thing at a time.
 ///
 /// Each row is a scene, a word of the advice about the problem met first,
 /// and one of the advice about the problem after it.
@@ -321,7 +321,7 @@ fn the_first_problem_in_step_order_is_advised() {
                 failed_trial_run(),
             )),
             "nvidia-smi",
-            "cudaMalloc",
+            "out of memory",
         ),
         (
             "a device of compute capability 7.0, then a failed trial run",
@@ -330,7 +330,7 @@ fn the_first_problem_in_step_order_is_advised() {
                 failed_trial_run(),
             )),
             "7.0",
-            "cudaMalloc",
+            "out of memory",
         ),
     ];
     for (scene, setup, first, later) in rows {

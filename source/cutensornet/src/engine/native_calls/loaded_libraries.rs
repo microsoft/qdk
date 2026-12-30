@@ -66,9 +66,10 @@ impl LoadedLibraries {
     }
 
     /// `Ok` if the CUDA Runtime call `operation` succeeded; otherwise the
-    /// error, with CUDA's message for `status`. Every CUDA Runtime call on
-    /// `LoadedLibraries` that returns a status ends with it, so that every
-    /// failure reads the same.
+    /// error, with CUDA's message for `status`. A CUDA Runtime call on
+    /// `LoadedLibraries` that returns a status ends with it, for each
+    /// status it does not type as an error of its own, so that every
+    /// other failure reads the same.
     pub(crate) fn check_cuda(
         &self,
         operation: &'static str,

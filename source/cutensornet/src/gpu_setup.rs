@@ -48,9 +48,9 @@ use std::fmt;
 /// loaded; then its other faults. It advises on the first problem met in
 /// the order of the steps, since a later problem is often the earlier
 /// one's consequence: with a driver too old for the CUDA Runtime, the
-/// process sees no device. A library's problem gets one remedy, which
-/// guesses no cause: for instance, install its exact audited build, or
-/// set or unset its override.
+/// runtime cannot count the devices. A library's problem gets one remedy,
+/// which guesses no cause: for instance, install its exact audited build,
+/// or set or unset its override.
 ///
 /// The steps, in order. Those after discovery run whenever it succeeds.
 ///
@@ -258,8 +258,8 @@ fn write_devices(
 }
 
 /// The devices line's part on `device`, the GPU engine's: its compute
-/// capability, which a library's floor applies to, and its memory, which
-/// bounds a run's max bond dimension.
+/// capability, which a library's floor applies to, and its memory free
+/// when read, which bounds a run's max bond dimension.
 fn write_engine_device(f: &mut fmt::Formatter<'_>, device: &EngineDevice) -> fmt::Result {
     write!(
         f,
