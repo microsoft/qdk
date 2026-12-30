@@ -12,7 +12,7 @@ what computes the products and the QR decompositions. The
 
 A matrix product state (MPS) simulator holds a quantum state as a chain
 of small tensors, its **sites**, joined by **bonds**. After a gate (a
-small unitary matrix) on two neighbouring sites, it splits their product,
+small unitary matrix) on two neighboring sites, it splits their product,
 the **gated pair** $\theta$, back into two sites, by an SVD:
 
 1. The gated pair, each index named:

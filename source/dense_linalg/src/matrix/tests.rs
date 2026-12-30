@@ -161,7 +161,7 @@ fn a_product_entry_is_within_the_bound_relative_to_its_terms_moduli() {
             tiny * tiny,
         ),
         (
-            "subnormal terms cancelling to 2⁻¹⁰⁷⁰",
+            "subnormal terms canceling to 2⁻¹⁰⁷⁰",
             row_times_column(
                 vec![real(tiny); 2],
                 vec![real((1.0 + 2_f64.powi(-30)) * tiny), real(-tiny)],
