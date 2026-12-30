@@ -59,7 +59,7 @@ Each `SiteAlgebra` method of the algebra runs some of these phases,
 bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
 
 - **bind**: the algebra's device selected, as CUDA's current device is
-  per thread.
+  per thread, and left current when the call returns.
 - **copy**: values copied to the device, to the host or on the device,
   then waited for. The copies run on CUDA's legacy default stream, which
   the algebra's stream does not wait for.

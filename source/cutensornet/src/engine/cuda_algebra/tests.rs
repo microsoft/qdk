@@ -30,6 +30,7 @@ use crate::engine::native_calls::{
     NativeCalls,
     fake_libraries::{FakeLibraries, WORKSPACE_BYTES},
     memory_calls::WorkspaceSlot,
+    session_calls::SessionCalls,
 };
 use crate::engine::tests::{algebra_on, algebra_on_the_fake as algebra};
 use canonical_mps::site_algebra::{
@@ -687,18 +688,20 @@ fn tensors_holding_every_resource(algebra: &CudaAlgebra) -> Vec<DeviceTensor> {
 }
 
 /// CUDA's current device is per thread, and the engine may call the
-/// algebra on a thread that last used another device: the opening, every
-/// method, and the drop of a tensor and of the algebra, select the
+/// algebra on a thread whose caller selected another device: the opening,
+/// every method, and the drop of a tensor and of the algebra, select the
 /// algebra's device before any other native call (the opening, once it
-/// has counted the devices).
+/// has counted the devices), and leave it current on that thread.
 #[test]
-fn every_call_selects_the_algebras_device_first() {
+fn every_call_selects_the_algebras_device_first_and_leaves_it_current() {
     let (algebra, libraries) = algebra();
     assert_eq!(
         libraries.events()[..2],
         ["device_count", "set_device"],
         "the opening"
     );
+    assert_eq!(libraries.current_device(), Some(0), "the opening");
+    libraries.set_device_count(2);
     let (a, b) = random_pair(1, 1, 1, 12);
     let (left, right) = (upload(&algebra, &a), upload(&algebra, &b));
     let split = one_qubit_split(&a, &b);
@@ -725,13 +728,16 @@ fn every_call_selects_the_algebras_device_first() {
         }),
     ];
     for (method, call) in calls {
-        let first = first_native_call(&libraries, call);
+        let (first, current) = after_the_caller_selects_device_1(&libraries, call);
         assert_eq!(first, Some("set_device"), "{method}");
+        assert_eq!(current, Some(0), "{method}");
     }
-    let first = first_native_call(&libraries, move || drop(left));
+    let (first, current) = after_the_caller_selects_device_1(&libraries, move || drop(left));
     assert_eq!(first, Some("set_device"), "the drop of a tensor");
-    let first = first_native_call(&libraries, move || drop(algebra));
+    assert_eq!(current, Some(0), "the drop of a tensor");
+    let (first, current) = after_the_caller_selects_device_1(&libraries, move || drop(algebra));
     assert_eq!(first, Some("set_device"), "the drop of the algebra");
+    assert_eq!(current, Some(0), "the drop of the algebra");
     let (poisoned, libraries, _pair, _failed) = a_failed_split(true);
     let first = first_native_call(&libraries, move || drop(poisoned));
     assert_eq!(first, Some("set_device"), "the drop of a poisoned algebra");
@@ -803,6 +809,19 @@ fn first_native_call(libraries: &FakeLibraries, run: impl FnOnce()) -> Option<&'
     let before = libraries.events().len();
     run();
     libraries.events().get(before).copied()
+}
+
+/// The first native call `run` makes, and the device current on the thread
+/// after it, where the caller had selected device 1 before it.
+fn after_the_caller_selects_device_1(
+    libraries: &FakeLibraries,
+    run: impl FnOnce(),
+) -> (Option<&'static str>, Option<i32>) {
+    libraries
+        .set_device(1)
+        .expect("the caller selects its own device");
+    let first = first_native_call(libraries, run);
+    (first, libraries.current_device())
 }
 
 /// A failed gate split: its wait for its device work fails, so that work

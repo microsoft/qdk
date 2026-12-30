@@ -103,6 +103,12 @@ use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc};
 /// call, with [`CudaAlgebraError::ForeignTensor`]: this algebra cannot wait
 /// for another's device work.
 ///
+/// Every call, and every drop of the algebra or of a tensor, selects device
+/// 0 on the calling thread and leaves it current: a caller that runs other
+/// CUDA work on that thread selects its own device again afterward. If a
+/// case needs it, the algebra could save and restore the caller's device
+/// around each call instead.
+///
 /// It is `!Send`, so its stream and cuTensorNet handle stay on the thread
 /// that created them. This does not compile:
 ///

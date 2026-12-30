@@ -13,8 +13,9 @@ impl SessionCalls for FakeLibraries {
     }
 
     fn set_device(&self, ordinal: i32) -> Result<(), CudaAlgebraError> {
-        drop(self.call("set_device")?);
-        if ordinal == 0 {
+        let mut inner = self.call("set_device")?;
+        if (0..inner.device_count.unwrap_or(1)).contains(&ordinal) {
+            inner.current_device = Some(ordinal);
             Ok(())
         } else {
             Err(failed("set_device", "no such device"))

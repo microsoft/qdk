@@ -50,7 +50,8 @@
 //!
 //! What a test can set (a call made to fail, the device count, the free
 //! memory, a workspace's sizes, a gate split's truncation) and read (the
-//! device scratch allocated) are [`FakeLibraries`]' methods.
+//! device scratch allocated, the current device) are [`FakeLibraries`]'
+//! methods.
 
 mod dense_tensor;
 mod memory_calls;
@@ -122,6 +123,9 @@ struct Inner {
     owners: BTreeMap<usize, usize>,
     /// The device count `device_count` reports, if not 1.
     device_count: Option<i32>,
+    /// The device `set_device` last selected: the calling thread's current
+    /// device, as the fake models one thread. `None` before any selection.
+    current_device: Option<i32>,
     /// The truncation every gate split reports, instead of its own.
     misreported_truncation: Option<super::tensor_calls::SvdTruncation>,
 }
@@ -259,6 +263,12 @@ impl FakeLibraries {
     /// Makes `device_count` report `count` devices.
     pub(crate) fn set_device_count(&self, count: i32) {
         self.lock().device_count = Some(count);
+    }
+
+    /// The device `set_device` last selected, if any: the calling thread's
+    /// current device.
+    pub(crate) fn current_device(&self) -> Option<i32> {
+        self.lock().current_device
     }
 
     /// Makes every gate split from now on report `truncation` in its SVD
