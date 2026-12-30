@@ -325,6 +325,7 @@ mod on_unix {
     /// load. Each row is the scene, then each attempt's source word and
     /// path, in order, then the line that follows them. Each attempt's
     /// message differs ([`failed_attempt`](super::scenes::failed_attempt)).
+    /// A packaged candidate is named a path, since nothing may be there.
     #[test]
     fn each_failed_attempt_is_shown_in_order_with_its_source_path_and_message() {
         /// A scene, each attempt's source word and path, and the next line.
@@ -334,7 +335,7 @@ mod on_unix {
             (
                 found(loaded_after_two_failed_attempts(), Some(a100())),
                 &[
-                    ("packaged", "/env/cuquantum/lib/libcutensornet.so.2"),
+                    ("packaged path", "/env/cuquantum/lib/libcutensornet.so.2"),
                     ("search", search),
                 ],
                 "cuTensorNet: `/usr/lib/libcutensornet.so.2`",
