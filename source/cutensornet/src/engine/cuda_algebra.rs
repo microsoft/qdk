@@ -159,32 +159,9 @@ pub struct CudaAlgebra {
 }
 
 impl CudaAlgebra {
-    /// An algebra on the first CUDA device the process sees (device 0), on
-    /// the libraries `availability` loaded and checked. The algebra keeps
-    /// the libraries loaded for as long as it or any of its tensors lives.
-    ///
-    /// # Errors
-    ///
-    /// Fails if no CUDA device is available (`NoDevice`), if CUDA cannot
-    /// count the devices because it could not initialize, or its driver is
-    /// a stub or older than the runtime
-    /// ([`UnusableDriver`](CudaAlgebraError::UnusableDriver)), or if
-    /// creating the device's stream, the cuTensorNet handle, the workspace
-    /// descriptor or the gate's buffer fails.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    pub fn new(availability: &crate::Availability) -> Result<Self, CudaAlgebraError> {
-        Self::with_native_calls(availability.libraries().clone())
-    }
-
     /// An algebra on device 0 that makes its native calls through
-    /// `native_calls`; a failure releases what was created.
-    #[cfg_attr(
-        not(all(target_os = "linux", target_arch = "x86_64")),
-        allow(
-            dead_code,
-            reason = "only host tests create an algebra off Linux x86-64"
-        )
-    )]
+    /// `native_calls`; a failure releases what was created. `new`
+    /// (`from_availability.rs`) opens one on the loaded libraries.
     pub(super) fn with_native_calls(
         native_calls: Arc<dyn NativeCalls>,
     ) -> Result<Self, CudaAlgebraError> {

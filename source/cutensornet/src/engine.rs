@@ -20,6 +20,7 @@
 //!   └─ every native call ──► NativeCalls        CUDA and cuTensorNet
 //!                                               (native_calls.rs)
 //! failures ─────────────────► CudaAlgebraError  (cuda_algebra_error.rs)
+//! opened on an Availability ► from_availability.rs (Linux x86-64)
 //! ```
 //!
 //! The algebra makes every native call through `NativeCalls`, so its real
@@ -31,6 +32,8 @@
 
 mod cuda_algebra;
 mod cuda_algebra_error;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod from_availability;
 mod native_calls;
 #[cfg(test)]
 mod tests;
@@ -85,17 +88,3 @@ pub use cuda_algebra_error::CudaAlgebraError;
 /// # fn main() {}
 /// ```
 pub type CudaMpsEngine = canonical_mps::CanonicalMpsEngine<CudaAlgebra>;
-
-/// An engine on device 0, on the libraries `availability` loaded and
-/// checked: [`CudaAlgebra::new`]'s algebra.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-impl TryFrom<&crate::Availability> for CudaMpsEngine {
-    type Error = CudaAlgebraError;
-
-    /// # Errors
-    ///
-    /// Fails as [`CudaAlgebra::new`] does.
-    fn try_from(availability: &crate::Availability) -> Result<Self, CudaAlgebraError> {
-        CudaAlgebra::new(availability).map(Self::new)
-    }
-}
