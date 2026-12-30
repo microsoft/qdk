@@ -172,7 +172,7 @@ impl CudaAlgebra {
     /// An algebra on device 0 that makes its native calls through
     /// `native_calls`; a failure attempts to release what was created. `new`
     /// (`from_availability.rs`) opens one on the loaded libraries.
-    pub(crate) fn with_native_calls(
+    pub(super) fn with_native_calls(
         native_calls: Arc<dyn NativeCalls>,
     ) -> Result<Self, CudaAlgebraError> {
         let device_session = DeviceSession::new(native_calls, settings::DEVICE_ORDINAL)?;
@@ -182,6 +182,17 @@ impl CudaAlgebra {
         };
         algebra.create_workspace_and_gate_buffer()?;
         Ok(algebra)
+    }
+
+    /// An algebra on `libraries`, for the crate's tests without a GPU: the
+    /// engine's tests and the setup check's trial runs. It keeps the
+    /// constructor on any native calls private to the engine.
+    #[cfg(test)]
+    pub(crate) fn on_fake_libraries(
+        libraries: Arc<super::native_calls::fake_libraries::FakeLibraries>,
+    ) -> Self {
+        Self::with_native_calls(libraries)
+            .unwrap_or_else(|error| panic!("the fake libraries open an algebra: {error}"))
     }
 
     /// Creates what every call uses: the workspace descriptor and the

@@ -392,8 +392,7 @@ pub(super) fn failed_trial_run() -> Result<f64, CanonicalMpsError<CudaAlgebraErr
 
 /// An algebra on `libraries`.
 pub(super) fn fake_algebra_on(libraries: Arc<FakeLibraries>) -> CudaAlgebra {
-    CudaAlgebra::with_native_calls(libraries)
-        .unwrap_or_else(|error| panic!("the fake libraries open an algebra: {error}"))
+    CudaAlgebra::on_fake_libraries(libraries)
 }
 
 /// An algebra on fresh fake libraries.

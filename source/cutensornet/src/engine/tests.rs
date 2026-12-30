@@ -13,10 +13,7 @@
 //!   fake's rules. The engine itself is `canonical_mps`'s, tested there.
 //!   The same circuits run on a GPU (`tests/cuda_mps_engine_on_the_gpu.rs`).
 
-use crate::engine::{
-    CudaAlgebra,
-    native_calls::{NativeCalls, fake_libraries::FakeLibraries},
-};
+use crate::engine::{CudaAlgebra, native_calls::fake_libraries::FakeLibraries};
 use canonical_mps::engine_conformance;
 use std::sync::Arc;
 
@@ -29,9 +26,7 @@ pub(super) fn algebra_on_the_fake() -> (CudaAlgebra, Arc<FakeLibraries>) {
 
 /// An algebra on `libraries`, which may hold other algebras.
 pub(super) fn algebra_on(libraries: &Arc<FakeLibraries>) -> CudaAlgebra {
-    let native_calls: Arc<dyn NativeCalls> = libraries.clone();
-    CudaAlgebra::with_native_calls(native_calls)
-        .unwrap_or_else(|error| panic!("the fake libraries open an algebra: {error}"))
+    CudaAlgebra::on_fake_libraries(libraries.clone())
 }
 
 /// `canonical_mps`'s circuits, untruncated and truncated, read on the
