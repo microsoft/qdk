@@ -40,9 +40,29 @@ impl MemoryComputeInfo {
         }
     }
 
-    pub fn assert_compute_qubits(&mut self, qubits: impl IntoIterator<Item = usize>) {
+    /// Record first uses in active LRU repeats before updating compute residency.
+    pub fn assert_compute_qubits(
+        &mut self,
+        qubits: impl IntoIterator<Item = usize> + Copy,
+        repeats: &mut [super::RepeatEntry],
+    ) {
         match &mut self.compute_qubits {
-            CachingStrategy::LeastRecentlyUsed(lru) => lru.insert_all(qubits),
+            CachingStrategy::LeastRecentlyUsed(lru) => {
+                // The inner body's accesses also belong to every enclosing repeat.
+                // Replaying it with the same IDs cannot add any new first uses,
+                // so the outer summaries need only see the pass we execute.
+                for frame in repeats.iter_mut().rev() {
+                    if frame.count > 1 {
+                        let summary = frame.lru.get_or_insert_with(|| LruRepeat::new(lru));
+                        if summary.first.len() == lru.capacity {
+                            // Enclosing repeats have seen at least these same distinct keys.
+                            break;
+                        }
+                        summary.record(qubits);
+                    }
+                }
+                lru.insert_all(qubits);
+            }
             CachingStrategy::LeastFrequentlyUsed(lfu) => lfu.insert_all(qubits),
         }
     }
@@ -68,18 +88,89 @@ impl MemoryComputeInfo {
         }
     }
 
-    pub fn increase_read_from_memory_count(&mut self, count: usize) {
-        self.rfm_extra += count;
+    /// Charge only the additional passes; the queue already counted the first.
+    ///
+    /// The first LRU pass can fill empty slots without writing anything back.
+    /// Later passes either hit throughout or start with a full queue, so each
+    /// read then requires one write. LFU retains the first pass's transfer counts.
+    pub fn repeat_transfers(
+        &mut self,
+        summary: Option<LruRepeat>,
+        reads: usize,
+        writes: usize,
+        additional: usize,
+    ) {
+        let (reads, writes) = match (&self.compute_qubits, summary) {
+            (CachingStrategy::LeastRecentlyUsed(lru), Some(summary)) => {
+                let misses = summary.subsequent_misses(lru, reads);
+                // After one pass, every miss replaces a resident qubit.
+                (misses, misses)
+            }
+            _ => (reads, writes),
+        };
+        self.rfm_extra += reads * additional;
+        self.wtm_extra += writes * additional;
+    }
+}
+
+/// Information needed to count transfers when a block repeats the same qubit
+/// IDs in the same order, without storing the entire access sequence.
+pub(super) struct LruRepeat {
+    /// Residency and recency before the block's first access.
+    entry: LeastRecentlyUsedPriorityQueue<usize>,
+    /// Distinct IDs in first-use order, up to compute capacity.
+    first: Vec<usize>,
+    /// Membership index for `first`, so repeated touches do not extend the prefix.
+    seen: FxHashSet<usize>,
+}
+
+impl LruRepeat {
+    /// Save the entry order before the first access changes it.
+    fn new(lru: &LeastRecentlyUsedPriorityQueue<usize>) -> Self {
+        Self {
+            entry: lru.clone(),
+            first: Vec::new(),
+            seen: FxHashSet::default(),
+        }
     }
 
-    pub fn increase_write_to_memory_count(&mut self, count: usize) {
-        self.wtm_extra += count;
+    /// Keep the first distinct accesses until they fill compute.
+    fn record(&mut self, qubits: impl IntoIterator<Item = usize>) {
+        for q in qubits {
+            if self.seen.insert(q) {
+                self.first.push(q);
+                if self.first.len() == self.entry.capacity {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Replace the first pass's prefix misses with those from the steady-state entry order.
+    fn subsequent_misses(
+        &self,
+        exit: &LeastRecentlyUsedPriorityQueue<usize>,
+        reads: usize,
+    ) -> usize {
+        if self.first.len() < exit.capacity {
+            // The entire working set is still resident.
+            return 0;
+        }
+        // Only the first capacity distinct accesses can depend on entry residency.
+        // Re-accesses in that prefix hit and cannot evict an untouched key.
+        // Each subsequent pass starts in the same LRU order as the first pass ends.
+        // Once the block touches at least `capacity` distinct IDs, the last use
+        // of each ID in the block determines the entire exit queue. Repeating
+        // that order reproduces the same queue, regardless of the entry state.
+        // Keep the measured misses after the prefix and adjust only the prefix.
+        reads - self.entry.distinct_prefix_misses(&self.first)
+            + exit.distinct_prefix_misses(&self.first)
     }
 }
 
 /// LRU priority queue / set. Maintains up to `capacity` distinct keys; eviction
 /// removes the least recently used key.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct LeastRecentlyUsedPriorityQueue<K> {
     // Set of keys for O(1) membership testing.
     map: FxHashSet<K>,
@@ -121,6 +212,37 @@ impl<K: Eq + Hash + Clone> LeastRecentlyUsedPriorityQueue<K> {
 
     fn contains(&self, key: &K) -> bool {
         self.map.contains(key)
+    }
+
+    /// Count misses for at most `capacity` distinct accesses without changing recency.
+    fn distinct_prefix_misses(&self, first: &[K]) -> usize {
+        if self.capacity == 0 {
+            return 0;
+        }
+
+        // A touched resident is newer than every untouched resident. An evicted
+        // resident must miss if its first access comes later in the prefix.
+        let mut unavailable = FxHashSet::with_capacity_and_hasher(first.len(), Default::default());
+        let mut oldest = self.nodes.iter().rev();
+        let mut free_slots = self.capacity - self.nodes.len();
+        let mut misses = 0;
+        for key in first {
+            if self.contains(key) && unavailable.insert(key) {
+                continue;
+            }
+
+            misses += 1;
+            if free_slots > 0 {
+                free_slots -= 1;
+            } else {
+                // Before the last distinct access, at least one slot is still
+                // unclaimed by the prefix. Scan each original resident at most once.
+                oldest
+                    .find(|&resident| unavailable.insert(resident))
+                    .expect("full cache has an untouched resident");
+            }
+        }
+        misses
     }
 
     /// Insert multiple keys ensuring they are all present afterwards. If more

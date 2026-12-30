@@ -813,6 +813,37 @@ impl State {
                     self.eval_bind(env, globals, *pat);
                     continue;
                 }
+                Some(ExecGraphNode::Expr(ExecGraphExpr::Var(Res::Local(id)), span)) => {
+                    self.current_span = *span;
+                    self.idx += 1;
+                    let Some(var) = env.get(*id) else {
+                        return self.handle_error(Error::UnboundName(self.to_global_span(*span)));
+                    };
+                    let mut value = &var.value;
+                    // Borrow through a[i][j] and clone only the final value. Consume a whole
+                    // Store/Var/Index triple or leave it for normal evaluation (including errors).
+                    while let Value::Array(array) = value {
+                        let [
+                            ExecGraphNode::Store,
+                            ExecGraphNode::Expr(ExecGraphExpr::Var(Res::Local(index)), _),
+                            ExecGraphNode::Expr(ExecGraphExpr::Index { .. }, span),
+                            ..,
+                        ] = &exec_graph[self.idx as usize..]
+                        else {
+                            break;
+                        };
+                        let Some(Value::Int(i)) = env.get(*index).map(|v| &v.value) else {
+                            break;
+                        };
+                        let Ok(i) = usize::try_from(*i) else { break };
+                        let Some(element) = array.get(i) else { break };
+                        value = element;
+                        self.current_span = *span;
+                        self.idx += 3;
+                    }
+                    self.val_register = Some(value.clone());
+                    continue;
+                }
                 Some(ExecGraphNode::Expr(expr, span)) => {
                     self.idx += 1;
                     match self.eval_expr(env, sim, globals, out, *expr, *span) {

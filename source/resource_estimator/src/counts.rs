@@ -25,6 +25,10 @@ pub struct LogicalCounter {
     free_list: Vec<usize>,
     /// Next free qubit id, in case `free_list` is empty
     next_free: usize,
+    /// Peak live qubits in the current cache scope, including nested hits.
+    scope_peak: usize,
+    /// Cache hits contribute to the global peak without allocating qubit IDs.
+    cached_peak: usize,
     /// Depth counter
     max_layer: Vec<usize>,
     /// Layers
@@ -41,9 +45,9 @@ pub struct LogicalCounter {
     /// to allocate new qubits after the barrier)
     allocation_barrier: usize,
     /// None marks a bypassed scope that still needs a matching end.
-    caching_stack: Vec<Option<String>>,
+    caching_stack: Vec<Option<(String, i64)>>,
     /// Caching
-    caching_layers: FxHashMap<String, LayerCache>,
+    caching_layers: FxHashMap<(String, i64), LayerCache>,
     /// Repeating
     repeats: Vec<RepeatEntry>,
     /// Memory/Compute architecture
@@ -60,6 +64,8 @@ impl Default for LogicalCounter {
         Self {
             free_list: vec![],
             next_free: 0,
+            scope_peak: 0,
+            cached_peak: 0,
             max_layer: vec![],
             layers: vec![],
             t_count: 0,
@@ -96,7 +102,7 @@ impl LogicalCounter {
             };
         let num_qubits = match &self.memory_compute {
             MemoryCompute::Manual(mc) => mc.max_compute_qubits_count + mc.max_memory_qubits_count,
-            _ => self.next_free,
+            _ => self.next_free.max(self.cached_peak),
         };
 
         LogicalResourceCounts {
@@ -180,23 +186,33 @@ impl LogicalCounter {
         depth
     }
 
+    fn live_qubits(&self) -> usize {
+        self.next_free - self.free_list.len()
+    }
+
     fn begin_caching(&mut self, name: &str, variant: i64) -> bool {
-        // Transfer deltas cannot reproduce the placement state after a cache hit.
-        if matches!(self.memory_compute, MemoryCompute::Auto(_)) {
+        // Cached totals cannot update automatic placement or consume a forced measurement.
+        if matches!(self.memory_compute, MemoryCompute::Auto(_))
+            || !self.post_select_measurements.is_empty()
+        {
             self.caching_stack.push(None);
             return true;
         }
-        let label = format!("{name}-{variant}");
+        let label = (name.to_owned(), variant);
 
         if let Some(LayerCache::End {
             start_depth,
             end_depth,
+            aux_qubits,
             combined_layer,
             m_count,
             wtm_count,
             rfm_count,
         }) = self.caching_layers.get(&label)
         {
+            let peak = self.live_qubits() + aux_qubits;
+            self.cached_peak = self.cached_peak.max(peak);
+            self.scope_peak = self.scope_peak.max(peak);
             self.layers.extend_from_within(*start_depth..*end_depth);
 
             self.t_count += combined_layer.t;
@@ -211,11 +227,14 @@ impl LogicalCounter {
             false
         } else {
             let depth = self.global_barrier();
+            let entry_qubits = self.live_qubits();
 
             self.caching_layers.insert(
                 label.clone(),
                 LayerCache::Begin {
                     start_depth: depth,
+                    entry_qubits,
+                    outer_peak: std::mem::replace(&mut self.scope_peak, entry_qubits),
                     m_count: self.m_count,
                     wtm_count: self.wtm_count(),
                     rfm_count: self.rfm_count(),
@@ -242,6 +261,8 @@ impl LogicalCounter {
 
         let LayerCache::Begin {
             start_depth,
+            entry_qubits,
+            outer_peak,
             m_count,
             wtm_count,
             rfm_count,
@@ -254,12 +275,15 @@ impl LogicalCounter {
 
         let range = &self.layers[start_depth..end_depth];
         let sum: LayerInfo = range.iter().sum();
+        let aux_qubits = self.scope_peak - entry_qubits;
+        self.scope_peak = self.scope_peak.max(outer_peak);
 
         self.caching_layers.insert(
             label,
             LayerCache::End {
                 start_depth,
                 end_depth,
+                aux_qubits,
                 combined_layer: sum,
                 m_count: self.m_count - m_count,
                 wtm_count: self.wtm_count() - wtm_count,
@@ -280,6 +304,7 @@ impl LogicalCounter {
         };
 
         self.repeats.push(RepeatEntry {
+            lru: None,
             count: count
                 .try_into()
                 .map_err(|_| format!("Estimate count {count} is too large to fit in a usize."))?,
@@ -295,6 +320,7 @@ impl LogicalCounter {
     #[allow(clippy::similar_names)]
     pub fn end_repeat(&mut self) {
         if let Some(RepeatEntry {
+            lru,
             count,
             start_depth,
             m_count,
@@ -347,11 +373,11 @@ impl LogicalCounter {
 
             match &mut self.memory_compute {
                 MemoryCompute::Auto(memory_compute) => {
-                    memory_compute.increase_write_to_memory_count(
-                        (memory_compute.write_to_memory_count() - wtm_count) * (count - 1),
-                    );
-                    memory_compute.increase_read_from_memory_count(
-                        (memory_compute.read_from_memory_count() - rfm_count) * (count - 1),
+                    memory_compute.repeat_transfers(
+                        lru,
+                        memory_compute.read_from_memory_count() - rfm_count,
+                        memory_compute.write_to_memory_count() - wtm_count,
+                        count - 1,
                     );
                 }
                 MemoryCompute::Manual(memory_compute) => {
@@ -499,13 +525,14 @@ impl LogicalCounter {
         }
     }
 
+    /// Place the operands in compute automatically or check their manual placement.
     fn assert_compute_qubits(
         &mut self,
-        qubits: impl IntoIterator<Item = usize>,
+        qubits: impl IntoIterator<Item = usize> + Copy,
     ) -> Result<(), String> {
         match &mut self.memory_compute {
             MemoryCompute::Auto(memory_compute) => {
-                memory_compute.assert_compute_qubits(qubits);
+                memory_compute.assert_compute_qubits(qubits, &mut self.repeats);
                 Ok(())
             }
             MemoryCompute::Manual(memory_compute) => memory_compute.assert_compute_qubits(qubits),
@@ -692,6 +719,9 @@ impl Backend for LogicalCounter {
             index
         };
 
+        if matches!(self.caching_stack.last(), Some(Some(_))) {
+            self.scope_peak = self.scope_peak.max(self.live_qubits());
+        }
         if let MemoryCompute::Manual(mc) = &mut self.memory_compute {
             mc.allocate(index);
         }
@@ -823,6 +853,11 @@ impl Backend for LogicalCounter {
                     panic!("first argument to PostSelectZ should be a measurement result");
                 };
                 let qubit = qubit.unwrap_qubit().deref().0;
+                // Reusing any enclosing scope would skip this postselection, even if
+                // the forced result is consumed before the scope ends.
+                for label in self.caching_stack.iter_mut().filter_map(Option::take) {
+                    self.caching_layers.remove(&label);
+                }
                 self.post_select_measurements.insert(qubit, val);
 
                 Some(Ok(Value::unit()))
@@ -878,6 +913,8 @@ impl<'a> Sum<&'a LayerInfo> for LayerInfo {
 enum LayerCache {
     Begin {
         start_depth: usize,
+        entry_qubits: usize,
+        outer_peak: usize,
         m_count: usize,
         wtm_count: usize,
         rfm_count: usize,
@@ -885,6 +922,7 @@ enum LayerCache {
     End {
         start_depth: usize,
         end_depth: usize,
+        aux_qubits: usize,
         combined_layer: LayerInfo,
         m_count: usize,
         wtm_count: usize,
@@ -893,6 +931,8 @@ enum LayerCache {
 }
 
 struct RepeatEntry {
+    /// Capture the LRU state lazily so empty and single-pass blocks need no snapshot.
+    lru: Option<memory_compute::LruRepeat>,
     count: usize,
     start_depth: usize,
     m_count: usize,

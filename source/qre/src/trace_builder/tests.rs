@@ -66,6 +66,53 @@ fn format_errors(errors: Vec<qsc::interpret::Error>) -> String {
 }
 
 #[test]
+fn relabel_across_scopes_preserves_live_qubit_and_reuses_trace_address() {
+    let trace = run_trace(indoc! {
+        "
+        namespace Test {
+            @EntryPoint()
+            operation Main() : Unit {
+                use outer = Qubit();
+                if true {
+                    use inner = Qubit();
+                    Relabel([outer, inner], [inner, outer]);
+                }
+                use next = Qubit();
+                CNOT(outer, next);
+            }
+        }
+        "
+    });
+    assert_eq!(trace.compute_qubits(), 2);
+    let gates: Vec<_> = trace.walk_iter().collect();
+    assert_eq!(gates.len(), 1);
+    assert_eq!(gates[0].id(), CX);
+    assert_eq!(gates[0].qubits(), &[1, 0]);
+}
+
+#[test]
+fn reuses_released_ids_after_three_way_relabel() -> Result<(), String> {
+    let mut builder = TraceBuilder::default();
+    let a = builder.qubit_allocate()?;
+    let b = builder.qubit_allocate()?;
+    let c = builder.qubit_allocate()?;
+    builder.qubit_swap_id(a, b)?;
+    builder.qubit_swap_id(b, c)?;
+
+    // The trace addresses of (a, b, c) are now (1, 2, 0).
+    builder.qubit_release(b)?;
+    builder.qubit_release(c)?;
+    let first = builder.qubit_allocate()?;
+    let second = builder.qubit_allocate()?;
+    assert_eq!((first, second), (c, b));
+    builder.ccx(a, first, second)?;
+    let trace = builder.into_trace();
+    assert_eq!(trace.compute_qubits(), 3);
+    assert_eq!(trace.walk_iter().next().expect("CCX").qubits(), &[1, 0, 2]);
+    Ok(())
+}
+
+#[test]
 fn supports_x_cx_ccx_and_measurements() {
     let trace = run_trace(indoc! {
         "
