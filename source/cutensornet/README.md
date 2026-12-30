@@ -251,14 +251,13 @@ value that is no version invalid.
 
 ## The GPU setup check
 
-A user setting the GPU up runs [`GpuSetup::check`](src/gpu_setup.rs), which
-never fails. The [`GpuSetup`](src/gpu_setup.rs) it returns lists what each
-step found and says what to fix. For each library, it shows each path that
-failed to load, in the order tried, with where it came from and the system
-loader's message; then the copy loaded, or that none was. An invalid
-override is shown after that, as its fault, with the loader's message only
-when its path reached the loader. Its `is_ready` and `advice` give each
-part alone, and its `Display` the whole report.
+A user setting the GPU up runs [`GpuSetup::check`](src/gpu_setup.rs). It
+returns a report rather than an error, since its job is to say what is
+wrong. The report, a [`GpuSetup`](src/gpu_setup.rs), gives:
+
+- `is_ready`: whether the GPU engine can run here;
+- `advice`: if not, what to fix first;
+- its `Display`: the whole report, each step's findings, then the fix.
 
 - **Steps, and the advice's priority:** the libraries, the host, the
   devices, then a trial run. Once discovery succeeds, the check reads the
@@ -267,9 +266,10 @@ part alone, and its `Display` the whole report.
   first problem met, since a later one can be its consequence: with a
   driver too old for the CUDA Runtime, CUDA cannot count the devices.
 - **What the report shows, and what the advice gives:** the report shows
-  what each step recorded: the paths tried, each fault, and the error of
-  each failed CUDA call, with CUDA's status and message where it returned
-  them. The advice gives one next step for the first problem, quoting the
+  what each step recorded: for each library, the paths tried in order,
+  each with its source and the system loader's message, then the copy
+  loaded or that none was; each fault; and the error of each failed CUDA
+  call, with CUDA's status and message where it returned them. The advice gives one next step for the first problem, quoting the
   failed call it acts on, and names a cause only when a check observed it,
   such as a driver below its floor.
 - **One remedy per fault:** a library at fault is advised to install the

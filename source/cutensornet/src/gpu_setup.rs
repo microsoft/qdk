@@ -41,11 +41,11 @@ use std::fmt;
 /// driver, or a device of a compute capability, of some version or later.
 /// When one is missing or wrong, the user who meets the failure may not
 /// be the one who knows CUDA. So `check` checks each and answers in one
-/// report, and never fails. The report says whether the setup is ready and
-/// what was found: for each library, every candidate the system loader
-/// failed to open, in the order tried, with its source and the loader's
-/// message; then the copy loaded and its versions, or that none was
-/// loaded; then its other faults. An invalid override is one of these
+/// report, rather than an error. The report says whether the setup is
+/// ready and what was found: for each library, every candidate the system
+/// loader failed to open, in the order tried, with its source and the
+/// loader's message; then the copy loaded and its versions, or that none
+/// was loaded; then its other faults. An invalid override is one of these
 /// faults, shown with the loader's message only when its path reached the
 /// loader. It advises on the first problem met in
 /// the order of the steps, since a later problem can be the earlier one's
@@ -114,8 +114,8 @@ impl GpuSetup {
     /// Checks this machine's GPU setup. It discovers the libraries, trying
     /// `packaged` as [`discover_with`](crate::discover_with) does. When
     /// they load, it reads the devices and makes the trial run on the GPU
-    /// engine's device. Never fails: a problem is part of the
-    /// [`GpuSetup`].
+    /// engine's device. It returns a report rather than an error: a problem
+    /// is part of the [`GpuSetup`].
     ///
     /// Reading the devices may initialize CUDA in the process. A successful
     /// selection of the engine's device leaves it current on the calling
