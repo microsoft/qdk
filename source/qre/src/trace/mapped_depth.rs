@@ -63,6 +63,12 @@ fn repeat(
             step = compose(&step, &step, false)?;
         }
     }
+    restore_labels(rows, perm, count);
+    Ok(())
+}
+
+/// Return the final iteration-relative clocks to their original wire coordinates.
+fn restore_labels(rows: &mut Rows, perm: Option<&Permutation>, count: u64) {
     if let Some(p) = perm {
         let moved: Vec<_> = p
             .power(count)
@@ -72,7 +78,34 @@ fn repeat(
             .collect();
         rows.extend(moved);
     }
-    Ok(())
+}
+
+/// A clock can decrease under renaming. Reject that transient before subtracting.
+fn uniform_shifts(
+    gates: &[&Gate],
+    moved: &[(u64, u64)],
+    depths: &FxHashMap<u64, u64>,
+    previous: &FxHashMap<u64, u64>,
+    cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+) -> Result<bool, Error> {
+    for &(a, b) in moved {
+        let Some(shift) = depths[&a].checked_sub(previous[&a]) else {
+            return Ok(false);
+        };
+        if depths[&b].checked_sub(previous[&b]) != Some(shift) {
+            return Ok(false);
+        }
+    }
+    for &g in gates {
+        if g.qubits.len() > 1 && cost(g, 0)?.is_some() {
+            let mut shifts = g.qubits.iter().map(|q| depths[q] - previous[q]);
+            let shift = shifts.next().expect("multiple operands");
+            if shifts.any(|d| d != shift) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 impl Block {
@@ -109,10 +142,12 @@ impl Block {
         true
     }
 
+    /// Extrapolate only when both gate dependencies and wire renaming preserve each shift.
     fn try_uniform_shift(
         &self,
         rows: &mut Rows,
         cost: &mut impl FnMut(&Gate, u64) -> Result<Option<u64>, Error>,
+        perm: Option<&Permutation>,
     ) -> Result<bool, Error> {
         let mut gates = Vec::new();
         let mut extra = 65_536;
@@ -121,6 +156,8 @@ impl Block {
         }
         let mut depths = FxHashMap::default();
         let mut previous = FxHashMap::default();
+        let mut active = None;
+        let mut next = Vec::new();
         // Allow a dependency to travel across several iterations, but never
         // let probing scale with an arbitrarily large repetition count.
         let mut remaining = self.repetitions;
@@ -145,9 +182,28 @@ impl Block {
                     depths.insert(q, end);
                 }
             }
+            // The first pass identifies exactly the operands that carry clocks for this metric.
+            // Preserve incoming depths on initially idle members of those cycles only.
+            if remaining == self.repetitions
+                && let Some(p) = perm
+            {
+                let cycles = p.active_cycles(depths.keys().copied().collect());
+                for &(q, _) in &cycles.0 {
+                    depths
+                        .entry(q)
+                        .or_insert_with(|| rows.get(&q).map_or(0, |row| row[&0]));
+                }
+                active = Some(cycles);
+            }
+            let moved = active.as_ref().map_or(&[][..], |p| p.0.as_slice());
+            // Read all sources before replacing any destination, as in `repeat`.
+            next.extend(moved.iter().map(|&(_, src)| depths[&src]));
+            for (&(dst, _), value) in moved.iter().zip(next.drain(..)) {
+                depths.insert(dst, value);
+            }
             remaining -= 1;
-            if previous.is_empty() && !depths.is_empty() {
-                probes = depths.len().min(1_048_576 / gates.len());
+            if remaining == self.repetitions - 1 && !depths.is_empty() {
+                probes = depths.len().min(1_048_576 / (gates.len() + moved.len()));
                 continue;
             }
             if remaining == 0 {
@@ -155,18 +211,7 @@ impl Block {
             }
             // Max and addition commute with a uniform shift. Independent groups
             // can advance at different rates if no gate joins unequal shifts.
-            let mut stable = true;
-            for &g in &gates {
-                if g.qubits.len() > 1 && cost(g, 0)?.is_some() {
-                    let mut shifts = g.qubits.iter().map(|q| depths[q] - previous[q]);
-                    let shift = shifts.next().expect("multiple operands");
-                    if shifts.any(|d| d != shift) {
-                        stable = false;
-                        break;
-                    }
-                }
-            }
-            if stable {
+            if uniform_shifts(&gates, moved, &depths, &previous, cost)? {
                 break;
             }
             if probes == 0 {
@@ -178,13 +223,18 @@ impl Block {
             cost(g, self.repetitions)?;
         }
         for (q, end) in depths {
-            let extra = (end - previous[&q])
-                .checked_mul(remaining)
-                .ok_or(Error::TraceOverflow)?;
+            let extra = if remaining == 0 {
+                0
+            } else {
+                (end - previous[&q])
+                    .checked_mul(remaining)
+                    .ok_or(Error::TraceOverflow)?
+            };
             rows.entry(q)
                 .or_default()
                 .insert(0, end.checked_add(extra).ok_or(Error::TraceOverflow)?);
         }
+        restore_labels(rows, active.as_ref(), self.repetitions);
         Ok(true)
     }
 
@@ -214,9 +264,7 @@ impl Block {
             0 => Ok(()),
             1 => self.advance_body(rows, mult, root, cost),
             n => {
-                if !self.executes_gates()
-                    || (root && perm.is_none() && self.try_uniform_shift(rows, cost)?)
-                {
+                if !self.executes_gates() || (root && self.try_uniform_shift(rows, cost, perm)?) {
                     return Ok(());
                 }
                 let mut step = Rows::default();
