@@ -26,6 +26,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use crate::qir::{QirProgram, TwoQubitGate};
 
+#[cfg(test)]
+mod tests;
+
 /// The site of each qubit: a permutation of `0..qubits`.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct QubitOrder {
@@ -95,23 +98,23 @@ impl InteractionWeights {
             .sum()
     }
 
-    /// Each qubit's neighbours, with their gates, ascending.
-    fn neighbours(&self) -> Neighbours {
-        let mut neighbours = vec![Vec::new(); self.qubits];
+    /// Each qubit's neighbors, with their gates, ascending.
+    fn neighbors(&self) -> Neighbors {
+        let mut neighbors = vec![Vec::new(); self.qubits];
         for (&(a, b), &gates) in &self.pairs {
-            neighbours[a].push((b, gates));
-            neighbours[b].push((a, gates));
+            neighbors[a].push((b, gates));
+            neighbors[b].push((a, gates));
         }
-        for list in &mut neighbours {
+        for list in &mut neighbors {
             list.sort_unstable();
         }
-        neighbours
+        neighbors
     }
 }
 
-/// Each qubit's neighbours in the interaction graph, each with the gates
+/// Each qubit's neighbors in the interaction graph, each with the gates
 /// they share.
-type Neighbours = Vec<Vec<(usize, u64)>>;
+type Neighbors = Vec<Vec<(usize, u64)>>;
 
 /// The order of least span that a local search finds. It never has a span
 /// above the identity's, no swap of two qubits' sites lowers its span, and
@@ -164,21 +167,21 @@ fn reverse_cuthill_mckee(weights: &InteractionWeights) -> QubitOrder {
 
 /// Every qubit, in the order a breadth-first search visits them: each
 /// component from its qubit of least weighted degree (then least index),
-/// each qubit's neighbours by weight down, degree up, index up.
+/// each qubit's neighbors by weight down, degree up, index up.
 fn breadth_first_visits(weights: &InteractionWeights) -> Vec<usize> {
-    let neighbours = weights.neighbours();
-    let degrees = weighted_degrees(&neighbours);
+    let neighbors = weights.neighbors();
+    let degrees = weighted_degrees(&neighbors);
     let mut seen = vec![false; weights.qubits];
     let mut visits = Vec::with_capacity(weights.qubits);
     while let Some(start) = least_degree_unseen(&degrees, &seen) {
-        visit_component(start, &neighbours, &degrees, &mut seen, &mut visits);
+        visit_component(start, &neighbors, &degrees, &mut seen, &mut visits);
     }
     visits
 }
 
 /// Each qubit's weighted degree: the gates it shares with any other.
-fn weighted_degrees(neighbours: &Neighbours) -> Vec<u64> {
-    neighbours
+fn weighted_degrees(neighbors: &Neighbors) -> Vec<u64> {
+    neighbors
         .iter()
         .map(|list| list.iter().map(|&(_, gates)| gates).sum())
         .collect()
@@ -193,10 +196,10 @@ fn least_degree_unseen(degrees: &[u64], seen: &[bool]) -> Option<usize> {
 }
 
 /// Appends to `visits` the qubits of `start`'s component, breadth first,
-/// each qubit's unseen neighbours by gates down, degree up, index up.
+/// each qubit's unseen neighbors by gates down, degree up, index up.
 fn visit_component(
     start: usize,
-    neighbours: &Neighbours,
+    neighbors: &Neighbors,
     degrees: &[u64],
     seen: &mut [bool],
     visits: &mut Vec<usize>,
@@ -205,12 +208,12 @@ fn visit_component(
     let mut queue = VecDeque::from([start]);
     while let Some(qubit) = queue.pop_front() {
         visits.push(qubit);
-        let mut next = neighbours[qubit].clone();
-        next.sort_by_key(|&(neighbour, gates)| (Reverse(gates), degrees[neighbour], neighbour));
-        for (neighbour, _) in next {
-            if !seen[neighbour] {
-                seen[neighbour] = true;
-                queue.push_back(neighbour);
+        let mut next = neighbors[qubit].clone();
+        next.sort_by_key(|&(neighbor, gates)| (Reverse(gates), degrees[neighbor], neighbor));
+        for (neighbor, _) in next {
+            if !seen[neighbor] {
+                seen[neighbor] = true;
+                queue.push_back(neighbor);
             }
         }
     }
@@ -221,9 +224,9 @@ fn visit_component(
 /// two qubits' pairs, so each swap is judged on those
 /// ([`span_touching`]).
 fn local_search(start: QubitOrder, weights: &InteractionWeights) -> QubitOrder {
-    let neighbours = weights.neighbours();
+    let neighbors = weights.neighbors();
     let mut sites = start.sites;
-    while sweep(&mut sites, &neighbours) {}
+    while sweep(&mut sites, &neighbors) {}
     QubitOrder { sites }
 }
 
@@ -238,13 +241,13 @@ fn local_search(start: QubitOrder, weights: &InteractionWeights) -> QubitOrder {
 ///  before    q0   q1   q2    span: 5 × |0 − 2| + 1 × |1 − 2| = 11
 ///  after     q1   q0   q2    span: 5 × |1 − 2| + 1 × |0 − 2| = 7, kept
 /// ```
-fn sweep(sites: &mut [usize], neighbours: &Neighbours) -> bool {
+fn sweep(sites: &mut [usize], neighbors: &Neighbors) -> bool {
     let mut swapped = false;
     for a in 0..sites.len() {
         for b in a + 1..sites.len() {
-            let before = span_touching(sites, neighbours, a, b);
+            let before = span_touching(sites, neighbors, a, b);
             sites.swap(a, b);
-            if span_touching(sites, neighbours, a, b) < before {
+            if span_touching(sites, neighbors, a, b) < before {
                 swapped = true;
             } else {
                 sites.swap(a, b);
@@ -258,15 +261,15 @@ fn sweep(sites: &mut [usize], neighbours: &Neighbours) -> bool {
 /// that a swap of their sites changes. A pair of `a` and `b` counts twice,
 /// which leaves the comparison of a swap fair.
 #[inline]
-fn span_touching(sites: &[usize], neighbours: &Neighbours, a: usize, b: usize) -> u64 {
+fn span_touching(sites: &[usize], neighbors: &Neighbors, a: usize, b: usize) -> u64 {
     [a, b]
         .iter()
         .flat_map(|&qubit| {
-            neighbours[qubit]
+            neighbors[qubit]
                 .iter()
-                .map(move |&(neighbour, gates)| (qubit, neighbour, gates))
+                .map(move |&(neighbor, gates)| (qubit, neighbor, gates))
         })
-        .map(|(qubit, neighbour, gates)| gates * sites[qubit].abs_diff(sites[neighbour]) as u64)
+        .map(|(qubit, neighbor, gates)| gates * sites[qubit].abs_diff(sites[neighbor]) as u64)
         .sum()
 }
 
@@ -286,6 +289,3 @@ impl QubitOrder {
         Self { sites }
     }
 }
-
-#[cfg(test)]
-mod tests;

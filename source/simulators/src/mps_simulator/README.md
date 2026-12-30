@@ -43,8 +43,6 @@ The module holds:
 - **its failures:** [`MpsResumerError`](mps_resumer_error.rs), why the
   resumer failed a shot, apart from a trap of its program.
 
-Each file's header gives the rules it implements.
-
 **Why this approach.**
 
 - **Decoupling.** The machine knows nothing of matrix product states, and
@@ -73,7 +71,7 @@ What the two traits require is in [`qir`'s README](../qir/README.md) and
 ## Concepts
 
 The two traits speak different terms: `qir`'s of qubits, calls and shots,
-`tensornet`'s of sites, matrices and states. This page uses both. A
+`tensornet`'s of sites, matrices and states. A
 **shot**, a **batch** of quantum calls and a shot's **records** are
 `qir`'s, defined in [its model](../qir/README.md#the-model).
 
@@ -82,7 +80,7 @@ The two traits speak different terms: `qir`'s of qubits, calls and shots,
 - **run**: one call of `QirResumer::run`, on a program and a list of shots;
   `MpsResumer::last_run` reports the latest.
 - **site** and **bond**: an MPS is a chain of tensors, one per site; a bond
-  links two neighbouring sites, and its dimension grows with the
+  links two neighboring sites, and its dimension grows with the
   entanglement across it, and with it a run's memory and time.
 - **max bond dimension χ**: the cap on every bond. A user raises χ for a
   more accurate run, or lowers it for a faster one.

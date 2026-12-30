@@ -11,6 +11,9 @@ use std::fmt;
 use super::MpsRunReport;
 use super::TRUNCATION_TOLERANCE;
 
+#[cfg(test)]
+mod tests;
+
 /// A run whose truncations lost more weight than [`TRUNCATION_TOLERANCE`].
 /// It displays as the message a user reads.
 /// [`MpsRunReport::least_retained_weight`] says when `lost_weight` bounds
@@ -35,6 +38,3 @@ impl fmt::Display for TruncationWarning {
         )
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -15,6 +15,9 @@ use crate::qir::{QirResumeError, QirShotId, QirTrap};
 use super::GroupedRun;
 use crate::mps_simulator::mps_resumer_error::MpsResumerError;
 
+#[cfg(test)]
+mod tests;
+
 /// The failure of a run's first failing shot so far, in the order of the
 /// run's shots; none until a shot fails.
 pub(super) struct FirstFailure<E>(Option<ShotFailure<E>>);
@@ -90,6 +93,3 @@ impl<E> From<MpsResumerError<E>> for GroupFailure<E> {
 pub(super) fn engine_failure<E>(error: E) -> GroupFailure<E> {
     GroupFailure::Resumer(MpsResumerError::Engine(error))
 }
-
-#[cfg(test)]
-mod tests;

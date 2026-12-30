@@ -18,6 +18,9 @@ use crate::qir::QirShotId;
 #[cfg(doc)]
 use super::MpsResumer;
 
+#[cfg(test)]
+mod tests;
+
 /// The RNG shot `shot` draws from under the run seed `seed`. It is
 /// `SplitMix64` seeded with `mix(mix(seed) ^ shot)`, where `mix(x)` is the
 /// first value of `SplitMix64::new(x)`. So shots with close ids, or close
@@ -29,6 +32,3 @@ pub(crate) fn shot_rng(seed: u64, shot: QirShotId) -> SplitMix64 {
     }
     SplitMix64::new(mix(mix(seed) ^ u64::from(shot.0)))
 }
-
-#[cfg(test)]
-mod tests;

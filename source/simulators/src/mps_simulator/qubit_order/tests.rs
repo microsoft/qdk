@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 //! The qubit order's rules: the identity unless another order spans less
-//! (a chain of gates among the scenes, placed on neighbouring sites); an
+//! (a chain of gates among the scenes, placed on neighboring sites); an
 //! order no swap of two qubits' sites improves; a permutation, the same for
 //! the same gates; and the gates whose qubits are in registers not weighed.
 
@@ -137,7 +137,7 @@ fn scenes() -> Vec<Scene> {
             Some(10),
         ),
         ("no two-qubit gate".to_string(), 4, Vec::new(), Some(0)),
-        // A chain of gates on qubits far apart, placed on neighbouring
+        // A chain of gates on qubits far apart, placed on neighboring
         // sites: each gate's span is one.
         (
             "a chain of gates on qubits far apart".to_string(),

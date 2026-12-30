@@ -38,6 +38,10 @@ use super::qubit_order::QubitOrder;
 mod first_failure;
 mod shot_group;
 mod site_steps;
+#[cfg(test)]
+mod test_utils;
+#[cfg(test)]
+mod tests;
 
 use first_failure::{FirstFailure, GroupFailure};
 use shot_group::ShotGroup;
@@ -316,8 +320,3 @@ fn capacity_of<E>(
             source,
         })
 }
-
-#[cfg(test)]
-mod test_utils;
-#[cfg(test)]
-mod tests;

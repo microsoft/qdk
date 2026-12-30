@@ -21,6 +21,9 @@ use super::GroupedRun;
 use super::first_failure::{GroupFailure, engine_failure};
 use super::shot_group::{ShotGroup, value_going_on};
 
+#[cfg(test)]
+mod tests;
+
 impl<E: MpsEngine> GroupedRun<'_, E> {
     /// Applies `gate` to `group`'s state, prepared at the group's first
     /// step: one engine call per gate; an engine that gains by fusing gates
@@ -269,6 +272,3 @@ fn answer(result: Option<u32>, one: bool) -> Option<QirOutcome> {
         },
     })
 }
-
-#[cfg(test)]
-mod tests;

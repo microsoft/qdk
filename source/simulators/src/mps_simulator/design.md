@@ -1,10 +1,9 @@
 # The MPS simulation method: design notes
 
-The [README](README.md) gives the ideas of a run. Each file's header gives
-the rules it implements. This page gives what lies between: each phase of
-a run, how and why; how a run fails; the methods of `QirMachine` and
-`MpsEngine` each phase calls; and what is deliberately left out, each with
-the case that would need it.
+Each phase of a run, how and why; how a run fails; the methods of
+`QirMachine` and `MpsEngine` each phase calls; and what is deliberately
+left out, each with the case that would need it. The [README](README.md)
+gives the ideas of a run.
 
 ## The phases of a run
 

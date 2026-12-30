@@ -14,28 +14,11 @@
 //! [`qir`](crate::qir) runs a program's classical part and hands each
 //! shot's quantum calls to a resumer. An engine holds states on a chain of
 //! sites, applies matrices to them and answers probabilities. This module
-//! joins them. Its parts, and the file of each:
+//! joins them: shots that drew the same values share one state, forked
+//! where their draws differ.
 //!
-//! ```text
-//! MpsResumer         runs a program's shots       (this file)
-//! └─ GroupedRun      groups, splits and failures  grouped_run.rs
-//!    ├─ ShotGroup    shots sharing one state      grouped_run/shot_group.rs
-//!    │  └─ shot_rng  each shot's uniforms         shot_rng.rs
-//!    ├─ FirstFailure the first failing shot       grouped_run/first_failure.rs
-//!    ├─ apply, draw  each step on a group's state grouped_run/site_steps.rs
-//!    ├─ QubitOrder   the site of each qubit       qubit_order.rs
-//!    ├─ lower        each call as steps on sites  lowering.rs
-//!    └─ MpsEngine    states on a chain of sites   (tensornet)
-//! MpsRunReport       what a run cost              mps_run_report.rs
-//! MpsResumerError    why a shot failed            mps_resumer_error.rs
-//! ```
-//!
-//! Shots that drew the same values share one state, forked where their
-//! draws differ.
-//!
-//! `src/mps_simulator/README.md` gives an overview, the public types and an
-//! example. `src/mps_simulator/design.md` gives each phase of a run, its
-//! mechanics and its engine calls.
+//! `src/mps_simulator/design.md` gives each phase of a run, its mechanics
+//! and its engine calls.
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -51,6 +34,10 @@ mod mps_resumer_error;
 mod mps_run_report;
 mod qubit_order;
 mod shot_rng;
+#[cfg(test)]
+mod test_utils;
+#[cfg(test)]
+mod tests;
 
 pub use mps_resumer_error::MpsResumerError;
 pub use mps_run_report::{MpsRunReport, TRUNCATION_TOLERANCE, TruncationWarning};
@@ -221,8 +208,3 @@ impl<E: MpsEngine> QirResumer for MpsResumer<E> {
         )
     }
 }
-
-#[cfg(test)]
-mod test_utils;
-#[cfg(test)]
-mod tests;

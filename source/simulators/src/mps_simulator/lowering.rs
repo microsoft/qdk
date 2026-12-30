@@ -16,6 +16,9 @@ use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 use super::mps_resumer_error::MpsResumerError;
 use super::qubit_order::QubitOrder;
 
+#[cfg(test)]
+mod tests;
+
 /// What the MPS simulation method does with a call, on sites. A new kind
 /// of step is made here, by [`lower`], from the calls it stands for.
 #[expect(
@@ -299,6 +302,3 @@ fn joint_basis_change(basis: JointMeasurementBasis) -> (&'static [PairGate], &'s
 fn on_site(gate: QirGate, site: usize) -> SiteStep {
     SiteStep::Apply(SiteGate::new(&gate.matrix_at(None), &[site]))
 }
-
-#[cfg(test)]
-mod tests;

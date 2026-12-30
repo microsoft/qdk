@@ -19,6 +19,9 @@ use super::GroupedRun;
 use crate::mps_simulator::lowering::SiteStep;
 use crate::mps_simulator::shot_rng::shot_rng;
 
+#[cfg(test)]
+mod tests;
+
 /// The shots of one group, which drew the same values so far and so share
 /// one context and one state.
 pub(super) struct ShotGroup<S> {
@@ -157,6 +160,3 @@ pub(super) fn value_going_on(draws: &[bool]) -> bool {
         2 * ones < draws.len()
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -6,6 +6,8 @@
 //! raise χ. A run whose shots lost more than [`TRUNCATION_TOLERANCE`] of
 //! their weight to truncation warns ([`TruncationWarning`]).
 
+#[cfg(test)]
+mod tests;
 mod truncation_warning;
 
 pub use truncation_warning::TruncationWarning;
@@ -84,6 +86,3 @@ impl MpsRunReport {
         })
     }
 }
-
-#[cfg(test)]
-mod tests;

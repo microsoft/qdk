@@ -11,6 +11,9 @@ use super::MpsResumer;
 use crate::qir::QirInstruction;
 use tensornet::MpsShapeError;
 
+#[cfg(test)]
+mod tests;
+
 /// Why an [`MpsResumer`] failed a shot, apart from a trap of the program
 /// ([`QirResumeError::Trapped`](crate::qir::QirResumeError::Trapped)). The
 /// run's error names the failing shot
@@ -110,6 +113,3 @@ impl<E: std::error::Error + 'static> std::error::Error for MpsResumerError<E> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;
