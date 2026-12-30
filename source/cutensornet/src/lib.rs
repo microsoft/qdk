@@ -18,11 +18,15 @@
 //! discovery and the faults each one can find.
 
 mod discovery;
+// The libraries load only on Linux x86-64; the tests load stand-ins on any
+// Unix host.
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 mod libraries;
+mod library_report;
 #[cfg(all(test, unix))]
 mod test_utils;
 
 pub use discovery::{Availability, discover, error::AvailabilityError, report::AvailabilityReport};
-pub use libraries::report::{
+pub use library_report::{
     AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, LoadAttempt, Version,
 };

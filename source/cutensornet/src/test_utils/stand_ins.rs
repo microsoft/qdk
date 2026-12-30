@@ -4,35 +4,13 @@
 //! Stand-ins for NVIDIA's libraries, so that the tests check libraries and
 //! discovery on any Unix host. A resolver hands out stand-in functions
 //! instead of a library's. On Linux with glibc, a real library that is
-//! always present stands in where a test needs one open.
+//! always present stands in where a test needs one open (`glibc`).
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub(crate) mod glibc;
 
 use crate::libraries::function_table::SymbolResolver;
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-use crate::{
-    LibrarySource,
-    libraries::loader::{Candidate, OpenLibraryFile, open_library_file},
-};
 use std::mem::{size_of, transmute_copy};
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-use std::path::PathBuf;
-
-/// The C library of glibc, which the system loader always opens: the test
-/// binary itself is linked against it. If its name ever changed, the tests
-/// that open it would fail, not pass unchecked.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub(crate) const ALWAYS_PRESENT_LIBRARY: &str = "libc.so.6";
-
-/// A real open library, standing in for an NVIDIA library where a test needs
-/// one open.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub(crate) fn always_present_library() -> OpenLibraryFile {
-    open_library_file(vec![Candidate {
-        path: PathBuf::from(ALWAYS_PRESENT_LIBRARY),
-        source: LibrarySource::SystemSearch,
-    }])
-    .expect("the C library is loaded in every glibc process")
-    .0
-}
 
 unsafe extern "C" fn stand_in_function() {}
 

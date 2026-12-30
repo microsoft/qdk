@@ -23,17 +23,17 @@ flowchart TD
   CK -->|"a library at fault, every report kept"| ER
 ```
 
-- [`NativeLibrary`](../src/libraries/opening.rs) is implemented once per
-  library, in its module ([`cutensornet.rs`](../src/libraries/cutensornet.rs),
+- [`NativeLibrary`](../src/libraries.rs) is implemented once per library, in
+  its module ([`cutensornet.rs`](../src/libraries/cutensornet.rs),
   [`cuda_runtime.rs`](../src/libraries/cuda_runtime.rs)). It gives the
   library's name, override variable, file name and default paths, its
   [`FunctionTable`](../src/libraries/function_table.rs), and how its
   versions are read and which are accepted.
-- [`CheckLibrary`](../src/libraries/opening.rs) is a trait so that what
-  discovery concludes from the checks is tested without library files.
-- [`LoadedLibraries`](../src/libraries/opening.rs) is the one list of the
-  libraries a GPU run needs, in the order they are opened. It opens every
-  library before it requires any.
+- [`CheckLibrary`](../src/libraries.rs) is a trait so that what discovery
+  concludes from the checks is tested without library files.
+- [`LoadedLibraries`](../src/libraries.rs) is the one list of the libraries a
+  GPU run needs, in the order they are opened. It opens every library before
+  it requires any.
 
 A library's life, from discovery to the `Availability` that keeps it:
 

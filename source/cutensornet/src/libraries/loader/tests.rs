@@ -7,8 +7,8 @@
 //! No NVIDIA library is opened: the libraries are files that are not shared
 //! objects, or paths and names with no file the process can see.
 
+use crate::libraries::tests::{RemoveUnreadable, unreadable_paths};
 use crate::test_utils::{RemoveDir, RemoveFile, not_a_shared_object, unique_temp_path};
-use crate::test_utils::{RemoveUnreadable, unreadable_paths};
 use crate::{
     FoundAtPath, LibraryFault, LibrarySource, LoadAttempt,
     libraries::loader::{Candidate, loaded_path, open_first, open_library_file},
@@ -274,7 +274,7 @@ fn a_library_loaded_after_failed_candidates_keeps_their_attempts() {
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
 fn a_library_found_by_the_search_is_reported_at_its_file() {
-    use crate::test_utils::stand_ins::{ALWAYS_PRESENT_LIBRARY, always_present_library};
+    use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
 
     let library = always_present_library();
     let path = library.path().expect("glibc's loader names the file");

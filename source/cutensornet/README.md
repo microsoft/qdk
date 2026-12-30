@@ -24,10 +24,10 @@ Today the crate holds:
   [`discover`](src/discovery.rs), which opens and checks the libraries,
   and [`Availability`](src/discovery.rs), which keeps them loaded.
 - **Reports and faults:** [`AvailabilityReport`](src/discovery/report.rs),
-  with a [`LibraryReport`](src/libraries/report.rs) per library and the
-  [`Version`](src/libraries/report.rs)s it reports; and
+  with a [`LibraryReport`](src/library_report.rs) per library and the
+  [`Version`](src/library_report.rs)s it reports; and
   [`AvailabilityError`](src/discovery/error.rs), with the
-  [`LibraryFault`](src/libraries/report.rs)s it lists.
+  [`LibraryFault`](src/library_report.rs)s it lists.
 
 ## The discovery and loading of the libraries
 
@@ -78,13 +78,13 @@ flowchart TD
   function pointers, ready to call. It is `Send` and `Sync`, so one
   discovery serves every thread.
 - Its [`AvailabilityReport`](src/discovery/report.rs) has a
-  [`LibraryReport`](src/libraries/report.rs) per library, in the order they
+  [`LibraryReport`](src/library_report.rs) per library, in the order they
   are opened: its name, the file the system loader opened (where its search
   found it, for a library found by file name, which needs glibc), the
-  [`Version`](src/libraries/report.rs)s it reports, and its faults.
+  [`Version`](src/library_report.rs)s it reports, and its faults.
 - [`AvailabilityError`](src/discovery/error.rs) is `UnsupportedPlatform` off
   Linux x86-64, or else `Unusable` with the report, whose
-  [`LibraryFault`](src/libraries/report.rs)s name the variable, path,
+  [`LibraryFault`](src/library_report.rs)s name the variable, path,
   function or version at fault.
 
 Copied from [`tests/availability.rs`](tests/availability.rs), which runs on a
@@ -151,13 +151,13 @@ Discovery accepts exactly the versions the bindings were audited against:
 A newer release is not assumed compatible. The CUDA driver's version is
 reported for diagnostics only.
 
-A [`LibraryReport`](src/libraries/report.rs) names each version by its
+A [`LibraryReport`](src/library_report.rs) names each version by its
 component. The CUDA Runtime's report has `CUDA Runtime` and `CUDA driver`.
 cuTensorNet's has `cuTensorNet` and `cuTensorNet's CUDA Runtime`.
 
 A refused version's fault, `UnsupportedVersion`, names which audited
 version it is with an
-[`AuditedComponent`](src/libraries/report.rs). It keeps both versions as
+[`AuditedComponent`](src/library_report.rs). It keeps both versions as
 reported. Its message also shows them as people write them, for instance
 "found CUDA Runtime 12.8 (12080); requires 12.9 (12090)", and labels a
 value that is no version invalid.
@@ -165,8 +165,8 @@ value that is no version invalid.
 ## Tests
 
 The unit tests, each in a `tests.rs` beside its module (for instance
-[the libraries'](src/libraries/opening/tests.rs)), drive each way discovery
-fails, without NVIDIA's libraries:
+[the libraries'](src/libraries/tests.rs)), drive each way discovery fails,
+without NVIDIA's libraries:
 
 - On any Unix host: libraries that did not load, whatever each path held
   (nothing, a file that is not a library, a path that cannot be inspected),

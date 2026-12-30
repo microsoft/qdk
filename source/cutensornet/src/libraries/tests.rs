@@ -5,22 +5,21 @@
 //! Runtime. They are how its paths are chosen (the override variable, or
 //! else the library's defaults), and how an open library is checked and
 //! reported. Each library's own rules (its table, probes and versions) are
-//! tested in its module's file.
+//! tested in its module's file. The rules that need a real library open
+//! are in `glibc`.
 
-use super::{
-    Candidate, NativeLibrary, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
-    open_file, search_candidates,
-};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-use crate::test_utils::stand_ins::{ALWAYS_PRESENT_LIBRARY, always_present_library};
+mod glibc;
+
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_version};
-use crate::test_utils::{RemoveFile, not_a_shared_object, unique_temp_path, unreadable_paths};
-use crate::{AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, Version};
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
+use crate::test_utils::unique_temp_path;
+use crate::test_utils::{RemoveFile, not_a_shared_object};
 use crate::{
-    LoadAttempt,
-    libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
-    libraries::opening::{ProbedVersions, check_opened, open},
+    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, Version,
+    libraries::{
+        Candidate, NativeLibrary, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
+        open_file, search_candidates,
+    },
 };
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -67,30 +66,6 @@ fn refusal_reason(value: impl Into<OsString>) -> &'static str {
         ),
     }
     reason
-}
-
-/// A user sets the variable to the library's path in their installation,
-/// or to a link to it: installations name a library by a link to its
-/// versioned file (`libcudart.so.12` is a link). Either is loaded.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-#[test]
-fn an_absolute_path_to_a_library_or_a_link_to_one_is_the_override() {
-    let file = always_present_library()
-        .path()
-        .expect("glibc's loader names the file")
-        .to_path_buf();
-    let link = unique_temp_path("link-to-library");
-    std::os::unix::fs::symlink(&file, &link).expect("the temporary directory is writable");
-    let _remove = RemoveFile(link.clone());
-    for path in [file, link] {
-        let read_variable = |_: &'static str| Some(OsString::from(&path));
-        let opened = open_file::<OpenedWithoutItsFunction>(read_variable).map(drop);
-        assert!(
-            opened.is_ok(),
-            "{} is a library: {opened:?}",
-            path.display()
-        );
-    }
 }
 
 /// A user who sets the variable wrong is refused, and the reason alone says
@@ -186,6 +161,41 @@ fn an_override_naming_a_file_the_loader_refuses_failed_to_load() {
             !attempt.message.is_empty(),
             "{case}: the loader's message is kept"
         );
+    }
+}
+
+/// Two links naming each other, and a directory with no permissions,
+/// removed (the directory's permissions restored first) when the guard is
+/// dropped.
+pub(super) fn unreadable_paths() -> (PathBuf, PathBuf, RemoveUnreadable) {
+    use std::os::unix::fs::PermissionsExt;
+    let (first, second) = (unique_temp_path("loop-a"), unique_temp_path("loop-b"));
+    std::os::unix::fs::symlink(&second, &first).expect("the temporary directory is writable");
+    std::os::unix::fs::symlink(&first, &second).expect("the temporary directory is writable");
+    let locked_dir = unique_temp_path("locked-dir");
+    std::fs::create_dir(&locked_dir).expect("the temporary directory is writable");
+    std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o000))
+        .expect("the test created the directory");
+    let guard = RemoveUnreadable {
+        links: [first.clone(), second],
+        locked_dir: locked_dir.clone(),
+    };
+    (first, locked_dir, guard)
+}
+
+pub(super) struct RemoveUnreadable {
+    links: [PathBuf; 2],
+    locked_dir: PathBuf,
+}
+
+impl Drop for RemoveUnreadable {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        for link in &self.links {
+            let _ = std::fs::remove_file(link);
+        }
+        let _ = std::fs::set_permissions(&self.locked_dir, std::fs::Permissions::from_mode(0o700));
+        let _ = std::fs::remove_dir(&self.locked_dir);
     }
 }
 
@@ -430,80 +440,4 @@ fn a_missing_version_function_hides_only_its_own_version() {
         }
         assert!(report.version(read).is_some(), "{read} is read");
     }
-}
-
-/// A library that the system loader opens but that lacks a function: the C
-/// library, standing in for an NVIDIA library, and a function it does not
-/// export.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-struct OpenedWithoutItsFunction;
-
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-struct AbsentFunctionTable;
-
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-impl FunctionTable for AbsentFunctionTable {
-    fn resolve<R: SymbolResolver>(resolver: &R) -> Result<Self, Vec<LibraryFault>> {
-        let mut missing = Vec::new();
-        resolve_required::<R, unsafe extern "C" fn()>(
-            resolver,
-            &mut missing,
-            "qdk_cutensornet_test_absent_function",
-        );
-        if missing.is_empty() {
-            Ok(Self)
-        } else {
-            Err(missing)
-        }
-    }
-}
-
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-impl NativeLibrary for OpenedWithoutItsFunction {
-    const NAME: &'static str = "C library";
-    const VARIABLE: &'static str = "QDK_CUTENSORNET_TEST_UNSET_VARIABLE";
-    const FILE_NAME: &'static str = ALWAYS_PRESENT_LIBRARY;
-    const DEFAULTS: &'static [&'static str] = &[];
-    type Functions = AbsentFunctionTable;
-
-    fn probe_versions<R: SymbolResolver>(_resolver: &R) -> ProbedVersions {
-        ProbedVersions::default()
-    }
-}
-
-/// A library that was opened is reported with the path of the file the
-/// system loader opened, whatever its faults, so the user sees which copy
-/// is at fault.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-#[test]
-fn an_opened_library_at_fault_is_reported_with_its_path() {
-    let (report, bound) = open::<OpenedWithoutItsFunction>(|_| None);
-    assert!(bound.is_none(), "the library lacks a required function");
-    assert_eq!(report.path.as_deref(), always_present_library().path());
-    assert_eq!(
-        report.faults,
-        [LibraryFault::MissingRequiredSymbol {
-            symbol: "qdk_cutensornet_test_absent_function"
-        }]
-    );
-}
-
-/// The report of a library opened after failed candidates keeps their
-/// attempts beside the path it was opened from, so a broken copy the
-/// system loader's search found is not silent.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-#[test]
-fn an_opened_library_keeps_the_attempts_before_it() {
-    let failed = LoadAttempt {
-        path: PathBuf::from("libcudart.so.12"),
-        source: LibrarySource::SystemSearch,
-        message: "libcublasLt.so.12: cannot open shared object file".to_owned(),
-        found: None,
-    };
-    let (report, _) = check_opened::<OpenedWithoutItsFunction>(Ok((
-        always_present_library(),
-        vec![failed.clone()],
-    )));
-    assert_eq!(report.path.as_deref(), always_present_library().path());
-    assert_eq!(report.attempts_before_load, [failed]);
 }

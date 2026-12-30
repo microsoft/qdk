@@ -2,22 +2,15 @@
 // Licensed under the MIT License.
 
 //! What discovery promises where the libraries can be loaded: that it
-//! checks every library, and that it succeeds only when every library is
-//! usable.
+//! checks every library, and, in `glibc`, that it succeeds only when every
+//! library is usable.
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod glibc;
 
 use super::discover_from;
 use crate::{AvailabilityError, LibraryFault};
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-use crate::{
-    LibraryReport, LibrarySource, LoadAttempt,
-    libraries::function_table::FunctionTable,
-    libraries::opening::{BoundLibrary, Checked},
-    libraries::{CheckLibrary, NativeLibrary},
-    test_utils::stand_ins::{StandInResolver, always_present_library},
-};
 use std::ffi::OsString;
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-use std::path::{Path, PathBuf};
 
 /// A user whose CUDA Runtime override names a file that is not a library,
 /// and whose cuTensorNet override is a relative path, learns of both at
@@ -46,90 +39,4 @@ fn every_library_is_checked_and_reported() {
             ..
         }]
     ));
-}
-
-/// A usable library: the always-present library, bound to a table of
-/// stand-in functions.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn usable<L: NativeLibrary>() -> Checked<L> {
-    let library = always_present_library();
-    let report = LibraryReport {
-        name: L::NAME,
-        path: library.path().map(Path::to_path_buf),
-        attempts_before_load: Vec::new(),
-        versions: Vec::new(),
-        faults: Vec::new(),
-    };
-    let functions = L::Functions::resolve(&StandInResolver::audited())
-        .expect("the stand-ins resolve every name");
-    (report, Some(BoundLibrary { functions, library }))
-}
-
-/// A library that did not load: the one path the search tried failed.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn not_loaded<L: NativeLibrary>() -> Checked<L> {
-    let report = LibraryReport {
-        name: L::NAME,
-        path: None,
-        attempts_before_load: Vec::new(),
-        versions: Vec::new(),
-        faults: vec![LibraryFault::NoCandidateLoaded {
-            attempts: vec![LoadAttempt {
-                path: PathBuf::from("libabsent.so"),
-                source: LibrarySource::SystemSearch,
-                message: "libabsent.so: cannot open shared object file".to_owned(),
-                found: None,
-            }],
-        }],
-    };
-    (report, None)
-}
-
-/// Every library usable, except the one named `at_fault`, which did not
-/// load.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-struct StandIns {
-    at_fault: Option<&'static str>,
-}
-
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-impl CheckLibrary for StandIns {
-    fn check<L: NativeLibrary>(&self) -> Checked<L> {
-        if self.at_fault == Some(L::NAME) {
-            not_loaded()
-        } else {
-            usable()
-        }
-    }
-}
-
-/// Discovery succeeds only when every library is usable. Its report always
-/// has each library's, in the order they are opened. A user whose
-/// cuTensorNet is missing, or whose CUDA Runtime is, cannot run on the GPU,
-/// and also sees the library that is fine.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-#[test]
-fn discovery_succeeds_only_when_every_library_is_usable() {
-    for at_fault in [None, Some("CUDA Runtime"), Some("cuTensorNet")] {
-        let report = match (super::availability_of(StandIns { at_fault }), at_fault) {
-            (Ok(availability), None) => availability.report().clone(),
-            (Err(AvailabilityError::Unusable(report)), Some(_)) => report,
-            (Ok(_), Some(_)) => panic!("{at_fault:?} is at fault, yet discovery succeeded"),
-            (Err(error), _) => panic!("{at_fault:?} at fault: {error}"),
-        };
-        let names: Vec<_> = report
-            .libraries
-            .iter()
-            .map(|library| library.name)
-            .collect();
-        assert_eq!(names, ["CUDA Runtime", "cuTensorNet"]);
-        for library in &report.libraries {
-            assert_eq!(
-                library.faults.is_empty(),
-                Some(library.name) != at_fault,
-                "{} while {at_fault:?} is at fault",
-                library.name
-            );
-        }
-    }
 }

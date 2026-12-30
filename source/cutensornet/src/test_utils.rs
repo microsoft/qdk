@@ -59,39 +59,3 @@ pub(crate) fn not_a_shared_object(label: &str) -> (PathBuf, RemoveFile) {
     fs::write(&path, b"not an ELF shared object").expect("the temporary directory is writable");
     (path.clone(), RemoveFile(path))
 }
-
-/// Two links naming each other, and a directory with no permissions,
-/// removed (the directory's permissions restored first) when the guard is
-/// dropped.
-pub(crate) fn unreadable_paths() -> (PathBuf, PathBuf, RemoveUnreadable) {
-    use std::os::unix::fs::PermissionsExt;
-    let (first, second) = (unique_temp_path("loop-a"), unique_temp_path("loop-b"));
-    std::os::unix::fs::symlink(&second, &first).expect("the temporary directory is writable");
-    std::os::unix::fs::symlink(&first, &second).expect("the temporary directory is writable");
-    let locked_dir = unique_temp_path("locked-dir");
-    fs::create_dir(&locked_dir).expect("the temporary directory is writable");
-    fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000))
-        .expect("the test created the directory");
-    let guard = RemoveUnreadable {
-        links: [first.clone(), second],
-        locked_dir: locked_dir.clone(),
-    };
-    (first, locked_dir, guard)
-}
-
-/// The guard `unreadable_paths` returns.
-pub(crate) struct RemoveUnreadable {
-    links: [PathBuf; 2],
-    locked_dir: PathBuf,
-}
-
-impl Drop for RemoveUnreadable {
-    fn drop(&mut self) {
-        use std::os::unix::fs::PermissionsExt;
-        for link in &self.links {
-            let _ = fs::remove_file(link);
-        }
-        let _ = fs::set_permissions(&self.locked_dir, fs::Permissions::from_mode(0o700));
-        let _ = fs::remove_dir(&self.locked_dir);
-    }
-}

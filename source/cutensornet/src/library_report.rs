@@ -6,7 +6,9 @@
 //!
 //! `libraries` opens and checks each library and fills its report.
 //! Discovery collects the reports, one per library, in an
-//! [`AvailabilityReport`](crate::AvailabilityReport).
+//! [`AvailabilityReport`](crate::AvailabilityReport). The report is public
+//! on every platform, so it sits beside `libraries`, which compiles only
+//! where the libraries can load.
 //!
 //! Each library at fault lists every fault its checks could find: the
 //! variable, path, function or version at fault. So one discovery reports
