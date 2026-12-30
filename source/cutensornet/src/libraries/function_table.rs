@@ -16,7 +16,7 @@
 //! address and does not call it. It returns every missing required
 //! function, so that one discovery reports them all.
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
 
 use crate::LibraryFault;

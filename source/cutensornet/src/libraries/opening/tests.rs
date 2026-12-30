@@ -7,35 +7,25 @@
 //! reported. Each library's own rules (its table, probes and versions) are
 //! tested in its module's file.
 
+use super::{
+    Candidate, NativeLibrary, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
+    open_file, search_candidates,
+};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::test_utils::stand_ins::{ALWAYS_PRESENT_LIBRARY, always_present_library};
-#[cfg(unix)]
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_version};
-#[cfg(unix)]
-use crate::test_utils::unique_temp_path;
-#[cfg(unix)]
-use crate::test_utils::{RemoveFile, not_a_shared_object};
-#[cfg(unix)]
-use crate::{
-    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, Version,
-    libraries::{
-        Candidate, NativeLibrary, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
-        open_file, search_candidates,
-    },
-};
+use crate::test_utils::{RemoveFile, not_a_shared_object, unique_temp_path, unreadable_paths};
+use crate::{AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, Version};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::{
     LoadAttempt,
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
-    libraries::{ProbedVersions, check_opened, open},
+    libraries::opening::{ProbedVersions, check_opened, open},
 };
-#[cfg(unix)]
 use std::ffi::OsString;
-#[cfg(unix)]
 use std::path::PathBuf;
 
 /// An empty report of `L`, as discovery starts it once `L` is open.
-#[cfg(unix)]
 fn opened<L: NativeLibrary>() -> LibraryReport {
     LibraryReport {
         name: L::NAME,
@@ -50,7 +40,6 @@ fn opened<L: NativeLibrary>() -> LibraryReport {
 /// `QDK_CUDART_LIBRARY`, once the fault is checked to be an invalid
 /// override whose message names the variable and the path as set, and
 /// keeps the system loader's message when the path was given to it.
-#[cfg(unix)]
 fn refusal_reason(value: impl Into<OsString>) -> &'static str {
     let value = value.into();
     let refused = open_file::<CudaRuntime>(|_| Some(value.clone())).map(drop);
@@ -110,7 +99,6 @@ fn an_absolute_path_to_a_library_or_a_link_to_one_is_the_override() {
 /// folder, a link left behind by an uninstalled library, a path through a
 /// file, or a path that cannot be inspected. Each kind of mistake has
 /// its own reason. The mistakes that leave no file there share one.
-#[cfg(unix)]
 #[test]
 fn an_invalid_override_is_refused_with_why() {
     let mut rows = vec![
@@ -169,7 +157,6 @@ fn an_invalid_override_is_refused_with_why() {
 /// variable is wrong. Nothing else is tried. The rows are a file that is
 /// not a library for this host, and a file the process cannot read, whose
 /// path can be inspected.
-#[cfg(unix)]
 #[test]
 fn an_override_naming_a_file_the_loader_refuses_failed_to_load() {
     use std::os::unix::fs::PermissionsExt;
@@ -202,48 +189,9 @@ fn an_override_naming_a_file_the_loader_refuses_failed_to_load() {
     }
 }
 
-/// Two links naming each other, and a directory with no permissions,
-/// removed (the directory's permissions restored first) when the guard is
-/// dropped.
-#[cfg(unix)]
-pub(super) fn unreadable_paths() -> (PathBuf, PathBuf, RemoveUnreadable) {
-    use std::os::unix::fs::PermissionsExt;
-    let (first, second) = (unique_temp_path("loop-a"), unique_temp_path("loop-b"));
-    std::os::unix::fs::symlink(&second, &first).expect("the temporary directory is writable");
-    std::os::unix::fs::symlink(&first, &second).expect("the temporary directory is writable");
-    let locked_dir = unique_temp_path("locked-dir");
-    std::fs::create_dir(&locked_dir).expect("the temporary directory is writable");
-    std::fs::set_permissions(&locked_dir, std::fs::Permissions::from_mode(0o000))
-        .expect("the test created the directory");
-    let guard = RemoveUnreadable {
-        links: [first.clone(), second],
-        locked_dir: locked_dir.clone(),
-    };
-    (first, locked_dir, guard)
-}
-
-#[cfg(unix)]
-pub(super) struct RemoveUnreadable {
-    links: [PathBuf; 2],
-    locked_dir: PathBuf,
-}
-
-#[cfg(unix)]
-impl Drop for RemoveUnreadable {
-    fn drop(&mut self) {
-        use std::os::unix::fs::PermissionsExt;
-        for link in &self.links {
-            let _ = std::fs::remove_file(link);
-        }
-        let _ = std::fs::set_permissions(&self.locked_dir, std::fs::Permissions::from_mode(0o700));
-        let _ = std::fs::remove_dir(&self.locked_dir);
-    }
-}
-
 /// A user who sets `QDK_CUDART_LIBRARY` changes where the CUDA Runtime is
 /// loaded from, and only that: cuTensorNet is still looked for without an
 /// override.
-#[cfg(unix)]
 #[test]
 fn each_library_is_overridden_by_its_own_variable() {
     let read_variable = |variable: &'static str| {
@@ -268,7 +216,6 @@ fn each_library_is_overridden_by_its_own_variable() {
 }
 
 /// Each candidate's path and source, to compare whole lists.
-#[cfg(unix)]
 fn sourced(candidates: Vec<Candidate>) -> Vec<(PathBuf, LibrarySource)> {
     candidates
         .into_iter()
@@ -280,7 +227,6 @@ fn sourced(candidates: Vec<Candidate>) -> Vec<(PathBuf, LibrarySource)> {
 /// system loader's search (`LD_LIBRARY_PATH`, a library's run path, the
 /// loader's cache) decides, then the paths NVIDIA's packages install it
 /// at. Each candidate says which of the two it is.
-#[cfg(unix)]
 #[test]
 fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
     let cudart = search_candidates::<CudaRuntime>();
@@ -311,7 +257,6 @@ fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
 
 /// A library with no fault is bound to its table, and its versions are
 /// reported.
-#[cfg(unix)]
 #[test]
 fn a_library_without_a_fault_is_bound_to_its_table() {
     let mut report = opened::<CuTensorNet>();
@@ -338,7 +283,6 @@ fn a_library_without_a_fault_is_bound_to_its_table() {
 /// functions the crate binds reports both the missing functions and its
 /// version, the cause. One with every function but that version is refused
 /// all the same.
-#[cfg(unix)]
 #[test]
 fn a_library_at_fault_is_not_bound_and_reports_every_fault() {
     let cutensornet_2_14 = || {
@@ -375,11 +319,9 @@ fn a_library_at_fault_is_not_bound_and_reports_every_fault() {
 }
 
 /// Checks a resolver's functions as one library's, and returns its report.
-#[cfg(unix)]
 type Inspect = fn(&StandInResolver) -> LibraryReport;
 
 /// The report of `L` once `resolver`'s functions are checked as `L`'s.
-#[cfg(unix)]
 fn inspected<L: NativeLibrary>(resolver: &StandInResolver) -> LibraryReport {
     let mut report = opened::<L>();
     let functions = inspect::<L, _>(resolver, &mut report);
@@ -392,7 +334,6 @@ fn inspected<L: NativeLibrary>(resolver: &StandInResolver) -> LibraryReport {
 /// still read and checked, so a wrong one is reported beside it. That holds
 /// also when the CUDA Runtime lacks `cudaGetErrorString`, which only words
 /// a failed read.
-#[cfg(unix)]
 #[test]
 fn a_missing_version_function_hides_only_its_own_version() {
     /// A library checked with some of its functions withheld or replaced,

@@ -18,7 +18,7 @@
 //! [`open_path`] opens one path, as `libraries` does for an override, the
 //! only path tried.
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
 
 use super::function_table::SymbolResolver;

@@ -18,13 +18,6 @@
 //! discovery and the faults each one can find.
 
 mod discovery;
-#[cfg_attr(
-    not(all(target_os = "linux", target_arch = "x86_64")),
-    allow(
-        dead_code,
-        reason = "off Linux x86-64 the libraries' loader, tables and probes are compiled for their tests only"
-    )
-)]
 mod libraries;
 #[cfg(all(test, unix))]
 mod test_utils;

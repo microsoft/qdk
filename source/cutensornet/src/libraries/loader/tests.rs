@@ -7,8 +7,8 @@
 //! No NVIDIA library is opened: the libraries are files that are not shared
 //! objects, or paths and names with no file the process can see.
 
-use crate::libraries::tests::{RemoveUnreadable, unreadable_paths};
 use crate::test_utils::{RemoveDir, RemoveFile, not_a_shared_object, unique_temp_path};
+use crate::test_utils::{RemoveUnreadable, unreadable_paths};
 use crate::{
     FoundAtPath, LibraryFault, LibrarySource, LoadAttempt,
     libraries::loader::{Candidate, loaded_path, open_first, open_library_file},

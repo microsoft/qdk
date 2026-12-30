@@ -27,21 +27,15 @@
     reason = "each function-pointer type is named as its C function"
 )]
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod device;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod error_strings;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod memory;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod stream;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod versions;
 
 /// The output of `scripts/generate_bindings.py`.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 mod generated {
     #[allow(
         clippy::all,
@@ -56,17 +50,13 @@ mod generated {
     )]
     pub(crate) mod cudart_12;
 }
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) use generated::cudart_12;
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use super::{NativeLibrary, ProbedVersions};
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use crate::{
     AuditedComponent, LibraryFault,
     libraries::function_table::{FunctionTable, SymbolResolver},
 };
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use std::ffi::CStr;
 
 /// The CUDA Runtime library (libcudart): where its file is looked for, the
@@ -76,24 +66,20 @@ use std::ffi::CStr;
 /// [`LoadedLibraries::open`](super::LoadedLibraries::open), as cuTensorNet
 /// runs on it. Discovery's steps are in docs/loading.md, "The steps of
 /// discovery".
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) struct CudaRuntime;
 
 /// The CUDA Runtime 12.9, the release the bindings were audited against.
 /// cuTensorNet must also have been built against it.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(super) const AUDITED_VERSION: i32 = 12_090;
 
 // The bindings must come from the audited release's header, which declares
 // its version. A new header changes the bindings, which must be audited
 // before this version is changed to accept it.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 const _: () = assert!(
     cudart_12::CUDART_VERSION.cast_signed() == AUDITED_VERSION,
     "the bindings come from another CUDA Runtime release than the audited one"
 );
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 impl NativeLibrary for CudaRuntime {
     const NAME: &'static str = "CUDA Runtime";
     const VARIABLE: &'static str = "QDK_CUDART_LIBRARY";
@@ -139,7 +125,6 @@ impl NativeLibrary for CudaRuntime {
     }
 }
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 super::function_table::function_table! {
     /// Every CUDA Runtime function discovery looks up.
     #[expect(
@@ -163,7 +148,6 @@ super::function_table::function_table! {
     }
 }
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 super::function_table::function_table! {
     /// The functions that read the versions, each optional, looked up on
     /// their own (`NativeLibrary::probe_versions` says why). The main table
@@ -178,7 +162,6 @@ super::function_table::function_table! {
 /// Calls a CUDA version function, `cudaRuntimeGetVersion` or
 /// `cudaDriverGetVersion`, and returns the version it writes, or its failure
 /// with CUDA's status and text (when `cudaGetErrorString` was found).
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 fn probe_version(
     component: &'static str,
     probe: versions::VersionProbeFn,

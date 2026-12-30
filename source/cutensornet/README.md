@@ -165,8 +165,8 @@ value that is no version invalid.
 ## Tests
 
 The unit tests, each in a `tests.rs` beside its module (for instance
-[the libraries'](src/libraries/tests.rs)), drive each way discovery fails,
-without NVIDIA's libraries:
+[the libraries'](src/libraries/opening/tests.rs)), drive each way discovery
+fails, without NVIDIA's libraries:
 
 - On any Unix host: libraries that did not load, whatever each path held
   (nothing, a file that is not a library, a path that cannot be inspected),

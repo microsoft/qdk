@@ -20,15 +20,13 @@
 //! libraries it opened.
 
 pub(crate) mod error;
+#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
+mod loading;
 pub(crate) mod report;
 #[cfg(test)]
 mod tests;
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use crate::libraries::{CheckLibrary, InstalledLibraries, LoadedLibraries, Opening};
 use crate::{AvailabilityError, AvailabilityReport};
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-use std::ffi::OsString;
 use std::fmt;
 
 /// The loaded and checked libraries, with their [`AvailabilityReport`].
@@ -43,7 +41,7 @@ pub struct Availability {
         dead_code,
         reason = "keeps the libraries loaded; the MPS engine, added later, reads the function tables"
     )]
-    libraries: std::sync::Arc<LoadedLibraries>,
+    libraries: std::sync::Arc<crate::libraries::LoadedLibraries>,
 }
 
 impl Availability {
@@ -86,7 +84,7 @@ pub fn discover() -> Result<Availability, AvailabilityError> {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn discover_on_this_platform() -> Result<Availability, AvailabilityError> {
-    discover_from(std::env::var_os)
+    loading::discover_from(std::env::var_os)
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -94,31 +92,4 @@ fn discover_on_this_platform() -> Result<Availability, AvailabilityError> {
     Err(AvailabilityError::UnsupportedPlatform {
         platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
     })
-}
-
-/// Discovery, with the override variables read by `read_variable`.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-fn discover_from(
-    read_variable: impl Fn(&'static str) -> Option<OsString>,
-) -> Result<Availability, AvailabilityError> {
-    availability_of(InstalledLibraries(read_variable))
-}
-
-/// Discovery, with `checker` opening and checking each library: an
-/// [`Availability`] when every library is usable, or else the report of
-/// every library, the usable ones included.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
-fn availability_of<C: CheckLibrary>(checker: C) -> Result<Availability, AvailabilityError> {
-    let mut opening = Opening::new(checker);
-    let libraries = LoadedLibraries::open(&mut opening);
-    let report = AvailabilityReport {
-        libraries: opening.into_reports(),
-    };
-    match libraries {
-        Some(libraries) => Ok(Availability {
-            report,
-            libraries: std::sync::Arc::new(libraries),
-        }),
-        None => Err(AvailabilityError::Unusable(report)),
-    }
 }

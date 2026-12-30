@@ -29,25 +29,17 @@
     reason = "each function-pointer type is named as its C function"
 )]
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod decomposition;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod error_strings;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod handle;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod network;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod tensor;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod versions;
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) mod workspace;
 
 /// The output of `scripts/generate_bindings.py`.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 mod generated {
     #[allow(
         clippy::all,
@@ -62,14 +54,10 @@ mod generated {
     )]
     pub(crate) mod v2_13;
 }
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) use generated::v2_13;
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use super::function_table::{FunctionTable, SymbolResolver};
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use super::{NativeLibrary, ProbedVersions, cuda_runtime};
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 use crate::AuditedComponent;
 
 /// The cuTensorNet library (libcutensornet): where its file is looked for,
@@ -79,23 +67,19 @@ use crate::AuditedComponent;
 /// [`discover`](crate::discover) opens it after the CUDA Runtime it runs
 /// on, through [`LoadedLibraries::open`](super::LoadedLibraries::open).
 /// Discovery's steps are in docs/loading.md, "The steps of discovery".
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) struct CuTensorNet;
 
 /// cuTensorNet 2.13.0, the release the bindings were audited against.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 const AUDITED_VERSION: usize = 21_300;
 
 // The bindings must come from the audited release's header, which declares
 // its version. A new header changes the bindings, which must be audited
 // before this version is changed to accept it.
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 const _: () = assert!(
     v2_13::CUTENSORNET_VERSION as usize == AUDITED_VERSION,
     "the bindings come from another cuTensorNet release than the audited one"
 );
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 impl NativeLibrary for CuTensorNet {
     const NAME: &'static str = "cuTensorNet";
     const VARIABLE: &'static str = "QDK_CUTENSORNET_LIBRARY";
@@ -135,7 +119,6 @@ impl NativeLibrary for CuTensorNet {
     }
 }
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 super::function_table::function_table! {
     /// Every cuTensorNet function discovery looks up.
     #[expect(
@@ -185,7 +168,6 @@ super::function_table::function_table! {
     }
 }
 
-#[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 super::function_table::function_table! {
     /// The functions that read the versions, each optional, looked up on
     /// their own (`NativeLibrary::probe_versions` says why). The main table
