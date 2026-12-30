@@ -80,14 +80,11 @@ use std::{
 /// cuTensorNet needs it in any case. It holds no device, stream, handle or
 /// state: whoever calls a function that creates one owns it.
 #[cfg_attr(
-    not(any(
-        all(test, target_os = "linux", target_env = "gnu"),
-        all(target_os = "linux", target_arch = "x86_64")
-    )),
-    expect(
+    test,
+    allow(
         dead_code,
-        reason = "the engine's native calls read the tables; elsewhere only \
-                  the libraries' own tests compile them"
+        reason = "test builds on some hosts compile the libraries without \
+                  the engine that reads them"
     )
 )]
 pub(crate) struct LoadedLibraries {
