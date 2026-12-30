@@ -36,7 +36,7 @@ use std::{marker::PhantomData, rc::Rc, sync::Arc};
 pub(super) struct DeviceSession {
     /// The native calls, which keep the libraries loaded.
     calls: Arc<dyn NativeCalls>,
-    /// The device, selected again before every call (`bind_device`).
+    /// The device, which `bind_device` selects before device work.
     device_ordinal: i32,
     /// `None` only once released.
     stream: Option<CudaStream>,

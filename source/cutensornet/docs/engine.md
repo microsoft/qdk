@@ -59,7 +59,8 @@ Each `SiteAlgebra` method of the algebra runs some of these phases,
 bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
 
 - **bind**: the algebra's device selected, as CUDA's current device is
-  per thread. The previous device is not restored.
+  per thread. A successful bind leaves it current, and the previous
+  device is not restored.
 - **copy**: values copied to the device, to the host or on the device,
   then waited for. The copies run on CUDA's legacy default stream, which
   the algebra's stream does not wait for.
@@ -69,10 +70,12 @@ bind first ([the table below](#how-each-sitealgebra-method-is-implemented)).
 - **lend**: cuTensorNet sizes the call's workspace. The algebra lends
   each slot the call asks memory for from its scratch, grown if needed. A
   device growth beyond the free memory CUDA reports just before is refused
-  (`CudaAlgebraError::WorkspaceLimitExceeded`), and one `cudaMalloc` then
-  cannot allocate fails as any device allocation does
-  (`CudaAlgebraError::DeviceAllocationFailed`). A host
-  growth the allocator refuses fails the call
+  (`CudaAlgebraError::WorkspaceLimitExceeded`). If `cudaMalloc` then
+  reports no memory for it (`cudaErrorMemoryAllocation`), the growth fails
+  as any such device allocation does
+  ([`CudaAlgebraError::DeviceAllocationFailed`](../src/engine/cuda_algebra_error.rs));
+  another `cudaMalloc` failure is `CudaAlgebraError::NativeCallFailed`. A
+  host growth the allocator refuses fails the call
   (`CudaAlgebraError::HostAllocationFailed`).
 - **factor**: one `GateSplit` or one `TensorQR`, waited for.
 - **prepare**: for a contraction of a shape not kept yet, a network made,
@@ -118,10 +121,11 @@ A caller can rely on each from the step named, whatever the method.
 
 - **At the opening** (`CudaAlgebra::new`, `CudaMpsEngine::try_from`):
   - a host without device 0 gets `CudaAlgebraError::NoDevice` (the CUDA
-    Runtime counts no device, or reports none), and one where CUDA could
-    not initialize, or whose driver is a stub or older than the runtime,
-    gets `CudaAlgebraError::UnusableDriver`, both before any device is
-    selected;
+    Runtime counts no device, or reports none). One where counting the
+    devices (`cudaGetDeviceCount`) fails because CUDA could not
+    initialize, or its driver is a stub or older than the runtime, gets
+    [`CudaAlgebraError::UnusableDriver`](../src/engine/cuda_algebra_error.rs).
+    Both come before any device is selected;
   - a failed opening releases what it made.
 - **At each method:**
   - a poisoned algebra returns `CudaAlgebraError::Poisoned`, before any
@@ -187,18 +191,22 @@ algorithm, the tensors' extents and $k$. The SVD's settings, each a
 - `CONFIG_DISCARDED_WEIGHT_CUTOFF`, the call's cutoff: the smallest
   singular values whose squares sum to at most that share of all the
   squares are dropped;
-- `CONFIG_REL_CUTOFF`, $\max(2l, 2r)\,\varepsilon$ for a $2l \times 2r$
-  product $\theta$, the usual threshold of $\theta$'s numerical rank:
-  values below that share of the largest are dropped. These are values of
-  rounding's size, which
+- `CONFIG_REL_CUTOFF`,
+  $\min\big(\max(2l, 2r)\,\varepsilon,\ \sqrt{s / n}\big)$ for a
+  $2l \times 2r$ product $\theta$ whose SVD gives $n$ values, $s$ being
+  `ROUNDING_SHARE` ([`settings.rs`](../src/engine/cuda_algebra/settings.rs)):
+  the values of the computed spectrum below that share of its largest are
+  dropped. $\max(2l, 2r)\,\varepsilon$ is the usual threshold of
+  $\theta$'s numerical rank. Values below it are of rounding's size, which
   [the contract](../../canonical_mps/docs/site_algebra.md#the-gate-split)
   lets a split drop at any cutoff, up to a share of the squares the
-  conformance kit bounds. So the threshold is capped: the values it may
-  drop, at most one fewer than the SVD gives, hold no more than that
-  share ([`gate_split.rs`](../src/engine/cuda_algebra/gate_split.rs)).
-  Without this setting, a cutoff of 0, which drops nothing in
-  cuTensorNet, would keep such values up to $k$, and a rank-deficient
-  pair would grow its bond to $k$.
+  conformance kit bounds. The cap $\sqrt{s / n}$ keeps the values this
+  setting drops, at most $n - 1$, within $s$ of the computed spectrum's
+  squares ([`gate_split.rs`](../src/engine/cuda_algebra/gate_split.rs)).
+  It bounds only this setting's drop, not the SVD's own error, nor what
+  the cutoff or $k$ drops. Without this setting, a cutoff of 0, which
+  drops nothing in cuTensorNet, would keep such values up to $k$, and a
+  rank-deficient pair would grow its bond to $k$.
 
 cuTensorNet keeps the fewest values both cutoffs and $k$ allow.
 

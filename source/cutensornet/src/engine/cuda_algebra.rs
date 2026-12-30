@@ -104,9 +104,11 @@ use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc};
 /// call, with [`CudaAlgebraError::ForeignTensor`]: this algebra cannot wait
 /// for another's device work.
 ///
-/// The algebra selects device 0 on the calling thread before its device
-/// work, and does not restore the previous device: a caller that runs
-/// other CUDA work on that thread selects its own device again afterward.
+/// A successful selection leaves device 0 current on the calling thread:
+/// the algebra selects it before an operation uses its buffers, and does
+/// not restore the previous device, so a caller that runs other CUDA work
+/// on that thread selects its own device again afterward. Which device is
+/// current after a failed selection, at a drop included, is not promised.
 /// If a case needs it, the algebra could save and restore the caller's
 /// device around each call instead.
 ///
@@ -163,11 +165,12 @@ impl CudaAlgebra {
     ///
     /// # Errors
     ///
-    /// Fails if no CUDA device is available (`NoDevice`), if CUDA could not
-    /// initialize, or its driver is a stub or older than the runtime
-    /// (`UnusableDriver`), or if creating the device's stream, the
-    /// cuTensorNet handle, the workspace descriptor or the gate's buffer
-    /// fails.
+    /// Fails if no CUDA device is available (`NoDevice`), if CUDA cannot
+    /// count the devices because it could not initialize, or its driver is
+    /// a stub or older than the runtime
+    /// ([`UnusableDriver`](CudaAlgebraError::UnusableDriver)), or if
+    /// creating the device's stream, the cuTensorNet handle, the workspace
+    /// descriptor or the gate's buffer fails.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub fn new(availability: &crate::Availability) -> Result<Self, CudaAlgebraError> {
         Self::with_native_calls(availability.libraries().clone())

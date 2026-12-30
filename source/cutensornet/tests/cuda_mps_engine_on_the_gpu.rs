@@ -123,9 +123,7 @@ fn a_split_at_a_cutoff_of_0_keeps_the_pairs_rank() {
 /// A pseudo-random circuit on 6 sites at a bond of 3, which truncates at
 /// most splits, with projections on the way, reads as on the engine on
 /// the CPU: every P(One), and the retained weight, agree within `1e-9`.
-/// The cap drops the same values in both, those beyond the bond of 3;
-/// each engine also drops its own values of rounding's size. The
-/// truncating circuit above checks its truncation bound; this one checks
+/// The truncating circuit above checks its truncation bound; this one checks
 /// that the capped circuit reads on the GPU as on the CPU.
 #[test]
 #[ignore = "requires a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13"]
