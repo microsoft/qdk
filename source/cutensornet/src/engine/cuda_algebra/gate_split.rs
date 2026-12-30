@@ -259,7 +259,7 @@ fn numerical_rank_cutoff(split: &GateSplitCall<'_, DeviceTensor>) -> f64 {
         reason = "a side of θ, which a device holds, is far below 2⁵³"
     )]
     let longer_side = longer_side as f64;
-    longer_side * f64::EPSILON * 1e9
+    longer_side * f64::EPSILON
 }
 
 /// The gate in a descriptor's layout, `G[P, Q, p, q]` at
