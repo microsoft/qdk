@@ -35,6 +35,8 @@ fn no_memory_passthrough() {
     assert_eq!(gates[1], (CX, vec![0, 1]));
 }
 
+/// Physical memory addresses identify storage locations, not logical qubits.
+/// First use is in numerical order here, so recovery should reproduce the original IDs.
 #[test]
 fn round_trip_with_dynamic_memory_compute() {
     let mut trace = Trace::new(3);
@@ -58,6 +60,7 @@ fn round_trip_with_dynamic_memory_compute() {
     assert_eq!(collect_gates(&unmemorized), collect_gates(&trace));
 }
 
+/// q2 reuses q0's compute slot, but the final gate must still act on q0, not q2.
 #[test]
 fn round_trip_with_eviction_and_reload() {
     #[derive(serde::Deserialize)]
@@ -84,6 +87,8 @@ fn round_trip_with_eviction_and_reload() {
 
     assert_eq!(collect_gates(&unmemorized), collect_gates(&trace));
     let json = serde_json::to_string(&memorized).expect("serialize placement");
+    // A legacy reader must reject the new format rather than silently
+    // interpret physical addresses as logical IDs.
     assert!(serde_json::from_str::<LegacyTrace>(&json).is_err());
     let restored = serde_json::from_str(&json).expect("read placement");
     let recovered = Unmemory.transform(&restored).expect("recover placement");
@@ -125,9 +130,9 @@ fn explicit_memory_ops() {
     assert_eq!(gates[1], (CX, vec![0, 2])); // CX on logical q0, q2
 }
 
+/// First use is q0, q2, then q1, so the shared target q2 gets ID 1 in both gates.
 #[test]
 fn round_trip_with_two_qubit_gate() {
-    // CX on qubits that span compute and memory.
     let mut trace = Trace::new(3);
     trace.add_operation(CX, vec![0, 2], vec![]);
     trace.add_operation(CX, vec![1, 2], vec![]);
@@ -148,9 +153,9 @@ fn round_trip_with_two_qubit_gate() {
     );
 }
 
+/// The loop evicts q0, which the gate after the loop needs again.
 #[test]
 fn round_trip_with_repeated_block() {
-    // Repeated block that causes eviction, then Unmemory should recover.
     let mut trace = Trace::new(3);
     trace.add_operation(H, vec![0], vec![]);
     trace.add_operation(H, vec![1], vec![]);
@@ -169,6 +174,8 @@ fn round_trip_with_repeated_block() {
     assert!(!unmemorized.has_memory_qubits());
 
     assert_eq!(collect_gates(&unmemorized), collect_gates(&trace));
+    // The trace stores the loop body once. Execution visits two gates
+    // before the loop, five in the loop, and one after it.
     assert_eq!(unmemorized.walk_iter().count(), 8);
 }
 
