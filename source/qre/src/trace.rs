@@ -73,17 +73,16 @@ impl<'de> Deserialize<'de> for Trace {
         let data = StoredTrace::deserialize(deserializer)?;
         let mapped = data.block.has_mapping();
         if mapped {
-            let Some(MemoryQubits::Physical { physical_addresses }) = data.memory_qubits else {
-                return Err(D::Error::custom(
-                    "mapped placement requires physical memory addresses",
-                ));
+            // Only physical permutations can name memory slots.
+            let domain = match data.memory_qubits {
+                Some(MemoryQubits::Physical { physical_addresses }) => data
+                    .compute_qubits
+                    .checked_add(physical_addresses)
+                    .ok_or_else(|| D::Error::custom("trace width overflow"))?,
+                _ => data.compute_qubits,
             };
-            let total = data
-                .compute_qubits
-                .checked_add(physical_addresses)
-                .ok_or_else(|| D::Error::custom("trace width overflow"))?;
             data.block
-                .validate_addresses(data.compute_qubits, total)
+                .validate_addresses(data.compute_qubits, domain)
                 .map_err(D::Error::custom)?;
             data.block.checked_gate_count().map_err(D::Error::custom)?;
         }
@@ -155,6 +154,15 @@ impl Trace {
 
     #[must_use]
     pub fn memory_qubits(&self) -> Option<u64> {
+        // A placement can permute compute slots without allocating memory.
+        if matches!(
+            self.memory_qubits,
+            Some(MemoryQubits::Physical {
+                physical_addresses: 0
+            })
+        ) {
+            return None;
+        }
         self.memory_qubits.map(|memory| match memory {
             MemoryQubits::Logical(n)
             | MemoryQubits::Physical {
@@ -165,7 +173,7 @@ impl Trace {
 
     #[must_use]
     pub fn has_memory_qubits(&self) -> bool {
-        self.memory_qubits.is_some()
+        self.memory_qubits().is_some()
     }
 
     pub fn set_memory_qubits(&mut self, qubits: u64) {
@@ -572,7 +580,7 @@ impl TryFrom<Vec<(u64, u64)>> for Permutation {
 
 impl Permutation {
     /// Resolve a physical label, treating absent entries as fixed points.
-    fn apply(&self, q: u64) -> u64 {
+    pub(crate) fn apply(&self, q: u64) -> u64 {
         self.0
             .binary_search_by_key(&q, |&(from, _)| from)
             .map_or(q, |i| self.0[i].1)
@@ -594,7 +602,7 @@ impl Permutation {
     }
 
     /// Skip iterations by squaring the address permutation.
-    fn power(&self, mut n: u64) -> Self {
+    pub(crate) fn power(&self, mut n: u64) -> Self {
         let mut result = Self(vec![]);
         let mut step = self.clone();
         while n > 0 {
@@ -650,6 +658,24 @@ impl Default for Block {
 }
 
 impl Block {
+    /// Append a sampled body, preserving the ordinary representation for fixed IDs.
+    pub(crate) fn add_repeat(
+        &mut self,
+        mut body: Self,
+        repetitions: u64,
+        step: Option<Permutation>,
+    ) {
+        if repetitions <= 1 {
+            self.operations.append(&mut body.operations);
+            return;
+        }
+        body.repetitions = repetitions;
+        self.operations.push(match step {
+            Some(p) if !p.0.is_empty() => Operation::MappedBlockOperation(body, p),
+            _ => Operation::BlockOperation(body),
+        });
+    }
+
     /// Check the compute and memory domains of gates and permutations.
     fn validate_addresses(&self, compute: u64, total: u64) -> Result<(), &'static str> {
         for op in &self.operations {

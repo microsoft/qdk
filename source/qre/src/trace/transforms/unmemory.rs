@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use crate::{
     Block, Error, Trace, TraceTransform,
     instruction_ids::{READ_FROM_MEMORY, WRITE_TO_MEMORY},
-    trace::{MemoryQubits, Operation},
+    trace::{MemoryQubits, Operation, Permutation},
 };
 
 #[cfg(test)]
@@ -17,6 +17,21 @@ pub struct Unmemory;
 
 impl TraceTransform for Unmemory {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
+        if !matches!(trace.memory_qubits, Some(MemoryQubits::Physical { .. }))
+            && trace.block.has_mapping()
+        {
+            // Memory metadata alone does not make an allocator permutation physical.
+            let mut logical = trace.clone();
+            if let Some(MemoryQubits::Logical(memory)) = logical.memory_qubits.take() {
+                logical.set_compute_qubits(
+                    trace
+                        .compute_qubits()
+                        .checked_add(memory)
+                        .ok_or(Error::TraceOverflow)?,
+                );
+            }
+            return Ok(logical);
+        }
         let compute = trace.compute_qubits();
         let total = compute
             .checked_add(trace.memory_qubits().unwrap_or(0))
@@ -109,31 +124,32 @@ fn recover(
                 if !b.executes_gates() {
                     continue;
                 }
-                // One template iteration must move each live state to its
-                // permuted address. Only then can we skip to the loop exit.
+                // Compare live states in the next iteration's slot coordinates.
                 let entry = live.clone();
-                recover(
-                    b,
-                    output.add_block(b.repetitions),
-                    live,
-                    compute,
-                    total,
-                    repeated,
-                )?;
-                if live.len() != entry.len()
-                    || !entry
-                        .iter()
-                        .all(|(&slot, id)| live.get(&perm.apply(slot)) == Some(id))
-                {
-                    return Err(Error::UnsupportedInstruction {
-                        id: READ_FROM_MEMORY,
-                        name: "Unmemory",
-                    });
+                let mut body = Block::default();
+                recover(b, &mut body, live, compute, total, repeated)?;
+                let invalid = || Error::UnsupportedInstruction {
+                    id: READ_FROM_MEMORY,
+                    name: "Unmemory",
+                };
+                if live.len() != entry.len() {
+                    return Err(invalid());
                 }
+                // A physical iteration can also permute recycled logical IDs.
+                let mut pairs = Vec::new();
+                for (&slot, &id) in &entry {
+                    let &dest = live.get(&perm.apply(slot)).ok_or_else(invalid)?;
+                    if dest != id {
+                        pairs.push((id, dest));
+                    }
+                }
+                let logical = Permutation::try_from(pairs).map_err(|_| invalid())?;
+                let ids = logical.power(b.repetitions);
+                output.add_repeat(body, b.repetitions, Some(logical));
                 let exit = perm.power(b.repetitions);
                 *live = entry
                     .into_iter()
-                    .map(|(slot, id)| (exit.apply(slot), id))
+                    .map(|(slot, q)| (exit.apply(slot), ids.apply(q)))
                     .collect();
             }
             Operation::BlockOperation(b) => {

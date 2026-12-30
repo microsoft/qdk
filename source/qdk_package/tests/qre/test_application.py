@@ -134,6 +134,23 @@ def test_lru_recovery_across_warmup_boundary():
         )
 
 
+def test_logical_permutation_with_memory_metadata_round_trip():
+    """Adding memory capacity must not reinterpret logical IDs as physical slots."""
+    trace = Trace(3)
+    trace.add_block(4).add_operation(T, [0])
+    doc = json.loads(trace.to_json())
+    body = doc["block"]["operations"][0].pop("BlockOperation")
+    doc["block"]["operations"][0]["MappedBlockOperation"] = [body, [[0, 2], [2, 0]]]
+    logical = Trace.from_json(json.dumps(doc))
+    logical.memory_qubits = 1
+    for candidate in (logical, Trace.from_json(logical.to_json())):
+        recovered = Unmemory().transform(candidate)
+        assert recovered is not None
+        assert recovered.compute_qubits == 4
+        assert recovered.memory_qubits is None
+        assert [g.qubits[0] for g in recovered.flatten()] == [0, 2, 0, 2]
+
+
 def test_mapped_trace_rejects_invalid_address_permutations():
     trace = Trace(3)
     body = trace.add_block(9)

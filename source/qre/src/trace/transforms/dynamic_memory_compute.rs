@@ -225,7 +225,8 @@ impl TransformState {
 
 impl TraceTransform for DynamicMemoryCompute {
     fn transform(&self, trace: &Trace) -> Result<Trace, Error> {
-        if trace.has_memory_qubits() || trace.block.has_mapping() {
+        let mapped = trace.block.has_mapping();
+        if trace.memory_qubits.is_some() {
             return Err(Error::UnsupportedInstruction {
                 id: MEMORY,
                 name: "DynamicMemory",
@@ -235,9 +236,21 @@ impl TraceTransform for DynamicMemoryCompute {
         let capacity = self.effective_capacity(trace);
 
         if capacity >= trace.compute_qubits() {
-            return Ok(trace.clone());
+            let mut full = trace.clone();
+            if mapped {
+                mapped_loop::validate(&trace.block, trace.compute_qubits())?;
+                full.block.checked_gate_count()?;
+                full.mapped_counts = Some(Default::default());
+            }
+            return Ok(full);
         }
 
+        if mapped && self.eviction_strategy != EvictionStrategy::LeastRecentlyUsed {
+            return Err(Error::UnsupportedInstruction {
+                id: MEMORY,
+                name: "non-LRU placement of changing temporary IDs",
+            });
+        }
         if capacity == 0 {
             return Err(Error::ZeroComputeCapacity);
         }
@@ -269,7 +282,8 @@ impl TraceTransform for DynamicMemoryCompute {
         }
 
         let memory_qubits = state.next_memory_id - capacity;
-        if memory_qubits > 0 {
+        let placed_mapping = transformed.block.has_mapping();
+        if memory_qubits > 0 || placed_mapping {
             transformed.memory_qubits = Some(
                 if self.eviction_strategy == EvictionStrategy::LeastRecentlyUsed {
                     MemoryQubits::Physical {
@@ -280,7 +294,7 @@ impl TraceTransform for DynamicMemoryCompute {
                 },
             );
         }
-        if transformed.block.has_mapping() {
+        if placed_mapping {
             transformed.block.checked_gate_count()?;
             transformed.mapped_counts = Some(Default::default());
         }
@@ -330,11 +344,8 @@ fn process_block(
             .checked_sub(1)
             .ok_or(Error::PlacementExpansionLimit)?;
         match op {
-            Operation::MappedBlockOperation(..) => {
-                return Err(Error::UnsupportedInstruction {
-                    id: MEMORY,
-                    name: "DynamicMemory",
-                });
+            Operation::MappedBlockOperation(inner, step) => {
+                mapped_loop::process(state, inner, output, capacity, Some(step))?;
             }
             Operation::GateOperation(gate) => {
                 let needed: FxHashSet<u64> = gate.qubits.iter().copied().collect();
@@ -458,7 +469,7 @@ fn process_loop(
         return Ok(());
     }
     if matches!(state.eviction_tracker, EvictionTracker::Lru(_)) {
-        return mapped_loop::process(state, inner, output, capacity);
+        return mapped_loop::process(state, inner, output, capacity, None);
     }
     // Other eviction strategies do not necessarily stabilize in LRU order.
     let entry = state.clone();
