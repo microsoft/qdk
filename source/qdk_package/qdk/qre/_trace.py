@@ -138,16 +138,18 @@ class DynamicMemoryCompute(TraceTransform):
     Fit is based on distinct qubits used anywhere in the block, including
     nested blocks, not the maximum number of operands in a single gate.
 
-    When LRU placement uses memory and all repeated blocks fit, JSON
+    When LRU placement uses memory, JSON
     stores ``memory_qubits`` as ``{"physical_addresses": count}`` instead
     of an integer. Older QDK readers reject this format rather than
     silently interpreting physical addresses as logical IDs.
 
-    If even one repeated block exceeds capacity, or another eviction
-    strategy is selected, all repeated blocks use the original restore
-    policy. This can miscount transfers or reuse an occupied memory
-    address. Even when transfers match an unrolled trace, downstream
-    scheduling can give a different logical depth.
+    When a repeated block exceeds capacity, LRU placement can store a
+    ``MappedBlockOperation`` with an address permutation. ``flatten()``
+    applies the permutation on each iteration. Placement raises an
+    estimation error if nested warmups visit more than three times the
+    number of stored input operations plus 65,536. Other eviction strategies
+    retain the original restore policy, which can miscount transfers or
+    reuse an occupied memory address.
 
     Attributes:
         compute_capacity_percentage (float): Fraction (0.0–1.0) of the
@@ -190,15 +192,15 @@ class Unmemory(TraceTransform):
     ``READ_FROM_MEMORY`` and ``WRITE_TO_MEMORY`` operations and
     remapping compute-slot qubit IDs back to logical qubit IDs.  The
     resulting trace has no memory qubits; all qubits are compute
-    qubits. For LRU placements with memory and fitting repeated blocks,
+    qubits. For LRU placements with memory,
     logical IDs are assigned in order of first use, preserving identity
     but not necessarily the original numbering.
 
     Legacy JSON with an integer memory count uses the manually annotated
     convention: memory operands identify logical qubits. For old dynamic
     placements, regenerate the placement from the original logical trace
-    before recovery. The original restore policy for oversized blocks and
-    other eviction strategies does not guarantee state recovery.
+    before recovery. The original restore policy for other eviction
+    strategies does not guarantee state recovery.
     """
 
     def __post_init__(self):

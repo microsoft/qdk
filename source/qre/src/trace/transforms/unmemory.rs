@@ -33,7 +33,7 @@ impl TraceTransform for Unmemory {
                 &mut live,
                 compute,
                 total,
-                false,
+                trace.block.repetitions > 1,
             )?;
             transformed.set_compute_qubits(live.len() as u64);
             return Ok(transformed);
@@ -64,7 +64,6 @@ fn recover(
         return Ok(());
     }
     output.repetitions = input.repetitions;
-    let repeated = repeated || input.repetitions > 1;
     for op in &input.operations {
         match op {
             Operation::GateOperation(g) if matches!(g.id, READ_FROM_MEMORY | WRITE_TO_MEMORY) => {
@@ -106,7 +105,13 @@ fn recover(
                 }
                 output.add_operation(g.id, qubits, g.params.clone());
             }
-            Operation::BlockOperation(b) => {
+            Operation::MappedBlockOperation(b, perm) => {
+                if !b.executes_gates() {
+                    continue;
+                }
+                // One template iteration must move each live state to its
+                // permuted address. Only then can we skip to the loop exit.
+                let entry = live.clone();
                 recover(
                     b,
                     output.add_block(b.repetitions),
@@ -114,6 +119,31 @@ fn recover(
                     compute,
                     total,
                     repeated,
+                )?;
+                if live.len() != entry.len()
+                    || !entry
+                        .iter()
+                        .all(|(&slot, id)| live.get(&perm.apply(slot)) == Some(id))
+                {
+                    return Err(Error::UnsupportedInstruction {
+                        id: READ_FROM_MEMORY,
+                        name: "Unmemory",
+                    });
+                }
+                let exit = perm.power(b.repetitions);
+                *live = entry
+                    .into_iter()
+                    .map(|(slot, id)| (exit.apply(slot), id))
+                    .collect();
+            }
+            Operation::BlockOperation(b) => {
+                recover(
+                    b,
+                    output.add_block(b.repetitions),
+                    live,
+                    compute,
+                    total,
+                    repeated || b.repetitions > 1,
                 )?;
             }
         }
@@ -204,6 +234,12 @@ fn process_block(
                 }
             }
 
+            Operation::MappedBlockOperation(..) => {
+                return Err(Error::UnsupportedInstruction {
+                    id: READ_FROM_MEMORY,
+                    name: "Unmemory",
+                });
+            }
             Operation::BlockOperation(inner) => {
                 let out_inner = output.add_block(inner.repetitions);
 
