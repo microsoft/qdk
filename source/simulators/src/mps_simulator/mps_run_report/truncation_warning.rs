@@ -31,9 +31,10 @@ impl fmt::Display for TruncationWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "the matrix product states lost up to {:.3e} of their weight to truncation at max \
-             bond dimension {}, more than {TRUNCATION_TOLERANCE:e}: the results are \
-             approximate; raise the max bond dimension to reduce the error",
+            "the matrix product states lost up to {:.3e} of their weight \
+             to truncation at max bond dimension {}, more than \
+             {TRUNCATION_TOLERANCE:e}: the results are approximate; raise \
+             the max bond dimension to reduce the error",
             self.lost_weight, self.max_bond_dimension
         )
     }

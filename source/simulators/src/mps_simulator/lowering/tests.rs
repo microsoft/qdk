@@ -447,13 +447,17 @@ fn bits(index: usize) -> [usize; 2] {
 /// an operator on the pair.
 fn embedded(matrix: &OperatorMatrix, positions: &[usize]) -> PairOperator {
     let mut operator = [Complex64::new(0.0, 0.0); 16];
-    for (out, row) in operator.chunks_exact_mut(4).enumerate() {
+    for (out, row) in operator.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         for (input, entry) in row.iter_mut().enumerate() {
-            let (b, c) = (bits(out), bits(input));
+            let (out_bits, in_bits) = (bits(out), bits(input));
             *entry = match (matrix, positions) {
-                (OperatorMatrix::One(m), &[p]) if b[1 - p] == c[1 - p] => m[b[p] * 2 + c[p]],
+                (OperatorMatrix::One(m), &[p]) if out_bits[1 - p] == in_bits[1 - p] => {
+                    m[out_bits[p] * 2 + in_bits[p]]
+                }
                 (OperatorMatrix::One(_), _) => Complex64::new(0.0, 0.0),
-                (OperatorMatrix::Two(m), &[p, q]) => m[(b[p] * 2 + b[q]) * 4 + c[p] * 2 + c[q]],
+                (OperatorMatrix::Two(m), &[p, q]) => {
+                    m[(out_bits[p] * 2 + out_bits[q]) * 4 + in_bits[p] * 2 + in_bits[q]]
+                }
                 (OperatorMatrix::Two(_), _) => panic!("a two-qubit gate on two positions"),
             };
         }
@@ -473,7 +477,7 @@ fn pair_identity() -> PairOperator {
 /// The operator of `second` run after `first`.
 fn pair_product(second: &PairOperator, first: &PairOperator) -> PairOperator {
     let mut operator = [Complex64::new(0.0, 0.0); 16];
-    for (out, row) in operator.chunks_exact_mut(4).enumerate() {
+    for (out, row) in operator.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         for (input, entry) in row.iter_mut().enumerate() {
             *entry = (0..4)
                 .map(|k| second[out * 4 + k] * first[k * 4 + input])
@@ -486,7 +490,7 @@ fn pair_product(second: &PairOperator, first: &PairOperator) -> PairOperator {
 /// The adjoint of `operator`: its conjugate transpose.
 fn adjoint(operator: &PairOperator) -> PairOperator {
     let mut adjoint = [Complex64::new(0.0, 0.0); 16];
-    for (out, row) in adjoint.chunks_exact_mut(4).enumerate() {
+    for (out, row) in adjoint.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         for (input, entry) in row.iter_mut().enumerate() {
             *entry = operator[input * 4 + out].conj();
         }

@@ -85,7 +85,8 @@ impl<E> fmt::Display for MpsResumerError<E> {
         match self {
             Self::Unsupported { instruction } => write!(
                 f,
-                "`{instruction}` is not run on matrix product states, which are simulated without noise or loss"
+                "`{instruction}` is not run on matrix product states, which \
+                 are simulated without noise or loss"
             ),
             Self::RepeatedQubit { instruction, qubit } => {
                 write!(f, "`{instruction}` is called on qubit {qubit} twice")
@@ -96,7 +97,8 @@ impl<E> fmt::Display for MpsResumerError<E> {
                 ..
             } => write!(
                 f,
-                "{qubits} qubits with bonds of at most {max_bond_dimension} make no chain"
+                "{qubits} qubits with bonds of at most {max_bond_dimension} \
+                 make no chain"
             ),
             Self::Engine(_) => write!(f, "the MPS engine failed or refused a call"),
             Self::Stopped => write!(f, "the run was stopped: its stop flag was set"),
