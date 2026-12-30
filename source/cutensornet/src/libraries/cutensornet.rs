@@ -144,7 +144,7 @@ impl LibrarySetupGuide for CuTensorNet {
         )
     }
 
-    /// Its path and version, and the CUDA Runtime it was built for.
+    /// Its path and version, and the CUDA Runtime it was built against.
     fn describe(report: &LibraryReport) -> Vec<String> {
         let version = |component: AuditedComponent| {
             or_unread(
@@ -154,7 +154,7 @@ impl LibrarySetupGuide for CuTensorNet {
             )
         };
         vec![format!(
-            "cuTensorNet: {}, version {}, built for CUDA Runtime {}",
+            "cuTensorNet: {}, version {}, built against the CUDA Runtime {}",
             path_or_unread(report),
             version(AuditedComponent::CuTensorNet),
             version(AuditedComponent::CuTensorNetCudaRuntime),
