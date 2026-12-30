@@ -11,7 +11,7 @@ use qsc::{
 use rand::{RngExt, rngs::StdRng};
 use rustc_hash::FxHashMap;
 
-use crate::{Trace, instruction_ids};
+use crate::{Block, Trace, instruction_ids, trace::Permutation};
 
 #[derive(Default)]
 pub struct TraceBuilder {
@@ -19,6 +19,8 @@ pub struct TraceBuilder {
     qubit_id_map: FxHashMap<usize, usize>,
     post_select_measurements: FxHashMap<usize, bool>,
     repeat_frames: Vec<RepeatFrame>,
+    manual_memory: bool,
+    changing_ids: bool,
     free_list: Vec<usize>,
     next_free: usize,
     live_qubits: usize,
@@ -26,22 +28,12 @@ pub struct TraceBuilder {
     measurement_rng: Option<StdRng>,
 }
 
-enum PendingOperation {
-    Gate {
-        id: u64,
-        qubits: Vec<u64>,
-        params: Vec<f64>,
-    },
-    Block {
-        repetitions: u64,
-        operations: Vec<PendingOperation>,
-    },
-}
-
-#[derive(Default)]
 struct RepeatFrame {
     repetitions: u64,
-    operations: Vec<PendingOperation>,
+    body: Block,
+    free: Vec<usize>,
+    next: usize,
+    unsupported: Option<&'static str>,
 }
 
 impl TraceBuilder {
@@ -68,33 +60,73 @@ impl TraceBuilder {
         self.qubit_id_map.get(&q).copied().unwrap_or(q) as u64
     }
 
-    fn push_operation(&mut self, op: PendingOperation) {
+    /// Collect nested repetitions directly in their enclosing sampled block.
+    fn current_block(&mut self) -> &mut Block {
         if let Some(frame) = self.repeat_frames.last_mut() {
-            frame.operations.push(op);
+            &mut frame.body
         } else {
-            Self::append_operation_to_block(self.trace.root_block_mut(), op);
+            self.trace.root_block_mut()
         }
     }
 
-    fn append_operation_to_block(block: &mut crate::Block, op: PendingOperation) {
-        match op {
-            PendingOperation::Gate { id, qubits, params } => {
-                block.add_operation(id, qubits, params);
+    /// Match stack positions across one pass and advance the allocator past skipped passes.
+    fn finish_repeat(&mut self) -> Result<Value, String> {
+        let frame = self
+            .repeat_frames
+            .pop()
+            .ok_or("cannot end repeat before beginning repeat")?;
+        let mut step = None;
+        if frame.repetitions > 1 {
+            // Nested allocator cycles can cancel without restoring persistent wire labels.
+            if let Some(reason) = frame.unsupported {
+                return Err(format!("RepeatEstimates cannot replay {reason}"));
             }
-            PendingOperation::Block {
-                repetitions,
-                operations,
-            } => {
-                let child = block.add_block(repetitions);
-                for op in operations {
-                    Self::append_operation_to_block(child, op);
+            // Fresh IDs follow the old free stack in allocation order on the first pass.
+            let entry = frame
+                .free
+                .into_iter()
+                .rev()
+                .chain(frame.next..self.next_free);
+            if entry.clone().count() != self.free_list.len() {
+                return Err("RepeatEstimates must balance temporary qubit allocations".into());
+            }
+            let pairs: Vec<_> = entry
+                .zip(self.free_list.iter().rev().copied())
+                .filter(|(a, b)| a != b)
+                .collect();
+            if !pairs.is_empty() {
+                if self.manual_memory {
+                    return Err("Changing temporary IDs require automatic memory placement".into());
+                }
+                self.changing_ids = true;
+                let ids = Permutation::try_from(
+                    pairs
+                        .iter()
+                        .map(|&(a, b)| (a as u64, b as u64))
+                        .collect::<Vec<_>>(),
+                )
+                .map_err(|_| "RepeatEstimates changed the set of live qubits")?;
+                // An earlier Relabel may have separated evaluator IDs from trace labels.
+                let labels: Vec<_> = pairs
+                    .into_iter()
+                    .map(|(a, b)| (self.map_qubit(a), self.map_qubit(b)))
+                    .collect();
+                step = Some(Permutation::try_from(labels)?);
+                let remaining = ids.power(frame.repetitions - 1);
+                for q in &mut self.free_list {
+                    *q = usize::try_from(remaining.apply(*q as u64))
+                        .expect("allocator ID fits usize");
                 }
             }
         }
+        self.current_block()
+            .add_repeat(frame.body, frame.repetitions, step);
+        Ok(Value::unit())
     }
 
+    /// Record a gate in the innermost sampled body or the root trace.
     fn push_gate(&mut self, id: u64, qubits: Vec<u64>, params: Vec<f64>) {
-        self.push_operation(PendingOperation::Gate { id, qubits, params });
+        self.current_block().add_operation(id, qubits, params);
     }
 
     fn load(&mut self, q: usize) {
@@ -296,6 +328,9 @@ impl Backend for TraceBuilder {
     }
 
     fn qubit_swap_id(&mut self, q0: usize, q1: usize) -> Result<(), String> {
+        for frame in &mut self.repeat_frames {
+            frame.unsupported = Some("Relabel");
+        }
         let q0_id = self.qubit_id_map.remove(&q0).unwrap_or(q0);
         let q1_id = self.qubit_id_map.remove(&q1).unwrap_or(q1);
         self.qubit_id_map.insert(q0, q1_id);
@@ -324,6 +359,9 @@ impl Backend for TraceBuilder {
         _globals: &impl qsc::fir::PackageStoreLookup,
     ) -> Option<Result<Value, String>> {
         match name {
+            "Load" | "Store" if self.changing_ids => Some(Err(
+                "Changing temporary IDs require automatic memory placement".into(),
+            )),
             "BeginRepeatEstimatesInternal" => {
                 let count = arg.unwrap_int();
                 if count < 0 {
@@ -332,28 +370,15 @@ impl Backend for TraceBuilder {
                 let repetitions = count.cast_unsigned();
                 self.repeat_frames.push(RepeatFrame {
                     repetitions,
-                    operations: Vec::new(),
+                    body: Block::default(),
+                    free: self.free_list.clone(),
+                    next: self.next_free,
+                    unsupported: (!self.post_select_measurements.is_empty())
+                        .then_some("postselection"),
                 });
                 Some(Ok(Value::unit()))
             }
-            "EndRepeatEstimatesInternal" => {
-                let Some(frame) = self.repeat_frames.pop() else {
-                    return Some(Err("cannot end repeat before beginning repeat".to_string()));
-                };
-
-                if frame.repetitions <= 1 {
-                    for op in frame.operations {
-                        self.push_operation(op);
-                    }
-                } else {
-                    self.push_operation(PendingOperation::Block {
-                        repetitions: frame.repetitions,
-                        operations: frame.operations,
-                    });
-                }
-
-                Some(Ok(Value::unit()))
-            }
+            "EndRepeatEstimatesInternal" => Some(self.finish_repeat()),
             "BeginEstimateCaching" | "IsResourceEstimating" => Some(Ok(Value::Bool(true))),
             "EndEstimateCaching"
             | "GlobalPhase"
@@ -361,20 +386,23 @@ impl Backend for TraceBuilder {
             | "ConfigureQubitLoss"
             | "ApplyIdleNoise"
             | "EnableMemoryComputeArchitecture" => Some(Ok(Value::unit())),
-            "Load" => {
+            "Load" | "Store" => {
+                self.manual_memory = true;
                 let q = arg.unwrap_qubit().deref().0;
-                self.load(q);
-                Some(Ok(Value::unit()))
-            }
-            "Store" => {
-                let q = arg.unwrap_qubit().deref().0;
-                self.store(q);
+                if name == "Load" {
+                    self.load(q);
+                } else {
+                    self.store(q);
+                }
                 Some(Ok(Value::unit()))
             }
             "AccountForEstimatesInternal" => Some(Err(
                 "AccountForEstimatesInternal is not supported in trace builder".to_string(),
             )),
             "PostSelectZ" => {
+                for frame in &mut self.repeat_frames {
+                    frame.unsupported = Some("postselection");
+                }
                 let values = arg.unwrap_tuple();
                 let [result, qubit] = std::array::from_fn(|i| values[i].clone());
                 let Value::Result(BackendResult::Val(val)) = result else {

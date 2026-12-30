@@ -133,12 +133,16 @@ class DynamicMemoryCompute(TraceTransform):
     in the compute area at any time.
 
     When placement is needed, it skips blocks with zero repetitions.
-    With LRU eviction, each repeated block's first-use transfers run
+    For fixed qubit IDs with LRU eviction, each repeated block's first-use transfers run
     once before the block if every active repeated block fits in compute.
     Fit is based on distinct qubits used anywhere in the block, including
     nested blocks, not the maximum number of operands in a single gate.
 
-    When LRU placement uses memory, JSON
+    Native traces can also carry permutations of recycled temporary IDs.
+    These require LRU when placement is needed. The sampled gates are
+    reused, not resampled, and subsequent allocations use the loop exit order.
+
+    When LRU placement uses memory or permutes compute slots, JSON
     stores ``memory_qubits`` as ``{"physical_addresses": count}`` instead
     of an integer. Older QDK readers reject this format rather than
     silently interpreting physical addresses as logical IDs.
