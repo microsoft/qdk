@@ -20,15 +20,16 @@
 //! `bytecode/encoding.rs` mirrors ("Where a program comes from", in
 //! `src/qir/README.md`).
 
-use qsc_data_structures::measurement::MeasurementBasis;
+use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 
 use super::{QirCall, QirGate, QirInstruction};
 #[cfg(doc)]
 use crate::bytecode::AdaptiveProgram;
 use crate::bytecode::encoding::{
-    OPID_CX, OPID_CY, OPID_CZ, OPID_H, OPID_MOVE, OPID_MRESETZ, OPID_MX, OPID_MY, OPID_MZ,
-    OPID_RESETZ, OPID_RX, OPID_RXX, OPID_RY, OPID_RYY, OPID_RZ, OPID_RZZ, OPID_S, OPID_S_ADJ,
-    OPID_SWAP, OPID_SX, OPID_SX_ADJ, OPID_T, OPID_T_ADJ, OPID_X, OPID_Y, OPID_Z,
+    OPID_CX, OPID_CY, OPID_CZ, OPID_H, OPID_MOVE, OPID_MRESETZ, OPID_MX, OPID_MXX, OPID_MY,
+    OPID_MYY, OPID_MZ, OPID_MZY, OPID_MZZ, OPID_RESETZ, OPID_RX, OPID_RXX, OPID_RY, OPID_RYY,
+    OPID_RZ, OPID_RZZ, OPID_S, OPID_S_ADJ, OPID_SWAP, OPID_SX, OPID_SX_ADJ, OPID_T, OPID_T_ADJ,
+    OPID_X, OPID_Y, OPID_Z,
 };
 
 /// Where the bytecode holds a [`QirInstruction`]: the opcode that runs
@@ -54,7 +55,7 @@ pub(crate) enum Encoding {
 /// 20) nor `correlated_noise` (operation 131) is one ([`QirInstruction`]
 /// says why).
 #[rustfmt::skip]
-pub(super) const QIR_INSTRUCTIONS: [(Encoding, QirInstruction); 28] = [
+pub(super) const QIR_INSTRUCTIONS: [(Encoding, QirInstruction); 32] = [
     (Encoding::Reset(OPID_RESETZ), QirInstruction::Reset),
     (Encoding::Gate(OPID_X), QirInstruction::Gate(QirGate::X)),
     (Encoding::Gate(OPID_Y), QirInstruction::Gate(QirGate::Y)),
@@ -81,6 +82,10 @@ pub(super) const QIR_INSTRUCTIONS: [(Encoding, QirInstruction); 28] = [
     (Encoding::Gate(OPID_CY), QirInstruction::Gate(QirGate::Cy)),
     (Encoding::Measure(OPID_MX), QirInstruction::Measure(MeasurementBasis::X)),
     (Encoding::Measure(OPID_MY), QirInstruction::Measure(MeasurementBasis::Y)),
+    (Encoding::Measure(OPID_MXX), QirInstruction::JointMeasure(JointMeasurementBasis::XX)),
+    (Encoding::Measure(OPID_MYY), QirInstruction::JointMeasure(JointMeasurementBasis::YY)),
+    (Encoding::Measure(OPID_MZZ), QirInstruction::JointMeasure(JointMeasurementBasis::ZZ)),
+    (Encoding::Measure(OPID_MZY), QirInstruction::JointMeasure(JointMeasurementBasis::ZY)),
     (Encoding::PeekLoss, QirInstruction::PeekLoss),
     (Encoding::ReadoutNoise, QirInstruction::ReadoutNoise),
 ];
@@ -106,6 +111,8 @@ pub(super) enum Shape {
     TwoQubitsAngle,
     /// A qubit and the result written.
     QubitResult,
+    /// Two qubits and the result written.
+    TwoQubitsResult,
     /// The probabilities of reading 0 as 1 and 1 as 0, and the result
     /// they act on.
     ReadoutNoise,
@@ -124,6 +131,7 @@ pub(super) fn shape(instruction: QirInstruction) -> Shape {
         QirInstruction::Measure(_) | QirInstruction::MeasureReset | QirInstruction::PeekLoss => {
             Shape::QubitResult
         }
+        QirInstruction::JointMeasure(_) => Shape::TwoQubitsResult,
         QirInstruction::ReadoutNoise => Shape::ReadoutNoise,
     }
 }
@@ -208,6 +216,11 @@ pub(super) fn build(
             result,
         },
         QirInstruction::MeasureReset => QirCall::MeasureReset { qubit, result },
+        QirInstruction::JointMeasure(basis) => QirCall::JointMeasure {
+            basis,
+            qubits: (qubit, qubits[1]),
+            result,
+        },
         QirInstruction::Reset => QirCall::Reset { qubit },
         QirInstruction::Move => QirCall::Move { qubit },
         QirInstruction::PeekLoss => QirCall::PeekLoss { qubit, result },

@@ -114,7 +114,9 @@ impl QirProgram {
     }
 
     /// Its two-qubit gates, in the order of its blocks and then of their
-    /// instructions ([`TwoQubitGate`] says who benefits).
+    /// instructions ([`TwoQubitGate`] says who benefits). A joint
+    /// measurement (`mzz` and the like) also acts on two qubits, but is no
+    /// gate, and is not listed.
     #[must_use]
     pub fn two_qubit_gates(&self) -> &[TwoQubitGate] {
         &self.two_qubit_gates

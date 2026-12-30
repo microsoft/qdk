@@ -5,19 +5,20 @@
 //! reports them all.
 
 use crate::bytecode::encoding::{
-    FCMP_OEQ, FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_SRC0_IMM, FLAG_SRC1_IMM, ICMP_EQ,
-    OP_ADD, OP_ALLOCA, OP_AND, OP_ASHR, OP_CONST, OP_FADD, OP_FCMP, OP_FDIV, OP_FMUL, OP_FPEXT,
-    OP_FPTOSI, OP_FPTOUI, OP_FPTRUNC, OP_FREM, OP_FSUB, OP_GEP, OP_ICMP, OP_INTTOPTR, OP_LOAD,
-    OP_LSHR, OP_MOV, OP_MUL, OP_OR, OP_PEEK_LOSS, OP_READ_LOSS, OP_READ_RESULT, OP_READOUT_NOISE,
-    OP_RECORD_OUTPUT, OP_RET, OP_SDIV, OP_SELECT, OP_SEXT, OP_SHL, OP_SITOFP, OP_SREM, OP_STORE,
-    OP_SUB, OP_TRUNC, OP_UDIV, OP_UITOFP, OP_UREM, OP_WRITE_RESULT, OP_XOR, OP_ZEXT,
-    OPID_CORRELATED_NOISE, OPID_CX, OPID_MX, OPID_MY, OPID_MZ, OPID_X, RECORD_ARRAY, RECORD_BOOL,
-    RECORD_DOUBLE, RECORD_INT, RECORD_RESULT, RECORD_TUPLE, VOID_RETURN,
+    FCMP_OEQ, FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_AUX3_IMM, FLAG_SRC0_IMM,
+    FLAG_SRC1_IMM, ICMP_EQ, OP_ADD, OP_ALLOCA, OP_AND, OP_ASHR, OP_CONST, OP_FADD, OP_FCMP,
+    OP_FDIV, OP_FMUL, OP_FPEXT, OP_FPTOSI, OP_FPTOUI, OP_FPTRUNC, OP_FREM, OP_FSUB, OP_GEP,
+    OP_ICMP, OP_INTTOPTR, OP_LOAD, OP_LSHR, OP_MOV, OP_MUL, OP_OR, OP_PEEK_LOSS, OP_READ_LOSS,
+    OP_READ_RESULT, OP_READOUT_NOISE, OP_RECORD_OUTPUT, OP_RET, OP_SDIV, OP_SELECT, OP_SEXT,
+    OP_SHL, OP_SITOFP, OP_SREM, OP_STORE, OP_SUB, OP_TRUNC, OP_UDIV, OP_UITOFP, OP_UREM,
+    OP_WRITE_RESULT, OP_XOR, OP_ZEXT, OPID_CORRELATED_NOISE, OPID_CX, OPID_MX, OPID_MY, OPID_MZ,
+    OPID_MZZ, OPID_X, RECORD_ARRAY, RECORD_BOOL, RECORD_DOUBLE, RECORD_INT, RECORD_RESULT,
+    RECORD_TUPLE, VOID_RETURN,
 };
 use crate::bytecode::{AdaptiveProgram, Block, Function, Instruction, PhiNodeEntry, SwitchCase};
 use crate::qir::test_utils::{
-    SIZE, at_instruction, binary, branch, call, call_return, compare, copy_of, faults, gate, jump,
-    measure, op, phi, program, reset, ret, switch,
+    SIZE, at_instruction, binary, branch, call, call_return, compare, copy_of, faults, gate,
+    joint_measure, jump, measure, op, phi, program, reset, ret, switch,
 };
 use crate::qir::{QirError, QirFault, QirFaultSite, QirFaults, QirProgram, SideTable};
 
@@ -455,6 +456,30 @@ fn a_gate_reads_its_angle_and_both_qubit_fields() {
             at_instruction(0, no_such_register.clone()),
             at_instruction(1, no_such_register),
         ]
+    );
+}
+
+/// A joint measurement whose result field (aux3) holds no register,
+/// refused; and an `mz` whose aux3, which it does not read, holds none,
+/// which builds.
+#[test]
+fn a_measurement_reads_the_result_field_of_its_operation() {
+    let mut joint = joint_measure(OPID_MZZ, 0, 1, 4);
+    joint.opcode &= !FLAG_AUX3_IMM;
+    let single = Instruction {
+        aux3: 4,
+        ..measure(OPID_MZ, 0, 0)
+    };
+    let bytecode = program(&[&[joint, single, ret()]]);
+    assert_eq!(
+        faults(&bytecode),
+        [at_instruction(
+            0,
+            QirError::NoSuchRegister {
+                register: 4,
+                registers: 4
+            }
+        )]
     );
 }
 
@@ -962,9 +987,9 @@ fn a_quantum_operation_must_exist() {
 
 /// Operations their opcode does not run: as gates, `ccx` (20), which the
 /// Python passes decompose first, correlated noise (131), which no resumer
-/// runs yet, `mz` and `mx`; `x` as a measurement; `x` and `my` as resets.
-/// The `ccx` names qubits past the last, unchecked, as what an operand
-/// means depends on the operation.
+/// runs yet, `mz`, `mx` and `mzz`; `x` as a measurement; `x` and `my` as
+/// resets. The `ccx` names qubits past the last, unchecked, as what an
+/// operand means depends on the operation.
 #[test]
 fn an_operation_must_be_one_its_opcode_runs() {
     let bytecode = program(&[&[
@@ -972,6 +997,7 @@ fn an_operation_must_be_one_its_opcode_runs() {
         gate(OPID_CORRELATED_NOISE, 0, 0),
         gate(OPID_MZ, 0, 0),
         gate(OPID_MX, 0, 0),
+        gate(OPID_MZZ, 0, 0),
         measure(OPID_X, 0, 0),
         Instruction {
             aux0: OPID_X,
@@ -992,9 +1018,10 @@ fn an_operation_must_be_one_its_opcode_runs() {
             unsupported(1, OPID_CORRELATED_NOISE),
             unsupported(2, OPID_MZ),
             unsupported(3, OPID_MX),
-            unsupported(4, OPID_X),
+            unsupported(4, OPID_MZZ),
             unsupported(5, OPID_X),
-            unsupported(6, OPID_MY),
+            unsupported(6, OPID_X),
+            unsupported(7, OPID_MY),
         ]
     );
 }
@@ -1017,9 +1044,9 @@ fn the_identity_gate_is_refused() {
     );
 }
 
-/// Gates, a measurement, a reset and a loss check on the last qubit and on
-/// the one past, as a first or second qubit, and a gate on qubit 2^32 + 1,
-/// which is qubit 1 cut to 32 bits.
+/// Gates, a measurement, joint measurements, a reset and a loss check on
+/// the last qubit and on the one past, as a first or second qubit, and a
+/// gate on qubit 2^32 + 1, which is qubit 1 cut to 32 bits.
 #[test]
 fn a_constant_qubit_must_exist() {
     let peek_loss = |qubit| Instruction {
@@ -1031,25 +1058,27 @@ fn a_constant_qubit_must_exist() {
         gate(OPID_X, 4, 0),
         gate(OPID_CX, 0, 4),
         measure(OPID_MZ, 4, 0),
+        joint_measure(OPID_MZZ, 4, 0, 0),
+        joint_measure(OPID_MZZ, 0, 4, 0),
         reset(4),
         peek_loss(4),
         gate(OPID_X, (1 << 32) + 1, 0),
         ret(),
     ]]);
     let no_such_qubit = |qubit| QirError::NoSuchQubit { qubit, qubits: 4 };
-    let mut expected = (1..=5)
+    let mut expected = (1..=7)
         .map(|index| at_instruction(index, no_such_qubit(4)))
         .collect::<Vec<_>>();
-    expected.push(at_instruction(6, no_such_qubit((1 << 32) + 1)));
+    expected.push(at_instruction(8, no_such_qubit((1 << 32) + 1)));
     assert_eq!(faults(&bytecode), expected);
 }
 
-/// A measurement, a loss check, readout noise and a result written, on the
-/// last result and on the one past, and a measurement into result
-/// 2^32 + 1, which is result 1 cut to 32 bits. And a result read, its loss
-/// read and its output recorded, on the last result, on the one past and
-/// on result 2^32 + 1; and the constant 9 recorded as an integer and a
-/// double, which is no result.
+/// A measurement, a joint measurement, a loss check, readout noise and a
+/// result written, on the last result and on the one past, and a
+/// measurement into result 2^32 + 1, which is result 1 cut to 32 bits.
+/// And a result read, its loss read and its output recorded, on the last
+/// result, on the one past and on result 2^32 + 1; and the constant 9
+/// recorded as an integer and a double, which is no result.
 #[test]
 fn a_constant_result_must_exist() {
     let peek_loss = |result| Instruction {
@@ -1067,10 +1096,12 @@ fn a_constant_result_must_exist() {
         |result| binary(OP_WRITE_RESULT, FLAG_SRC0_IMM | FLAG_SRC1_IMM, 0, 1, result);
     let written = program(&[&[
         measure(OPID_MZ, 0, 3),
+        joint_measure(OPID_MZZ, 0, 1, 3),
         peek_loss(3),
         readout_noise(3),
         write_result(3),
         measure(OPID_MZ, 0, 4),
+        joint_measure(OPID_MZZ, 0, 1, 4),
         peek_loss(4),
         readout_noise(4),
         write_result(4),
@@ -1078,10 +1109,10 @@ fn a_constant_result_must_exist() {
         ret(),
     ]]);
     let no_such_result = |result| QirError::NoSuchResult { result, results: 4 };
-    let mut expected = (4..8)
+    let mut expected = (5..10)
         .map(|index| at_instruction(index, no_such_result(4)))
         .collect::<Vec<_>>();
-    expected.push(at_instruction(8, no_such_result((1 << 32) + 1)));
+    expected.push(at_instruction(10, no_such_result((1 << 32) + 1)));
     assert_eq!(faults(&written), expected, "written");
     let reads = |opcode, result| binary(opcode, FLAG_SRC0_IMM, 0, result, 0);
     let value = |kind| Instruction {

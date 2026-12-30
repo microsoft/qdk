@@ -13,7 +13,7 @@
 
 use std::fmt;
 
-use qsc_data_structures::measurement::MeasurementBasis;
+use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 
 use super::{QirGate, QirInstruction};
 #[cfg(doc)]
@@ -52,6 +52,14 @@ pub enum QirCall {
     },
     /// `mresetz` of `qubit` into `result`.
     MeasureReset { qubit: u32, result: u32 },
+    /// `mxx`, `myy`, `mzz` or `mzy`, as `basis` says, of `qubits` into
+    /// `result`: `basis`'s first letter acts on the first qubit. The two
+    /// qubits are not checked distinct.
+    JointMeasure {
+        basis: JointMeasurementBasis,
+        qubits: (u32, u32),
+        result: u32,
+    },
     /// `reset` of `qubit`.
     Reset { qubit: u32 },
     /// `move` of `qubit`.
@@ -75,6 +83,7 @@ impl QirCall {
             Self::Gate { gate, .. } => QirInstruction::Gate(*gate),
             Self::Measure { basis, .. } => QirInstruction::Measure(*basis),
             Self::MeasureReset { .. } => QirInstruction::MeasureReset,
+            Self::JointMeasure { basis, .. } => QirInstruction::JointMeasure(*basis),
             Self::Reset { .. } => QirInstruction::Reset,
             Self::Move { .. } => QirInstruction::Move,
             Self::PeekLoss { .. } => QirInstruction::PeekLoss,
@@ -89,6 +98,7 @@ impl QirCall {
         match self {
             Self::Measure { result, .. }
             | Self::MeasureReset { result, .. }
+            | Self::JointMeasure { result, .. }
             | Self::PeekLoss { result, .. }
             | Self::ReadoutNoise { result, .. } => Some(*result),
             Self::Gate { .. } | Self::Reset { .. } | Self::Move { .. } => None,
@@ -116,6 +126,11 @@ impl fmt::Display for QirCall {
             Self::Measure { qubit, result, .. }
             | Self::MeasureReset { qubit, result }
             | Self::PeekLoss { qubit, result } => write!(f, "qubit {qubit}, result {result}")?,
+            Self::JointMeasure {
+                qubits: (first, second),
+                result,
+                ..
+            } => write!(f, "qubit {first}, qubit {second}, result {result}")?,
             Self::Reset { qubit } | Self::Move { qubit } => write!(f, "qubit {qubit}")?,
             Self::ReadoutNoise {
                 zero_as_one,

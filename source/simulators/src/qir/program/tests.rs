@@ -8,10 +8,12 @@
 
 use crate::bytecode::encoding::{
     FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_SRC0_IMM, OP_QUANTUM_GATE, OP_READ_RESULT, OPID_CX, OPID_H,
-    OPID_MZ, OPID_RZZ,
+    OPID_MZ, OPID_MZZ, OPID_RZZ,
 };
 use crate::bytecode::{AdaptiveProgram, Instruction, Op};
-use crate::qir::test_utils::{branch, copy_of, gate, jump, measure, op, program, ret};
+use crate::qir::test_utils::{
+    branch, copy_of, gate, joint_measure, jump, measure, op, program, ret,
+};
 use crate::qir::{QirCall, QirGate, QirMachine, QirProgram, QirStop, TwoQubitGate};
 
 /// Builds `bytecode`, which has no fault.
@@ -79,8 +81,9 @@ fn two_qubit_gates_are_listed_in_the_order_of_the_blocks() {
 }
 
 /// A program running a `cx` in a loop and an `rzz` in a block no shot
-/// reaches, beside one-qubit gates and measurements: each two-qubit gate
-/// is listed once, with its qubits in its operand order.
+/// reaches, beside one-qubit gates and measurements, one of them the joint
+/// measurement `mzz`: each two-qubit gate is listed once, with its qubits
+/// in its operand order, and the joint measurement, no gate, is not.
 #[test]
 fn two_qubit_gates_are_listed_once_each_in_operand_order() {
     let bytecode = program(&[
@@ -88,6 +91,7 @@ fn two_qubit_gates_are_listed_once_each_in_operand_order() {
         &[
             gate(OPID_CX, 2, 1),
             measure(OPID_MZ, 1, 0),
+            joint_measure(OPID_MZZ, 0, 3, 1),
             reads(OP_READ_RESULT),
             branch(0, 1, 3),
         ],

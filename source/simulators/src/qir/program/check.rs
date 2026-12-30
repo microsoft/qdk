@@ -20,8 +20,8 @@ use super::super::quantum_instruction_encoding::{
 #[cfg(doc)]
 use super::QirProgram;
 use crate::bytecode::encoding::{
-    FCMP_TRUE, FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_DST_IMM, FLAG_SRC0_IMM,
-    FLAG_SRC1_IMM, ICMP_UGE, OP_ADD, OP_ALLOCA, OP_AND, OP_ASHR, OP_BRANCH, OP_CALL,
+    FCMP_TRUE, FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_AUX3_IMM, FLAG_DST_IMM,
+    FLAG_SRC0_IMM, FLAG_SRC1_IMM, ICMP_UGE, OP_ADD, OP_ALLOCA, OP_AND, OP_ASHR, OP_BRANCH, OP_CALL,
     OP_CALL_RETURN, OP_CONST, OP_FADD, OP_FCMP, OP_FDIV, OP_FMUL, OP_FPEXT, OP_FPTOSI, OP_FPTOUI,
     OP_FPTRUNC, OP_FREM, OP_FSUB, OP_GEP, OP_ICMP, OP_INTTOPTR, OP_JUMP, OP_LOAD, OP_LSHR,
     OP_MEASURE, OP_MOV, OP_MUL, OP_NOP, OP_OR, OP_PEEK_LOSS, OP_PHI, OP_QUANTUM_GATE, OP_READ_LOSS,
@@ -116,6 +116,7 @@ enum Field {
     Aux0,
     Aux1,
     Aux2,
+    Aux3,
 }
 
 impl Field {
@@ -128,6 +129,7 @@ impl Field {
             Field::Aux0 => instruction.aux0,
             Field::Aux1 => instruction.aux1,
             Field::Aux2 => instruction.aux2,
+            Field::Aux3 => instruction.aux3,
         }
     }
 
@@ -140,6 +142,7 @@ impl Field {
             Field::Aux0 => FLAG_AUX0_IMM,
             Field::Aux1 => FLAG_AUX1_IMM,
             Field::Aux2 => FLAG_AUX2_IMM,
+            Field::Aux3 => FLAG_AUX3_IMM,
         }
     }
 }
@@ -701,7 +704,7 @@ impl<'a> Check<'a> {
 
     /// Checks a quantum instruction, and decodes it as a call.
     fn quantum(&mut self, at: QirFaultSite, instruction: &Instruction<u64>) -> Option<CheckedCall> {
-        use Field::{Aux0, Aux1, Aux2, Src0};
+        use Field::{Aux0, Aux1, Aux2, Aux3, Src0};
         let (encoding, fields): (_, &[Field]) = match instruction.primary_opcode() {
             OP_PEEK_LOSS => (Encoding::PeekLoss, &[Aux0, Aux1]),
             OP_READOUT_NOISE => (Encoding::ReadoutNoise, &[Aux0, Aux1, Aux2]),
@@ -721,6 +724,14 @@ impl<'a> Check<'a> {
             }
         };
         let (_, called) = QIR_INSTRUCTIONS[quantum_instruction_encoding::position(encoding)?];
+        let shape = quantum_instruction_encoding::shape(called);
+        // A joint measurement's result follows its two qubits; other
+        // measurements leave that field unread.
+        let fields: &[Field] = if shape == Shape::TwoQubitsResult {
+            &[Aux1, Aux2, Aux3]
+        } else {
+            fields
+        };
         let sources: Vec<Option<Source>> = fields
             .iter()
             .map(|field| self.source(at, instruction, *field))
@@ -728,7 +739,7 @@ impl<'a> Check<'a> {
         let mut operands = CallOperands::NONE;
         // Each operand is checked before any is dropped, so that every
         // fault is reported; an operand is `None` only where one was.
-        let complete = match quantum_instruction_encoding::shape(called) {
+        let complete = match shape {
             Shape::Qubit => self.qubits(at, &mut operands, &sources[..1]),
             Shape::TwoQubits => self.qubits(at, &mut operands, &sources[..2]),
             Shape::QubitAngle => {
@@ -743,6 +754,11 @@ impl<'a> Check<'a> {
                 let qubit = self.qubits(at, &mut operands, &sources[..1]);
                 operands.result = self.result(at, sources[1]);
                 operands.result.is_some() && qubit
+            }
+            Shape::TwoQubitsResult => {
+                let qubits = self.qubits(at, &mut operands, &sources[..2]);
+                operands.result = self.result(at, sources[2]);
+                operands.result.is_some() && qubits
             }
             Shape::ReadoutNoise => {
                 let reals = Self::reals(&mut operands, &sources[..2]);

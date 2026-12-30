@@ -5,9 +5,10 @@
 //! block, and the complex numbers the tests write matrices with.
 
 use crate::bytecode::encoding::{
-    FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_DST_IMM, FLAG_SRC0_IMM, FLAG_SRC1_IMM, OP_BRANCH, OP_CALL,
-    OP_CALL_RETURN, OP_JUMP, OP_MEASURE, OP_MOV, OP_PHI, OP_QUANTUM_GATE, OP_RECORD_OUTPUT,
-    OP_RESET, OP_RET, OP_SWITCH, OP_WRITE_RESULT, OPID_RESETZ, RECORD_BOOL, RECORD_INT,
+    FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_AUX3_IMM, FLAG_DST_IMM, FLAG_SRC0_IMM, FLAG_SRC1_IMM,
+    OP_BRANCH, OP_CALL, OP_CALL_RETURN, OP_JUMP, OP_MEASURE, OP_MOV, OP_PHI, OP_QUANTUM_GATE,
+    OP_RECORD_OUTPUT, OP_RESET, OP_RET, OP_SWITCH, OP_WRITE_RESULT, OPID_RESETZ, RECORD_BOOL,
+    RECORD_INT,
 };
 use crate::bytecode::{AdaptiveProgram, Block, Instruction, Op};
 use crate::qir::{QirError, QirFault, QirFaultSite, QirProgram};
@@ -108,6 +109,18 @@ pub(super) fn measure(op_id: u64, qubit: u64, result: u64) -> Instruction<u64> {
         aux1: qubit,
         aux2: result,
         ..op(OP_MEASURE, FLAG_AUX1_IMM | FLAG_AUX2_IMM)
+    }
+}
+
+/// The joint measurement of operation id `op_id` (`mxx`, `myy`, `mzz` or
+/// `mzy`) of the constant qubits `q1` and `q2` into the constant `result`.
+pub(super) fn joint_measure(op_id: u64, q1: u64, q2: u64, result: u64) -> Instruction<u64> {
+    Instruction {
+        aux0: op_id,
+        aux1: q1,
+        aux2: q2,
+        aux3: result,
+        ..op(OP_MEASURE, FLAG_AUX1_IMM | FLAG_AUX2_IMM | FLAG_AUX3_IMM)
     }
 }
 

@@ -19,7 +19,7 @@ mod results;
 
 use std::sync::Arc;
 
-use qsc_data_structures::measurement::MeasurementBasis;
+use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 
 use crate::bytecode::encoding::{FLAG_AUX1_IMM, OP_MEASURE, OPID_MZ};
 use crate::bytecode::runtime::run_shot;
@@ -125,9 +125,17 @@ fn shot(
 
 /// Runs `batch` on `bits`, one bit per qubit, and gives the outcome of each
 /// measurement. The programs compared with `run_shot` make only `x`, `reset`,
-/// `mz` and `mresetz` quantum calls, from qubits all `Zero`, so that each
-/// outcome is certain, and a bit per qubit holds what a simulator's state does.
+/// `mz`, `mresetz` and `mzz` quantum calls, from qubits all `Zero`, so that
+/// each outcome is certain, and a bit per qubit holds what a simulator's state
+/// does.
 fn run_on_bits(bits: &mut [bool], batch: &[QirCall], outcomes: &mut Vec<QirOutcome>) {
+    let readout = |one| {
+        if one {
+            QirReadout::One
+        } else {
+            QirReadout::Zero
+        }
+    };
     for call in batch {
         match *call {
             QirCall::Gate {
@@ -145,16 +153,20 @@ fn run_on_bits(bits: &mut [bool], batch: &[QirCall], outcomes: &mut Vec<QirOutco
                 let bit = &mut bits[qubit as usize];
                 outcomes.push(QirOutcome {
                     result,
-                    value: if *bit {
-                        QirReadout::One
-                    } else {
-                        QirReadout::Zero
-                    },
+                    value: readout(*bit),
                 });
                 if matches!(call, QirCall::MeasureReset { .. }) {
                     *bit = false;
                 }
             }
+            QirCall::JointMeasure {
+                basis: JointMeasurementBasis::ZZ,
+                qubits: (first, second),
+                result,
+            } => outcomes.push(QirOutcome {
+                result,
+                value: readout(bits[first as usize] ^ bits[second as usize]),
+            }),
             ref other => panic!("a program compared with `run_shot` makes no call {other}"),
         }
     }

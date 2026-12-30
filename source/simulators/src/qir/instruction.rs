@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use qsc_data_structures::measurement::MeasurementBasis;
+use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 
 use super::QirGate;
 #[cfg(doc)]
@@ -43,6 +43,11 @@ pub enum QirInstruction {
     /// resets it to |0⟩. It has no X or Y form, as the bytecode has no
     /// operation for one.
     MeasureReset,
+    /// `mxx`, `myy`, `mzz` or `mzy`: measures the joint observable of two
+    /// qubits, the product of a Pauli on each (the first letter on the
+    /// first qubit), into a result, without measuring either qubit alone.
+    /// The QDK compiles them from Q#'s intrinsics of the same names.
+    JointMeasure(JointMeasurementBasis),
     /// `reset`: resets a qubit to |0⟩.
     Reset,
     /// `move`: moves a qubit, which a noisy simulator may charge with idle
@@ -67,6 +72,10 @@ impl QirInstruction {
             Self::Measure(MeasurementBasis::Y) => "my",
             Self::Measure(MeasurementBasis::Z) => "mz",
             Self::MeasureReset => "mresetz",
+            Self::JointMeasure(JointMeasurementBasis::XX) => "mxx",
+            Self::JointMeasure(JointMeasurementBasis::YY) => "myy",
+            Self::JointMeasure(JointMeasurementBasis::ZZ) => "mzz",
+            Self::JointMeasure(JointMeasurementBasis::ZY) => "mzy",
             Self::Reset => "reset",
             Self::Move => "move",
             Self::PeekLoss => "peek_loss",

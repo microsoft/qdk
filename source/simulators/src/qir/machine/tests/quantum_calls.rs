@@ -4,19 +4,25 @@
 //! The quantum calls a context makes: each call's operands, read from
 //! constants or registers, and the trap on a qubit past the program's.
 
-use super::{batches, trap};
+use super::{batches, both, trap};
+use crate::MeasurementResult::{One, Zero};
+use crate::OutputRecord;
 use crate::bytecode::Instruction;
 use crate::bytecode::encoding::{
     FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_SRC0_IMM, OP_MEASURE, OP_PEEK_LOSS,
-    OP_QUANTUM_GATE, OPID_CX, OPID_CY, OPID_CZ, OPID_H, OPID_MOVE, OPID_MRESETZ, OPID_MX, OPID_MY,
-    OPID_MZ, OPID_RX, OPID_RXX, OPID_RY, OPID_RYY, OPID_RZ, OPID_RZZ, OPID_S, OPID_S_ADJ,
-    OPID_SWAP, OPID_SX, OPID_SX_ADJ, OPID_T, OPID_T_ADJ, OPID_X, OPID_Y, OPID_Z,
+    OP_QUANTUM_GATE, OPID_CX, OPID_CY, OPID_CZ, OPID_H, OPID_MOVE, OPID_MRESETZ, OPID_MX, OPID_MXX,
+    OPID_MY, OPID_MYY, OPID_MZ, OPID_MZY, OPID_MZZ, OPID_RX, OPID_RXX, OPID_RY, OPID_RYY, OPID_RZ,
+    OPID_RZZ, OPID_S, OPID_S_ADJ, OPID_SWAP, OPID_SX, OPID_SX_ADJ, OPID_T, OPID_T_ADJ, OPID_X,
+    OPID_Y, OPID_Z,
 };
 use crate::qir::QirTrap;
-use crate::qir::test_utils::{SIZE, gate, measure, op, program, reset, ret, set};
+use crate::qir::test_utils::{
+    SIZE, gate, joint_measure, measure, op, program, record_result, reset, ret, set,
+};
 
-/// Calls of one, two and three operands (`x`, `rx`, `cx`, `rzz`, `mz`),
-/// their qubits, angle and result constants, and read from registers.
+/// Calls of one, two and three operands (`x`, `rx`, `cx`, `rzz`, `mz`,
+/// `mzz`), their qubits, angle and result constants, and read from
+/// registers.
 #[test]
 fn a_quantum_call_has_its_operands_values_constant_or_from_registers() {
     let angle = 0.25f64.to_bits();
@@ -39,7 +45,11 @@ fn a_quantum_call_has_its_operands_values_constant_or_from_registers() {
     };
     let gates = [OPID_X, OPID_RX, OPID_CX, OPID_RZZ];
     let mut constants: Vec<_> = gates.map(constant).into();
-    constants.extend([measure(OPID_MZ, 1, 2), ret()]);
+    constants.extend([
+        measure(OPID_MZ, 1, 2),
+        joint_measure(OPID_MZZ, 1, 2, 3),
+        ret(),
+    ]);
     let mut registers = vec![set(0, 1), set(1, 2), set(2, angle), set(3, 2)];
     registers.extend(gates.map(from_registers));
     registers.extend([
@@ -49,11 +59,20 @@ fn a_quantum_call_has_its_operands_values_constant_or_from_registers() {
             aux2: 3,
             ..op(OP_MEASURE, 0)
         },
+        set(3, 3),
+        Instruction {
+            aux0: OPID_MZZ,
+            aux1: 0,
+            aux2: 1,
+            aux3: 3,
+            ..op(OP_MEASURE, 0)
+        },
         ret(),
     ]);
     let expected = [
         "x(qubit 1), rx(qubit 1, angle 0.25), cx(qubit 1, qubit 2), \
-         rzz(qubit 1, qubit 2, angle 0.25), mz(qubit 1, result 2)",
+         rzz(qubit 1, qubit 2, angle 0.25), mz(qubit 1, result 2), \
+         mzz(qubit 1, qubit 2, result 3)",
     ];
     assert_eq!(batches(&program(&[&constants])), expected, "constants");
     assert_eq!(batches(&program(&[&registers])), expected, "registers");
@@ -153,6 +172,62 @@ fn a_quantum_call_that_is_no_gate_has_its_instruction_s_operands() {
              peek_loss(qubit 2, result 3)"
         ]
     );
+}
+
+/// `mxx`, `myy` and `mzz` of qubits 3 then 1, into results 0 to 2, and
+/// `mzy` of qubit 2 twice, into result 3: a joint measurement's quantum
+/// call has its basis, then its two qubits in the program's order and not
+/// checked distinct, then its result.
+#[test]
+fn a_joint_measurement_call_has_its_basis_and_its_qubits_in_order() {
+    let bytecode = program(&[&[
+        joint_measure(OPID_MXX, 3, 1, 0),
+        joint_measure(OPID_MYY, 3, 1, 1),
+        joint_measure(OPID_MZZ, 3, 1, 2),
+        joint_measure(OPID_MZY, 2, 2, 3),
+        ret(),
+    ]]);
+    assert_eq!(
+        batches(&bytecode),
+        [
+            "mxx(qubit 3, qubit 1, result 0), myy(qubit 3, qubit 1, result 1), \
+             mzz(qubit 3, qubit 1, result 2), mzy(qubit 2, qubit 2, result 3)"
+        ]
+    );
+}
+
+/// `x` on qubit 3, then `mzz` of qubits 0 and 1 into result 0, from
+/// constants, and of qubits 2 and 3 into result 1, from registers, both
+/// recorded: each records its qubits' parity, `Zero` then `One`.
+#[test]
+fn a_joint_measurement_reads_its_qubits_and_result_as_run_shot_does() {
+    let bytecode = program(&[&[
+        gate(OPID_X, 3, 0),
+        joint_measure(OPID_MZZ, 0, 1, 0),
+        set(0, 2),
+        set(1, 3),
+        set(2, 1),
+        Instruction {
+            aux0: OPID_MZZ,
+            aux1: 0,
+            aux2: 1,
+            aux3: 2,
+            ..op(OP_MEASURE, 0)
+        },
+        record_result(0),
+        record_result(1),
+        ret(),
+    ]]);
+    let (machine, run_shot) = both(&bytecode);
+    assert_eq!(
+        machine,
+        [OutputRecord::Result(Zero), OutputRecord::Result(One)]
+    );
+    // COMPATIBILITY NOTE: this behavior was present in `run_shot`
+    // (bytecode/runtime.rs, `dispatch_measure`: the qubits from aux1 and
+    // aux2, the result from aux3, each by its flag), hence we keep it so
+    // that the machine is a drop-in replacement.
+    assert_eq!(machine, run_shot, "what `run_shot` records");
 }
 
 /// A gate on the qubit just past the program's, held in a register, and on
