@@ -128,6 +128,8 @@ struct Inner {
     current_device: Option<i32>,
     /// The truncation every gate split reports, instead of its own.
     misreported_truncation: Option<super::tensor_calls::SvdTruncation>,
+    /// Every relative cutoff `configure_svd` set, in order.
+    relative_cutoffs: Vec<f64>,
 }
 
 enum Object {
@@ -276,6 +278,12 @@ impl FakeLibraries {
     /// unchanged.
     pub(crate) fn misreport_truncation(&self, truncation: super::tensor_calls::SvdTruncation) {
         self.lock().misreported_truncation = Some(truncation);
+    }
+
+    /// Every relative cutoff an SVD configuration was given, in order: what
+    /// a split asked cuTensorNet to drop, relative to its largest value.
+    pub(crate) fn relative_cutoffs(&self) -> Vec<f64> {
+        self.lock().relative_cutoffs.clone()
     }
 
     /// Makes every workspace ask for `bytes` in `slot` from now on, instead

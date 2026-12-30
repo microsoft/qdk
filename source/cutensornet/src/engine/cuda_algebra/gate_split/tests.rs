@@ -214,6 +214,28 @@ fn the_numerical_rank_threshold_drops_at_most_roundings_share() {
     }
 }
 
+/// A split asks cuTensorNet for the capped threshold, not only computes
+/// it: on a very tall pair `[2¹⁸, 4, 2]`, where the cap binds (4 values,
+/// a cap of `√(ROUNDING_SHARE / 4)` = 5e-11, below `2¹⁹·ε` = 2⁻³³), the
+/// relative cutoff its SVD configuration receives is
+/// [`numerical_rank_cutoff`]'s. The fake cannot run a split this tall, so
+/// the split is stopped once configured, at the workspace's sizing.
+#[test]
+fn a_split_asks_cutensornet_for_the_capped_numerical_rank_threshold() {
+    let (algebra, libraries) = algebra();
+    let pair = [1 << 18, 4, 2];
+    let threshold = numerical_rank_cutoff(pair);
+    assert!(threshold < 2.0_f64.powi(-33), "precondition: the cap binds");
+    let (a, b) = pair_of_spectrum(pair[0], pair[2], &[1.0, 0.0, 0.0, 0.0]);
+    libraries.fail("gate_split_workspace_sizes", 1);
+    let split = Split {
+        gate: identity_gate(),
+        ..Split::untruncated(&a, &b, pair)
+    };
+    assert!(split.on(&algebra).is_err(), "precondition: stopped");
+    assert_eq!(libraries.relative_cutoffs(), [threshold]);
+}
+
 /// A cutoff is the largest share of the squared singular values a split
 /// may drop, which `GateSplitCall`'s contract asks in `[0, 1)`. A split
 /// asked for another is a defect of its caller, refused before it makes

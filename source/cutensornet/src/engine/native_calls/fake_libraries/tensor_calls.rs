@@ -140,6 +140,9 @@ impl TensorCalls for FakeLibraries {
         const OPERATION: &str = "configure_svd";
         let mut inner = self.call(OPERATION)?;
         inner.owned(handle, config, OPERATION)?;
+        if let SvdSetting::RelativeCutoff(cutoff) = setting {
+            inner.relative_cutoffs.push(cutoff);
+        }
         let Some(Object::SvdConfig(config)) = inner.objects.get_mut(&id(config)) else {
             return Err(failed(OPERATION, "no such SVD config"));
         };

@@ -3,9 +3,9 @@
 
 //! The CUDA algebra and the CUDA MPS engine on a GPU: the algebra meets
 //! `SiteAlgebra`'s contract (`canonical_mps`'s conformance kit) and keeps a
-//! rank-deficient pair's rank at a cutoff of 0, and the engine runs
-//! `canonical_mps`'s circuits against the exact reference, and a capped
-//! circuit whose reads agree with the engine on the CPU.
+//! pair's rank at a cutoff of 0, a very tall pair's included, and the
+//! engine runs `canonical_mps`'s circuits against the exact reference, and
+//! a capped circuit whose reads agree with the engine on the CPU.
 //!
 //! It needs a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13, so
 //! it is ignored in CI. Run it with `--ignored` on such a host. The algebra
@@ -61,18 +61,33 @@ fn a_truncated_circuit_stays_within_its_truncation_bound() {
 /// cuTensorNet's SVD gives values of rounding's size where `θ`'s exact
 /// ones are zero, and a cutoff of 0 drops none of them. The algebra asks
 /// it to drop values below `θ`'s numerical-rank threshold too, so a split
-/// at a cutoff of 0 keeps `θ`'s rank, not the most it may keep. The rows
-/// are normalized pairs `[2, m, 2]` under the identity gate, whose `θ`
-/// has known singular values ([`pair_of_spectrum`]), so its rank is `m`,
-/// below the most the split may keep (4): `[1]` (rank 1) and `[0.8, 0.6]`
-/// (rank 2).
+/// at a cutoff of 0 keeps `θ`'s rank, not the most it may keep, and drops
+/// no more than the contract's rounding allowance (1e-20 of the squares,
+/// `canonical_mps`'s conformance kit's). The rows are normalized pairs
+/// `[l, m, 2]` under the identity gate, whose `θ` has known singular values
+/// ([`pair_of_spectrum`]):
+/// - rank-deficient, at `l` = 2, below the most the split may keep (4):
+///   `[1]` (rank 1) and `[0.8, 0.6]` (rank 2);
+/// - very tall, at `l` = 2¹⁸: `[1, t, t, t]`, `t` = 3·2⁻³⁵, of rank 4.
+///   `max(2l, 2r)·ε` is 2⁻³³ there, so without the threshold's cap the
+///   split would keep 1 value and lose `3t²` ≈ 2.3e-20 of the squares,
+///   above the allowance; the cap keeps all 4.
+///
+/// The loss is read from the known spectrum and the bond kept, since
+/// `1 - retained_fraction` cannot resolve a share of 1e-20.
 #[test]
 #[ignore = "requires a CUDA device, the CUDA Runtime 12.9 and cuTensorNet 2.13"]
-fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
+fn a_split_at_a_cutoff_of_0_keeps_the_pairs_rank() {
+    const ROUNDING_ALLOWANCE: f64 = 1e-20;
+    let t = 3.0 * 2.0_f64.powi(-35);
     let algebra = algebra();
-    for spectrum in [&[1.0][..], &[0.8, 0.6]] {
-        let m = spectrum.len();
-        let (a, b) = pair_of_spectrum(2, 2, spectrum);
+    for (left_extent, spectrum) in [
+        (2, &[1.0][..]),
+        (2, &[0.8, 0.6]),
+        (1 << 18, &[1.0, t, t, t]),
+    ] {
+        let rank = spectrum.len();
+        let (a, b) = pair_of_spectrum(left_extent, 2, spectrum);
         let left = algebra.upload(&a).expect("upload");
         let right = algebra.upload(&b).expect("upload");
         let mut identity = [real(0.0); 16];
@@ -83,8 +98,8 @@ fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
             .gate_split(&GateSplitCall {
                 left: &left,
                 right: &right,
-                left_extent: 2,
-                bond: m,
+                left_extent,
+                bond: rank,
                 right_extent: 2,
                 gate: identity,
                 max_extent: usize::MAX,
@@ -92,7 +107,16 @@ fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
                 center: CenterSide::Left,
             })
             .expect("the split runs");
-        assert_eq!(split.bond, m, "{spectrum:?}");
+        let total: f64 = spectrum.iter().map(|value| value * value).sum();
+        let lost: f64 = spectrum[split.bond.min(rank)..]
+            .iter()
+            .map(|value| value * value)
+            .sum();
+        assert_eq!(split.bond, rank, "{left_extent}, {spectrum:?}");
+        assert!(
+            lost <= ROUNDING_ALLOWANCE * total,
+            "{left_extent}, {spectrum:?}: lost {lost:e}"
+        );
     }
 }
 
