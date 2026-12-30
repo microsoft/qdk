@@ -48,7 +48,7 @@ use crate::engine::native_calls::tensor_calls::{
     GateSplitDescriptors, GateSplitOperands, SvdSetting, SvdTruncation, TensorOperand,
     TensorSvdConfig,
 };
-use canonical_mps::site_algebra::{CentreSide, GateSplitCall};
+use canonical_mps::site_algebra::{CenterSide, GateSplitCall};
 use num_complex::Complex64;
 
 /// What a gate split returned, before its buffers become tensors: U and V,
@@ -233,9 +233,9 @@ fn svd_config(
     scope: &mut CallScope<'_>,
     split: &GateSplitCall<'_, DeviceTensor>,
 ) -> Result<TensorSvdConfig, CudaAlgebraError> {
-    let partition = match split.centre {
-        CentreSide::Left => SvdSetting::PartitionUs,
-        CentreSide::Right => SvdSetting::PartitionSv,
+    let partition = match split.center {
+        CenterSide::Left => SvdSetting::PartitionUs,
+        CenterSide::Right => SvdSetting::PartitionSv,
     };
     scope.svd_config(&[
         settings::SVD_ALGORITHM,

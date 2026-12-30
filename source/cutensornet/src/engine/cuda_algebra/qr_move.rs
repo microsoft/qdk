@@ -45,7 +45,7 @@ use super::tensor_layout::TensorLayout;
 use crate::engine::cuda_algebra_error::CudaAlgebraError;
 use crate::engine::native_calls::memory_calls::DeviceBuffer;
 use crate::engine::native_calls::tensor_calls::TensorOperand;
-use canonical_mps::site_algebra::{CentreSide, QrMoveCall};
+use canonical_mps::site_algebra::{CenterSide, QrMoveCall};
 use num_complex::Complex64;
 
 /// What a move of the center returned, before its buffers become tensors.
@@ -62,7 +62,7 @@ pub(super) struct MovedSites {
 /// is done.
 ///
 /// It checks that the call's extents are each at least 1 and that A and B
-/// hold their extents' values, then moves the center the way `call.centre`
+/// hold their extents' values, then moves the center the way `call.center`
 /// names ([`move_right`], [`move_left`]). It fails if an extent is 0
 /// ([`CudaAlgebraError::InvalidNativeCall`], before any native object), if
 /// an input holds fewer values than its extents, or if a native call
@@ -82,9 +82,9 @@ pub(super) fn qr_move(
     let pair = PairLayouts::of(call);
     let a = call.left.buffer_holding(pair.a.elements()?)?;
     let b = call.right.buffer_holding(pair.b.elements()?)?;
-    match call.centre {
-        CentreSide::Right => move_right(scope, call, &pair, [a, b]),
-        CentreSide::Left => move_left(scope, call, &pair, [a, b]),
+    match call.center {
+        CenterSide::Right => move_right(scope, call, &pair, [a, b]),
+        CenterSide::Left => move_left(scope, call, &pair, [a, b]),
     }
 }
 

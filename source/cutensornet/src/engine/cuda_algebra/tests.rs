@@ -34,7 +34,7 @@ use crate::engine::native_calls::{
 };
 use crate::engine::tests::{algebra_on, algebra_on_the_fake as algebra};
 use canonical_mps::site_algebra::{
-    CentreSide, GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
+    CenterSide, GateSplitCall, GateSplitOutcome, QrMoveCall, QrMoveOutcome, SiteAlgebra,
     conformance,
 };
 use num_complex::Complex64;
@@ -76,7 +76,7 @@ pub(super) struct Split<'v> {
     pub(super) gate: [Complex64; 16],
     pub(super) cutoff: f64,
     pub(super) max_extent: usize,
-    pub(super) center: CentreSide,
+    pub(super) center: CenterSide,
 }
 
 impl<'v> Split<'v> {
@@ -97,7 +97,7 @@ impl<'v> Split<'v> {
             gate: random_gate(7),
             cutoff: 0.0,
             max_extent: usize::MAX,
-            center: CentreSide::Left,
+            center: CenterSide::Left,
         }
     }
 
@@ -125,7 +125,7 @@ impl<'v> Split<'v> {
             gate: self.gate,
             max_extent: self.max_extent,
             cutoff: self.cutoff,
-            centre: self.center,
+            center: self.center,
         }
     }
 }
@@ -139,7 +139,7 @@ pub(super) struct Move<'v> {
     pub(super) m: usize,
     pub(super) r: usize,
     pub(super) gate: Option<[Complex64; 4]>,
-    pub(super) center: CentreSide,
+    pub(super) center: CenterSide,
 }
 
 impl<'v> Move<'v> {
@@ -157,7 +157,7 @@ impl<'v> Move<'v> {
             m,
             r,
             gate: None,
-            center: CentreSide::Right,
+            center: CenterSide::Right,
         }
     }
 
@@ -183,7 +183,7 @@ impl<'v> Move<'v> {
             bond: self.m,
             right_extent: self.r,
             gate: self.gate,
-            centre: self.center,
+            center: self.center,
         }
     }
 }
@@ -581,7 +581,7 @@ fn a_duplicate_is_ready_for_the_next_call() {
 #[test]
 fn a_move_frees_its_qrs_scratch_only_once_the_qr_is_done() {
     let (a, b) = random_pair(1, 1, 1, 41);
-    for center in [CentreSide::Left, CentreSide::Right] {
+    for center in [CenterSide::Left, CenterSide::Right] {
         for gate in [None, Some(one_qubit_gate(42))] {
             let case = format!("{center:?}, gate {}", gate.is_some());
             let (algebra, libraries) = algebra();

@@ -70,7 +70,7 @@ models:
 - It describes each tensor of a call to cuTensorNet, and lends each call
   the workspace memory it asks for, from scratch it keeps and grows.
 - It keeps each contraction cuTensorNet has prepared (its path found) for
-  its shape, as a run's moves of the centre repeat their shapes.
+  its shape, as a run's moves of the center repeat their shapes.
 - What a call creates is released when it returns, once the device is
   done with it. A failed call that cannot wait for the device poisons the
   algebra.

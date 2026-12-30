@@ -16,7 +16,7 @@
 
 use canonical_mps::{
     CanonicalMpsState, CpuAlgebra, CpuMpsEngine, engine_conformance,
-    site_algebra::{CentreSide, GateSplitCall, SiteAlgebra, conformance},
+    site_algebra::{CenterSide, GateSplitCall, SiteAlgebra, conformance},
 };
 use num_complex::Complex64;
 use qdk_cutensornet::{CudaAlgebra, CudaMpsEngine, discover};
@@ -86,7 +86,7 @@ fn a_split_at_a_cutoff_of_0_keeps_a_rank_deficient_pairs_rank() {
                 gate: identity,
                 max_extent: usize::MAX,
                 cutoff: 0.0,
-                centre: CentreSide::Left,
+                center: CenterSide::Left,
             })
             .expect("the split runs");
         assert_eq!(split.bond, m, "[{l}, {m}, {r}]");
