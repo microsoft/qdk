@@ -48,16 +48,16 @@ pub(super) struct EngineDevice {
 
 /// How many devices `calls` sees, and the GPU engine's device,
 /// [`DEVICE_ORDINAL`], read with it current. No other device is selected
-/// or read. The engine's device is left current; the GPU engine selects
-/// its device on every call, so it does not rely on that.
+/// or read. A successful selection leaves the engine's device current on
+/// the calling thread; the GPU engine selects its device itself before it
+/// uses it, so it does not rely on that.
 ///
 /// # Errors
 ///
 /// When a call fails: CUDA cannot count the devices, or cannot select or
-/// read the engine's device. The error
-/// is the CUDA Runtime's, usually from the host's setup (its driver or
-/// device). It replaces the whole reading, since a partial one would hide
-/// the fault.
+/// read the engine's device. The error is the GPU engine's for that call,
+/// with CUDA's status and message. It replaces the whole reading, since a
+/// partial one would hide the fault.
 pub(super) fn read_devices(calls: &impl DeviceCalls) -> Result<DeviceReport, CudaAlgebraError> {
     let count = calls.device_count()?;
     let engine_device = if (0..count).contains(&DEVICE_ORDINAL) {

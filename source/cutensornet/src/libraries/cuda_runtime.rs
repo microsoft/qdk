@@ -74,12 +74,21 @@ use std::ffi::CStr;
 /// discovery".
 pub(crate) struct CudaRuntime;
 
-/// The driver CUDA 12 needs: NVIDIA's floor for CUDA 12, 525.60.13 on
-/// Linux. The QDK adds none.
+/// NVIDIA's floor for CUDA 12 on Linux, 525.60.13: the oldest driver of
+/// CUDA 12's minor version compatibility (NVIDIA's CUDA 12.9 release
+/// notes, "CUDA Toolkit and Minimum Required Driver Version for CUDA Minor
+/// Version Compatibility"). A driver older than it runs no CUDA 12
+/// Runtime. A driver at or above it may still lack features the CUDA
+/// Runtime 12.9 uses; those release notes also give the driver of the CUDA
+/// 12.9 release itself. The QDK adds no floor of its own.
 const DRIVER_FLOOR: DriverFloor = DriverFloor {
     cuda: 12_000,
     release: "525.60.13",
 };
+
+/// The component of the CUDA Runtime's report that is the driver's
+/// version.
+const DRIVER: &str = "CUDA driver";
 
 /// The driver version CUDA reports, with success, when no NVIDIA driver is
 /// installed (`cudaDriverGetVersion`'s documentation).
@@ -143,7 +152,7 @@ impl NativeLibrary for CudaRuntime {
 }
 
 impl LibrarySetupGuide for CudaRuntime {
-    const MINIMUM_DRIVER: Option<DriverFloor> = Some(DRIVER_FLOOR);
+    const DRIVER_VERSION: Option<&'static str> = Some(DRIVER);
 
     /// The audited CUDA Runtime release, the version `probe_versions`
     /// checks.
@@ -156,20 +165,39 @@ impl LibrarySetupGuide for CudaRuntime {
         )
     }
 
-    /// The driver floor: the CUDA Runtime needs a driver of it.
-    fn version_probe_advice() -> Option<String> {
-        Some(format!(
-            "install {DRIVER_FLOOR} (`nvidia-smi` shows the one installed)"
-        ))
+    /// The driver floor when the driver read is below it. Otherwise a
+    /// driver for the audited CUDA Runtime's CUDA, saying that the driver
+    /// read meets the floor when it does: CUDA then refused a driver the
+    /// floor does not rule out.
+    fn refused_driver_advice(report: &LibraryReport) -> Option<String> {
+        let driver = report
+            .version(DRIVER)
+            .filter(|&driver| VersionEncoding::Cuda.readable(driver).is_some());
+        Some(match driver {
+            Some(driver) => below_floor(driver).unwrap_or_else(|| {
+                format!(
+                    "the NVIDIA driver supports CUDA {}, which meets CUDA 12's \
+                     floor, yet CUDA refused it: {}",
+                    VersionEncoding::Cuda.shown(driver),
+                    audited_runtime_driver()
+                )
+            }),
+            None => audited_runtime_driver(),
+        })
     }
 
-    /// Its path and version, and the CUDA the driver supports, or that
-    /// there is no driver.
+    /// Its path and version, and the CUDA the driver supports, that there
+    /// is no driver, or the value the driver reported when it is no CUDA
+    /// version.
     fn describe(report: &LibraryReport) -> Vec<String> {
         let cuda = |version: i128| VersionEncoding::Cuda.shown(version);
-        let driver = match report.version("CUDA driver") {
+        let driver = match report.version(DRIVER) {
+            None => "unread".to_string(),
             Some(NO_DRIVER) => "none".to_string(),
-            driver => format!("supports CUDA {}", or_unread(driver.map(cuda))),
+            Some(driver) if VersionEncoding::Cuda.readable(driver).is_some() => {
+                format!("supports CUDA {}", cuda(driver))
+            }
+            Some(driver) => format!("reports {}", cuda(driver)),
         };
         vec![
             format!(
@@ -181,24 +209,50 @@ impl LibrarySetupGuide for CudaRuntime {
                         .map(cuda)
                 ),
             ),
-            format!("CUDA driver: {driver}"),
+            format!("{DRIVER}: {driver}"),
         ]
     }
 
-    /// No NVIDIA driver, or one that supports no CUDA of its floor.
+    /// No NVIDIA driver, or one whose CUDA is below the floor. A value
+    /// that is no CUDA version shows nothing of the driver, so it is no
+    /// problem here: the later steps observe whether CUDA accepts the
+    /// driver.
     fn host_problem(report: &LibraryReport) -> Option<String> {
-        match report.version("CUDA driver")? {
-            NO_DRIVER => Some(format!(
-                "no NVIDIA driver was found: install {DRIVER_FLOOR}"
-            )),
-            driver if driver < DRIVER_FLOOR.cuda => Some(format!(
-                "the NVIDIA driver supports CUDA {} only: install \
-                 {DRIVER_FLOOR}",
-                VersionEncoding::Cuda.shown(driver)
-            )),
-            _ => None,
-        }
+        below_floor(report.version(DRIVER)?)
     }
+}
+
+/// The problem of `driver`, the driver version CUDA reported, when it is
+/// below [`DRIVER_FLOOR`], with the floor to install: no driver, or a
+/// CUDA below the floor's. `None` when it meets the floor or is no CUDA
+/// version.
+fn below_floor(driver: i128) -> Option<String> {
+    if driver == NO_DRIVER {
+        return Some(format!(
+            "no NVIDIA driver was found: install {DRIVER_FLOOR}"
+        ));
+    }
+    let readable = VersionEncoding::Cuda.readable(driver).is_some();
+    (readable && driver < DRIVER_FLOOR.cuda).then(|| {
+        format!(
+            "the NVIDIA driver supports CUDA {} only: install {DRIVER_FLOOR}",
+            VersionEncoding::Cuda.shown(driver)
+        )
+    })
+}
+
+/// What to install when CUDA refuses a driver the floor does not rule
+/// out: a driver for the audited CUDA Runtime's CUDA. Its release is
+/// NVIDIA's to state, in the release notes of that CUDA.
+fn audited_runtime_driver() -> String {
+    let audited = i128::from(AUDITED_VERSION);
+    format!(
+        "install a driver that supports CUDA {}, the CUDA Runtime's: \
+         NVIDIA's CUDA {} release notes give its oldest release, and \
+         `nvidia-smi` shows the one installed",
+        VersionEncoding::Cuda.shown(audited),
+        or_unread(VersionEncoding::Cuda.readable(audited))
+    )
 }
 
 /// `cudaStreamLegacy`, `((cudaStream_t)0x1)`: the legacy default stream,

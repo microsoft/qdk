@@ -14,9 +14,8 @@ use crate::libraries::setup_guide::ComputeCapability;
 ///
 /// Each fails with the GPU engine's error for the call: CUDA could not
 /// count the devices (`UnusableDriver`), or another error status the
-/// runtime returned. Such a failure is on the host's side (its driver or
-/// a device), not a fault of the check: the setup check reports it as the
-/// devices step's outcome, and advises on the driver.
+/// runtime returned (`NativeCallFailed`). The setup check reports it as
+/// the devices step's outcome, and advises from it.
 pub(crate) trait DeviceCalls {
     /// How many CUDA devices the process sees (`cudaGetDeviceCount`).
     fn device_count(&self) -> Result<i32, CudaAlgebraError>;

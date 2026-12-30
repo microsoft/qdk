@@ -388,7 +388,6 @@ type Inspect = fn(&StandInResolver) -> LibraryReport;
 /// names a build discovery would refuse. Each row is a library's
 /// `install`, the check of its functions, and a resolver whose every
 /// probed version is one past the audited one.
-#[cfg(unix)]
 #[test]
 fn the_install_advised_names_each_version_discovery_requires() {
     use crate::libraries::setup_guide::LibrarySetupGuide;

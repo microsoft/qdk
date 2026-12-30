@@ -24,7 +24,7 @@ use crate::{
         LoadedSetup,
         device_report::{DeviceReport, EngineDevice},
     },
-    libraries::setup_guide::{ComputeCapability, DriverFloor, SetupGuide},
+    libraries::setup_guide::{ComputeCapability, SetupGuide},
 };
 
 /// The compute capability `major.minor`.
@@ -347,24 +347,33 @@ pub(super) fn with_compute_capability_floors(
     setup
 }
 
-/// `setup`, with the oldest driver each library runs on replaced by
-/// `floors`: the CUDA Runtime's, then cuTensorNet's.
-pub(super) fn with_driver_floors(
-    mut setup: GpuSetup,
-    floors: [Option<DriverFloor>; 2],
-) -> GpuSetup {
-    for (library, floor) in FLOORED_LIBRARIES.into_iter().zip(floors) {
-        guide_of(&mut setup, library).minimum_driver = floor;
-    }
-    setup
-}
-
 /// The error of a device count that failed: the driver is too old for the
 /// CUDA Runtime (status 35), so CUDA cannot count the devices.
 pub(super) fn unreadable_devices() -> CudaAlgebraError {
     CudaAlgebraError::UnusableDriver {
         status: 35,
         message: "CUDA driver version is insufficient for CUDA runtime version".to_string(),
+    }
+}
+
+/// The error of a CUDA Runtime call on the engine's device that failed
+/// once the devices were counted: `operation`, with status 999.
+pub(super) fn failed_device_call(operation: &'static str) -> CudaAlgebraError {
+    CudaAlgebraError::NativeCallFailed {
+        component: "CUDA Runtime",
+        operation,
+        status: 999,
+        message: "unknown error".to_string(),
+    }
+}
+
+/// The CUDA Runtime's own version not read: `cudaRuntimeGetVersion`
+/// failed with status 999.
+pub(super) fn runtime_probe_failed() -> LibraryFault {
+    LibraryFault::VersionProbeFailed {
+        component: "CUDA Runtime",
+        status: 999,
+        message: "unknown error".to_string(),
     }
 }
 

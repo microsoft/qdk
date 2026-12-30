@@ -259,23 +259,28 @@ loader's message; then the copy loaded, or that none was. Its `is_ready`
 and `advice` give each part alone, and its `Display` the whole report.
 
 - **Steps in the order each depends on the last:** the libraries, the
-  host, the devices, then a trial run. Only the first problem met is
-  advised, since a later one is often its consequence: with a driver too
-  old for the CUDA Runtime, CUDA cannot count the devices.
-- **One remedy, no guessed cause:** a library at fault is advised to
-  install the exact build discovery accepts, or to set its override; an
-  override at fault, to be set to that build or unset; a driver whose
-  version the CUDA Runtime cannot read, the driver CUDA 12 needs. The
-  report already shows what discovery found.
+  host, the devices, then a trial run. Discovery gates the others; once it
+  succeeds, each runs and the report shows its outcome. Only the first
+  problem met is advised, since a later one can be its consequence: with a
+  driver too old for the CUDA Runtime, CUDA cannot count the devices.
+- **What was observed, and one remedy:** the advice names a cause only
+  when a check observed it, such as a driver below its floor. A library at
+  fault is advised to install the exact build discovery accepts, or to set
+  its override; an override at fault, to be set to that build or unset. A
+  failed CUDA call is quoted with CUDA's status and message. The driver is
+  advised only when CUDA refused it, and its floor only when the driver
+  read is below it.
 - **What a GPU run would load:** the check runs discovery as a run does,
   given the caller's `PackagedLibraries`. So its answer holds for the
   process that runs it.
 - **Each library brings its own checks:** its setup guide says what it
-  needs of the host, and the oldest driver and lowest compute capability
-  (NVIDIA's version of a GPU's architecture) it runs on.
+  needs of the host, what to do when CUDA refuses the driver, and the
+  lowest compute capability (NVIDIA's version of a GPU's architecture) it
+  runs on.
 - **A result checked, not only a run:** the trial run makes cuTensorNet
-  compute on the device and checks the probability it reads. So libraries
-  that compute wrong results are found before the user's first run.
+  compute on the device and compares the probability it reads with the
+  exact one, which no other step does. A wrong value is reported as read,
+  before the user's first run.
 
 [`docs/gpu_setup.md`](docs/gpu_setup.md) defines the check's terms, and
 gives each step, how and why.

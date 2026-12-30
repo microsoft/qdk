@@ -39,28 +39,32 @@ use std::fmt;
 /// driver, a CUDA device, and NVIDIA's libraries at the audited versions,
 /// today cuTensorNet and the CUDA Runtime. Some libraries also need a
 /// driver, or a device of a compute capability, of some version or later.
-/// When one is missing or wrong, the user who meets the failure is often
-/// not the one who knows CUDA. So `check` checks each and answers in one
+/// When one is missing or wrong, the user who meets the failure may not
+/// be the one who knows CUDA. So `check` checks each and answers in one
 /// report, and never fails. The report says whether the setup is ready and
 /// what was found: for each library, every candidate the system loader
 /// failed to open, in the order tried, with its source and the loader's
 /// message; then the copy loaded and its versions, or that none was
 /// loaded; then its other faults. It advises on the first problem met in
-/// the order of the steps, since a later problem is often the earlier
-/// one's consequence: with a driver too old for the CUDA Runtime, CUDA
-/// cannot count the devices. A library's problem gets one remedy,
-/// which guesses no cause: for instance, install its exact audited build,
-/// or set or unset its override.
+/// the order of the steps, since a later problem can be the earlier one's
+/// consequence: with a driver too old for the CUDA Runtime, CUDA cannot
+/// count the devices. The advice states what was observed and a remedy,
+/// and names a cause only when a check observed it (a driver below a
+/// library's floor, a device below its compute capability floor). A
+/// library's problem gets one remedy: for instance, install its exact
+/// audited build, or set or unset its override.
 ///
-/// The steps, in order. Those after discovery run whenever it succeeds.
+/// Discovery gates the other steps: they run whenever it succeeds, each
+/// whatever the steps before it found, and the report shows each outcome.
+/// Only the advice follows the steps' order, which is:
 ///
 /// 1. The libraries: [`discover_with`](crate::discover_with), which runs
 ///    no GPU work. An invalid override is advised first, since an override
 ///    decides what is loaded. Then the first fault of the first library at
 ///    fault, in the order they are opened.
 /// 2. The host: a problem of the host that a library's report reveals.
-///    Today the CUDA Runtime's: no NVIDIA driver, or one that supports no
-///    CUDA 12.
+///    Today the CUDA Runtime's: no NVIDIA driver, or one whose reported
+///    CUDA is below CUDA 12's floor.
 /// 3. The devices: how many CUDA devices the process sees, and the compute
 ///    capability and memory of the one the GPU engine runs on, the only
 ///    one read. A problem is met when they cannot be read, when there is
@@ -70,7 +74,8 @@ use std::fmt;
 ///    device prepares two qubits, entangles them and reads the second's
 ///    probability of One, which must be 1/2 up to a margin far wider than
 ///    rounding. It is the smallest run that makes cuTensorNet compute on
-///    the device (the entangling gate's split) and checks what it computes.
+///    the device (the entangling gate's split); it compares one value read
+///    with the exact one, which no other step does.
 ///
 /// It holds no library, device or engine. The check runs in the process
 /// that will use the GPU, so its answer holds for that process.
@@ -108,6 +113,12 @@ impl GpuSetup {
     /// they load, it reads the devices and makes the trial run on the GPU
     /// engine's device. Never fails: a problem is part of the
     /// [`GpuSetup`].
+    ///
+    /// Reading the devices may initialize CUDA in the process. A successful
+    /// selection of the engine's device leaves it current on the calling
+    /// thread, as a [`CudaMpsEngine`](crate::CudaMpsEngine)'s does. The
+    /// devices, their free memory and the readiness are as observed during
+    /// the check.
     #[must_use]
     pub fn check(packaged: &PackagedLibraries) -> Self {
         Self::from_discovery(crate::discovery::discover_with_guides(packaged), packaged)
@@ -154,8 +165,8 @@ impl GpuSetup {
     }
 
     /// What to do about the first problem met, in words for the user, or
-    /// `None` when the setup is ready. The steps are taken in order: the
-    /// libraries, the host, the devices, the trial run.
+    /// `None` when the setup is ready. The steps' outcomes are taken in
+    /// order: the libraries, the host, the devices, the trial run.
     ///
     /// ```text
     /// libraries -ok-> host -ok-> devices -ok-> trial run -ok-> None
@@ -172,7 +183,7 @@ impl GpuSetup {
             Ok(loaded) => loaded,
         };
         self.host_advice(&loaded.libraries)
-            .or_else(|| device_advice(&loaded.devices, &self.guides))
+            .or_else(|| device_advice(&loaded.devices, &loaded.libraries, &self.guides))
             .or_else(|| trial_run_advice(&loaded.trial_run, &self.guides, install_command))
     }
 

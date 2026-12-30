@@ -7,18 +7,18 @@
 //! The setup check shows each library and advises what to fix, and names
 //! none. Each library's module implements `LibrarySetupGuide` beside its
 //! `NativeLibrary`. It says what the check shows of the library, what to
-//! install, what to do when its version probe fails, the problems of the
-//! host its report reveals, and the oldest driver and device it runs on.
+//! install, what to do when CUDA refuses the driver, the problems of the
+//! host its report reveals, and the oldest device it runs on.
 //! The variable that overrides it comes from its `NativeLibrary`.
 //! Discovery keeps the guide of each library it opens, in the order
 //! opened, and gives them to the check. The check finds each library's
 //! guide by its name ([`SetupGuide::for_library`]). So a library bound
 //! later brings its own guide, and the check does not change.
 //!
-//! [`DriverFloor`] and [`ComputeCapability`] are the types of a guide's
-//! floors. [`or_unread`] and [`path_or_unread`] are how a guide, and the
-//! check, show one of a report's values; a version is shown by its
-//! [`VersionEncoding`].
+//! [`DriverFloor`] is how a guide names the driver it needs, and
+//! [`ComputeCapability`] the type of a guide's device floor. [`or_unread`]
+//! and [`path_or_unread`] are how a guide, and the check, show one of a
+//! report's values; a version is shown by its [`VersionEncoding`].
 
 use crate::library_report::{LibraryReport, VersionEncoding};
 use std::fmt;
@@ -28,12 +28,14 @@ use std::fmt;
 /// [`SetupGuide::of`], whose guides the check shows and advises from.
 #[cfg(any(all(test, unix), all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
-    /// The oldest NVIDIA driver it runs on, or `None` when it sets no
-    /// floor.
-    const MINIMUM_DRIVER: Option<DriverFloor> = None;
     /// The oldest compute capability of a CUDA device it runs on, or `None`
     /// when it sets no floor.
     const MINIMUM_COMPUTE_CAPABILITY: Option<ComputeCapability> = None;
+    /// The component of its report that is the NVIDIA driver's version,
+    /// if it reads one, for instance `CUDA driver`. A failed probe of it
+    /// is a call CUDA refused about the driver, not a fault of the
+    /// library's copy, so it is advised by `refused_driver_advice`.
+    const DRIVER_VERSION: Option<&'static str> = None;
 
     /// What to install: the exact build discovery accepts, written from the
     /// audited versions discovery checks, so that the advice never names a
@@ -41,9 +43,13 @@ pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
     /// built against the CUDA Runtime 12.9 (12090)`.
     fn install() -> String;
 
-    /// What to do when a call that reads one of its versions fails. `None`
-    /// when no such call can fail; the check then advises the install.
-    fn version_probe_advice() -> Option<String> {
+    /// What to do when CUDA refused the NVIDIA driver: the probe of
+    /// `DRIVER_VERSION` failed, or CUDA could not count the devices
+    /// (`UnusableDriver`). `report` is the library's, which holds the
+    /// driver's version when it was read. Its floor is advised only when
+    /// that version is below it. `None` when the library says nothing of
+    /// the driver.
+    fn refused_driver_advice(_report: &LibraryReport) -> Option<String> {
         None
     }
 
@@ -73,13 +79,14 @@ pub(crate) struct SetupGuide {
     pub(crate) variable: &'static str,
     /// What to install, `LibrarySetupGuide::install`.
     pub(crate) install: fn() -> String,
-    /// The oldest NVIDIA driver it runs on, if it sets one.
-    pub(crate) minimum_driver: Option<DriverFloor>,
     /// The oldest compute capability of a device it runs on, if it sets
     /// one.
     pub(crate) minimum_compute_capability: Option<ComputeCapability>,
-    /// What to do when its version probe fails, if it says.
-    pub(crate) version_probe_advice: fn() -> Option<String>,
+    /// The component of its report that is the NVIDIA driver's version, if
+    /// it reads one.
+    pub(crate) driver_version: Option<&'static str>,
+    /// What to do when CUDA refused the driver, if it says.
+    pub(crate) refused_driver_advice: fn(&LibraryReport) -> Option<String>,
     /// The lines the check shows of the library once loaded.
     pub(crate) describe: fn(&LibraryReport) -> Vec<String>,
     /// The problem of the host its report reveals, if any.
@@ -117,9 +124,9 @@ impl SetupGuide {
             library: L::NAME,
             variable: L::VARIABLE,
             install: L::install,
-            minimum_driver: L::MINIMUM_DRIVER,
             minimum_compute_capability: L::MINIMUM_COMPUTE_CAPABILITY,
-            version_probe_advice: L::version_probe_advice,
+            driver_version: L::DRIVER_VERSION,
+            refused_driver_advice: L::refused_driver_advice,
             describe: L::describe,
             host_problem: L::host_problem,
         }
@@ -128,9 +135,8 @@ impl SetupGuide {
 
 /// The oldest NVIDIA driver a library runs on: the CUDA it must support,
 /// and NVIDIA's first Linux driver release that supports it. A user
-/// compares that release with `nvidia-smi`'s. Floors compare by their CUDA
-/// first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// compares that release with `nvidia-smi`'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DriverFloor {
     /// The CUDA the driver must support, as CUDA encodes it
     /// ([`VersionEncoding::Cuda`]).

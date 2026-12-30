@@ -12,16 +12,16 @@ use super::{
     advice,
     scenes::{
         PIP_INSTALL, a100, audited_report, audited_with, both_unusable, capability, copy_faults,
-        device_of, driver_probe_failed, failed, failed_attempt, failed_trial_run, found,
-        found_but_not_loaded, loaded, not_found, override_not_loaded, relative_override, setup,
-        unreadable_devices, unusable, with_compute_capability_floors, with_devices, with_driver,
-        with_driver_floors, with_install_command, with_trial_run,
+        device_of, driver_probe_failed, failed, failed_attempt, failed_device_call,
+        failed_trial_run, found, found_but_not_loaded, guides, loaded, not_found,
+        override_not_loaded, relative_override, runtime_probe_failed, setup, unreadable_devices,
+        unusable, with_compute_capability_floors, with_devices, with_driver, with_install_command,
+        with_trial_run,
     },
     shows_with_its_causes,
 };
 use crate::{
-    AuditedComponent, AvailabilityError, CudaAlgebraError, FoundAtPath, LibraryFault,
-    LibrarySource, libraries::setup_guide::DriverFloor,
+    AuditedComponent, AvailabilityError, CudaAlgebraError, FoundAtPath, LibraryFault, LibrarySource,
 };
 
 /// Each library and the exact build its install names: the versions
@@ -161,8 +161,9 @@ fn a_copy_at_fault_is_advised_the_install_unless_its_override_named_it() {
     }
 }
 
-/// The advice of a library's fault guesses no cause: the report already
-/// shows what discovery recorded, so the advice gives the remedy alone.
+/// The advice of a library's fault names no cause discovery did not
+/// observe: the report already shows what discovery recorded, so the
+/// advice gives the remedy alone.
 /// The rows partition the library faults by kind: an invalid override, no
 /// candidate loaded, the override's copy not loaded, a missing function, a
 /// version other than the audited one, and a failed version call.
@@ -259,8 +260,8 @@ fn an_invalid_override_is_advised_by_its_variable() {
 
 /// The advice is about the first problem met, in the order of the steps.
 /// Within the libraries step, an invalid override comes first, then the
-/// first fault of the first library at fault. A later problem is often
-/// the earlier one's consequence (CUDA cannot count the devices with a
+/// first fault of the first library at fault. A later problem can be the
+/// earlier one's consequence (CUDA cannot count the devices with a
 /// driver too old for the runtime; no device fails the trial run),
 /// and the user fixes one thing at a time.
 ///
@@ -342,31 +343,70 @@ fn the_first_problem_in_step_order_is_advised() {
     }
 }
 
-/// A CUDA Runtime that cannot report its version (status 35: the driver is
-/// older than the runtime) points at the driver, its floor and
-/// `nvidia-smi`. It points neither at the install nor at the override
-/// that named it, as a failed version probe is not taken as the copy's.
+/// A failed call that reads a version is advised with its fault, which
+/// quotes CUDA's status and message. When the call reads the driver's
+/// version, CUDA refused the driver (status 35: the driver is older than
+/// the runtime), so the advice names a driver for the CUDA Runtime's CUDA,
+/// 12.9, and `nvidia-smi`, wherever the copy came from: not the install,
+/// nor the override that named it, nor a floor the driver was not seen
+/// below. When it reads the CUDA Runtime's own version, nothing points at
+/// the driver, so the advice is the copy's remedy, as for any fault of the
+/// copy: the install, or the override set or unset when it named the copy.
+/// Each row is the fault, the copy's source, and the words the advice must
+/// and must not have.
 #[test]
-fn a_failed_cuda_version_probe_points_at_the_driver() {
-    for source in [Some(LibrarySource::Override), Some(LibrarySource::Packaged)] {
+fn a_failed_version_call_is_advised_with_its_fault() {
+    let driver_floor = "525.60.13";
+    let rows: [(LibraryFault, LibrarySource, &[&str], &[&str]); 4] = [
+        (
+            driver_probe_failed(),
+            LibrarySource::Override,
+            &["status 35", "CUDA 12.9 (12090)", "nvidia-smi"],
+            &[driver_floor, "QDK_CUDART_LIBRARY", "the CUDA Runtime 12.9"],
+        ),
+        (
+            driver_probe_failed(),
+            LibrarySource::Packaged,
+            &["status 35", "CUDA 12.9 (12090)", "nvidia-smi"],
+            &[driver_floor, "QDK_CUDART_LIBRARY", "the CUDA Runtime 12.9"],
+        ),
+        (
+            runtime_probe_failed(),
+            LibrarySource::Override,
+            &["status 999", "QDK_CUDART_LIBRARY", "or unset it"],
+            &[driver_floor, "nvidia-smi", "restart"],
+        ),
+        (
+            runtime_probe_failed(),
+            LibrarySource::Packaged,
+            &["status 999", "the CUDA Runtime 12.9 (12090)", "restart"],
+            &[driver_floor, "nvidia-smi"],
+        ),
+    ];
+    for (fault, source, says, never) in rows {
         let report = audited_with("CUDA Runtime", |cuda_runtime| {
-            cuda_runtime.faults = vec![driver_probe_failed()];
-            cuda_runtime.source = source;
+            cuda_runtime.faults = vec![fault.clone()];
+            cuda_runtime.versions.retain(|version| match &fault {
+                LibraryFault::VersionProbeFailed { component, .. } => {
+                    version.component != *component
+                }
+                _ => true,
+            });
+            cuda_runtime.source = Some(source);
         });
         let advice = advice(&failed(AvailabilityError::Unusable(report)));
         assert!(
-            advice.contains("nvidia-smi")
-                && advice.contains("525.60.13")
-                && !advises_an_install(&advice)
-                && !advice.contains("QDK_CUDART_LIBRARY"),
-            "{advice}"
+            says.iter().all(|word| advice.contains(word))
+                && !never.iter().any(|word| advice.contains(word)),
+            "{fault:?} from {source:?}: {advice}"
         );
     }
 }
 
 /// A user who installs or upgrades a library is told to restart the
-/// process (in a notebook, the kernel). A library already loaded in it
-/// stays loaded, and a rerun would refuse the old copy again. Advice that
+/// process (in a notebook, the kernel), so that it does not reuse a copy
+/// it may still hold: the system loader returns a library already loaded
+/// in it. Advice that
 /// installs nothing (an override) gives no restart. A library with no
 /// advice for a failed version probe, such as cuTensorNet, whose version
 /// calls cannot fail, is advised the install should one fail anyway
@@ -434,11 +474,12 @@ fn a_trial_run_that_finds_no_device_is_advised_as_no_device() {
     );
 }
 
-/// Libraries or a device that compute wrong results pass every other
-/// check. A trial run that reads a probability of One other than 1/2,
-/// beyond the check's margin, leaves the setup unready. It is advised a
-/// reinstall of the libraries, naming the value read. Each row is the
-/// value read, and whether it is within that margin of 1/2.
+/// A trial run that reads a probability of One other than 1/2, beyond the
+/// check's margin, leaves the setup unready, though every other check
+/// passed. Its advice states the value read and the exact one, then a
+/// reinstall of the libraries to try again on fresh copies, and names no
+/// cause the check did not observe. Each row is the value read, and
+/// whether it is within that margin of 1/2.
 #[test]
 fn a_trial_run_that_reads_a_wrong_probability_is_advised_a_reinstall() {
     for (probability, right) in [
@@ -460,8 +501,10 @@ fn a_trial_run_that_reads_a_wrong_probability_is_advised_a_reinstall() {
         let advice = advice(&setup);
         assert!(
             advice.contains(&probability.to_string())
+                && advice.contains("0.5 is exact")
                 && advises_every_install(&advice)
-                && advises_restart(&advice),
+                && advises_restart(&advice)
+                && !advice.contains("wrong results"),
             "{advice}"
         );
     }
@@ -540,68 +583,129 @@ fn the_device_must_meet_the_most_demanding_compute_capability_floor() {
     }
 }
 
-/// Each library declares, in its setup guide, the oldest driver it runs
-/// on. A host where no device is found, or where the devices cannot be
-/// read, is advised two checks: that `nvidia-smi`, which shows whether
-/// the driver sees a GPU, lists one; and the most demanding floor. Here
-/// a cuTensorNet bound later needs a driver for CUDA 12.4, above the
-/// CUDA Runtime's 12.0. With no floor, no release is advised. Each row
-/// gives the floors of the CUDA Runtime and cuTensorNet, the release
-/// advised, if any, and one not advised. Each is tried on both hosts.
+/// The driver's floor is advised only for a driver observed below it.
+/// When CUDA could not count the devices (status 35), the advice quotes
+/// that error, then names a driver for the CUDA Runtime's own CUDA, 12.9;
+/// it says the driver meets the floor when the driver read does, and names
+/// the floor when it is below. Every other failure of the devices step is
+/// advised with what was observed and a check with `nvidia-smi`, naming
+/// no driver. The rows partition the devices step's outcomes: CUDA refused
+/// the driver, read at or above the floor, below it, unread, or no CUDA
+/// version; a call on the engine's device failed once the devices were
+/// counted (`cudaSetDevice`, `cudaDeviceGetAttribute`, `cudaMemGetInfo`);
+/// no device. A driver below the floor is advised at the host step first,
+/// so its row reads the devices step's advice alone.
 #[test]
-fn no_or_unreadable_devices_are_advised_the_most_demanding_driver_floor() {
-    let cuda_12_0 = DriverFloor {
-        cuda: 12_000,
-        release: "525.60.13",
-    };
-    let cuda_12_4 = DriverFloor {
-        cuda: 12_040,
-        release: "550.54.14",
-    };
-    let rows = [
-        (
-            [Some(cuda_12_0), Some(cuda_12_4)],
-            Some("550.54.14"),
-            "525.60.13",
-        ),
-        (
-            [Some(cuda_12_4), Some(cuda_12_0)],
-            Some("550.54.14"),
-            "525.60.13",
-        ),
-        ([None, None], None, "or later"),
-    ];
-    for (floors, advised, not_advised) in rows {
-        let no_device = found(audited_report(), None);
-        let unreadable = setup(with_devices(
-            loaded(audited_report(), Some(a100())),
+fn only_a_driver_observed_below_the_floor_is_advised_the_floor() {
+    let refused = |report| {
+        setup(with_devices(
+            loaded(report, Some(a100())),
             Err(unreadable_devices()),
-        ));
-        for (host, setup) in [("no device", no_device), ("unreadable", unreadable)] {
-            let advice = advice(&with_driver_floors(setup, floors));
-            assert!(
-                advice.contains("nvidia-smi")
-                    && advised.is_none_or(|release| advice.contains(release))
-                    && !advice.contains(not_advised),
-                "{host}, {floors:?}: {advice}"
-            );
-        }
+        ))
+    };
+    let devices_step_alone = |report| {
+        crate::gpu_setup::advice::device_advice(&Err(unreadable_devices()), &report, &guides())
+            .expect("a refused driver is a problem")
+    };
+    let call_failed = |operation| {
+        advice(&setup(with_devices(
+            loaded(audited_report(), Some(a100())),
+            Err(failed_device_call(operation)),
+        )))
+    };
+    let driver_unread = audited_with("CUDA Runtime", |cuda_runtime| {
+        cuda_runtime.versions.truncate(1);
+    });
+    let floor = "525.60.13";
+    let audited_cuda = "CUDA 12.9 (12090)";
+    let rows: [(&str, String, &[&str], &[&str]); 8] = [
+        (
+            "refused, the driver at or above the floor",
+            advice(&refused(with_driver(12_080))),
+            &["status 35", "12.8 (12080), which meets", audited_cuda],
+            &[floor],
+        ),
+        (
+            "refused, the driver below the floor",
+            devices_step_alone(with_driver(11_080)),
+            &["status 35", "11.8 (11080) only", floor],
+            &["meets"],
+        ),
+        (
+            "refused, the driver unread",
+            advice(&refused(driver_unread)),
+            &["status 35", audited_cuda],
+            &[floor, "meets"],
+        ),
+        (
+            "refused, the driver no CUDA version",
+            advice(&refused(with_driver(12_095))),
+            &["status 35", audited_cuda],
+            &[floor, "meets"],
+        ),
+        (
+            "cudaSetDevice failed",
+            call_failed("cudaSetDevice"),
+            &["cudaSetDevice failed with status 999", "nvidia-smi"],
+            &[floor, audited_cuda],
+        ),
+        (
+            "cudaDeviceGetAttribute failed",
+            call_failed("cudaDeviceGetAttribute"),
+            &[
+                "cudaDeviceGetAttribute failed with status 999",
+                "nvidia-smi",
+            ],
+            &[floor, audited_cuda],
+        ),
+        (
+            "cudaMemGetInfo failed",
+            call_failed("cudaMemGetInfo"),
+            &["cudaMemGetInfo failed with status 999", "nvidia-smi"],
+            &[floor, audited_cuda],
+        ),
+        (
+            "no device",
+            advice(&found(audited_report(), None)),
+            &["no CUDA device", "nvidia-smi"],
+            &[floor, audited_cuda],
+        ),
+    ];
+    for (scene, advice, says, never) in rows {
+        assert!(
+            says.iter().all(|word| advice.contains(word))
+                && !never.iter().any(|word| advice.contains(word)),
+            "{scene}: {advice}"
+        );
     }
 }
 
 /// A driver below the CUDA Runtime's floor, CUDA 12.0, is a problem. It
 /// names the floor's driver release, and the CUDA the driver supports or
 /// that there is no driver (CUDA reports version 0), never CUDA 0.0. A
-/// driver at the floor is not a problem. Each row is the CUDA the driver
-/// supports, and what the advice shows of it when it is a problem.
+/// driver at the floor is not a problem, nor is a value that is no CUDA
+/// version: it shows nothing of the driver, so the report shows it as
+/// reported, and the later steps observe whether CUDA accepts the driver.
+/// The rows partition the values: no driver, below the floor, at it, and
+/// no CUDA version, below the floor's value or above it. Each row is the
+/// value, its report line, and what the advice shows of it when it is a
+/// problem.
 #[test]
 fn a_driver_below_the_cuda_runtimes_floor_is_a_problem_naming_the_floor() {
-    for (driver, shown) in [
-        (11_080, Some("11.8")),
-        (0, Some("no NVIDIA driver")),
-        (12_000, None),
+    for (driver, line, shown) in [
+        (11_080, "supports CUDA 11.8 (11080)", Some("11.8")),
+        (0, "none", Some("no NVIDIA driver")),
+        (12_000, "supports CUDA 12.0 (12000)", None),
+        (11_085, "reports 11085 (invalid)", None),
+        (12_095, "reports 12095 (invalid)", None),
     ] {
         let setup = found(with_driver(driver), Some(a100()));
+        assert!(
+            setup
+                .to_string()
+                .contains(&format!("CUDA driver: {line}\n")),
+            "{setup}"
+        );
         let Some(shown) = shown else {
             assert!(setup.is_ready(), "{setup}");
             continue;
