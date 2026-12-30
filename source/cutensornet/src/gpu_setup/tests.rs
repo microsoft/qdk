@@ -69,23 +69,6 @@ fn an_unsupported_platform_is_advised_where_the_engine_runs() {
     }
 }
 
-/// Whether `text` shows `error`, then each error it was caused by, in
-/// order: a wrapping error does not hide why it failed.
-#[cfg(unix)]
-fn shows_with_its_causes(text: &str, error: &dyn std::error::Error) -> bool {
-    let mut rest = text;
-    let mut cause = Some(error);
-    while let Some(error) = cause {
-        let message = error.to_string();
-        let Some(at) = rest.find(&message) else {
-            return false;
-        };
-        rest = &rest[at + message.len()..];
-        cause = error.source();
-    }
-    true
-}
-
 /// The tests of the report and the readiness on a host that can load
 /// libraries.
 #[cfg(unix)]
@@ -101,9 +84,9 @@ mod on_unix {
             WRONG_ELF_CLASS, a100, audited_report, audited_with, cuda_runtime_12_8, failed,
             failed_trial_run, fake_algebra, fake_algebra_on, found, found_but_not_loaded, loaded,
             loaded_after_two_failed_attempts, not_found, override_not_loaded, setup,
-            unreadable_devices, unusable, with_devices, with_driver, with_trial_run,
+            shows_with_its_causes, unreadable_devices, unusable, with_devices, with_driver,
+            with_trial_run,
         },
-        shows_with_its_causes,
     };
     use crate::{
         AvailabilityError, CudaMpsEngine, GpuSetup, LibraryFault,
@@ -488,7 +471,7 @@ mod on_unix {
     fn the_check_discovers_with_the_packaged_files() {
         use super::scenarios::PIP_INSTALL;
         use crate::libraries::{cuda_runtime::CudaRuntime, cutensornet::CuTensorNet};
-        use crate::test_utils::packaged_c_library;
+        use crate::test_utils::c_library::packaged_c_library;
         use crate::{LibrarySource, PackagedLibraries};
 
         let (cudart, _remove_cudart) = packaged_c_library::<CudaRuntime>("check-packaged-cudart");
@@ -498,7 +481,10 @@ mod on_unix {
             files: vec![cudart, cutensornet],
             install_command: Some(PIP_INSTALL.to_string()),
         };
-        let setup = GpuSetup::check_from(|_| None, &packaged);
+        let setup = GpuSetup::from_discovery(
+            crate::discovery::discover_from(|_| None, &packaged),
+            &packaged,
+        );
         let advice = advice(&setup);
         let Err(AvailabilityError::Unusable(report)) = &setup.loaded else {
             panic!("discovery refuses the packaged copies: {setup}");

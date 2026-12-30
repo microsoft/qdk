@@ -3,8 +3,8 @@
 
 //! The scenarios the GPU setup check's tests build: what discovery found or
 //! the faults it met, the devices read, the trial run's result and the
-//! libraries' setup guides; and an algebra whose gate split ignores its
-//! gate.
+//! libraries' setup guides; an algebra whose gate split ignores its gate;
+//! and a check that a text shows an error with its causes.
 
 use std::{borrow::Cow, ffi::OsString, path::PathBuf, sync::Arc};
 
@@ -258,6 +258,22 @@ pub(super) fn cuda_message(status: u32) -> &'static str {
         35 => "CUDA driver version is insufficient for CUDA runtime version",
         _ => "unknown error",
     }
+}
+
+/// Whether `text` shows `error`, then each error it was caused by, in
+/// order: a wrapping error does not hide why it failed.
+pub(super) fn shows_with_its_causes(text: &str, error: &dyn std::error::Error) -> bool {
+    let mut rest = text;
+    let mut cause = Some(error);
+    while let Some(error) = cause {
+        let message = error.to_string();
+        let Some(at) = rest.find(&message) else {
+            return false;
+        };
+        rest = &rest[at + message.len()..];
+        cause = error.source();
+    }
+    true
 }
 
 /// The faults of cuTensorNet's copy once loaded: it is of another version,

@@ -15,10 +15,9 @@ use super::{
         both_unusable, capability, copy_faults, cuda_message, device_of, driver_probe_failed,
         failed, failed_attempt, failed_device_call, failed_trial_run, found, found_but_not_loaded,
         guides, loaded, not_found, override_not_loaded, relative_override, runtime_probe_failed,
-        setup, unusable, unusable_driver, with_compute_capability_floors, with_devices,
-        with_driver, with_install_command, with_trial_run,
+        setup, shows_with_its_causes, unusable, unusable_driver, with_compute_capability_floors,
+        with_devices, with_driver, with_install_command, with_trial_run,
     },
-    shows_with_its_causes,
 };
 use crate::{
     AuditedComponent, AvailabilityError, CudaAlgebraError, FoundAtPath, LibraryFault, LibrarySource,

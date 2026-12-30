@@ -10,13 +10,39 @@
 //! check shows and advises of it, the driver and compute capability it
 //! needs included, in its `LibrarySetupGuide` (`libraries::setup_guide`).
 //! `advice` holds the advice shared by every library and that of the steps
-//! after discovery. `device_report` reads the devices. A user's guide to
-//! the check, its steps and its advice, is `docs/gpu_setup.md`.
+//! after discovery. `device_report` reads the devices. `gpu_steps` holds
+//! the steps that call the GPU, compiled on Linux x86-64 only, where the
+//! libraries load. A user's guide to the check, its steps and its advice,
+//! is `docs/gpu_setup.md`.
 
 mod advice;
 mod device_report;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod gpu_steps;
 #[cfg(test)]
 mod tests;
+
+/// Stand-ins for the steps that call the GPU (`gpu_steps.rs`): the
+/// libraries load on Linux x86-64 only, so elsewhere discovery fails and
+/// the check never reaches these steps.
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+mod gpu_steps {
+    use super::device_report::DeviceReport;
+    use crate::{Availability, CudaAlgebraError};
+    use canonical_mps::CanonicalMpsError;
+
+    pub(super) fn device_report(
+        _availability: &Availability,
+    ) -> Result<DeviceReport, CudaAlgebraError> {
+        unreachable!("discovery fails off Linux x86-64")
+    }
+
+    pub(super) fn trial_run(
+        _availability: &Availability,
+    ) -> Result<f64, CanonicalMpsError<CudaAlgebraError>> {
+        unreachable!("discovery fails off Linux x86-64")
+    }
+}
 
 use crate::discovery::Discovered;
 use crate::engine::cuda_algebra::settings::DEVICE_ORDINAL;
@@ -126,19 +152,6 @@ impl GpuSetup {
         Self::from_discovery(crate::discovery::discover_with_guides(packaged), packaged)
     }
 
-    /// [`check`](Self::check), with the override variables read by
-    /// `read_variable`.
-    #[cfg(all(test, unix))]
-    fn check_from(
-        read_variable: impl Fn(&'static str) -> Option<std::ffi::OsString>,
-        packaged: &PackagedLibraries,
-    ) -> Self {
-        Self::from_discovery(
-            crate::discovery::discover_from(read_variable, packaged),
-            packaged,
-        )
-    }
-
     /// The steps after discovery, run on what `discovered` found.
     fn from_discovery(
         Discovered {
@@ -148,8 +161,8 @@ impl GpuSetup {
         packaged: &PackagedLibraries,
     ) -> Self {
         let loaded = availability.map(|availability| LoadedSetup {
-            devices: device_report(&availability),
-            trial_run: trial_run(&availability),
+            devices: gpu_steps::device_report(&availability),
+            trial_run: gpu_steps::trial_run(&availability),
             libraries: availability.report().clone(),
         });
         Self {
@@ -387,18 +400,6 @@ fn attempted(attempt: &LoadAttempt) -> String {
     }
 }
 
-/// The devices step: how many devices the CUDA Runtime `availability`
-/// loaded sees, and the GPU engine's device.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn device_report(availability: &crate::Availability) -> Result<DeviceReport, CudaAlgebraError> {
-    device_report::read_devices(availability.libraries().as_ref())
-}
-
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-fn device_report(_availability: &crate::Availability) -> Result<DeviceReport, CudaAlgebraError> {
-    unreachable!("discovery fails off Linux x86-64")
-}
-
 /// The probability of One the trial run must read: the Bell state it
 /// prepares gives exactly 1/2 on either qubit.
 const TRIAL_RUN_PROBABILITY: f64 = 0.5;
@@ -423,24 +424,6 @@ fn is_right_trial_run(probability: f64) -> bool {
     (probability - TRIAL_RUN_PROBABILITY).abs() <= TRIAL_RUN_TOLERANCE
 }
 
-/// The trial run on a [`CudaMpsEngine`](crate::CudaMpsEngine) on its CUDA
-/// device: the probability of One it reads ([`run_trial`]).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn trial_run(
-    availability: &crate::Availability,
-) -> Result<f64, CanonicalMpsError<CudaAlgebraError>> {
-    let engine =
-        crate::CudaMpsEngine::try_from(availability).map_err(CanonicalMpsError::Algebra)?;
-    run_trial(&engine)
-}
-
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-fn trial_run(
-    _availability: &crate::Availability,
-) -> Result<f64, CanonicalMpsError<CudaAlgebraError>> {
-    unreachable!("discovery fails off Linux x86-64")
-}
-
 /// The trial run on `engine`: prepares two qubits, applies a Hadamard to
 /// the first and a CNOT from it to the second, and returns the second's
 /// probability of One, [`TRIAL_RUN_PROBABILITY`] when the engine computes
@@ -458,7 +441,6 @@ fn trial_run(
 /// algebra's gate split, the cuTensorNet computation every entangling gate
 /// of a run needs. A max bond dimension of
 /// [`TRIAL_RUN_MAX_BOND_DIMENSION`] keeps the whole Bell state.
-#[cfg(any(test, all(target_os = "linux", target_arch = "x86_64")))]
 fn run_trial<E: tensornet::MpsEngine>(engine: &E) -> Result<f64, E::Error> {
     use num_complex::Complex64;
 

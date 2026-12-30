@@ -6,9 +6,8 @@
 //! Its parent declares it only on Linux with glibc.
 
 use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
-use crate::test_utils::{
-    C_LIBRARY_PATHS, RemoveFile, absolute_c_library, packaged_file, unique_temp_path,
-};
+use crate::test_utils::c_library::{C_LIBRARY_PATHS, absolute_c_library};
+use crate::test_utils::{RemoveFile, packaged_file, unique_temp_path};
 use crate::{
     LibraryFault, LibrarySource, LoadAttempt, PackagedLibraries,
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
