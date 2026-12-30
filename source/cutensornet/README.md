@@ -255,28 +255,36 @@ A user setting the GPU up runs [`GpuSetup::check`](src/gpu_setup.rs), which
 never fails. The [`GpuSetup`](src/gpu_setup.rs) it returns lists what each
 step found and says what to fix. For each library, it shows each path that
 failed to load, in the order tried, with where it came from and the system
-loader's message; then the copy loaded, or that none was. Its `is_ready`
-and `advice` give each part alone, and its `Display` the whole report.
+loader's message; then the copy loaded, or that none was. An invalid
+override is shown after that, as its fault, with the loader's message only
+when its path reached the loader. Its `is_ready` and `advice` give each
+part alone, and its `Display` the whole report.
 
-- **Steps in the order each depends on the last:** the libraries, the
-  host, the devices, then a trial run. Discovery gates the others; once it
-  succeeds, each runs and the report shows its outcome. Only the first
-  problem met is advised, since a later one can be its consequence: with a
+- **Steps, and the advice's priority:** the libraries, the host, the
+  devices, then a trial run. Once discovery succeeds, the check reads the
+  devices and makes the trial run, whatever the host shows, and the report
+  shows each outcome. Only the advice follows that order: it advises the
+  first problem met, since a later one can be its consequence: with a
   driver too old for the CUDA Runtime, CUDA cannot count the devices.
 - **What was observed, and one remedy:** the advice names a cause only
   when a check observed it, such as a driver below its floor. A library at
   fault is advised to install the exact build discovery accepts, or to set
-  its override; an override at fault, to be set to that build or unset. A
-  failed CUDA call is quoted with CUDA's status and message. The driver is
-  advised only when CUDA refused it, and its floor only when the driver
-  read is below it.
+  its override; an override at fault, to be set to that build or unset.
+  The advice quotes the fault recorded, with CUDA's status and message
+  where they were captured.
+- **A driver version only on evidence:** the driver's floor is advised
+  when the driver read is below it, including CUDA's no-driver reading, 0.
+  A driver that supports the CUDA Runtime's CUDA, 12.9, is advised when
+  CUDA reports the driver insufficient (status 35) and the read is not
+  below the floor. Another failed call about the driver gets a check of
+  its installation.
 - **What a GPU run would load:** the check runs discovery as a run does,
   given the caller's `PackagedLibraries`. So its answer holds for the
   process that runs it.
 - **Each library brings its own checks:** its setup guide says what it
-  needs of the host, what to do when CUDA refuses the driver, and the
-  lowest compute capability (NVIDIA's version of a GPU's architecture) it
-  runs on.
+  needs of the host, what to do when a CUDA call about the driver fails,
+  and the lowest compute capability (NVIDIA's version of a GPU's
+  architecture) it runs on.
 - **A result checked, not only a run:** the trial run makes cuTensorNet
   compute on the device and compares the probability it reads with the
   exact one, which no other step does. A wrong value is reported as read,

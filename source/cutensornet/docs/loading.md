@@ -32,9 +32,9 @@ flowchart TD
   versions are read and which are accepted. Beside it, the module
   implements [`LibrarySetupGuide`](../src/libraries/setup_guide.rs). It
   says what the GPU setup check shows of the library and advises, what it
-  needs of the host, what to do when CUDA refuses the driver, and the
-  lowest compute capability the library runs on. Discovery keeps each
-  library's guide, in the order opened, for the check.
+  needs of the host, what to do when a CUDA call about the driver fails,
+  and the lowest compute capability the library runs on. Discovery keeps
+  each library's guide, in the order opened, for the check.
 - [`CheckLibrary`](../src/libraries.rs) is a trait so that what discovery
   concludes from the checks is tested without library files.
 - [`LoadedLibraries`](../src/libraries.rs) is the one list of the libraries a
