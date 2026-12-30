@@ -37,10 +37,11 @@ pub enum MpsResumerError<E> {
         instruction: QirInstruction,
     },
 
-    /// A two-qubit gate called on one qubit twice. No matrix on two
-    /// distinct qubits applies it, and the machine does not check it.
+    /// A two-qubit gate or a joint measurement called on one qubit twice.
+    /// No matrix on two distinct qubits applies it, and the machine does
+    /// not check it.
     RepeatedQubit {
-        /// The gate called.
+        /// The gate or joint measurement called.
         instruction: QirInstruction,
         /// The qubit named twice.
         qubit: u32,

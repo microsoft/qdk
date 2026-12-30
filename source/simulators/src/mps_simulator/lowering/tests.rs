@@ -3,16 +3,17 @@
 
 //! Lowering's rules ([`lower`]): a batch's calls become steps, in order,
 //! on the sites the qubit order gives their qubits; a gate's step is its
-//! matrix at its angle, sign included; a measurement reads the qubit in
-//! its basis and leaves it in the state it read; and a call the MPS
-//! simulation method refuses fails, naming what it refuses. Each test
-//! lowers calls with the qubits placed by [`placed`] and checks the steps.
+//! matrix at its angle, sign included; a measurement, joint or not, reads
+//! its qubits in its basis and leaves them in the state it read; and a
+//! call the MPS simulation method refuses fails, naming what it refuses.
+//! Each test lowers calls with the qubits placed by [`placed`] and checks
+//! the steps.
 
 use std::convert::Infallible;
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
 use num_complex::Complex64;
-use qsc_data_structures::measurement::MeasurementBasis;
+use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 
 use crate::mps_simulator::MpsResumerError;
 use crate::mps_simulator::lowering::{SiteGate, SiteStep, lower};
@@ -129,12 +130,43 @@ fn a_measurement_leaves_the_state_it_read() {
     }
 }
 
+/// A joint measurement reads its two qubits' observable in its basis: the
+/// gates before its draw in Z turn the observable its basis names (X⊗X for
+/// `mxx`, Z⊗Y for `mzy`) into Z on the site drawn. So the draw reads 0 on
+/// the observable's +1 eigenstates and 1 on its −1 ones. Each row is a
+/// basis, measured on qubits 0 and 3, on sites 2 and 1, so the operand
+/// order runs against the chain's ([`around_its_joint_draw`]).
+#[test]
+fn a_joint_measurement_reads_the_observable_of_its_basis() {
+    for basis in JOINT_BASES {
+        let (before, drawn, _) = around_its_joint_draw(basis);
+        let read = pair_product(&adjoint(&before), &pair_product(&z_at(drawn), &before));
+        assert!(same_operator(&read, &observable(basis)), "{basis:?}");
+    }
+}
+
+/// A joint measurement leaves the state it read: the gates after its draw
+/// undo those before it, up to a phase. So the draw's projection on the
+/// value it read becomes the projection on the observable's eigenspace of
+/// that value, as a joint measurement leaves its qubits. Each row is a
+/// basis, measured as in [`around_its_joint_draw`].
+#[test]
+fn a_joint_measurement_leaves_the_state_it_read() {
+    for basis in JOINT_BASES {
+        let (before, _, after) = around_its_joint_draw(basis);
+        assert!(
+            is_a_global_phase(&pair_product(&after, &before)),
+            "{basis:?}"
+        );
+    }
+}
+
 /// A call the MPS simulation method refuses fails, naming what it
 /// refuses: the instruction, for a call the method does not run, and the
-/// gate and the qubit, for a gate on one qubit twice. Each row is the
-/// calls after an `h`, which the method runs: readout noise, a loss
-/// check, `cx` on qubit 1 twice, and readout noise then a loss check,
-/// which fails on the first.
+/// instruction and the qubit, for a gate or a joint measurement on one
+/// qubit twice. Each row is the calls after an `h`, which the method runs:
+/// readout noise, a loss check, `cx` on qubit 1 twice, `mzz` on qubit 2
+/// twice, and readout noise then a loss check, which fails on the first.
 #[test]
 fn a_refused_call_fails_naming_what_it_refuses() {
     let readout_noise = QirCall::ReadoutNoise {
@@ -167,6 +199,18 @@ fn a_refused_call_fails_naming_what_it_refuses() {
             Refusal {
                 instruction: QirInstruction::Gate(QirGate::Cx),
                 qubit: Some(1),
+            },
+        ),
+        (
+            "a joint measurement on one qubit twice",
+            vec![QirCall::JointMeasure {
+                basis: JointMeasurementBasis::ZZ,
+                qubits: (2, 2),
+                result: 0,
+            }],
+            Refusal {
+                instruction: QirInstruction::JointMeasure(JointMeasurementBasis::ZZ),
+                qubit: Some(2),
             },
         ),
         (
@@ -227,8 +271,8 @@ fn gate_on(matrix: &OperatorMatrix, sites: &[usize]) -> SiteStep {
 }
 
 /// What a lowering fails with when it reaches a refused call: the
-/// instruction it names, and the qubit it names, for a gate on one qubit
-/// twice.
+/// instruction it names, and the qubit it names, for a gate or a joint
+/// measurement on one qubit twice.
 #[derive(Debug, PartialEq)]
 struct Refusal {
     /// The instruction refused.
@@ -335,4 +379,158 @@ fn applied(operator: &Operator, state: State) -> State {
 fn same_up_to_phase(a: State, b: State) -> bool {
     let overlap = a[0].conj() * b[0] + a[1].conj() * b[1];
     (overlap.norm() - 1.0).abs() < 1e-12
+}
+
+/// Every basis of a joint measurement.
+const JOINT_BASES: [JointMeasurementBasis; 4] = [
+    JointMeasurementBasis::XX,
+    JointMeasurementBasis::YY,
+    JointMeasurementBasis::ZZ,
+    JointMeasurementBasis::ZY,
+];
+
+/// An operator on the two qubits of a joint measurement, row-major
+/// `M[out][in]`, the first qubit the most significant: position 0 is the
+/// first qubit, position 1 the second.
+type PairOperator = [Complex64; 16];
+
+/// The steps of a joint measurement of qubits 0 and 3, on sites 2 and 1,
+/// in `basis`, around its draw: the operator of the gates before it, the
+/// position of the qubit it draws, and the operator of the gates after
+/// it. Checks that there is one draw, a measurement into its result, and
+/// that every step acts on the two qubits' sites.
+fn around_its_joint_draw(basis: JointMeasurementBasis) -> (PairOperator, usize, PairOperator) {
+    let position = |site: usize| match site {
+        2 => 0,
+        1 => 1,
+        other => panic!("{basis:?}: a step on site {other}, off the two qubits"),
+    };
+    let measured = QirCall::JointMeasure {
+        basis,
+        qubits: (0, 3),
+        result: 4,
+    };
+    let identity = pair_identity();
+    let (mut before, mut after, mut drawn) = (identity, identity, None);
+    for step in lowered(&[measured]) {
+        match step {
+            SiteStep::Apply(gate) => {
+                let positions: Vec<usize> = gate.sites().iter().map(|&s| position(s)).collect();
+                let operator = if drawn.is_none() {
+                    &mut before
+                } else {
+                    &mut after
+                };
+                *operator = pair_product(&embedded(&gate.matrix, &positions), operator);
+            }
+            SiteStep::Measure {
+                site,
+                result: 4,
+                reset: false,
+            } => {
+                assert!(drawn.is_none(), "{basis:?}: one draw");
+                drawn = Some(position(site));
+            }
+            other => panic!("{basis:?}: a step that is no gate or draw: {other:?}"),
+        }
+    }
+    (before, drawn.expect("a draw"), after)
+}
+
+/// The bits of a two-qubit basis index: the first qubit's, then the
+/// second's.
+fn bits(index: usize) -> [usize; 2] {
+    [index >> 1, index & 1]
+}
+
+/// `matrix` acting on the qubits at `positions`, in its operand order, as
+/// an operator on the pair.
+fn embedded(matrix: &OperatorMatrix, positions: &[usize]) -> PairOperator {
+    let mut operator = [Complex64::new(0.0, 0.0); 16];
+    for (out, row) in operator.chunks_exact_mut(4).enumerate() {
+        for (input, entry) in row.iter_mut().enumerate() {
+            let (b, c) = (bits(out), bits(input));
+            *entry = match (matrix, positions) {
+                (OperatorMatrix::One(m), &[p]) if b[1 - p] == c[1 - p] => m[b[p] * 2 + c[p]],
+                (OperatorMatrix::One(_), _) => Complex64::new(0.0, 0.0),
+                (OperatorMatrix::Two(m), &[p, q]) => m[(b[p] * 2 + b[q]) * 4 + c[p] * 2 + c[q]],
+                (OperatorMatrix::Two(_), _) => panic!("a two-qubit gate on two positions"),
+            };
+        }
+    }
+    operator
+}
+
+/// The identity on the pair.
+fn pair_identity() -> PairOperator {
+    let mut identity = [Complex64::new(0.0, 0.0); 16];
+    for diagonal in [0, 5, 10, 15] {
+        identity[diagonal] = Complex64::new(1.0, 0.0);
+    }
+    identity
+}
+
+/// The operator of `second` run after `first`.
+fn pair_product(second: &PairOperator, first: &PairOperator) -> PairOperator {
+    let mut operator = [Complex64::new(0.0, 0.0); 16];
+    for (out, row) in operator.chunks_exact_mut(4).enumerate() {
+        for (input, entry) in row.iter_mut().enumerate() {
+            *entry = (0..4)
+                .map(|k| second[out * 4 + k] * first[k * 4 + input])
+                .sum();
+        }
+    }
+    operator
+}
+
+/// The adjoint of `operator`: its conjugate transpose.
+fn adjoint(operator: &PairOperator) -> PairOperator {
+    let mut adjoint = [Complex64::new(0.0, 0.0); 16];
+    for (out, row) in adjoint.chunks_exact_mut(4).enumerate() {
+        for (input, entry) in row.iter_mut().enumerate() {
+            *entry = operator[input * 4 + out].conj();
+        }
+    }
+    adjoint
+}
+
+/// Z on the qubit at `position`, the identity on the other.
+fn z_at(position: usize) -> PairOperator {
+    let z = [1.0, 0.0, 0.0, -1.0].map(|x| Complex64::new(x, 0.0));
+    embedded(&OperatorMatrix::One(z), &[position])
+}
+
+/// The observable `basis` names: the Pauli of its first letter on the
+/// first qubit, times that of its second letter on the second.
+fn observable(basis: JointMeasurementBasis) -> PairOperator {
+    let (zero, one, i) = (
+        Complex64::new(0.0, 0.0),
+        Complex64::new(1.0, 0.0),
+        Complex64::new(0.0, 1.0),
+    );
+    let x = [zero, one, one, zero];
+    let y = [zero, -i, i, zero];
+    let z = [one, zero, zero, -one];
+    let (first, second) = match basis {
+        JointMeasurementBasis::XX => (x, x),
+        JointMeasurementBasis::YY => (y, y),
+        JointMeasurementBasis::ZZ => (z, z),
+        JointMeasurementBasis::ZY => (z, y),
+    };
+    pair_product(
+        &embedded(&OperatorMatrix::One(first), &[0]),
+        &embedded(&OperatorMatrix::One(second), &[1]),
+    )
+}
+
+/// Whether `a` and `b` are the same operator, up to rounding.
+fn same_operator(a: &PairOperator, b: &PairOperator) -> bool {
+    a.iter().zip(b).all(|(x, y)| (x - y).norm() < 1e-12)
+}
+
+/// Whether the unitary `operator` is the identity times a phase, up to
+/// rounding: its trace has modulus 4.
+fn is_a_global_phase(operator: &PairOperator) -> bool {
+    let trace: Complex64 = [0, 5, 10, 15].iter().map(|&d| operator[d]).sum();
+    (trace.norm() - 4.0).abs() < 1e-12
 }

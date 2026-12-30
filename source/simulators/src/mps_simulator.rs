@@ -190,9 +190,10 @@ impl<E: MpsEngine> QirResumer for MpsResumer<E> {
     ///
     /// The first failing shot in the order of `shots`: its context trapped,
     /// or the resumer failed it ([`MpsResumerError`]). The resumer fails a
-    /// shot for a noise or loss call, a gate on one qubit twice, a capacity
-    /// that is no chain, the engine's refusal or failure, or the stop flag
-    /// once read set ([`MpsResumer::with_stop_flag`]).
+    /// shot for a noise or loss call, a gate or joint measurement on one
+    /// qubit twice, a capacity that is no chain, the engine's refusal or
+    /// failure, or the stop flag once read set
+    /// ([`MpsResumer::with_stop_flag`]).
     ///
     /// Unlike its records, a shot's failure may depend on the shots beside
     /// it. A fork that fails fails shots that alone would not have forked

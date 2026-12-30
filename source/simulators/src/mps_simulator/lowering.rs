@@ -11,7 +11,7 @@
 //! call (the engine may still refuse a gate).
 
 use crate::qir::{OperatorMatrix, QirCall, QirGate, QirInstruction};
-use qsc_data_structures::measurement::MeasurementBasis;
+use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 
 use super::mps_resumer_error::MpsResumerError;
 use super::qubit_order::QubitOrder;
@@ -84,13 +84,16 @@ impl SiteGate {
 /// - A measurement and a reset are draws the resumer makes; a measurement
 ///   in X or Y is one in Z between the gates that turn that basis into Z
 ///   and back ([`lower_measurement`]).
+/// - A joint measurement (`mzz`, say) is a draw in Z of its second qubit,
+///   between the gates that turn the two qubits' observable into Z on that
+///   qubit and back ([`lower_joint_measurement`]).
 /// - `move` changes no state, so it is no step.
 ///
 /// # Errors
 ///
 /// The first call that the MPS simulation method does not run (readout
 /// noise, a qubit's loss check: [`MpsResumerError::Unsupported`]) or
-/// cannot run (a gate on one qubit twice:
+/// cannot run (a gate or a joint measurement on one qubit twice:
 /// [`MpsResumerError::RepeatedQubit`]).
 pub(crate) fn lower<E>(
     calls: &[QirCall],
@@ -109,6 +112,11 @@ pub(crate) fn lower<E>(
                 qubit,
                 result,
             } => lower_measurement(basis, qubit_order.site(qubit), result, &mut steps),
+            QirCall::JointMeasure {
+                basis,
+                qubits,
+                result,
+            } => lower_joint_measurement(basis, qubits, result, qubit_order, &mut steps)?,
             QirCall::MeasureReset { qubit, result } => steps.push(SiteStep::Measure {
                 site: qubit_order.site(qubit),
                 result,
@@ -179,12 +187,111 @@ fn lower_measurement(basis: MeasurementBasis, site: usize, result: u32, steps: &
 /// `basis`, each in the order they run.
 fn basis_change(basis: MeasurementBasis) -> (&'static [QirGate], &'static [QirGate]) {
     // COMPATIBILITY NOTE: this behavior was present in the QDK's Python
-    // simulation's `DecomposeMxMyPass` (qdk/simulation/_simulation.py),
-    // hence we lower `mx` and `my` into the same gates around `mz`.
+    // simulation's `DecomposeMeasurementsPass`
+    // (qdk/simulation/_simulation.py), hence we lower `mx` and `my` into
+    // the same gates around `mz`.
     match basis {
         MeasurementBasis::Z => (&[], &[]),
         MeasurementBasis::X => (&[QirGate::H], &[QirGate::H]),
         MeasurementBasis::Y => (&[QirGate::SAdj, QirGate::H], &[QirGate::H, QirGate::S]),
+    }
+}
+
+/// Appends to `steps` the measurement of `qubits` in `basis` into
+/// `result`. It is a draw in Z of the second qubit, between gates that
+/// turn the observable `basis` names (Z⊗Z for `mzz`) into Z on that qubit,
+/// and the same gates undone after it ([`joint_basis_change`]). So the
+/// draw reads the observable's value, and the two qubits are left as the
+/// joint measurement leaves them. With `1` the first qubit and `2` the
+/// second, the steps, in the order they run:
+///
+/// ```text
+///  mzz   CX(1, 2), measure 2, CX(1, 2)
+///  mxx   CX(2, 1), H 2, measure 2, H 2, CX(2, 1)
+///  myy   CY(2, 1), S† 2, H 2, measure 2, H 2, S 2, CY(2, 1)
+///  mzy   S† 2, H 2, CX(1, 2), measure 2, CX(1, 2), H 2, S 2
+/// ```
+///
+/// # Errors
+///
+/// [`MpsResumerError::RepeatedQubit`] when it names one qubit twice, which
+/// its two-qubit gates cannot act on.
+fn lower_joint_measurement<E>(
+    basis: JointMeasurementBasis,
+    (first, second): (u32, u32),
+    result: u32,
+    qubit_order: &QubitOrder,
+    steps: &mut Vec<SiteStep>,
+) -> Result<(), MpsResumerError<E>> {
+    if first == second {
+        return Err(MpsResumerError::RepeatedQubit {
+            instruction: QirInstruction::JointMeasure(basis),
+            qubit: first,
+        });
+    }
+    let pair = [qubit_order.site(first), qubit_order.site(second)];
+    let on_pair = |&(gate, operands): &PairGate| {
+        let mut sites = [0; 2];
+        for (site, &operand) in sites.iter_mut().zip(operands) {
+            *site = pair[operand];
+        }
+        SiteStep::Apply(SiteGate::new(
+            &gate.matrix_at(None),
+            &sites[..operands.len()],
+        ))
+    };
+    let (to_z, from_z) = joint_basis_change(basis);
+    steps.extend(to_z.iter().map(on_pair));
+    steps.push(SiteStep::Measure {
+        site: pair[1],
+        result,
+        reset: false,
+    });
+    steps.extend(from_z.iter().map(on_pair));
+    Ok(())
+}
+
+/// A gate of a joint measurement's change of basis, and its operands, each
+/// the position of a measured qubit: `0` the first, `1` the second.
+type PairGate = (QirGate, &'static [usize]);
+
+/// The gates that turn the observable `basis` names into Z on the second
+/// qubit, and those that turn it back, each in the order they run.
+fn joint_basis_change(basis: JointMeasurementBasis) -> (&'static [PairGate], &'static [PairGate]) {
+    // COMPATIBILITY NOTE: this behavior was present in the QDK's Python
+    // simulation's `DecomposeMeasurementsPass`
+    // (qdk/simulation/_simulation.py), hence we lower `mxx`, `myy`, `mzz`
+    // and `mzy` into the same gates around `mz` of the second qubit.
+    match basis {
+        JointMeasurementBasis::ZZ => (&[(QirGate::Cx, &[0, 1])], &[(QirGate::Cx, &[0, 1])]),
+        JointMeasurementBasis::XX => (
+            &[(QirGate::Cx, &[1, 0]), (QirGate::H, &[1])],
+            &[(QirGate::H, &[1]), (QirGate::Cx, &[1, 0])],
+        ),
+        JointMeasurementBasis::YY => (
+            &[
+                (QirGate::Cy, &[1, 0]),
+                (QirGate::SAdj, &[1]),
+                (QirGate::H, &[1]),
+            ],
+            &[
+                (QirGate::H, &[1]),
+                (QirGate::S, &[1]),
+                (QirGate::Cy, &[1, 0]),
+            ],
+        ),
+        JointMeasurementBasis::ZY => (
+            &[
+                (QirGate::SAdj, &[1]),
+                (QirGate::H, &[1]),
+                (QirGate::Cx, &[0, 1]),
+            ],
+            &[
+                (QirGate::Cx, &[0, 1]),
+                (QirGate::H, &[1]),
+                (QirGate::S, &[1]),
+            ],
+        ),
     }
 }
 
