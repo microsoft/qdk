@@ -266,18 +266,24 @@ part alone, and its `Display` the whole report.
   shows each outcome. Only the advice follows that order: it advises the
   first problem met, since a later one can be its consequence: with a
   driver too old for the CUDA Runtime, CUDA cannot count the devices.
-- **What was observed, and one remedy:** the advice names a cause only
-  when a check observed it, such as a driver below its floor. A library at
-  fault is advised to install the exact build discovery accepts, or to set
-  its override; an override at fault, to be set to that build or unset.
-  The advice quotes the fault recorded, with CUDA's status and message
-  where they were captured.
-- **A driver version only on evidence:** the driver's floor is advised
-  when the driver read is below it, including CUDA's no-driver reading, 0.
-  A driver that supports the CUDA Runtime's CUDA, 12.9, is advised when
-  CUDA reports the driver insufficient (status 35) and the read is not
-  below the floor. Another failed call about the driver gets a check of
-  its installation.
+- **What the report shows, and what the advice gives:** the report shows
+  what each step recorded: the paths tried, each fault, and the error of
+  each failed CUDA call, with CUDA's status and message where it returned
+  them. The advice gives one next step for the first problem, quoting the
+  failed call it acts on, and names a cause only when a check observed it,
+  such as a driver below its floor.
+- **One remedy per fault:** a library at fault is advised to install the
+  exact build discovery accepts, or to set its override to that build.
+  When the copy at fault is the one its override named, the override is to
+  be set to that build, or unset. An invalid override is to be set to the
+  absolute path of a library file, or unset.
+- **A driver version only on evidence:** the advice for a failed CUDA
+  call about the driver follows the driver version read and CUDA's
+  status. A read below the driver's floor, including CUDA's no-driver
+  reading, 0, gets that floor. Otherwise, status 35 (CUDA reports the
+  driver insufficient) gets a driver that supports the CUDA Runtime's
+  CUDA, 12.9, unless the read already shows that support. Any other case
+  gets a check of the driver's installation.
 - **What a GPU run would load:** the check runs discovery as a run does,
   given the caller's `PackagedLibraries`. So its answer holds for the
   process that runs it.

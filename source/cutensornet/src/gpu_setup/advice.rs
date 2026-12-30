@@ -9,8 +9,8 @@
 //! library's `SetupGuide` names, or set the library's override variable.
 //! The advice states what was observed and names a cause only when a check
 //! observed it: the report already shows each attempt and fault as
-//! discovery recorded it, and a failed CUDA call is quoted with CUDA's
-//! status and message. An install is advised with a restart
+//! discovery recorded it, and the advice quotes the error of a failed CUDA
+//! call it acts on. An install is advised with a restart
 //! (`then_restart` says why). The file also holds the advice of the steps
 //! after discovery, which apply the floors the guides declare.
 

@@ -34,8 +34,8 @@ pub(crate) trait LibrarySetupGuide: super::NativeLibrary {
     const MINIMUM_COMPUTE_CAPABILITY: Option<ComputeCapability> = None;
     /// The component of its report that is the NVIDIA driver's version,
     /// if it reads one, for instance `CUDA driver`. A failed probe of it
-    /// is a call about the driver, not a fault of the library's copy, so
-    /// it is advised by `failed_driver_call_advice`.
+    /// is advised by `failed_driver_call_advice`, by CUDA's status, rather
+    /// than with the remedy of the library's copy.
     const DRIVER_VERSION: Option<&'static str> = None;
 
     /// What to install: the exact build discovery accepts, written from the

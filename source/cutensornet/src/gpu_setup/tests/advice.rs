@@ -562,15 +562,16 @@ fn a_trial_run_that_reads_a_wrong_probability_is_advised_a_reinstall() {
 }
 
 /// A wrong probability read with copies that overrides named is advised
-/// to point each such override at the new copy, or to unset it, since an
-/// install does not displace the copy an override names. With no copy
-/// named by an override, no variable is named. The rows partition the
-/// sources of the two copies: neither from an override, the CUDA
-/// Runtime's alone, and both. Each row is the scene, each library's
-/// source, and the variables the advice names.
+/// to point each such override at the new copy, or to unset it: an
+/// install does not displace the copy an override names, and unsetting it
+/// lets the search run, which may find the old copy again. With no copy
+/// named by an override, no variable is named, and no unset is advised.
+/// The rows partition the sources of the two copies: neither from an
+/// override, one library's alone (each), and both. Each row is the scene,
+/// each library's source, and the variables the advice names.
 #[test]
 fn a_wrong_probability_read_names_the_overrides_that_chose_the_copies() {
-    let rows: [(&str, [LibrarySource; 2], &[&str]); 3] = [
+    let rows: [(&str, [LibrarySource; 2], &[&str]); 4] = [
         (
             "packaged copies",
             [LibrarySource::Packaged, LibrarySource::Packaged],
@@ -580,6 +581,11 @@ fn a_wrong_probability_read_names_the_overrides_that_chose_the_copies() {
             "the CUDA Runtime's override",
             [LibrarySource::Override, LibrarySource::Packaged],
             &["QDK_CUDART_LIBRARY"],
+        ),
+        (
+            "cuTensorNet's override",
+            [LibrarySource::Packaged, LibrarySource::Override],
+            &["QDK_CUTENSORNET_LIBRARY"],
         ),
         (
             "both overrides",
@@ -600,10 +606,16 @@ fn a_wrong_probability_read_names_the_overrides_that_chose_the_copies() {
             .into_iter()
             .filter(|variable| advice.contains(variable))
             .collect();
+        let repointing: &[&str] = match variables.len() {
+            0 => &[],
+            1 => &["point it at the new copy", "or unset it"],
+            _ => &["point them at the new copies", "or unset them"],
+        };
         assert!(
             named == variables
                 && advises_every_install(&advice)
-                && (variables.is_empty() || advice.contains("unset")),
+                && repointing.iter().all(|words| advice.contains(words))
+                && (!variables.is_empty() || !advice.contains("unset")),
             "{scene}: {advice}"
         );
     }
@@ -713,7 +725,7 @@ fn only_a_driver_observed_below_the_floor_is_advised_the_floor() {
     let driver_unread = audited_with("CUDA Runtime", |cuda_runtime| {
         cuda_runtime.versions.truncate(1);
     });
-    let rows: [AdvisedScene; 9] = [
+    let rows: [AdvisedScene; 10] = [
         (
             "35, the driver at or above the floor",
             refused(with_driver(12_080), 35),
@@ -740,6 +752,13 @@ fn only_a_driver_observed_below_the_floor_is_advised_the_floor() {
             refused(with_driver(12_090), 35),
             Some(35),
             &["12.9 (12090), at or above", "installation", "nvidia-smi"],
+            &[FLOOR, "install a driver"],
+        ),
+        (
+            "35, the driver above 12.9",
+            refused(with_driver(13_000), 35),
+            Some(35),
+            &["13.0 (13000), at or above", "installation", "nvidia-smi"],
             &[FLOOR, "install a driver"],
         ),
         (
