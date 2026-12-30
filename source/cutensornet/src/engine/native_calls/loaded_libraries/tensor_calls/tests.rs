@@ -37,8 +37,8 @@ fn a_refused_svd_setting_fails_the_call() {
         SvdSetting::NormalizationL2,
         SvdSetting::PartitionUs,
         SvdSetting::PartitionSv,
-        SvdSetting::DiscardedWeightCutoff(0.125),
-        SvdSetting::RelativeCutoff(0.125),
+        SvdSetting::DiscardedWeightCutoff(DISCARDED_WEIGHT_CUTOFF),
+        SvdSetting::RelativeCutoff(RELATIVE_CUTOFF),
     ] {
         let refused = libraries.configure_svd(handle, config, setting);
         assert!(
@@ -71,12 +71,12 @@ fn refusing_every_svd_setting() -> LoadedLibraries {
     )
 }
 
-/// The relative cutoff the stand-in [`accept_each_cutoff_as_a_double`]
-/// accepts.
+/// The relative cutoff the tests set, of a numerical-rank threshold's
+/// size; the stand-in [`accept_each_cutoff_as_a_double`] accepts it.
 const RELATIVE_CUTOFF: f64 = 3.0e-11;
 
-/// The discarded-weight cutoff the stand-in
-/// [`accept_each_cutoff_as_a_double`] accepts.
+/// The discarded-weight cutoff the tests set; the stand-in
+/// [`accept_each_cutoff_as_a_double`] accepts it.
 const DISCARDED_WEIGHT_CUTOFF: f64 = 0.125;
 
 /// cuTensorNet reads each cutoff as a double under its own attribute
