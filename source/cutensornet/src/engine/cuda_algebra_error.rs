@@ -23,9 +23,24 @@ use thiserror::Error;
 /// failed.
 #[derive(Debug, Error)]
 pub enum CudaAlgebraError {
-    /// No CUDA device is available: made by the device session's open.
+    /// No CUDA device is available: made by the device session's open,
+    /// when the CUDA Runtime counts no device or reports none
+    /// (`cudaErrorNoDevice`).
     #[error("no CUDA-capable device is available")]
     NoDevice,
+
+    /// The CUDA Runtime cannot use the host's CUDA driver, so it cannot
+    /// count the devices: the driver could not be initialized
+    /// (`cudaErrorInitializationError`, as when none is installed), is a
+    /// stub (`cudaErrorStubLibrary`), or is older than the runtime
+    /// (`cudaErrorInsufficientDriver`). `status` and `message` are CUDA's.
+    /// Made by the native calls of the loaded libraries, from
+    /// `cudaGetDeviceCount`.
+    #[error(
+        "the CUDA Runtime cannot use the CUDA driver (status {status}): \
+         {message}"
+    )]
+    UnusableDriver { status: u32, message: String },
 
     /// A CUDA Runtime or cuTensorNet call returned an error status: made by
     /// the native calls, from the status a library returned.

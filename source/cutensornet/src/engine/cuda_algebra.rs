@@ -154,9 +154,10 @@ impl CudaAlgebra {
     ///
     /// # Errors
     ///
-    /// Fails if no CUDA device is available, or if creating the device's
-    /// stream, the cuTensorNet handle, the workspace descriptor or the
-    /// gate's buffer fails.
+    /// Fails if no CUDA device is available (`NoDevice`), if the CUDA
+    /// Runtime cannot use the host's driver (`UnusableDriver`), or if
+    /// creating the device's stream, the cuTensorNet handle, the workspace
+    /// descriptor or the gate's buffer fails.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub fn new(availability: &crate::Availability) -> Result<Self, CudaAlgebraError> {
         Self::with_native_calls(availability.libraries().clone())

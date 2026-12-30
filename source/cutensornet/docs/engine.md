@@ -114,8 +114,10 @@ Dropping a tensor or the algebra releases what it holds, outside the
 A caller can rely on each from the step named, whatever the method.
 
 - **At the opening** (`CudaAlgebra::new`, `CudaMpsEngine::try_from`):
-  - a host without device 0 gets `CudaAlgebraError::NoDevice`, before any
-    device is selected;
+  - a host without device 0 gets `CudaAlgebraError::NoDevice`, and one
+    whose CUDA driver the CUDA Runtime cannot use (not installed, a stub,
+    or older than the runtime) gets `CudaAlgebraError::UnusableDriver`,
+    both before any device is selected;
   - a failed opening releases what it made.
 - **At each method:**
   - a poisoned algebra returns `CudaAlgebraError::Poisoned`, before any

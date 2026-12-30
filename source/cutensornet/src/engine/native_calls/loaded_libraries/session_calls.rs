@@ -13,13 +13,32 @@ use crate::libraries::{LoadedLibraries, cuda_runtime::cudart_12};
 
 use super::created;
 
+#[cfg(test)]
+mod tests;
+
 impl SessionCalls for LoadedLibraries {
+    /// CUDA's count; on a host where the CUDA Runtime reports no device
+    /// (`cudaErrorNoDevice`), 0, so the session refuses it as `NoDevice`.
+    /// A driver the runtime cannot use is `UnusableDriver`.
     fn device_count(&self) -> Result<i32, CudaAlgebraError> {
         let mut count = 0;
         // SAFETY: `count` is a valid writable CUDA `int` out-parameter.
         let status = unsafe { (self.cuda_runtime.functions.cudaGetDeviceCount)(&raw mut count) };
-        self.check_cuda("cudaGetDeviceCount", status)?;
-        Ok(count)
+        match status {
+            cudart_12::cudaError_cudaErrorNoDevice => Ok(0),
+            cudart_12::cudaError_cudaErrorInitializationError
+            | cudart_12::cudaError_cudaErrorStubLibrary
+            | cudart_12::cudaError_cudaErrorInsufficientDriver => {
+                Err(CudaAlgebraError::UnusableDriver {
+                    status,
+                    message: self.cuda_message(status),
+                })
+            }
+            _ => {
+                self.check_cuda("cudaGetDeviceCount", status)?;
+                Ok(count)
+            }
+        }
     }
 
     fn set_device(&self, ordinal: i32) -> Result<(), CudaAlgebraError> {
