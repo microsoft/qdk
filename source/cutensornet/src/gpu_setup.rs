@@ -80,8 +80,7 @@ use std::fmt;
 ///    the device (the entangling gate's split); it compares one value read
 ///    with the exact one, which no other step does.
 ///
-/// It holds no library, device or engine. The check runs in the process
-/// that will use the GPU, so its answer holds for that process.
+/// It holds no library, device or engine.
 #[derive(Debug)]
 pub struct GpuSetup {
     /// What the steps found once the libraries loaded. Otherwise, why
@@ -160,8 +159,7 @@ impl GpuSetup {
         }
     }
 
-    /// Whether the MPS simulation method can run on the GPU: no problem was
-    /// met.
+    /// Whether the check met no problem.
     #[must_use]
     pub fn is_ready(&self) -> bool {
         self.advice().is_none()

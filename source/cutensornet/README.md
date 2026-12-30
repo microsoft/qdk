@@ -148,8 +148,9 @@ flowchart TD
 - [`discover_with`](src/discovery.rs) is `discover` also given
   [`PackagedLibraries`](src/libraries/packaged_libraries.rs). These are the
   library files a package manager installed where no default path reaches,
-  such as NVIDIA's wheels in a Python environment, and the command that
-  installs them, which the setup check advises. `discover` gives none.
+  such as NVIDIA's wheels in a Python environment, and optionally the
+  command that installs them, which the setup check's advice gives as an
+  example. `discover` gives none.
 - [`Availability`](src/discovery.rs) holds each library's functions as typed
   function pointers, which the algebra calls. It is `Send` and `Sync`, so
   one discovery serves every thread. An engine, its algebra and its states
@@ -255,49 +256,31 @@ A user setting the GPU up runs [`GpuSetup::check`](src/gpu_setup.rs). It
 returns a report rather than an error, since its job is to say what is
 wrong. The report, a [`GpuSetup`](src/gpu_setup.rs), gives:
 
-- `is_ready`: whether the GPU engine can run here;
-- `advice`: if not, what to fix first;
-- its `Display`: the whole report, each step's findings, then the fix.
+- `is_ready`: whether every step passed;
+- `advice`: if one failed, what to fix first;
+- its `Display`: what was found, then the advice when there is any.
 
 - **Steps, and the advice's priority:** the libraries, the host, the
   devices, then a trial run. Once discovery succeeds, the check reads the
   devices and makes the trial run, whatever the host shows, and the report
-  shows each outcome. Only the advice follows that order: it advises the
-  first problem met, since a later one can be its consequence: with a
-  driver too old for the CUDA Runtime, CUDA cannot count the devices.
-- **What the report shows, and what the advice gives:** the report shows
-  what each step recorded: for each library, the paths tried in order,
-  each with its source and the system loader's message, then the copy
-  loaded or that none was; each fault; and the error of each failed CUDA
-  call, with CUDA's status and message where it returned them. The advice gives one next step for the first problem, quoting the
-  failed call it acts on, and names a cause only when a check observed it,
-  such as a driver below its floor.
-- **One remedy per fault:** a library at fault is advised to install the
-  exact build discovery accepts, or to set its override to that build.
-  When the copy at fault is the one its override named, the override is to
-  be set to that build, or unset. An invalid override is to be set to the
-  absolute path of a library file, or unset.
-- **A driver version only on evidence:** the advice for a failed CUDA
-  call about the driver follows the driver version read and CUDA's
-  status. A read below the driver's floor, including CUDA's no-driver
-  reading, 0, gets that floor. Otherwise, status 35 (CUDA reports the
-  driver insufficient) gets a driver that supports the CUDA Runtime's
-  CUDA, 12.9, unless the read already shows that support. Any other case
-  gets a check of the driver's installation.
+  shows each outcome. The advice takes the first problem in that order
+  (among the libraries' faults, an invalid override first), since a later
+  one can be its consequence: with a driver too old for the CUDA Runtime,
+  CUDA cannot count the devices.
+- **What the report shows, and what the advice gives:** for each library,
+  the paths that failed to load, in order, each with its source and the
+  system loader's message; the copy loaded, or that none was; its other
+  faults. Then, for the devices and the trial run, what each read, the
+  error it returned, or that it did not run. The advice names a cause only
+  when a check observed it, such as a driver below CUDA 12's floor.
 - **What a GPU run would load:** the check runs discovery as a run does,
-  given the caller's `PackagedLibraries`. So its answer holds for the
-  process that runs it.
-- **Each library brings its own checks:** its setup guide says what it
-  needs of the host, what to do when a CUDA call about the driver fails,
-  and the lowest compute capability (NVIDIA's version of a GPU's
-  architecture) it runs on.
+  given the caller's `PackagedLibraries`.
 - **A result checked, not only a run:** the trial run makes cuTensorNet
   compute on the device and compares the probability it reads with the
-  exact one, which no other step does. A wrong value is reported as read,
-  before the user's first run.
+  exact one. A wrong value is reported as read.
 
-[`docs/gpu_setup.md`](docs/gpu_setup.md) defines the check's terms, and
-gives each step, how and why.
+[`docs/gpu_setup.md`](docs/gpu_setup.md) gives each step, how and why, and
+the advice for each problem.
 
 ## Tests
 
@@ -332,26 +315,27 @@ fails, without NVIDIA's libraries:
   opened library at fault reported with its path, and what discovery
   concludes from each library's faults.
 
-[The GPU setup check's tests](src/gpu_setup/tests.rs) build each problem
-it finds from chosen device reports and the fake libraries, so they need no
+[The GPU setup check's tests](src/gpu_setup/tests.rs) build its problems
+from chosen device reports and the fake libraries, so they need no
 GPU, and [check the advice for each](src/gpu_setup/tests/advice.rs). Most
 run on Unix hosts only.
 
 [`tests/availability.rs`](tests/availability.rs) discovers the audited
 libraries where they are installed. On a host with a CUDA device, it also
-finds the setup ready.
+checks that the setup is ready. Both of its tests run only when asked for
+(`--ignored`).
 
 ## Platforms
 
 The crate checks its requirements when it runs. The table also lists where
 it has run. Anything else is expected to work, but not verified.
 
-| Requirement   | Checked by                                                                                                                                                                                                                                                                                                                          | Verified on                                                                                      |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Linux x86-64  | `discover`: `UnsupportedPlatform` elsewhere                                                                                                                                                                                                                                                                                         | Ubuntu 22.04 on an NVIDIA A100 host                                                              |
-| The libraries | `discover`: the exact versions of [Versions](#versions)                                                                                                                                                                                                                                                                             | from NVIDIA's apt packages, at the default paths, and from its pip wheels, through the overrides |
-| A CUDA driver | `CudaAlgebra::new`: [`CudaAlgebraError::UnusableDriver`](src/engine/cuda_algebra_error.rs) if CUDA cannot count the devices because it could not initialize, or its driver is a stub or too old; [the GPU setup check](#the-gpu-setup-check), against the CUDA Runtime's floor ([`cuda_runtime.rs`](src/libraries/cuda_runtime.rs)) | NVIDIA's driver 580.178.04, from Ubuntu's packages                                               |
-| An NVIDIA GPU | `CudaAlgebra::new`: `CudaAlgebraError::NoDevice` without one; [the GPU setup check](#the-gpu-setup-check): the engine's device at cuTensorNet's minimum compute capability ([`cutensornet.rs`](src/libraries/cutensornet.rs)) or later                                                                                              | an A100 80GB, compute capability 8.0, Ampere (below)                                             |
+| Requirement   | Checked by                                                                                                                                                                                                                                                                                                                 | Verified on                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Linux x86-64  | `discover`: `UnsupportedPlatform` elsewhere                                                                                                                                                                                                                                                                                | Ubuntu 22.04 on an NVIDIA A100 host                                                              |
+| The libraries | `discover`: the exact versions of [Versions](#versions)                                                                                                                                                                                                                                                                    | from NVIDIA's apt packages, at the default paths, and from its pip wheels, through the overrides |
+| A CUDA driver | `CudaAlgebra::new`: [`CudaAlgebraError::UnusableDriver`](src/engine/cuda_algebra_error.rs) if CUDA cannot count the devices because it could not initialize, or its driver is a stub or too old; [the GPU setup check](#the-gpu-setup-check), against CUDA 12's floor ([`cuda_runtime.rs`](src/libraries/cuda_runtime.rs)) | NVIDIA's driver 580.178.04, from Ubuntu's packages                                               |
+| An NVIDIA GPU | `CudaAlgebra::new`: `CudaAlgebraError::NoDevice` without one; [the GPU setup check](#the-gpu-setup-check): the engine's device at cuTensorNet's minimum compute capability (NVIDIA's version of a GPU's architecture; [`cutensornet.rs`](src/libraries/cutensornet.rs)) or later                                           | an A100 80GB, compute capability 8.0, Ampere (below)                                             |
 
 - **On an A100 80GB:** `CudaAlgebra` passes `canonical_mps`'s
   conformance kit. `CudaMpsEngine` passes `canonical_mps`'s engine
@@ -367,8 +351,7 @@ it has run. Anything else is expected to work, but not verified.
   files given through `PackagedLibraries`, which no test here loads from
   the real wheels. Also other NVIDIA GPUs at
   [cuTensorNet's minimum compute capability](src/libraries/cutensornet.rs)
-  or later: Turing (7.5), Ampere's others (8.6, 8.7), Ada Lovelace (8.9),
-  Hopper (9.0) and Blackwell (10.x, 12.x).
+  or later.
 - **Not supported:** other architectures (ARM included), other systems,
   and other releases of the libraries, CUDA 13 among them. Each needs its
   bindings generated and audited.

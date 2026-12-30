@@ -29,9 +29,9 @@
 //!   can then report the faults or run on the CPU instead.
 //! - **The GPU setup check.** A GPU run needs a driver, a device and the
 //!   libraries, each outside the QDK. [`GpuSetup::check`] checks each in
-//!   turn, from discovery to a trial run on the engine's device. It never
-//!   fails. Its report lists what was found and, for the first problem
-//!   met, what to fix.
+//!   turn, from discovery to a trial run on the engine's device. It returns
+//!   a report rather than an error. The report lists what was found and,
+//!   for the first problem met, what to fix.
 //!
 //! The crate's README says why. Its `docs/engine.md` shows how the algebra
 //! calls cuTensorNet, its `docs/loading.md` the steps of discovery and the
