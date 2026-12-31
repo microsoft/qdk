@@ -208,10 +208,13 @@ type RunResults = (Vec<Vec<OutputRecord>>, MpsRunReport);
 /// command that installs those wheels, `install_command`, which the setup
 /// report gives as its fix.
 fn packaged_libraries(files: Vec<PathBuf>, install_command: String) -> PackagedLibraries {
-    PackagedLibraries {
-        files,
-        install_command: Some(install_command),
-    }
+    // SAFETY: `files` are the files Python found in NVIDIA's wheels in the
+    // user's environment, so each is the NVIDIA library of its file name,
+    // and what its opening loads is those wheels' or the system's, whose
+    // initializers and finalizers are sound to run.
+    let mut packaged = unsafe { PackagedLibraries::from_files(files) };
+    packaged.install_command = Some(install_command);
+    packaged
 }
 
 /// The GPU engine's setup check, with the GIL released: it loads the
