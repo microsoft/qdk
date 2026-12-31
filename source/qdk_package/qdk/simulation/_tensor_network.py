@@ -406,7 +406,7 @@ def _method_and_options(
     return sample_shots, options
 
 
-def _one_sample(queries: Sequence[Sample]) -> Sample:
+def _one_sample(queries: Sequence[Query]) -> Sample:
     """The one query `queries` holds, a :class:`Sample`. Refuses queries
     that are not iterable or not a ``Sample`` (``TypeError``), and any
     number of queries but one (``ValueError``)."""
