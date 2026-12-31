@@ -197,7 +197,10 @@ fn a_refused_call_fails_naming_what_it_refuses() {
         let calls = [&[one(QirGate::H, 0)][..], &refused].concat();
         let error = lower::<Infallible>(&calls, &placed()).expect_err(label);
         assert!(
-            matches!(error, MpsResumerError::Unsupported { instruction: named } if named == instruction),
+            matches!(
+                error,
+                MpsResumerError::Unsupported { instruction: named } if named == instruction
+            ),
             "{label}: {error:?}"
         );
     }
