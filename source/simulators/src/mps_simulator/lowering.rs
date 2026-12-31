@@ -10,7 +10,7 @@
 //! 2 and 1, in that order. It is the only place the resumer refuses a
 //! call (the engine may still refuse a gate).
 
-use crate::qir::{OperatorMatrix, QirCall, QirGate, QirInstruction};
+use crate::qir::{OperatorMatrix, QirCall, QirGate};
 use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 
 use super::mps_resumer_error::MpsResumerError;
@@ -95,9 +95,7 @@ impl SiteGate {
 /// # Errors
 ///
 /// The first call that the MPS simulation method does not run (readout
-/// noise, a qubit's loss check: [`MpsResumerError::Unsupported`]) or
-/// cannot run (a gate or a joint measurement on one qubit twice:
-/// [`MpsResumerError::RepeatedQubit`]).
+/// noise, a qubit's loss check: [`MpsResumerError::Unsupported`]).
 pub(crate) fn lower<E>(
     calls: &[QirCall],
     qubit_order: &QubitOrder,
@@ -109,7 +107,7 @@ pub(crate) fn lower<E>(
                 gate,
                 qubits,
                 angle,
-            } => steps.push(lower_gate(gate, qubits, angle, qubit_order)?),
+            } => steps.push(lower_gate(gate, qubits, angle, qubit_order)),
             QirCall::Measure {
                 basis,
                 qubit,
@@ -119,7 +117,7 @@ pub(crate) fn lower<E>(
                 basis,
                 qubits,
                 result,
-            } => lower_joint_measurement(basis, qubits, result, qubit_order, &mut steps)?,
+            } => lower_joint_measurement(basis, qubits, result, qubit_order, &mut steps),
             QirCall::MeasureReset { qubit, result } => steps.push(SiteStep::Measure {
                 site: qubit_order.site(qubit),
                 result,
@@ -140,30 +138,19 @@ pub(crate) fn lower<E>(
 }
 
 /// The step of `gate` at `angle` on `qubits`: its matrix on their sites,
-/// in its operand order.
-///
-/// # Errors
-///
-/// [`MpsResumerError::RepeatedQubit`] when a two-qubit gate names one
-/// qubit twice, which no unitary on two distinct sites can hold.
-fn lower_gate<E>(
+/// in its operand order. A two-qubit gate's qubits differ in every call
+/// the QIR machine makes ([`QirCall::Gate`]).
+fn lower_gate(
     gate: QirGate,
     (first, second): (u32, Option<u32>),
     angle: Option<f64>,
     qubit_order: &QubitOrder,
-) -> Result<SiteStep, MpsResumerError<E>> {
+) -> SiteStep {
     let sites: &[usize] = match second {
         None => &[qubit_order.site(first)],
-        Some(second) if second == first => {
-            return Err(MpsResumerError::RepeatedQubit {
-                instruction: QirInstruction::Gate(gate),
-                qubit: first,
-            });
-        }
         Some(second) => &[qubit_order.site(first), qubit_order.site(second)],
     };
-    let site_gate = SiteGate::new(&gate.matrix_at(angle), sites);
-    Ok(SiteStep::Apply(site_gate))
+    SiteStep::Apply(SiteGate::new(&gate.matrix_at(angle), sites))
 }
 
 /// Appends to `steps` the measurement of `site` in `basis` into `result`.
@@ -215,23 +202,15 @@ fn basis_change(basis: MeasurementBasis) -> (&'static [QirGate], &'static [QirGa
 ///  mzy   S† 2, H 2, CX(1, 2), measure 2, CX(1, 2), H 2, S 2
 /// ```
 ///
-/// # Errors
-///
-/// [`MpsResumerError::RepeatedQubit`] when it names one qubit twice, which
-/// its two-qubit gates cannot act on.
-fn lower_joint_measurement<E>(
+/// The two qubits differ in every call the QIR machine makes
+/// ([`QirCall::JointMeasure`]).
+fn lower_joint_measurement(
     basis: JointMeasurementBasis,
     (first, second): (u32, u32),
     result: u32,
     qubit_order: &QubitOrder,
     steps: &mut Vec<SiteStep>,
-) -> Result<(), MpsResumerError<E>> {
-    if first == second {
-        return Err(MpsResumerError::RepeatedQubit {
-            instruction: QirInstruction::JointMeasure(basis),
-            qubit: first,
-        });
-    }
+) {
     let pair = [qubit_order.site(first), qubit_order.site(second)];
     let on_pair = |&(gate, operands): &PairGate| {
         let mut sites = [0; 2];
@@ -251,7 +230,6 @@ fn lower_joint_measurement<E>(
         reset: false,
     });
     steps.extend(from_z.iter().map(on_pair));
-    Ok(())
 }
 
 /// A gate of a joint measurement's change of basis, and its operands, each

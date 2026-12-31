@@ -161,12 +161,10 @@ fn a_joint_measurement_leaves_the_state_it_read() {
     }
 }
 
-/// A call the MPS simulation method refuses fails, naming what it
-/// refuses: the instruction, for a call the method does not run, and the
-/// instruction and the qubit, for a gate or a joint measurement on one
-/// qubit twice. Each row is the calls after an `h`, which the method runs:
-/// readout noise, a loss check, `cx` on qubit 1 twice, `mzz` on qubit 2
-/// twice, and readout noise then a loss check, which fails on the first.
+/// A call the MPS simulation method does not run fails, naming its
+/// instruction. Each row is the calls after an `h`, which the method runs:
+/// readout noise, a loss check, and readout noise then a loss check, which
+/// fails on the first.
 #[test]
 fn a_refused_call_fails_naming_what_it_refuses() {
     let readout_noise = QirCall::ReadoutNoise {
@@ -178,51 +176,30 @@ fn a_refused_call_fails_naming_what_it_refuses() {
         qubit: 0,
         result: 0,
     };
-    let unsupported = |instruction| Refusal {
-        instruction,
-        qubit: None,
-    };
     let rows = [
         (
             "readout noise",
             vec![readout_noise.clone()],
-            unsupported(QirInstruction::ReadoutNoise),
+            QirInstruction::ReadoutNoise,
         ),
         (
             "a loss check",
             vec![peek_loss.clone()],
-            unsupported(QirInstruction::PeekLoss),
-        ),
-        (
-            "a gate on one qubit twice",
-            vec![two(QirGate::Cx, 1, 1)],
-            Refusal {
-                instruction: QirInstruction::Gate(QirGate::Cx),
-                qubit: Some(1),
-            },
-        ),
-        (
-            "a joint measurement on one qubit twice",
-            vec![QirCall::JointMeasure {
-                basis: JointMeasurementBasis::ZZ,
-                qubits: (2, 2),
-                result: 0,
-            }],
-            Refusal {
-                instruction: QirInstruction::JointMeasure(JointMeasurementBasis::ZZ),
-                qubit: Some(2),
-            },
+            QirInstruction::PeekLoss,
         ),
         (
             "two refused calls",
             vec![readout_noise, peek_loss],
-            unsupported(QirInstruction::ReadoutNoise),
+            QirInstruction::ReadoutNoise,
         ),
     ];
-    for (label, refused, refusal) in rows {
+    for (label, refused, instruction) in rows {
         let calls = [&[one(QirGate::H, 0)][..], &refused].concat();
         let error = lower::<Infallible>(&calls, &placed()).expect_err(label);
-        assert_eq!(Refusal::of(&error), Some(refusal), "{label}: {error:?}");
+        assert!(
+            matches!(error, MpsResumerError::Unsupported { instruction: named } if named == instruction),
+            "{label}: {error:?}"
+        );
     }
 }
 
@@ -268,34 +245,6 @@ fn measure(basis: MeasurementBasis, qubit: u32, result: u32) -> QirCall {
 /// The step applying `matrix` on `sites`.
 fn gate_on(matrix: &OperatorMatrix, sites: &[usize]) -> SiteStep {
     SiteStep::Apply(SiteGate::new(matrix, sites))
-}
-
-/// What a lowering fails with when it reaches a refused call: the
-/// instruction it names, and the qubit it names, for a gate or a joint
-/// measurement on one qubit twice.
-#[derive(Debug, PartialEq)]
-struct Refusal {
-    /// The instruction refused.
-    instruction: QirInstruction,
-    /// The qubit named twice; `None` for a call the method does not run.
-    qubit: Option<u32>,
-}
-
-impl Refusal {
-    /// The refusal `error` is; `None` when it is none.
-    fn of<E>(error: &MpsResumerError<E>) -> Option<Self> {
-        match *error {
-            MpsResumerError::Unsupported { instruction } => Some(Self {
-                instruction,
-                qubit: None,
-            }),
-            MpsResumerError::RepeatedQubit { instruction, qubit } => Some(Self {
-                instruction,
-                qubit: Some(qubit),
-            }),
-            _ => None,
-        }
-    }
 }
 
 /// A qubit's state: its amplitudes on |0⟩ and |1⟩.

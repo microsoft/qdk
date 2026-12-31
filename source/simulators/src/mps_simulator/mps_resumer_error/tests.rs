@@ -12,7 +12,7 @@ use tensornet::MpsShapeError;
 
 use crate::mps_simulator::MpsResumerError;
 use crate::mps_simulator::test_utils::reference_spy::ReferenceSpyError;
-use crate::qir::{QirGate, QirInstruction};
+use crate::qir::QirInstruction;
 
 /// `error`'s message, then each cause in its chain after `: `: what a
 /// caller that walks `source()` prints.
@@ -28,8 +28,8 @@ fn with_causes(error: &dyn Error) -> String {
 }
 
 /// A user whose shot failed reads, in the failure's message, what failed
-/// and the item at fault (the instruction, the qubit, the qubits and χ, the
-/// stop flag), and, in its chain, the cause a failure wraps once: a message
+/// and the item at fault (the instruction, the qubits and χ, the stop
+/// flag), and, in its chain, the cause a failure wraps once: a message
 /// that also repeated its source would show the engine's text twice, and a
 /// failure that dropped its source would hide it.
 #[test]
@@ -39,23 +39,12 @@ fn each_failure_names_its_item_and_shows_its_cause_once() {
         MpsResumerError<ReferenceSpyError>,
         Vec<String>,
         Option<String>,
-    ); 5] = [
+    ); 4] = [
         (
             MpsResumerError::Unsupported {
                 instruction: QirInstruction::ReadoutNoise,
             },
             vec![QirInstruction::ReadoutNoise.to_string()],
-            None,
-        ),
-        (
-            MpsResumerError::RepeatedQubit {
-                instruction: QirInstruction::Gate(QirGate::Cx),
-                qubit: 3,
-            },
-            vec![
-                QirInstruction::Gate(QirGate::Cx).to_string(),
-                "3".to_string(),
-            ],
             None,
         ),
         (

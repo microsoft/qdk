@@ -40,16 +40,6 @@ pub enum MpsResumerError<E> {
         instruction: QirInstruction,
     },
 
-    /// A two-qubit gate or a joint measurement called on one qubit twice.
-    /// No matrix on two distinct qubits applies it, and the machine does
-    /// not check it.
-    RepeatedQubit {
-        /// The gate or joint measurement called.
-        instruction: QirInstruction,
-        /// The qubit named twice.
-        qubit: u32,
-    },
-
     /// The program's qubits and the max bond dimension make no capacity.
     /// For instance, on a 64-bit machine, a chain of more than 63 sites
     /// whose bonds are unbounded.
@@ -88,9 +78,6 @@ impl<E> fmt::Display for MpsResumerError<E> {
                 "`{instruction}` is not run on matrix product states, which \
                  are simulated without noise or loss"
             ),
-            Self::RepeatedQubit { instruction, qubit } => {
-                write!(f, "`{instruction}` is called on qubit {qubit} twice")
-            }
             Self::Capacity {
                 qubits,
                 max_bond_dimension,
@@ -111,7 +98,7 @@ impl<E: std::error::Error + 'static> std::error::Error for MpsResumerError<E> {
         match self {
             Self::Capacity { source, .. } => Some(source),
             Self::Engine(error) => Some(error),
-            Self::Unsupported { .. } | Self::RepeatedQubit { .. } | Self::Stopped => None,
+            Self::Unsupported { .. } | Self::Stopped => None,
         }
     }
 }
