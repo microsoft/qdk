@@ -1,11 +1,15 @@
-# cuTensorNet for the QDK: the discovery and loading of its libraries
+# cuTensorNet for the QDK: the MPS engine, and the discovery and loading of its libraries
 
 The `qdk_cutensornet` crate is for running the QDK's tensor-network
 simulations, the MPS (matrix product state) simulator first, on an NVIDIA GPU
-with NVIDIA's cuTensorNet library. It does so without making NVIDIA software
-part of the QDK. This part of the crate finds and loads the libraries. It
-solves two problems:
+with NVIDIA's cuTensorNet library. The MPS engine and its rules are
+[`canonical_mps`'s](../canonical_mps/README.md); this crate adds a
+cuTensorNet algebra for that engine, without making NVIDIA software part of
+the QDK. It solves three problems:
 
+- A GPU is meant for instances at a large bond dimension, such as
+  chemistry, whose site tensors are large. So those tensors should stay, and
+  be factored, in the GPU's memory.
 - Most QDK users have neither cuTensorNet nor the CUDA Runtime it runs on
   (NVIDIA's library for driving a GPU). So the QDK must build, load and
   simulate on the CPU without them.
@@ -13,13 +17,23 @@ solves two problems:
   to tell the user or to run on the CPU instead.
 
 The crate never links cuTensorNet or the CUDA Runtime. It opens and checks
-them at run time
-([discovery](#the-discovery-and-loading-of-the-libraries)). Discovery
-returns the loaded libraries, or why they cannot be used: every fault it
-found, or, off Linux x86-64, that the platform is unsupported.
+them at run time ([discovery](#the-discovery-and-loading-of-the-libraries)).
+Discovery returns the loaded libraries, for an engine to open on, or why
+they cannot be used: every fault it found, or, off Linux x86-64, that the
+platform is unsupported.
 
 Today the crate holds:
 
+- **[The MPS engine](#the-mps-engine):**
+  [`CudaMpsEngine`](src/engine.rs), `canonical_mps`'s canonical-form MPS
+  engine on [`CudaAlgebra`](src/engine/cuda_algebra.rs), its
+  `SiteAlgebra` on cuTensorNet's tensor API.
+- **What passes between the engine and the algebra:**
+  [`DeviceTensor`](src/engine/cuda_algebra/device_tensor.rs), one site in
+  the GPU's memory, which only the algebra that made it accepts.
+- **Failures:** [`CudaAlgebraError`](src/engine/cuda_algebra_error.rs),
+  why a call of the algebra failed, which the engine wraps as
+  `CanonicalMpsError::Algebra`.
 - **[The discovery and loading of the libraries](#the-discovery-and-loading-of-the-libraries):**
   [`discover`](src/discovery.rs), which opens and checks the libraries,
   and [`Availability`](src/discovery.rs), which keeps them loaded.
@@ -29,11 +43,55 @@ Today the crate holds:
   [`AvailabilityError`](src/discovery/error.rs), with the
   [`LibraryFault`](src/library_report.rs)s it lists.
 
+A caller, such as a simulator, calls `discover()`, then opens the engine
+with `CudaMpsEngine::try_from(&availability)` (Linux x86-64), as the
+example on [`CudaMpsEngine`](src/engine.rs) shows. It can open one engine
+per run and drop it at the run's end.
+
+## The MPS engine
+
+**The problem.** `canonical_mps`'s engine makes synchronous calls that
+hand its algebra site tensors. cuTensorNet's computations run
+asynchronously on the GPU, on tensors it knows by descriptors, in memory
+its caller lends.
+
+**How it is solved.** [`CudaMpsEngine`](src/engine.rs) is
+`CanonicalMpsEngine<CudaAlgebra>`:
+[`canonical_mps`'s engine](../canonical_mps/README.md#the-engine) on this
+crate's algebra, which meets
+[the backend contract](../canonical_mps/README.md#the-backend-contract).
+The algebra runs on one CUDA device, a GPU as CUDA numbers them: device
+0 ([`settings.rs`](src/engine/cuda_algebra/settings.rs)). A process
+chooses which GPU is device 0 with `CUDA_VISIBLE_DEVICES`. The algebra
+bridges the two models:
+
+- Each `SiteAlgebra` method selects the algebra's device, queues its
+  cuTensorNet calls on the algebra's CUDA stream (a queue of work the
+  device runs in order), and waits for them and for its copies before it
+  returns.
+- It describes each tensor of a cuTensorNet call, and lends the call the
+  workspace memory it asks for, from scratch it keeps and grows.
+- It keeps the contraction networks cuTensorNet has prepared (paths
+  found), one per shape, up to a bound, as a run's moves of the center
+  repeat their shapes.
+- A call releases the tensor descriptors, SVD configuration and
+  intermediate buffers it creates before it returns. A failed call whose
+  wait for the device also fails keeps them unreleased, and poisons the
+  algebra.
+
+[`docs/engine.md`](docs/engine.md) defines the algebra's terms, and gives
+the phases each method runs, how and why, when each guarantee holds, and
+the numerics.
+
+**Why this approach: sites stay on the GPU.** Only an upload or a read
+copies a site between the host and the GPU.
+
 ## The discovery and loading of the libraries
 
 [`src/discovery.rs`](src/discovery.rs) finds, opens and checks the libraries
 a GPU run needs. Each library's module in [`src/libraries/`](src/libraries)
-says what the crate needs of it.
+says what the crate needs of it. A caller runs discovery before it opens
+an engine, which opens on its result.
 
 **How it is solved.** When a GPU run is asked for,
 [`discover`](src/discovery.rs) opens the shared libraries it needs. Today
@@ -75,8 +133,10 @@ flowchart TD
 - [`discover`](src/discovery.rs) selects no device, allocates no GPU memory
   and runs no GPU work.
 - [`Availability`](src/discovery.rs) holds each library's functions as typed
-  function pointers, ready to call. It is `Send` and `Sync`, so one
-  discovery serves every thread.
+  function pointers, which the algebra calls. It is `Send` and `Sync`, so
+  one discovery serves every thread. An engine, its algebra and its states
+  stay on the thread that created them, as cuTensorNet asks of its handle
+  ([`CudaAlgebra`](src/engine/cuda_algebra.rs) says why).
 - Its [`AvailabilityReport`](src/discovery/report.rs) has a
   [`LibraryReport`](src/library_report.rs) per library, in the order they
   are opened: its name, the file the system loader opened (where its search
@@ -164,9 +224,25 @@ value that is no version invalid.
 
 ## Tests
 
-The unit tests, each in a `tests.rs` beside its module (for instance
-[the libraries'](src/libraries/tests.rs)), drive each way discovery fails,
-without NVIDIA's libraries:
+The [engine's tests](src/engine/tests.rs) run in CI, without a GPU. Most
+run on [fake libraries](src/engine/native_calls/fake_libraries.rs). A fake
+is a test double with a working but simpler implementation. This one
+computes each call's result on the CPU, and refuses a call that breaks its
+rules on cuTensorNet's call order, streams and copies. The
+[CUDA algebra's tests](src/engine/cuda_algebra/tests.rs) run
+`canonical_mps`'s
+[conformance kit](../canonical_mps/README.md#conformance-the-kit-and-the-engines-circuits)
+on the fake, and check the algebra's
+release of every native object, its scratch, its failures and its
+refusals.
+
+[`tests/cuda_mps_engine_on_the_gpu.rs`](tests/cuda_mps_engine_on_the_gpu.rs)
+runs the kit and `canonical_mps`'s engine circuits on a GPU, with the real
+libraries. It needs one, so it runs only when asked for (`--ignored`).
+
+Discovery's unit tests, each in a `tests.rs` beside its module (for
+instance [the libraries'](src/libraries/tests.rs)), drive each way it
+fails, without NVIDIA's libraries:
 
 - On any Unix host: libraries that did not load, whatever each path held
   (nothing, a file that is not a library, a path that cannot be inspected),
@@ -187,12 +263,19 @@ libraries where they are installed.
 The crate checks its requirements when it runs. The table also lists where
 it has run. Anything else is expected to work, but not verified.
 
-| Requirement   | Checked by                                              | Verified on                                                                                      |
-| ------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Linux x86-64  | `discover`: `UnsupportedPlatform` elsewhere             | Ubuntu 22.04 on an NVIDIA A100 host                                                              |
-| The libraries | `discover`: the exact versions of [Versions](#versions) | from NVIDIA's apt packages, at the default paths, and from its pip wheels, through the overrides |
-| A CUDA driver | not checked: its version is reported only               | NVIDIA's driver 580.178.04, from Ubuntu's packages                                               |
+| Requirement   | Checked by                                                                                                                                                                                      | Verified on                                                                                      |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Linux x86-64  | `discover`: `UnsupportedPlatform` elsewhere                                                                                                                                                     | Ubuntu 22.04 on an NVIDIA A100 host                                                              |
+| The libraries | `discover`: the exact versions of [Versions](#versions)                                                                                                                                         | from NVIDIA's apt packages, at the default paths, and from its pip wheels, through the overrides |
+| A CUDA driver | `CudaAlgebra::new`: [`CudaAlgebraError::UnusableDriver`](src/engine/cuda_algebra_error.rs) if CUDA cannot count the devices because it could not initialize, or its driver is a stub or too old | NVIDIA's driver 580.178.04, from Ubuntu's packages                                               |
+| An NVIDIA GPU | `CudaAlgebra::new`: `CudaAlgebraError::NoDevice` without one                                                                                                                                    | an A100 80GB (below)                                                                             |
 
+- **On an A100 80GB:** `CudaAlgebra` passes `canonical_mps`'s
+  conformance kit. `CudaMpsEngine` passes `canonical_mps`'s engine
+  conformance circuits, and agrees with `CpuMpsEngine` on a capped
+  circuit's probabilities and retained weight. The kit and the capped circuit
+  pass NVIDIA's `compute-sanitizer`
+  memcheck, with its leak check, and synccheck.
 - **Expected, not verified:** other x86-64 Linux distributions, with the
   libraries from NVIDIA's pip wheels or at a path an override gives (the
   default paths are those of NVIDIA's apt packages).
