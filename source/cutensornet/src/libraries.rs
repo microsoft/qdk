@@ -325,14 +325,8 @@ fn open_file<L: NativeLibrary>(
             attempts_before_load: Vec::new(),
         });
     }
-    let candidates = search_candidates::<L>(packaged);
-    let sources: Vec<LibrarySource> = candidates
-        .iter()
-        .map(|candidate| candidate.source)
-        .collect();
-    let (library, attempts_before_load) = open_library_file(candidates)?;
-    // The loader records one attempt per candidate before the one it opens.
-    let source = sources[attempts_before_load.len()];
+    let (library, source, attempts_before_load) =
+        open_library_file(search_candidates::<L>(packaged))?;
     Ok(OpenedFile {
         library,
         source,

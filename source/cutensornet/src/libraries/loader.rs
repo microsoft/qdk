@@ -60,7 +60,8 @@ impl SymbolResolver for OpenLibraryFile {
 }
 
 /// Opens the first of `candidates`, a library's paths in order, that the
-/// system loader opens, with the attempts that failed before it.
+/// system loader opens, with where that path came from and the attempts
+/// that failed before it.
 ///
 /// Each candidate goes straight to the system loader; the file system is
 /// read only after the loader fails, to record what was at the path
@@ -71,7 +72,7 @@ impl SymbolResolver for OpenLibraryFile {
 /// those before it, so a copy that failed to load is not silent.
 pub(crate) fn open_library_file(
     candidates: Vec<Candidate>,
-) -> Result<(OpenLibraryFile, Vec<LoadAttempt>), LibraryFault> {
+) -> Result<(OpenLibraryFile, LibrarySource, Vec<LoadAttempt>), LibraryFault> {
     open_first(candidates, open_path)
 }
 
@@ -80,11 +81,11 @@ pub(crate) fn open_library_file(
 fn open_first<T>(
     candidates: Vec<Candidate>,
     mut open: impl FnMut(&Path) -> Result<T, String>,
-) -> Result<(T, Vec<LoadAttempt>), LibraryFault> {
+) -> Result<(T, LibrarySource, Vec<LoadAttempt>), LibraryFault> {
     let mut attempts = Vec::new();
     for Candidate { path, source } in candidates {
         match open(&path) {
-            Ok(library) => return Ok((library, attempts)),
+            Ok(library) => return Ok((library, source, attempts)),
             Err(message) => attempts.push(LoadAttempt {
                 found: found_at(&path),
                 path,
