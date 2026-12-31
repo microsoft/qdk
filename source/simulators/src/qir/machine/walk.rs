@@ -77,8 +77,12 @@ impl QirMachine<'_> {
                         .map_or(instruction.aux0, |case| case.target_block);
                     pc = context.enter(bytecode, block);
                 }
-                OP_CALL => pc = context.call_function(bytecode, instruction, pc),
-                OP_CALL_RETURN => pc = context.return_from_function(instruction),
+                OP_CALL => {
+                    pc = context.call_function(bytecode, self.written_registers, instruction, pc);
+                }
+                OP_CALL_RETURN => {
+                    pc = context.return_from_function(self.written_registers, instruction);
+                }
                 OP_QUANTUM_GATE | OP_MEASURE | OP_RESET | OP_PEEK_LOSS | OP_READOUT_NOISE => {
                     match self.append_quantum_calls(context, pc)? {
                         ControlFlow::Continue(next) => pc = next,

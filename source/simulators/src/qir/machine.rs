@@ -17,6 +17,8 @@
 
 mod classical_ops;
 mod shot_context;
+#[cfg(test)]
+mod tests;
 mod walk;
 
 pub use shot_context::QirShotContext;
@@ -24,6 +26,7 @@ pub use shot_context::QirShotContext;
 #[cfg(doc)]
 use super::QirResumer;
 use super::program::prepared_quantum_calls::PreparedQuantumCalls;
+use super::program::written_registers::WrittenRegisters;
 use super::{QirCall, QirOutcome, QirProgram, QirReadout, QirTrap};
 use crate::OutputRecord;
 use crate::bytecode::AdaptiveProgram;
@@ -34,8 +37,8 @@ use walk::Stop;
 /// and its quantum ones are collected into a batch, as calls of its QIR
 /// instructions ([`QirCall`]).
 ///
-/// A context stops only where it uses an outcome it does not have, and at
-/// the program's end:
+/// A context stops where it uses an outcome it does not have, and at the
+/// program's end:
 ///
 /// - a measurement does not stop it: the call joins the batch;
 /// - it stops before an instruction that reads or writes a result a call
@@ -89,7 +92,7 @@ use walk::Stop;
 /// does it cap a context's memory or its depth of function calls. So a
 /// program that does not end runs forever, or until memory runs out.
 ///
-/// Where these behaviours differ from the bytecode runtime's `run_shot`, the
+/// Where these behaviors differ from the bytecode runtime's `run_shot`, the
 /// test that pins them says why (`COMPATIBILITY NOTE`).
 #[derive(Clone, Copy, Debug)]
 pub struct QirMachine<'p> {
@@ -103,6 +106,9 @@ pub struct QirMachine<'p> {
     /// the walk reaches, its prebuilt calls, which the machine appends to
     /// the batch as they are, or the operands it builds its call from.
     prepared_quantum_calls: &'p PreparedQuantumCalls,
+    /// The registers each of the program's functions writes, which a
+    /// function call saves and its return restores.
+    written_registers: &'p WrittenRegisters,
 }
 
 /// Where [`QirMachine::resume`] stopped a context, lent from the context
@@ -129,6 +135,7 @@ impl<'p> QirMachine<'p> {
             program,
             bytecode: program.bytecode(),
             prepared_quantum_calls: program.prepared_quantum_calls(),
+            written_registers: program.written_registers(),
         }
     }
 
@@ -198,6 +205,3 @@ fn block_start(bytecode: &AdaptiveProgram<u64>, block: u64) -> usize {
     // The check refused a block or an offset past the tables.
     bytecode.block_table[block as usize].instr_offset as usize
 }
-
-#[cfg(test)]
-mod tests;

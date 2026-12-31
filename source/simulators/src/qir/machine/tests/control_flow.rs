@@ -281,7 +281,7 @@ fn the_phis_of_a_block_copy_in_order() {
         // discussion/feedback as part of the review. We think this is OK
         // for now because no corpus program has a `PHI` reading another's
         // destination, so we recommend fixing both runtimes together once
-        // a producer emits one (an optimised LLVM loop can).
+        // a producer emits one (an optimized LLVM loop can).
         assert_eq!(machine, copied.map(OutputRecord::Int), "{second:?}");
         assert_eq!(machine, run_shot, "{second:?}");
     }
@@ -551,31 +551,115 @@ fn a_function_call_keeps_its_return_value() {
 }
 
 /// The entry block sets registers 1 and 2 to 5 and 4, then calls a
-/// function whose parameter is register 2, with register 1, and which sets
-/// register 1 to 9; after the function call, the caller records registers
-/// 1 and 2: 5 and 4, as before it.
+/// function whose parameter is register 2, with register 1, and which
+/// writes register 1 ([`program_calling`]); after the function call, the
+/// caller records registers 1 and 2: 5 and 4, as before it. The rows
+/// partition the ways a function's run writes a register: a constant, a
+/// computed value, a result read, a `PHI` (in a block reached through a
+/// jump), the value a function call it makes keeps, and the parameter of a
+/// function call it makes; its own parameter, register 2, is written in
+/// every row.
 #[test]
 fn a_function_s_register_writes_are_undone_at_its_return() {
-    let mut bytecode = program(&[
-        &[
-            set(1, 5),
-            set(2, 4),
-            call(0, 1, 0, VOID_RETURN),
-            record_int(1),
-            record_int(2),
-            ret(),
-        ],
-        &[set(1, 9), call_return(0)],
+    for (name, bytecode) in [
+        ("a constant", function_writing(set(1, 9))),
+        (
+            "a computed value",
+            function_writing(binary(OP_ADD, FLAG_SRC1_IMM, 1, 2, 1)),
+        ),
+        (
+            "a result read",
+            function_writing(read(OP_READ_RESULT, 1, 0)),
+        ),
+        ("a PHI after a jump", phi_after_a_jump()),
+        (
+            "the value a call it makes keeps",
+            value_an_inner_call_keeps(),
+        ),
+        (
+            "the parameter of a call it makes",
+            parameter_of_an_inner_call(),
+        ),
+    ] {
+        let (machine, run_shot) = both(&bytecode);
+        assert_eq!(
+            machine,
+            [OutputRecord::Int(5), OutputRecord::Int(4)],
+            "{name}"
+        );
+        // COMPATIBILITY NOTE: this behavior was present in `run_shot`
+        // (bytecode/runtime.rs, `OP_CALL_RETURN` restores the registers
+        // `OP_CALL` saved), hence we keep it so that the machine is a
+        // drop-in replacement; in LLVM, each function call has its own
+        // registers.
+        assert_eq!(machine, run_shot, "{name}");
+    }
+}
+
+/// The program of [`a_function_s_register_writes_are_undone_at_its_return`]:
+/// its entry block sets registers 1 and 2 to 5 and 4, calls the function
+/// at block 1, whose parameter is register 2, with register 1, then
+/// records registers 1 and 2. `function` is the function's blocks, from
+/// block 1 on.
+fn program_calling(function: &[&[Instruction<u64>]]) -> AdaptiveProgram<u64> {
+    let caller: &[Instruction<u64>] = &[
+        set(1, 5),
+        set(2, 4),
+        call(0, 1, 0, VOID_RETURN),
+        record_int(1),
+        record_int(2),
+        ret(),
+    ];
+    let blocks: Vec<_> = std::iter::once(caller)
+        .chain(function.iter().copied())
+        .collect();
+    AdaptiveProgram {
+        call_args: vec![1],
+        function_table: vec![Function::from_tuple((1, 1, 2))],
+        ..program(&blocks)
+    }
+}
+
+/// A function of one block that writes with `write`, then returns.
+fn function_writing(write: Instruction<u64>) -> AdaptiveProgram<u64> {
+    program_calling(&[&[write, call_return(0)]])
+}
+
+/// A function that jumps to block 2, whose `PHI` writes register 1 from
+/// register 3, holding 0, on the edge from block 1.
+fn phi_after_a_jump() -> AdaptiveProgram<u64> {
+    AdaptiveProgram {
+        phi_entries: vec![PhiNodeEntry::from_tuple((1, 3))],
+        ..program_calling(&[&[jump(2)], &[phi(1, 0, 1), call_return(0)]])
+    }
+}
+
+/// A function that keeps in register 1 the value of a second function,
+/// called with no argument, which returns 8.
+fn value_an_inner_call_keeps() -> AdaptiveProgram<u64> {
+    let return_eight = Instruction {
+        src0: 8,
+        ..op(OP_CALL_RETURN, FLAG_SRC0_IMM)
+    };
+    let mut bytecode = program_calling(&[&[call(1, 0, 0, 1), call_return(0)], &[return_eight]]);
+    bytecode
+        .function_table
+        .push(Function::from_tuple((2, 0, 0)));
+    bytecode
+}
+
+/// A function that calls a second function, whose parameter is register 1,
+/// with register 3, holding 6.
+fn parameter_of_an_inner_call() -> AdaptiveProgram<u64> {
+    let mut bytecode = program_calling(&[
+        &[set(3, 6), call(1, 1, 1, VOID_RETURN), call_return(0)],
+        &[call_return(0)],
     ]);
-    bytecode.call_args = vec![1];
-    bytecode.function_table = vec![Function::from_tuple((1, 1, 2))];
-    let (machine, run_shot) = both(&bytecode);
-    assert_eq!(machine, [OutputRecord::Int(5), OutputRecord::Int(4)]);
-    // COMPATIBILITY NOTE: this behavior was present in `run_shot`
-    // (bytecode/runtime.rs, `OP_CALL_RETURN` restores the registers
-    // `OP_CALL` saved), hence we keep it so that the machine is a drop-in
-    // replacement; in LLVM, each function call has its own registers.
-    assert_eq!(machine, run_shot);
+    bytecode.call_args = vec![1, 3];
+    bytecode
+        .function_table
+        .push(Function::from_tuple((2, 1, 1)));
+    bytecode
 }
 
 /// `sum(n)`, which returns 0 for 0 and else `n + sum(n - 1)`, called with

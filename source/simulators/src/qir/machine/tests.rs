@@ -5,7 +5,7 @@
 //! chooses: where a context stops, what it computes and records, and the
 //! traps it reports.
 //!
-//! The tests are filed by behaviour, one file each; this file holds the
+//! The tests are filed by behavior, one file each; this file holds the
 //! helpers they share.
 
 mod batches;

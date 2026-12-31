@@ -6,6 +6,9 @@
 //! ([`OperatorMatrix`]). A simulator applies a gate call's matrix
 //! ([`QirGate::matrix_at`]) to the call's qubits.
 
+#[cfg(test)]
+mod tests;
+
 use super::operator_matrix::{I, MINUS_I, MINUS_ONE, ONE, OperatorMatrix, ZERO};
 #[cfg(doc)]
 use super::{QirCall, QirInstruction};
@@ -228,6 +231,3 @@ impl QirGate {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -39,7 +39,7 @@ block_3:
 - A **result** is a slot that a measurement writes
   (`__quantum__qis__m__body` returns `void`), and only `read_result`
   turns it into a value. That is what lets the quantum part run ahead:
-  the machine stops only where the program reads.
+  the machine need not stop until the program reads.
 - **Registers** (LLVM's SSA values) and **memory** (`alloca`, `load`,
   `store`) are classical, and belong to the shot's context.
 - **Records** (`__quantum__rt__*_record_output`) are the context's too,

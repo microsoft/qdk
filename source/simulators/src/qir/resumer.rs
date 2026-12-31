@@ -8,6 +8,9 @@
 //! quantum calls on a target, such as a simulator or a device. It holds
 //! each shot's quantum state and runs the batches the shot yields.
 
+#[cfg(test)]
+mod tests;
+
 use std::fmt;
 use std::future::Future;
 use std::pin::pin;
@@ -71,7 +74,7 @@ pub trait QirResumer {
 }
 
 /// Why a run of a [`QirResumer`] failed, and in which shot. Variants are
-/// added as resumers need them (a job its device cancelled, say), hence
+/// added as resumers need them (a job its device canceled, say), hence
 /// `#[non_exhaustive]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -118,6 +121,3 @@ pub fn expect_ready<F: Future>(future: F) -> F::Output {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

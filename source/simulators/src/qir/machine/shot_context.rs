@@ -6,6 +6,7 @@
 //! the steps that change it. Each function call under way is a [`Frame`].
 
 use super::super::program::prepared_quantum_calls::RegisterOperands;
+use super::super::program::written_registers::WrittenRegisters;
 use super::super::quantum_instruction_encoding::{self, CallOperand, Register};
 use super::super::{QirCall, QirOutcome, QirReadout, QirTrap};
 use super::block_start;
@@ -40,9 +41,11 @@ pub struct QirShotContext {
     pub(super) registers: Vec<u64>,
     /// The function calls under way, the innermost last.
     pub(super) frames: Vec<Frame>,
-    /// The program's registers as each function call under way found them, a
-    /// frame's after its caller's: one stack for all, so that a call
-    /// allocates nothing once the stack has grown to its depth.
+    /// The registers each function call under way saved, as the call found
+    /// them, a frame's after its caller's: one stack for all, so that a call
+    /// allocates nothing once the stack has grown to its depth. A call
+    /// saves only the registers its function writes
+    /// ([`WrittenRegisters`]).
     pub(super) saved: Vec<u64>,
     /// The memory, in words: the program's constant data, then the
     /// `ALLOCA`s of the function calls under way.
@@ -62,12 +65,15 @@ pub struct QirShotContext {
     pub(super) records: Vec<OutputRecord>,
 }
 
-/// A function call under way. Its caller's registers are on the context's
-/// `saved` stack. It does not save the last edge, which `run_shot` restores on
-/// return: no `PHI` could read it before the next edge sets it, since the
-/// check refused a `CALL` before a `PHI` in its block.
+/// A function call under way. The registers its function writes are on
+/// the context's `saved` stack, as the call found them. It does not save
+/// the last edge, which `run_shot` restores on return: no `PHI` could read
+/// it before the next edge sets it, since the check refused a `CALL`
+/// before a `PHI` in its block.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Frame {
+    /// The function called, by its index in the function table.
+    pub(super) function: u32,
     /// The instruction after the call.
     pub(super) return_pc: u32,
     /// The block of the call, which the context runs in again on return.
@@ -185,52 +191,84 @@ impl QirShotContext {
 
     /// Calls the function of the `CALL` `instruction` at `pc`, and gives the
     /// function's first instruction. The function runs on the same register
-    /// file: the call's frame keeps where to return, and the caller's
-    /// registers are saved until then.
+    /// file: the call's frame keeps where to return, and the registers the
+    /// function writes (`written`) are saved until then.
     // The check refused every table index and register past the program's.
     #[allow(clippy::cast_possible_truncation)]
     pub(super) fn call_function(
         &mut self,
         bytecode: &AdaptiveProgram<u64>,
+        written: &WrittenRegisters,
         instruction: &Instruction<u64>,
         pc: usize,
     ) -> usize {
-        let function = &bytecode.function_table[instruction.aux0 as usize];
+        let index = instruction.aux0 as usize;
+        let function = &bytecode.function_table[index];
         self.frames.push(Frame {
+            function: instruction.aux0 as u32,
             return_pc: next(pc),
             caller_block: self.block,
             keep: (instruction.dst != VOID_RETURN).then_some(instruction.dst as Register),
             memory: self.memory.len(),
         });
-        let saved = self.saved.len();
-        self.saved.extend_from_slice(&self.registers);
-        // Read from the saved copy, so that each parameter takes its
-        // argument's value at the call, though it may be an argument of a
-        // later one.
+        self.saved
+            .extend_from_slice(&self.registers[written.of(index)]);
         let arguments =
             &bytecode.call_args[instruction.aux2 as usize..][..instruction.aux1 as usize];
-        // The arguments lead the zip, so that a call with none never steps
-        // the parameter range, which could overflow at the largest base.
-        for (argument, param) in arguments.iter().zip(function.param_base_reg as usize..) {
-            self.registers[param] = self.saved[saved + *argument as usize];
+        let first_parameter = function.param_base_reg as usize;
+        match arguments {
+            // A call with none names no parameter register, whatever the
+            // base, which may be past every register.
+            [] => {}
+            // A lone argument is read before its parameter is written.
+            [argument] => self.registers[first_parameter] = self.registers[*argument as usize],
+            _ => self.pass_arguments(arguments, first_parameter),
         }
         self.block = function.entry_block_id;
         block_start(bytecode, function.entry_block_id)
     }
 
+    /// Copies the values of the registers `arguments` into the parameter
+    /// registers from `first_parameter` on. Every argument is read before
+    /// any parameter is written, so that each parameter takes its
+    /// argument's value at the call, though it may be an argument of a
+    /// later one. The values wait on top of the saved registers, which then
+    /// drop them.
+    // The check refused every argument and parameter register past the
+    // program's.
+    #[allow(clippy::cast_possible_truncation)]
+    fn pass_arguments(&mut self, arguments: &[u64], first_parameter: usize) {
+        let values = self.saved.len();
+        self.saved.extend(
+            arguments
+                .iter()
+                .map(|argument| self.registers[*argument as usize]),
+        );
+        let parameters = first_parameter..first_parameter + arguments.len();
+        self.registers[parameters].copy_from_slice(&self.saved[values..]);
+        self.saved.truncate(values);
+    }
+
     /// Returns from the innermost function call, at its `CALL_RETURN`
-    /// `instruction`, and gives the instruction after the call. The caller's
-    /// registers come back, with the function's value in the register the
-    /// call keeps it in, if any, and the function's `ALLOCA`s are freed.
-    pub(super) fn return_from_function(&mut self, instruction: &Instruction<u64>) -> usize {
+    /// `instruction`, and gives the instruction after the call. The
+    /// registers its function writes (`written`) come back as the call
+    /// found them, so the caller has every register back; then the
+    /// function's value is in the register the call keeps it in, if any,
+    /// and the function's `ALLOCA`s are freed.
+    pub(super) fn return_from_function(
+        &mut self,
+        written: &WrittenRegisters,
+        instruction: &Instruction<u64>,
+    ) -> usize {
         let frame = self
             .frames
             .pop()
             .expect("the check refused a return reached with no call");
         // Read from the function's registers, before the caller's come back.
         let kept = frame.keep.map(|keep| (keep, self.src0(instruction)));
-        let saved = self.saved.len() - self.registers.len();
-        self.registers.copy_from_slice(&self.saved[saved..]);
+        let span = written.of(frame.function as usize);
+        let saved = self.saved.len() - span.len();
+        self.registers[span].copy_from_slice(&self.saved[saved..]);
         self.saved.truncate(saved);
         self.memory.truncate(frame.memory);
         if let Some((keep, value)) = kept {

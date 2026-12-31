@@ -16,6 +16,9 @@
 //! included. Each quantum instruction has a [`CallSource`], found by its
 //! position.
 
+#[cfg(test)]
+mod tests;
+
 use super::super::QirCall;
 use super::super::QirInstruction;
 #[cfg(doc)]
@@ -35,6 +38,10 @@ pub(in crate::qir) struct PreparedQuantumCalls {
     /// The calls of the instructions whose operands are all constants, in
     /// their order: a run of them is a slice.
     prebuilt: Vec<QirCall>,
+    /// The first source, in [`Self::sources`], of the run of prebuilt
+    /// instructions that the last instruction pushed belongs to, while
+    /// that run may go on: no call of it writes a result yet.
+    open_run: Option<usize>,
 }
 
 /// The index in [`PreparedQuantumCalls::at`] of a classical instruction.
@@ -75,23 +82,54 @@ pub(in crate::qir) struct RegisterOperands {
 }
 
 impl PreparedQuantumCalls {
-    /// The prepared calls of a program whose instructions, by position,
-    /// the check decoded as `calls`: `None` for a classical one.
-    pub(super) fn new(calls: &[Option<CheckedCall>]) -> Self {
-        let mut prepared = PreparedQuantumCalls {
-            at: vec![NONE; calls.len()],
+    /// The prepared calls of a program of `instructions` instructions,
+    /// before any is pushed ([`push`](Self::push)).
+    pub(super) fn with_capacity(instructions: usize) -> Self {
+        PreparedQuantumCalls {
+            at: Vec::with_capacity(instructions),
             sources: Vec::new(),
             prebuilt: Vec::new(),
+            open_run: None,
+        }
+    }
+
+    /// Prepares the next instruction of the program, which the check
+    /// decoded as `call`: `None` for a classical one. A prebuilt call
+    /// joins the open run, or opens one; any other instruction ends the
+    /// open run, and so does a call that writes a result, after joining it.
+    pub(super) fn push(&mut self, call: Option<&CheckedCall>) {
+        let pc = self.at.len();
+        let Some(call) = call else {
+            self.end_run();
+            self.at.push(NONE);
+            return;
         };
-        for (pc, call) in calls.iter().enumerate() {
-            if let Some(call) = call {
-                prepared.at[pc] = as_u32(prepared.sources.len());
-                let source = prepared.source_of(pc, call);
-                prepared.sources.push(source);
+        let source = self.source_of(pc, call);
+        self.at.push(as_u32(self.sources.len()));
+        match source {
+            CallSource::Prebuilt { result, .. } => {
+                self.open_run.get_or_insert(self.sources.len());
+                self.sources.push(source);
+                if result.is_some() {
+                    self.end_run();
+                }
+            }
+            CallSource::BuiltFromRegisters(_) => {
+                self.end_run();
+                self.sources.push(source);
             }
         }
-        prepared.join_runs();
-        prepared
+    }
+
+    /// The prepared calls, every instruction pushed. Ends the open run, if
+    /// any.
+    pub(super) fn finish(mut self) -> Self {
+        // A checked program leaves none open: its last instruction is a
+        // terminator, which is classical and so ends the run. A program
+        // pushed in parts, as a stream would be, may end a part inside a
+        // run, which this ends.
+        self.end_run();
+        self
     }
 
     /// The source of the quantum instruction at `pc`, `call` as the check
@@ -120,28 +158,26 @@ impl PreparedQuantumCalls {
         }
     }
 
-    /// Joins each prebuilt instruction to the prebuilt one after it, up to
-    /// the first whose call writes a result: each instruction of a run
-    /// appends the calls from itself to the run's end, so that a context
-    /// may run on from any of them.
-    fn join_runs(&mut self) {
-        for pc in (0..self.at.len().saturating_sub(1)).rev() {
-            let (Some(this), Some(next)) = (self.index(pc), self.index(pc + 1)) else {
-                continue;
-            };
-            let CallSource::Prebuilt {
-                end: next_end,
-                result: next_result,
-                ..
-            } = self.sources[next]
-            else {
-                continue;
-            };
-            if let CallSource::Prebuilt { end, result, .. } = &mut self.sources[this]
-                && result.is_none()
-            {
-                *end = next_end;
-                *result = next_result;
+    /// Ends the open run, if any: each of its instructions appends the
+    /// calls from itself to the run's end, so that a context may run on
+    /// from any of them. Its last instruction, the last source pushed,
+    /// holds that end, and the result its call writes, if any.
+    fn end_run(&mut self) {
+        let Some(first) = self.open_run.take() else {
+            return;
+        };
+        let Some(&CallSource::Prebuilt {
+            end: run_end,
+            result: run_result,
+            ..
+        }) = self.sources.last()
+        else {
+            unreachable!("an open run's last source is prebuilt");
+        };
+        for source in &mut self.sources[first..] {
+            if let CallSource::Prebuilt { end, result, .. } = source {
+                *end = run_end;
+                *result = run_result;
             }
         }
     }

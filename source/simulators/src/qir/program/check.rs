@@ -9,8 +9,13 @@
 //! the check refuses, before any shot runs, every fault [`QirError`]
 //! names, and reports them all ([`QirFaults`]), so that the producer can
 //! fix them at once. The machine relies on it, and reads the indices it
-//! accepted unchecked. Checking a quantum instruction also decodes it as
-//! a call ([`CheckedCall`]), from which the program prepares its calls.
+//! accepted unchecked. Checking an instruction also decodes what the
+//! program prepares from it: a quantum one as a call ([`CheckedCall`]),
+//! given to the preparation as the check goes, and the registers each
+//! block writes ([`CheckedInstructions`]).
+
+#[cfg(test)]
+mod tests;
 
 use super::super::QirInstruction;
 use super::super::fault::{QirError, QirFault, QirFaultSite, QirFaults, SideTable};
@@ -19,6 +24,8 @@ use super::super::quantum_instruction_encoding::{
 };
 #[cfg(doc)]
 use super::QirProgram;
+use super::written_registers::Span;
+use super::{successors, table_range};
 use crate::bytecode::encoding::{
     FCMP_TRUE, FLAG_AUX0_IMM, FLAG_AUX1_IMM, FLAG_AUX2_IMM, FLAG_AUX3_IMM, FLAG_DST_IMM,
     FLAG_SRC0_IMM, FLAG_SRC1_IMM, ICMP_UGE, OP_ADD, OP_ALLOCA, OP_AND, OP_ASHR, OP_BRANCH, OP_CALL,
@@ -41,31 +48,97 @@ pub(super) struct CheckedCall {
     pub(super) operands: CallOperands,
 }
 
-/// Checks `bytecode`, and decodes its quantum instructions: one entry per
-/// instruction, `Some` for a quantum one. Every fault is reported: those
-/// of the program's entry block, then of each block and each function, in
-/// their order, then those of the instructions, in theirs.
-pub(super) fn check(
-    bytecode: &AdaptiveProgram<u64>,
-) -> Result<Vec<Option<CheckedCall>>, QirFaults> {
-    let mut check = Check::new(bytecode);
-    let calls = (0..bytecode.instructions.len())
-        .map(|index| check.instruction(index))
-        .collect();
-    if check.faults.is_empty() {
-        Ok(calls)
-    } else {
-        Err(QirFaults(check.faults))
+/// What the check decodes of a program's instructions, apart from their
+/// calls, which it gives as it goes ([`check`]), and what it learns of
+/// them as a whole.
+pub(super) struct CheckedInstructions {
+    /// For each block, by index in the block table, the span of the
+    /// registers its instructions write: a `CALL`'s is the one it keeps its
+    /// function's value in. The registers a `CALL` copies its arguments
+    /// into are not counted here: they are its function's. Empty for a
+    /// program that calls no function, which no function call saves
+    /// registers for.
+    pub(super) written_registers: Vec<Span>,
+    /// The program's function calls.
+    pub(super) function_calls: FunctionCalls,
+    /// Whether the program records output (`RECORD_OUTPUT`).
+    pub(super) records_output: bool,
+}
+
+/// What a program's `CALL`s say of its functions, found in one pass over
+/// its instructions before the check, because checking an instruction
+/// needs to know of the calls made elsewhere.
+pub(super) struct FunctionCalls {
+    /// For each function of the table, the most arguments a `CALL` of it
+    /// passes, which it copies into that many parameter registers; `None`
+    /// for a function no `CALL` names, which never runs.
+    pub(super) arguments: Vec<Option<usize>>,
+    /// Whether a call keeps its function's value, so that a run reads the
+    /// value a `CALL_RETURN` names: the check checks that value, and a
+    /// [`QirProgram`] decodes it, only then.
+    keeps_value: bool,
+}
+
+impl FunctionCalls {
+    /// The function calls of `bytecode`. A `CALL` of a function past the
+    /// table names none here; the check refuses it.
+    fn of(bytecode: &AdaptiveProgram<u64>) -> Self {
+        let mut calls = FunctionCalls {
+            arguments: vec![None; bytecode.function_table.len()],
+            keeps_value: false,
+        };
+        let instructions = bytecode.instructions.iter();
+        for call in instructions.filter(|instruction| instruction.primary_opcode() == OP_CALL) {
+            calls.keeps_value |= call.dst != VOID_RETURN;
+            let function = usize::try_from(call.aux0).ok();
+            if let Some(arguments) = function.and_then(|function| calls.arguments.get_mut(function))
+            {
+                let count = usize::try_from(call.aux1).unwrap_or(usize::MAX);
+                *arguments = Some(arguments.unwrap_or(0).max(count));
+            }
+        }
+        calls
+    }
+
+    /// Whether the program calls a function, so that a run saves
+    /// registers at a call: the check notes the register each instruction
+    /// writes only then.
+    fn any(&self) -> bool {
+        self.arguments.iter().any(Option::is_some)
+    }
+
+    /// The functions a `CALL` names, by index in the function table.
+    fn called(&self) -> impl Iterator<Item = usize> + '_ {
+        self.arguments
+            .iter()
+            .enumerate()
+            .filter_map(|(function, arguments)| arguments.map(|_| function))
     }
 }
 
-/// Whether a call of `bytecode` keeps its function's value, so that a run
-/// reads the value a `CALL_RETURN` names: the check checks that value, and
-/// a [`QirProgram`] decodes it, only then.
-fn keeps_return(bytecode: &AdaptiveProgram<u64>) -> bool {
-    bytecode.instructions.iter().any(|instruction| {
-        instruction.primary_opcode() == OP_CALL && instruction.dst != VOID_RETURN
-    })
+/// Checks `bytecode`, and decodes its instructions, giving `prepare` each
+/// instruction's call in their order (`None` for a classical one) as the
+/// check reaches it. Every fault is reported: those of the program's entry
+/// block, then of each block and each function, in their order, then those
+/// of the instructions, in theirs. With a fault, what `prepare` was given
+/// is to be dropped.
+pub(super) fn check(
+    bytecode: &AdaptiveProgram<u64>,
+    mut prepare: impl FnMut(Option<&CheckedCall>),
+) -> Result<CheckedInstructions, QirFaults> {
+    let mut check = Check::new(bytecode);
+    for index in 0..bytecode.instructions.len() {
+        prepare(check.instruction(index).as_ref());
+    }
+    if check.faults.is_empty() {
+        Ok(CheckedInstructions {
+            written_registers: check.written_registers,
+            function_calls: check.function_calls,
+            records_output: check.records_output,
+        })
+    } else {
+        Err(QirFaults(check.faults))
+    }
 }
 
 /// The first and last of the registers a call with `arguments` arguments
@@ -102,9 +175,18 @@ struct Check<'a> {
     /// function a function at block 0, as they fill each empty table with
     /// a default entry.
     entry_blocks: Vec<bool>,
-    /// Whether a call keeps its function's value, so that a run reads
-    /// the value a `CALL_RETURN` names.
-    keeps_return: bool,
+    /// The program's function calls, found before the check.
+    function_calls: FunctionCalls,
+    /// The registers each block writes, as checked so far
+    /// ([`CheckedInstructions::written_registers`]).
+    written_registers: Vec<Span>,
+    /// Whether an instruction checked so far records output.
+    records_output: bool,
+    /// The last instruction checked so far that no `PHI` may follow in
+    /// its block ([`may_precede_phi`]). The instructions are checked in
+    /// their order, so a `PHI` follows it in its block when the block
+    /// starts at or before it.
+    last_barring_phis: Option<usize>,
 }
 
 /// An operand field of an instruction.
@@ -177,6 +259,7 @@ impl<'a> Check<'a> {
     /// The check of `bytecode`, with its entry block, blocks and functions
     /// checked.
     fn new(bytecode: &'a AdaptiveProgram<u64>) -> Self {
+        let function_calls = FunctionCalls::of(bytecode);
         let mut check = Check {
             bytecode,
             faults: Vec::new(),
@@ -185,7 +268,14 @@ impl<'a> Check<'a> {
             outside_functions: Vec::new(),
             predecessors: Vec::new(),
             entry_blocks: Vec::new(),
-            keeps_return: keeps_return(bytecode),
+            written_registers: if function_calls.any() {
+                vec![Span::default(); bytecode.block_table.len()]
+            } else {
+                Vec::new()
+            },
+            function_calls,
+            records_output: false,
+            last_barring_phis: None,
         };
         check.block(QirFaultSite::Program, bytecode.entry_block);
         for index in 0..bytecode.block_table.len() {
@@ -196,14 +286,10 @@ impl<'a> Check<'a> {
             check.block(QirFaultSite::Function(index), function.entry_block_id);
         }
         check.outside_functions = check.reached([bytecode.entry_block]);
-        let called: Vec<u64> = bytecode
-            .instructions
-            .iter()
-            .filter(|instruction| instruction.primary_opcode() == OP_CALL)
-            .filter_map(|instruction| {
-                let function = usize::try_from(instruction.aux0).ok()?;
-                Some(bytecode.function_table.get(function)?.entry_block_id)
-            })
+        let called: Vec<u64> = check
+            .function_calls
+            .called()
+            .map(|function| bytecode.function_table[function].entry_block_id)
             .collect();
         check.entry_blocks = check.marked([bytecode.entry_block].into_iter().chain(called));
         check.predecessors = vec![Vec::new(); check.blocks.len()];
@@ -240,33 +326,13 @@ impl<'a> Check<'a> {
         marked
     }
 
-    /// The blocks the terminator of the block at `index` goes to: a jump's
-    /// target, a branch's two, a switch's default and cases (when its
-    /// cases' range is in its table), in that order. None for a return, or
-    /// when the block's range is refused or it ends with no terminator.
+    /// The blocks the terminator of the block at `index` goes to
+    /// ([`successors`]). None when the block's range is refused.
     fn successors(&self, index: usize) -> Vec<u64> {
         let Some(range) = &self.blocks[index] else {
             return Vec::new();
         };
-        let last = &self.bytecode.instructions[range.end - 1];
-        match last.primary_opcode() {
-            OP_JUMP => vec![last.dst],
-            OP_BRANCH => vec![last.aux0, last.aux1],
-            OP_SWITCH => {
-                let mut targets = vec![last.aux0];
-                if let Some(cases) =
-                    self.side_table_range(SideTable::SwitchCases, last.aux1, last.aux2)
-                {
-                    targets.extend(
-                        self.bytecode.switch_cases[cases]
-                            .iter()
-                            .map(|case| case.target_block),
-                    );
-                }
-                targets
-            }
-            _ => Vec::new(),
-        }
+        successors(self.bytecode, &self.bytecode.instructions[range.end - 1])
     }
 
     fn fault(&mut self, at: QirFaultSite, error: QirError) {
@@ -338,12 +404,9 @@ impl<'a> Check<'a> {
     }
 
     /// The range of `table` from `offset` holding `count` entries, when the
-    /// table holds them.
+    /// table holds them ([`table_range`]).
     fn side_table_range(&self, table: SideTable, offset: u64, count: u64) -> Option<Range<usize>> {
-        let len = self.side_table_len(table);
-        let offset = usize::try_from(offset).ok()?;
-        let end = offset.checked_add(usize::try_from(count).ok()?)?;
-        (end <= len).then_some(offset..end)
+        table_range(self.side_table_len(table), offset, count)
     }
 
     fn side_table_len(&self, table: SideTable) -> usize {
@@ -413,6 +476,19 @@ impl<'a> Check<'a> {
             );
         }
         checked
+    }
+
+    /// Checks that `register`, which a run writes at the instruction
+    /// `at`, is one of the program's, and notes it as written by the
+    /// instruction's block, when the program calls a function.
+    fn writes(&mut self, at: QirFaultSite, register: u64) {
+        let checked = self.register(at, register);
+        if let (QirFaultSite::Instruction(index), Some(register)) = (at, checked)
+            && let Some(block) = self.owners[index]
+            && let Some(written) = self.written_registers.get_mut(block)
+        {
+            written.add(register as usize);
+        }
     }
 
     /// What `field` of `instruction` gives a run, its register checked.
@@ -503,6 +579,9 @@ impl<'a> Check<'a> {
         let instruction = self.bytecode.instructions[index];
         let opcode = instruction.primary_opcode();
         self.placement(at, index, opcode);
+        if !may_precede_phi(&instruction) {
+            self.last_barring_phis = Some(index);
+        }
         match opcode {
             OP_NOP => {}
             OP_RET => self.reads(at, &instruction, &[Dst]),
@@ -514,7 +593,7 @@ impl<'a> Check<'a> {
             OP_SWITCH => self.switch(at, &instruction),
             OP_CALL => self.call(at, &instruction),
             OP_CALL_RETURN => {
-                if self.keeps_return {
+                if self.function_calls.keeps_value {
                     self.reads(at, &instruction, &[Src0]);
                 }
             }
@@ -526,28 +605,17 @@ impl<'a> Check<'a> {
                 // `run_shot` reads it as `Zero`. No write can ever reach it.
                 let result = self.source(at, &instruction, Src0);
                 self.result(at, result);
-                self.register(at, instruction.dst);
+                self.writes(at, instruction.dst);
             }
             OP_WRITE_RESULT => {
                 self.reads(at, &instruction, &[Src0]);
                 let result = self.source(at, &instruction, Src1);
                 self.result(at, result);
             }
-            OP_RECORD_OUTPUT => match instruction.aux1 {
-                // A result, refused past the program's as for a read.
-                RECORD_RESULT => {
-                    let result = self.source(at, &instruction, Src0);
-                    self.result(at, result);
-                }
-                RECORD_BOOL | RECORD_INT | RECORD_DOUBLE => self.reads(at, &instruction, &[Src0]),
-                // They only mark the output's shape, and read nothing.
-                // Apart from the wildcard, which is the same, to name them.
-                #[allow(clippy::match_same_arms)]
-                RECORD_ARRAY | RECORD_TUPLE => {}
-                // Not a kind the pass writes: as `run_shot`, a run records
-                // nothing for it.
-                _ => {}
-            },
+            OP_RECORD_OUTPUT => {
+                self.records_output = true;
+                self.record_output(at, &instruction);
+            }
             OP_ADD | OP_SUB | OP_MUL | OP_UDIV | OP_SDIV | OP_UREM | OP_SREM | OP_AND | OP_OR
             | OP_XOR | OP_SHL | OP_LSHR | OP_ASHR | OP_FADD | OP_FSUB | OP_FMUL | OP_FDIV
             | OP_FREM => {
@@ -587,9 +655,9 @@ impl<'a> Check<'a> {
                         self.register(at, self.bytecode.phi_entries[entry].val_reg);
                     }
                 }
-                self.register(at, instruction.dst);
+                self.writes(at, instruction.dst);
                 if let Some(block) = self.owners[index] {
-                    self.phi_placement(at, block, index);
+                    self.phi_placement(at, block);
                     self.phi_edges(at, block, entries);
                 }
             }
@@ -601,24 +669,22 @@ impl<'a> Check<'a> {
     /// Checks an instruction that reads `fields` and writes its `dst`.
     fn computes(&mut self, at: QirFaultSite, instruction: &Instruction<u64>, fields: &[Field]) {
         self.reads(at, instruction, fields);
-        self.register(at, instruction.dst);
+        self.writes(at, instruction.dst);
     }
 
-    /// Checks that the `PHI` at `index`, in `block`, follows in its block
-    /// only `PHI`s and `MOV`s of an immediate, naming the last instruction
-    /// before it that is neither.
-    fn phi_placement(&mut self, at: QirFaultSite, block: usize, index: usize) {
+    /// Checks that the `PHI` being checked, in `block`, follows in its
+    /// block only `PHI`s and `MOV`s of an immediate, naming the last
+    /// instruction before it that is neither.
+    fn phi_placement(&mut self, at: QirFaultSite, block: usize) {
         // DISCUSS COMPATIBILITY: unlike LLVM, the `MOV`s are accepted (the
         // test says why; `QirError::PhiAfterInstruction` too).
         let start = self.blocks[block]
             .as_ref()
             .map(|range| range.start)
             .expect("an instruction's owner is a block of an accepted range");
-        if let Some(offset) = self.bytecode.instructions[start..index]
-            .iter()
-            .rposition(|instruction| !may_precede_phi(instruction))
+        if let Some(instruction) = self.last_barring_phis
+            && instruction >= start
         {
-            let instruction = start + offset;
             self.fault(at, QirError::PhiAfterInstruction { instruction });
         }
     }
@@ -676,6 +742,26 @@ impl<'a> Check<'a> {
         }
     }
 
+    /// Checks a `RECORD_OUTPUT`, by the kind of output it records.
+    fn record_output(&mut self, at: QirFaultSite, instruction: &Instruction<u64>) {
+        use Field::Src0;
+        match instruction.aux1 {
+            // A result, refused past the program's as for a read.
+            RECORD_RESULT => {
+                let result = self.source(at, instruction, Src0);
+                self.result(at, result);
+            }
+            RECORD_BOOL | RECORD_INT | RECORD_DOUBLE => self.reads(at, instruction, &[Src0]),
+            // They only mark the output's shape, and read nothing.
+            // Apart from the wildcard, which is the same, to name them.
+            #[allow(clippy::match_same_arms)]
+            RECORD_ARRAY | RECORD_TUPLE => {}
+            // Not a kind the pass writes: as `run_shot`, a run records
+            // nothing for it.
+            _ => {}
+        }
+    }
+
     fn call(&mut self, at: QirFaultSite, instruction: &Instruction<u64>) {
         let functions = self.bytecode.function_table.len();
         let function = usize::try_from(instruction.aux0)
@@ -698,7 +784,7 @@ impl<'a> Check<'a> {
             self.register(at, last);
         }
         if instruction.dst != VOID_RETURN {
-            self.register(at, instruction.dst);
+            self.writes(at, instruction.dst);
         }
     }
 
@@ -833,6 +919,3 @@ impl<'a> Check<'a> {
         op_id
     }
 }
-
-#[cfg(test)]
-mod tests;
