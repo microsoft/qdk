@@ -64,10 +64,7 @@ fn every_library_is_checked_and_reported() {
 fn discovery_tries_a_packaged_library_first() {
     let (cudart, _remove) =
         crate::test_utils::packaged_file::<CudaRuntime>("discover-packaged-cudart");
-    let packaged = PackagedLibraries {
-        files: vec![cudart.clone()],
-        install_command: None,
-    };
+    let packaged = crate::test_utils::packaged_libraries_for_tests([cudart.clone()]);
     let discovered = discover_from(|_| None, &packaged).availability;
     let report = match &discovered {
         Ok(availability) => availability.report(),

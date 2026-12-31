@@ -100,12 +100,15 @@ fn open_first<T>(
 /// name it searches for. When it fails, the loader's message, as it gave
 /// it.
 pub(crate) fn open_path(path: &Path) -> Result<OpenLibraryFile, String> {
-    // SAFETY: opening a library runs its initializers (and, when it is
-    // closed, its finalizers) as foreign code. The path is one of a
-    // `NativeLibrary`'s paths, a fixed name or an absolute path the user
-    // set, whose initializers are trusted. The `Library` lives in the
-    // returned `OpenLibraryFile`, which callers keep while a resolved
-    // pointer is live (`SymbolResolver::resolve`'s contract).
+    // SAFETY: opening runs the library's code, and its functions are then
+    // called with the audited bindings' types, so the path must meet the
+    // obligation `PackagedLibraries::from_files` states (its `# Safety`).
+    // A packaged file's caller vouched for it. The library's file name,
+    // which the system loader looks up in the user's setup, and its default
+    // paths are fixed by its module; an override is a path the user set.
+    // The `Library` lives in the returned `OpenLibraryFile`, which callers
+    // keep while a resolved pointer is live (`SymbolResolver::resolve`'s
+    // contract).
     let opened = unsafe {
         unix_library::Library::open(
             Some(path.as_os_str()),

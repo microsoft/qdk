@@ -149,7 +149,7 @@ pub(crate) trait NativeLibrary {
     /// working directory, not the package's folder.
     fn packaged(packaged: &PackagedLibraries) -> Option<&Path> {
         packaged
-            .files
+            .files()
             .iter()
             .map(PathBuf::as_path)
             .filter(|file| file.is_absolute())

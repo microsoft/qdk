@@ -468,17 +468,16 @@ mod on_unix {
     #[test]
     fn the_check_discovers_with_the_packaged_files() {
         use super::scenarios::PIP_INSTALL;
+        use crate::LibrarySource;
         use crate::libraries::{cuda_runtime::CudaRuntime, cutensornet::CuTensorNet};
         use crate::test_utils::c_library::packaged_c_library;
-        use crate::{LibrarySource, PackagedLibraries};
+        use crate::test_utils::packaged_libraries_for_tests;
 
         let (cudart, _remove_cudart) = packaged_c_library::<CudaRuntime>("check-packaged-cudart");
         let (cutensornet, _remove_cutensornet) =
             packaged_c_library::<CuTensorNet>("check-packaged-cutensornet");
-        let packaged = PackagedLibraries {
-            files: vec![cudart, cutensornet],
-            install_command: Some(PIP_INSTALL.to_string()),
-        };
+        let mut packaged = packaged_libraries_for_tests([cudart, cutensornet]);
+        packaged.install_command = Some(PIP_INSTALL.to_string());
         let setup = GpuSetup::from_discovery(
             crate::discovery::discover_from(|_| None, &packaged),
             &packaged,

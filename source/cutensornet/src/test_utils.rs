@@ -25,10 +25,24 @@
 pub(crate) mod c_library;
 pub(crate) mod stand_ins;
 
+use crate::PackagedLibraries;
 use crate::libraries::NativeLibrary;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The packaged files `files`, with no install command, as a packager
+/// gives them to discovery.
+pub(crate) fn packaged_libraries_for_tests(
+    files: impl IntoIterator<Item = impl Into<PathBuf>>,
+) -> PackagedLibraries {
+    // SAFETY: a file discovery opens is one the loader refuses (not a
+    // shared object), so nothing runs, or the C library or a link to it.
+    // The test process has already loaded the C library, so opening it
+    // again runs no initializer, and it exports none of the functions the
+    // bindings name, so none is called with another ABI.
+    unsafe { PackagedLibraries::from_files(files.into_iter().map(Into::into).collect()) }
+}
 
 /// A path under the system's temporary directory that this call alone uses,
 /// so that tests running in parallel, or one fixture built twice, never

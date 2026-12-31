@@ -15,7 +15,7 @@ mod opened_libraries;
 
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_version};
 use crate::test_utils::unique_temp_path;
-use crate::test_utils::{RemoveFile, not_a_shared_object};
+use crate::test_utils::{RemoveFile, not_a_shared_object, packaged_libraries_for_tests};
 use crate::{
     AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, PackagedLibraries,
     Version,
@@ -287,16 +287,11 @@ fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
 /// tried.
 #[test]
 fn a_packaged_file_is_tried_first_only_for_the_library_it_is_named() {
-    let packaged = PackagedLibraries {
-        files: [
-            "/env/nvidia/cuda_runtime/lib/libcudart.so.12",
-            "/env/cuquantum/lib/libcutensornet.so.3",
-            "/env/torch/lib/libcudart.so.12",
-        ]
-        .map(PathBuf::from)
-        .to_vec(),
-        install_command: None,
-    };
+    let packaged = packaged_libraries_for_tests([
+        "/env/nvidia/cuda_runtime/lib/libcudart.so.12",
+        "/env/cuquantum/lib/libcutensornet.so.3",
+        "/env/torch/lib/libcudart.so.12",
+    ]);
     let no_package = sourced(search_candidates::<CuTensorNet>(
         &PackagedLibraries::default(),
     ));

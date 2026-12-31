@@ -7,7 +7,9 @@
 
 use crate::test_utils::c_library::{C_LIBRARY_PATHS, absolute_c_library};
 use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
-use crate::test_utils::{RemoveFile, packaged_file, unique_temp_path};
+use crate::test_utils::{
+    RemoveFile, packaged_file, packaged_libraries_for_tests, unique_temp_path,
+};
 use crate::{
     LibraryFault, LibrarySource, LoadAttempt, PackagedLibraries,
     libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
@@ -167,8 +169,8 @@ fn each_library_reports_where_the_copy_loaded_was_found() {
     };
     let relative = |_: &'static str| Some(OsString::from("libc.so.6"));
     let (not_a_library, _remove) = packaged_file::<OpenedWithoutItsFunction>("source-of-copy");
-    let c_library_packaged = packaged(&[&c_library]);
-    let refused_packaged = packaged(&[&not_a_library]);
+    let c_library_packaged = packaged_libraries_for_tests([&c_library]);
+    let refused_packaged = packaged_libraries_for_tests([&not_a_library]);
     let open_c = |read_variable: &dyn Fn(&'static str) -> Option<OsString>,
                   packaged: &PackagedLibraries| {
         open::<OpenedWithoutItsFunction>(read_variable, packaged).0
@@ -228,10 +230,7 @@ fn a_relative_packaged_path_is_not_tried() {
         (&["Cargo.toml"][..], None),
         (&["Cargo.toml", absolute][..], Some(absolute)),
     ] {
-        let relative = PackagedLibraries {
-            files: files.iter().map(PathBuf::from).collect(),
-            install_command: None,
-        };
+        let relative = packaged_libraries_for_tests(files.iter().copied());
         let candidates = search_candidates::<NamedAsAFileOfTheWorkingDirectory>(&relative);
         let packaged: Vec<&Path> = candidates
             .iter()
@@ -252,10 +251,7 @@ fn a_relative_packaged_path_is_not_tried() {
 #[test]
 fn an_override_is_tried_alone_even_beside_a_packaged_library() {
     let (not_a_library, _remove) = packaged_file::<OpenedWithoutItsFunction>("refused-override");
-    let packaged = PackagedLibraries {
-        files: vec![absolute_c_library()],
-        install_command: None,
-    };
+    let packaged = packaged_libraries_for_tests([absolute_c_library()]);
     let (report, bound) =
         open::<OpenedWithoutItsFunction>(|_| Some(OsString::from(&not_a_library)), &packaged);
     assert!(bound.is_none(), "the override was refused");
@@ -266,12 +262,4 @@ fn an_override_is_tried_alone_even_beside_a_packaged_library() {
         ),
         "only the override was tried: {report:?}"
     );
-}
-
-/// The packaged files `files`, with no install command.
-fn packaged(files: &[&Path]) -> PackagedLibraries {
-    PackagedLibraries {
-        files: files.iter().map(|file| file.to_path_buf()).collect(),
-        install_command: None,
-    }
 }

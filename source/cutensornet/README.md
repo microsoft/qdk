@@ -150,7 +150,8 @@ flowchart TD
   library files a package manager installed where no default path reaches,
   such as NVIDIA's wheels in a Python environment, and optionally the
   command that installs them, which the setup check's advice gives as an
-  example. `discover` gives none.
+  example. `discover` gives none. The files are set only through the
+  `unsafe` `PackagedLibraries::from_files`.
 - [`Availability`](src/discovery.rs) holds each library's functions as typed
   function pointers, which the algebra calls. It is `Send` and `Sync`, so
   one discovery serves every thread. An engine, its algebra and its states
