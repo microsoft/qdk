@@ -1337,14 +1337,16 @@ def _sample_mps(
     shots: int,
     seed: int,
     max_bond_dimension: int,
+    cutoff: Optional[float],
     packaged: List[str],
     install_command: str,
     engine: str,
 ) -> Tuple[List[List[Any]], Dict[str, Any]]:
     """
     Run `shots` shots (ids 0 to shots - 1) of `program` by the MPS simulation
-    method, on the engine named `engine` ("gpu" or "cpu"). Return each shot's
-    output records and the run's report: `largest_bond_dimension`,
+    method, on the engine named `engine` ("gpu" or "cpu"), each split dropping
+    at most `cutoff` of its weight (None: the engine's default). Return each
+    shot's output records and the run's report: `largest_bond_dimension`,
     `discarded_weight`, `max_bond_dimension` and `truncation_warning` (text or
     None).
 

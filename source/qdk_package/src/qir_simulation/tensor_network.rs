@@ -20,7 +20,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use canonical_mps::{CpuAlgebra, CpuMpsEngine};
+use canonical_mps::site_algebra::SiteAlgebra;
+use canonical_mps::{CanonicalMpsEngine, CpuAlgebra, CpuMpsEngine};
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 use qdk_cutensornet::{GpuSetup, PackagedLibraries};
 use qdk_simulators::OutputRecord;
@@ -34,8 +35,9 @@ use run_failure::{RunFailure, gpu_not_set_up};
 
 /// Runs shots `0..shots` of `program` by the MPS simulation method, on the
 /// engine named `engine` (`"gpu"` or `"cpu"`), drawing from `seed`, with
-/// bonds of at most `max_bond_dimension`. Gives each shot's output records
-/// and the run's report.
+/// bonds of at most `max_bond_dimension`, each split dropping at most
+/// `cutoff` of its weight (`None`: the engine's default). Gives each shot's
+/// output records and the run's report.
 ///
 /// `program` is the dict
 /// `AdaptiveProfilePass(Bytecode.Bit64).run(module).as_dict()` gives. The
@@ -48,7 +50,7 @@ use run_failure::{RunFailure, gpu_not_set_up};
 /// A run takes three steps, each with its own failures:
 ///
 /// 1. The program is built and the settings checked: `ValueError` for a
-///    faulty program or a max bond dimension of 0.
+///    faulty program, a max bond dimension of 0 or a cutoff out of [0, 1).
 /// 2. The engine is chosen by name: `"gpu"`, the canonical MPS engine on
 ///    cuTensorNet, on CUDA device 0, with the libraries discovery finds;
 ///    or `"cpu"`, the same engine on the host CPU, which needs no setup.
@@ -74,12 +76,13 @@ pub(crate) fn sample_mps<'py>(
     shots: u32,
     seed: u32,
     max_bond_dimension: usize,
+    cutoff: Option<f64>,
     packaged: Vec<PathBuf>,
     install_command: String,
     engine: &str,
 ) -> PyResult<(Py<PyAny>, Bound<'py, PyDict>)> {
     let program = qir_program(program)?;
-    let settings = RunSettings::new(&program, shots, seed, max_bond_dimension)?;
+    let settings = RunSettings::new(&program, shots, seed, max_bond_dimension, cutoff)?;
     let (records, report) = match EngineChoice::named(engine)? {
         EngineChoice::Gpu => gpu_run(
             py,
@@ -130,26 +133,49 @@ struct RunSettings<'p> {
     seed: u64,
     /// The max bond dimension χ: every bond of a state is at most χ.
     max_bond_dimension: NonZeroUsize,
+    /// The share of a split's weight its dropped singular values may sum
+    /// to, in [0, 1), or `None` for the engine's default
+    /// ([`canonical_mps::DEFAULT_CUTOFF`]).
+    cutoff: Option<f64>,
 }
 
 impl<'p> RunSettings<'p> {
     /// The settings of a run of `shots` shots of `program`, drawing from
-    /// `seed`, with bonds of at most `max_bond_dimension`. Fails with
-    /// `ValueError` when `max_bond_dimension` is 0.
+    /// `seed`, with bonds of at most `max_bond_dimension`, splits dropping
+    /// at most `cutoff` of their weight. Fails with `ValueError` when
+    /// `max_bond_dimension` is 0 or `cutoff` is not in [0, 1).
     fn new(
         program: &'p QirProgram,
         shots: u32,
         seed: u32,
         max_bond_dimension: usize,
+        cutoff: Option<f64>,
     ) -> PyResult<Self> {
         let max_bond_dimension = NonZeroUsize::new(max_bond_dimension)
             .ok_or_else(|| PyValueError::new_err("max_bond_dimension must be at least 1"))?;
+        if let Some(cutoff) = cutoff
+            && !(0.0..1.0).contains(&cutoff)
+        {
+            return Err(PyValueError::new_err(format!(
+                "cutoff must be in [0, 1), a share of a split's weight; \
+                 got {cutoff}"
+            )));
+        }
         Ok(Self {
             program,
             shots,
             seed: u64::from(seed),
             max_bond_dimension,
+            cutoff,
         })
+    }
+
+    /// `engine`, at these settings' cutoff, or as it is for `None`.
+    fn with_cutoff<A: SiteAlgebra>(&self, engine: CanonicalMpsEngine<A>) -> CanonicalMpsEngine<A> {
+        match self.cutoff {
+            Some(cutoff) => engine.with_cutoff(cutoff),
+            None => engine,
+        }
     }
 }
 
@@ -197,7 +223,11 @@ fn setup_check(py: Python<'_>, packaged: &PackagedLibraries) -> GpuSetup {
 /// The run on the CPU engine, which needs no setup.
 fn cpu_run(py: Python<'_>, settings: &RunSettings<'_>) -> PyResult<RunResults> {
     run_detached(py, |stop_flag| {
-        run_on_engine(settings, || Ok(CpuMpsEngine::new(CpuAlgebra)), stop_flag)
+        run_on_engine(
+            settings,
+            || Ok(settings.with_cutoff(CpuMpsEngine::new(CpuAlgebra))),
+            stop_flag,
+        )
     })
 }
 
@@ -224,7 +254,11 @@ fn gpu_run(
         .detach(|| qdk_cutensornet::discover_with(packaged))
         .map_err(|_| gpu_not_set_up(&setup_check(py, packaged)).into_py_err())?;
     run_detached(py, move |stop_flag| {
-        run_on_engine(settings, || gpu_engine(&availability, packaged), stop_flag)
+        run_on_engine(
+            settings,
+            || gpu_engine(&availability, packaged).map(|engine| settings.with_cutoff(engine)),
+            stop_flag,
+        )
     })
 }
 
@@ -270,7 +304,7 @@ fn run_on_engine<E: MpsEngine>(
         .with_stop_flag(stop_flag);
     let records = expect_ready(resumer.run(
         &QirMachine::new(settings.program),
-        &QirShotId::first(settings.shots),
+        &QirShotId::first_n(settings.shots),
     ))
     .map_err(RunFailure::of)?;
     Ok((records, *resumer.last_run()))

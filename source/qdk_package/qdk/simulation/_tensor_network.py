@@ -67,14 +67,14 @@ _NOISE_INTRINSIC_ATTRIBUTE = "qdk_noise"
 _U32_END = 2**32
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TensorNetworkOptions:
     """The options of a tensor-network simulation method, which
     :func:`tensornetwork_qir` takes as ``options``. Each method's options
     are a subclass of this class, whose fields set how that method runs."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class MpsOptions(TensorNetworkOptions):
     """Options of the MPS simulation method (``method="mps"``).
 
@@ -83,16 +83,32 @@ class MpsOptions(TensorNetworkOptions):
         more time and memory; the run's :class:`MpsReport`'s
         ``discarded_weight`` says what truncating to it lost. In [1, 2**32).
         Defaults to 128.
+    :param cutoff: The share of its weight each split of a two-qubit gate
+        may drop: the smallest singular values whose squares sum to at most
+        ``cutoff`` times the split's total. In [0, 1); 0 drops none but
+        what χ cuts, for runs that must be exact to rounding. ``None``, the
+        default, takes the engine's cutoff, which drops weight of
+        rounding's size.
     """
 
     max_bond_dimension: int = 128
+    cutoff: Optional[float] = None
 
     def __post_init__(self) -> None:
-        """Refuses a max bond dimension out of its range (``ValueError``)."""
+        """Refuses a max bond dimension or a cutoff out of its range
+        (``ValueError``), and keeps a cutoff as a ``float``."""
         _check_u32("max_bond_dimension", self.max_bond_dimension, 1)
+        if self.cutoff is not None:
+            if (
+                isinstance(self.cutoff, bool)
+                or not isinstance(self.cutoff, (int, float))
+                or not 0.0 <= self.cutoff < 1.0
+            ):
+                raise ValueError("cutoff must be a number in [0, 1), or None")
+            object.__setattr__(self, "cutoff", float(self.cutoff))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Sample:
     """A query for ``shots`` shots. Its result is a list with one entry per
     shot: that shot's output, in the structure the program records it.
@@ -114,21 +130,18 @@ class Sample:
         _check_u32("shots", self.shots, 1)
 
 
-# The queries `tensornetwork_qir` answers. Planned: other queries
-# (expectation values; the current state, to read it or to run on from it)
-# will join `Sample`, and a run will take an initial state in place of all
-# zeros (a Néel or Hartree–Fock state, or one another method found).
+# The queries `tensornetwork_qir` answers.
 Query = Sample
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TensorNetworkReport:
     """The run's report: what the method measured of a
     :func:`tensornetwork_qir` run, over its shots. Each method's report is a
     subclass of this class; a run gives the report of the method it used."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class MpsReport(TensorNetworkReport):
     """The report of a run of the MPS simulation method (``method="mps"``).
 
@@ -183,7 +196,7 @@ class TensorNetworkResults(tuple):
         return f"TensorNetworkResults({tuple.__repr__(self)}, report={self._report!r})"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TensorNetworkSetup:
     """Whether :func:`tensornetwork_qir`'s GPU engine is set up, as
     :func:`check_tensornetwork_setup` found it. ``str()`` gives ``report``.
@@ -206,7 +219,7 @@ class TensorNetworkSetup:
 
 def tensornetwork_qir(
     input: Union[QirInputData, str, bytes],
-    queries: Sequence[Sample],
+    queries: Sequence[Query],
     *,
     method: Literal["mps"] = "mps",
     options: Optional[TensorNetworkOptions] = None,
@@ -220,7 +233,7 @@ def tensornetwork_qir(
 
     ::
 
-        results = tensornetwork_qir(qir, [Sample(50)], method="mps",
+        results = tensornetwork_qir(qir, [Sample(shots=50)], method="mps",
                                     options=MpsOptions(max_bond_dimension=128), seed=7)
         rows, = results
         report = results.report  # an MpsReport, as method="mps" gives
@@ -348,6 +361,7 @@ def _sample_mps(
         shots,
         seed,
         options.max_bond_dimension,
+        options.cutoff,
         _packaged_libraries() if engine == "gpu" else [],
         _INSTALL_COMMAND,
         engine,

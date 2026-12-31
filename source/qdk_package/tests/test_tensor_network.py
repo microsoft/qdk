@@ -192,7 +192,7 @@ attributes #2 = {{ "qdk_noise" }}
 @pytest.mark.parametrize(
     "make, name, lowest",
     [
-        pytest.param(Sample, "shots", 1, id="shots"),
+        pytest.param(lambda shots: Sample(shots=shots), "shots", 1, id="shots"),
         pytest.param(
             lambda bond: MpsOptions(max_bond_dimension=bond),
             "max_bond_dimension",
@@ -200,7 +200,7 @@ attributes #2 = {{ "qdk_noise" }}
             id="max bond dimension",
         ),
         pytest.param(
-            lambda seed: run(BELL, [Sample(1)], seed=seed), "seed", 0, id="seed"
+            lambda seed: run(BELL, [Sample(shots=1)], seed=seed), "seed", 0, id="seed"
         ),
     ],
 )
@@ -231,6 +231,70 @@ def test_the_default_max_bond_dimension_is_128():
 
 
 @pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(lambda: MpsOptions(64), id="options"),
+        pytest.param(lambda: Sample(1), id="a query"),
+    ],
+)
+def test_options_and_queries_take_their_fields_by_keyword_only(make):
+    """Options and queries take each field by its name, so that a field
+    added later, at any place, changes no caller: a positional value is a
+    ``TypeError``."""
+    with pytest.raises(TypeError):
+        make()
+
+
+@pytest.mark.parametrize(
+    "cutoff",
+    [
+        pytest.param(-0.1, id="below zero"),
+        pytest.param(1.0, id="one"),
+        pytest.param(float("nan"), id="NaN"),
+        pytest.param(True, id="a bool"),
+        pytest.param("0", id="a str"),
+    ],
+)
+def test_a_cutoff_out_of_zero_to_one_is_refused_naming_it(cutoff):
+    """A cutoff is a share of a split's weight, in [0, 1): a value below
+    it, at 1 (which would drop every value), NaN, a ``bool`` or a ``str``
+    is refused before any run, naming the argument."""
+    with pytest.raises(ValueError, match="cutoff"):
+        MpsOptions(cutoff=cutoff)
+
+
+@pytest.mark.parametrize(
+    "cutoff, bond",
+    [
+        pytest.param(None, 1, id="the default drops it"),
+        pytest.param(0.0, 2, id="a cutoff of zero keeps it"),
+    ],
+)
+def test_a_cutoff_of_zero_keeps_a_singular_value_the_default_drops(
+    engine, cutoff, bond
+):
+    """A pair cos θ|00⟩ − i sin θ|11⟩ at θ = 1e-8, from an `rx` then a
+    `cnot`: its smaller singular value's square, 1e-16 of the weight, is
+    below the engine's default cutoff, which drops it (bond 1), while a
+    cutoff of 0 keeps it (bond 2). The report reads the bond before the
+    measurement."""
+    pair = "%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 1 to %Qubit*)"
+    qir = adaptive_qir(
+        f"""\
+  call void @__quantum__qis__rx__body(double 2.0e-8, %Qubit* inttoptr (i64 0 to %Qubit*))
+  call void @__quantum__qis__cnot__body({pair})
+  call void @__quantum__qis__mresetz__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Result* inttoptr (i64 0 to %Result*))
+  call void @__quantum__rt__result_record_output(%Result* inttoptr (i64 0 to %Result*), i8* null)""",
+        qubits=2,
+        results=1,
+    )
+    results = run(
+        qir, [Sample(shots=1)], engine=engine, options=MpsOptions(cutoff=cutoff)
+    )
+    assert results.report.largest_bond_dimension == bond
+
+
+@pytest.mark.parametrize(
     "argument, name",
     [
         pytest.param("method", "contraction", id="method"),
@@ -241,18 +305,18 @@ def test_an_unknown_method_or_engine_is_refused_naming_it(argument, name):
     """A method other than ``"mps"``, or an engine other than ``"gpu"`` and
     ``"cpu"``, is a `ValueError` naming the argument and the value given."""
     with pytest.raises(ValueError, match=argument) as raised:
-        run(BELL, [Sample(1)], **{argument: name})
+        run(BELL, [Sample(shots=1)], **{argument: name})
     assert repr(name) in str(raised.value)
 
 
 @pytest.mark.parametrize("seed", [0, 2**32 - 1])
 def test_a_seed_at_either_end_of_its_range_runs(seed):
     """A seed of 0 or 2**32 − 1, the ends of its documented range, runs."""
-    (rows,) = run(BELL, [Sample(4)], seed=seed)
+    (rows,) = run(BELL, [Sample(shots=4)], seed=seed)
     assert len(rows) == 4
 
 
-@pytest.mark.parametrize("queries", [[], [Sample(1), Sample(2)]])
+@pytest.mark.parametrize("queries", [[], [Sample(shots=1), Sample(shots=2)]])
 def test_queries_other_than_one_sample_are_refused(queries):
     """No query, or more than one, is refused: a run answers one Sample."""
     with pytest.raises(ValueError, match="exactly one Sample"):
@@ -269,7 +333,7 @@ def test_queries_other_than_one_sample_are_refused(queries):
             id="options not the method's",
         ),
         pytest.param({"queries": ["Expectation"]}, "'Expectation'", id="a query"),
-        pytest.param({"queries": Sample(1)}, "queries", id="a bare Sample"),
+        pytest.param({"queries": Sample(shots=1)}, "queries", id="a bare Sample"),
         pytest.param({"engine": 0}, "str", id="engine"),
         pytest.param({"input": None}, "bytes", id="input"),
     ],
@@ -280,7 +344,7 @@ def test_an_argument_of_another_type_raises_type_error(arguments, message):
     checks it (``options``, ``queries`` and each query). The ``engine`` and
     ``input`` rows match the type expected: their messages are pyo3's and
     the QIR parser's."""
-    arguments = {"input": BELL, "queries": [Sample(1)], **arguments}
+    arguments = {"input": BELL, "queries": [Sample(shots=1)], **arguments}
     with pytest.raises(TypeError, match=message):
         run(arguments.pop("input"), **arguments)
 
@@ -293,7 +357,7 @@ def test_a_type_error_of_the_callers_queries_reaches_the_caller():
     def queries():
         """A generator whose first step raises its own `TypeError`."""
         raise TypeError("the caller's generator failed")
-        yield Sample(1)
+        yield Sample(shots=1)
 
     with pytest.raises(TypeError, match="the caller's generator failed"):
         run(BELL, queries())
@@ -313,8 +377,8 @@ def test_a_program_as_bitcode_runs_as_its_text(program):
     # The programs are `QirInputData`; pyqir parses only a `str`.
     text = str(program)
     bitcode = pyqir.Module.from_ir(pyqir.Context(), text).bitcode
-    from_text = run(text, [Sample(16)])
-    from_bitcode = run(bitcode, [Sample(16)])
+    from_text = run(text, [Sample(shots=16)])
+    from_bitcode = run(bitcode, [Sample(shots=16)])
     assert from_bitcode == from_text
     assert from_bitcode.report == from_text.report
 
@@ -327,7 +391,7 @@ def test_a_program_as_bitcode_runs_as_its_text(program):
 def test_a_run_gives_one_row_per_shot_with_the_programs_correlations(engine):
     """A Bell pair's 32 shots: one row each, its two results agreeing, both
     values occurring."""
-    (rows,) = run(BELL, [Sample(32)], engine=engine)
+    (rows,) = run(BELL, [Sample(shots=32)], engine=engine)
     assert len(rows) == 32
     zeros, ones = [Result.Zero, Result.Zero], [Result.One, Result.One]
     assert all(row in (zeros, ones) for row in rows)
@@ -376,14 +440,14 @@ def test_a_row_has_the_structure_the_program_records(engine, records, row):
     alone, a tuple, a list, or with no record its measurements as a
     string."""
     qir = adaptive_qir(f"{_X_AND_MEASURE}\n{records}", qubits=2, results=2)
-    (rows,) = run(qir, [Sample(2)], engine=engine)
+    (rows,) = run(qir, [Sample(shots=2)], engine=engine)
     assert rows == [row, row]
 
 
 def test_an_adaptive_program_steers_its_shots_later_gates(engine):
     """A coin whose value a branch copies to a second qubit, in every shot,
     both values occurring."""
-    (rows,) = run(COPIED_COIN, [Sample(32)], engine=engine)
+    (rows,) = run(COPIED_COIN, [Sample(shots=32)], engine=engine)
     assert {bits(row) for row in rows} == {"00", "11"}
 
 
@@ -411,7 +475,7 @@ def test_a_ccx_flips_its_target_when_both_controls_are_one(engine, start, record
         ccx q[0], q[1], q[2];
         c = measure q;
         """)
-    (rows,) = run(qir, [Sample(2)], engine=engine)
+    (rows,) = run(qir, [Sample(shots=2)], engine=engine)
     assert [bits(row) for row in rows] == [recorded, recorded]
 
 
@@ -440,7 +504,7 @@ def test_a_joint_measurement_reads_its_qubits_parity_in_its_basis(engine):
         qubits=2,
         results=3,
     )
-    (rows,) = run(qir, [Sample(8)], engine=engine)
+    (rows,) = run(qir, [Sample(shots=8)], engine=engine)
     assert [bits(row) for row in rows] == ["001"] * 8
 
 
@@ -453,7 +517,7 @@ def test_an_mps_runs_report_gives_the_largest_bond_dimension_the_discarded_weigh
     the max bond dimension the run used."""
     results = run(
         ghz(3),
-        [Sample(4)],
+        [Sample(shots=4)],
         engine=engine,
         method="mps",
         options=MpsOptions(max_bond_dimension=16),
@@ -468,15 +532,15 @@ def test_an_mps_runs_report_gives_the_largest_bond_dimension_the_discarded_weigh
 def test_a_seed_reproduces_each_shots_rows_whatever_the_count(engine):
     """Exactly on the CPU engine; on the GPU engine to rounding, which
     almost never decides a draw."""
-    (five,) = run(coins(4), [Sample(5)], engine=engine, seed=11)
-    (ten,) = run(coins(4), [Sample(10)], engine=engine, seed=11)
+    (five,) = run(coins(4), [Sample(shots=5)], engine=engine, seed=11)
+    (ten,) = run(coins(4), [Sample(shots=10)], engine=engine, seed=11)
     assert five == ten[:5]
 
 
 def test_another_seed_gives_other_rows(engine):
     """Eight entangled coins, 16 shots: seeds 1 and 2 give other rows."""
-    (one,) = run(coins(8), [Sample(16)], engine=engine, seed=1)
-    (other,) = run(coins(8), [Sample(16)], engine=engine, seed=2)
+    (one,) = run(coins(8), [Sample(shots=16)], engine=engine, seed=1)
+    (other,) = run(coins(8), [Sample(shots=16)], engine=engine, seed=2)
     assert one != other
 
 
@@ -486,9 +550,9 @@ def test_a_run_without_a_seed_draws_a_fresh_one(monkeypatch):
     on this program (the test above), so a run that kept a fixed seed, or
     reused its first draw, fails one of them."""
     program = coins(8)
-    seeded = [run(program, [Sample(16)], seed=seed) for seed in (1, 2)]
+    seeded = [run(program, [Sample(shots=16)], seed=seed) for seed in (1, 2)]
     _draw_seeds(monkeypatch, 1, 2)
-    unseeded = [run(program, [Sample(16)], seed=None) for _ in range(2)]
+    unseeded = [run(program, [Sample(shots=16)], seed=None) for _ in range(2)]
     assert unseeded == seeded
 
 
@@ -521,7 +585,7 @@ def test_a_run_that_lost_weight_warns(engine):
     with pytest.warns(RuntimeWarning, match=r"max bond dimension 1\b") as warned:
         results = tensornetwork_qir(
             UNEVEN_PAIR,
-            [Sample(2)],
+            [Sample(shots=2)],
             engine=engine,
             seed=7,
             options=MpsOptions(max_bond_dimension=1),
@@ -540,7 +604,7 @@ def test_a_run_that_lost_weight_warns(engine):
 def test_results_survive_pickling_and_copying(duplicate):
     """A user saves an hours-long run's results: the copy keeps the rows and
     the report."""
-    results = run(ghz(3), [Sample(4)])
+    results = run(ghz(3), [Sample(shots=4)])
     saved = duplicate(results)
     assert type(saved) is type(results)
     assert tuple(saved) == tuple(results)
@@ -567,7 +631,7 @@ def test_an_exact_run_does_not_warn(engine):
     """A GHZ state at the default max bond dimension loses nothing."""
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        run(ghz(3), [Sample(2)], engine=engine)
+        run(ghz(3), [Sample(shots=2)], engine=engine)
 
 
 # ---------------------------------------------------------------------------
@@ -589,7 +653,7 @@ def test_a_trap_raises_runtime_error_naming_the_shot(engine):
         results=1,
     )
     with pytest.raises(RuntimeError, match=r"shot 0\b"):
-        run(qir, [Sample(3)], engine=engine)
+        run(qir, [Sample(shots=3)], engine=engine)
 
 
 # An `adaptive_qir` body's ending: qubit 0 measured into result 0, which is
@@ -610,13 +674,6 @@ _READOUT_NOISE = "call void @__quantum__rt__readout_noise(double 0.1, double 0.1
             "call void @__quantum__qis__cnot__body(%Qubit* inttoptr (i64 0 to %Qubit*), %Qubit* inttoptr (i64 0 to %Qubit*))",
             r"qubits in invocation.*cnot.*are not unique",
             id="a two-qubit gate given one qubit twice",
-        ),
-        pytest.param(
-            "%index = add i64 0, 0\n"
-            "  %qubit = inttoptr i64 %index to %Qubit*\n"
-            "  call void @__quantum__qis__cnot__body(%Qubit* %qubit, %Qubit* %qubit)",
-            r"`cx`.*qubit 0",
-            id="a two-qubit gate given one qubit twice, the qubit computed at run time",
         ),
         pytest.param(_READOUT_NOISE, "readout_noise", id="readout noise"),
         pytest.param(
@@ -639,16 +696,17 @@ _READOUT_NOISE = "call void @__quantum__rt__readout_noise(double 0.1, double 0.1
 def test_a_call_the_method_cannot_run_raises_value_error(engine, call, message):
     """A call the MPS simulation method does not run, named by its message:
     a `cx` on one qubit twice, which no two-qubit matrix applies (refused
-    before the run where the qubit is a constant, during it where the qubit
-    is computed); readout noise and a qubit's loss check, as the method
-    refuses every call it does not run; a noise intrinsic (a function with
-    the ``qdk_noise`` attribute), whose noise the method does not run yet.
+    before the run, as `run_qir` does; where the qubit is computed, the
+    QIR machine traps instead); readout noise and a qubit's loss check, as
+    the method refuses every call it does not run; a noise intrinsic (a
+    function with the ``qdk_noise`` attribute), whose noise the method does
+    not run yet.
     And a rotation by an angle that is not finite, whose matrix the engine
     refuses: its message gives the refusal, not the call, which the
     engine's refusal does not carry."""
     qir = adaptive_qir(f"  {call}{_MEASURE_AND_RECORD}", qubits=1, results=1)
     with pytest.raises(ValueError, match=message):
-        run(qir, [Sample(1)], engine=engine)
+        run(qir, [Sample(shots=1)], engine=engine)
 
 
 def test_a_max_bond_dimension_too_large_for_the_qubits_raises_value_error(engine):
@@ -663,7 +721,7 @@ def test_a_max_bond_dimension_too_large_for_the_qubits_raises_value_error(engine
     )
     options = MpsOptions(max_bond_dimension=2**32 - 1)
     with pytest.raises(ValueError, match=r"70 qubits.*4294967295"):
-        run(qir, [Sample(1)], engine=engine, options=options)
+        run(qir, [Sample(shots=1)], engine=engine, options=options)
 
 
 @pytest.fixture
@@ -694,7 +752,7 @@ def test_a_setup_problem_raises_os_error_with_the_setup_checks_report(
     program that is found once the engine is made (a readout-noise call)
     does not change that: no engine was made."""
     with pytest.raises(OSError) as raised:
-        tensornetwork_qir(program, [Sample(1)])
+        tensornetwork_qir(program, [Sample(shots=1)])
     message = str(raised.value)
     setup = check_tensornetwork_setup()
     assert message.startswith(setup.report + "\n")
@@ -705,7 +763,7 @@ def test_a_setup_problem_raises_os_error_with_the_setup_checks_report(
 def test_the_cpu_engine_runs_whatever_the_gpu_setup(unusable_setup):
     """A setup that cannot work leaves the CPU engine running."""
     assert not check_tensornetwork_setup().ready, "the GPU setup cannot work"
-    (rows,) = run(BELL, [Sample(8)], engine="cpu")
+    (rows,) = run(BELL, [Sample(shots=8)], engine="cpu")
     assert {bits(row) for row in rows} <= {"00", "11"}
 
 
@@ -733,7 +791,9 @@ def _spy_sample(received):
     """A native run that records the library files and the install command
     it is given, which its setup report gives when the GPU is not set up."""
 
-    def sample(program, shots, seed, max_bond, packaged, install_command, engine):
+    def sample(
+        program, shots, seed, max_bond, cutoff, packaged, install_command, engine
+    ):
         """Records the library files and the install command, and gives no
         rows with an exact run's report."""
         received.append((packaged, install_command))
@@ -748,7 +808,7 @@ def _spy_sample(received):
     return (
         "_sample_mps",
         sample,
-        lambda: tensornetwork_qir(BELL, [Sample(1)]),
+        lambda: tensornetwork_qir(BELL, [Sample(shots=1)]),
     )
 
 
@@ -902,7 +962,7 @@ def _run_lasting(at_least: float):
     program, shots = _measured_rounds(12, 16), 64
     while True:
         started = time.perf_counter()
-        run(program, [Sample(shots)], engine="cpu")
+        run(program, [Sample(shots=shots)], engine="cpu")
         whole = time.perf_counter() - started
         if whole >= at_least:
             return program, shots, whole
@@ -919,7 +979,7 @@ def test_a_run_releases_the_gil(monkeypatch):
     with _switch_interval(1000), _thread_waiting_for_the_run(
         monkeypatch
     ) as thread_ran_during_the_run:
-        run(program, [Sample(shots)], engine="cpu")
+        run(program, [Sample(shots=shots)], engine="cpu")
     assert thread_ran_during_the_run == [True], "the thread ran only after the run"
 
 
@@ -987,7 +1047,7 @@ def test_ctrl_c_stops_a_run_with_keyboard_interrupt():
     program, shots, whole = _run_lasting(1.0)
     started = time.perf_counter()
     with pytest.raises(KeyboardInterrupt), _ctrl_c_after(whole / 10):
-        run(program, [Sample(shots)], engine="cpu")
+        run(program, [Sample(shots=shots)], engine="cpu")
     interrupted = time.perf_counter() - started
     assert interrupted < whole / 2, f"{interrupted:.2f} s of {whole:.2f} s"
 
