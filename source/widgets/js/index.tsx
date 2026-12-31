@@ -11,6 +11,7 @@ import {
   EstimatesPanel,
   ReData,
   Circuit,
+  type CircuitViewProps,
   setRenderer,
   Atoms,
   type ZoneLayout,
@@ -44,7 +45,12 @@ type RenderArgs = {
   el: HTMLElement;
 };
 
-function render({ model, el }: RenderArgs) {
+type CircuitSession = {
+  circuitJson?: string;
+  viewState?: CircuitViewProps["viewState"];
+};
+
+function render({ model, el }: RenderArgs, session: CircuitSession) {
   const componentType = model.get("comp");
 
   // There is an existing issue where in VS Code it always shows the widget background as white.
@@ -80,8 +86,7 @@ function render({ model, el }: RenderArgs) {
       renderEstimatesPanel({ model, el });
       break;
     case "Circuit":
-      renderCircuit({ model, el });
-      break;
+      return renderCircuit({ model, el }, session);
     case "Atoms":
       renderAtoms({ model, el });
       break;
@@ -96,9 +101,11 @@ function render({ model, el }: RenderArgs) {
   }
 }
 
-export default {
-  render,
-};
+// AnyWidget calls this factory once per model, even when Jupyter replaces its view.
+export default function createWidget() {
+  const session: CircuitSession = {};
+  return { render: (args: RenderArgs) => render(args, session) };
+}
 
 function renderTable({ model, el }: RenderArgs) {
   const onChange = () => {
@@ -266,15 +273,36 @@ function renderHistogram({ model, el }: RenderArgs) {
   model.on("change:sort", onChange);
 }
 
-function renderCircuit({ model, el }: RenderArgs) {
+function renderCircuit({ model, el }: RenderArgs, session: CircuitSession) {
   const onChange = () => {
     const circuitJson = model.get("circuit_json") as string;
+    if (session.circuitJson !== circuitJson) {
+      session.circuitJson = circuitJson;
+      session.viewState = undefined;
+    }
+    let restoring = session.viewState !== undefined;
     prender(
       <Circuit
         circuit={JSON.parse(circuitJson)}
+        viewState={session.viewState}
         onRender={(renderer) => {
-          if (!model.get("capture_svg")) return;
-          const { svg } = renderer.exportSvg({ inlineStyles: true });
+          // The first draw after a display update is the view we just exported.
+          if (restoring) {
+            restoring = false;
+            return;
+          }
+          session.viewState = renderer.viewState;
+          let svg: string;
+          try {
+            svg = renderer.exportSvg({ inlineStyles: true }).svg;
+          } catch (error) {
+            // An unsupported export must not prevent the live widget from rendering.
+            console.error(
+              "Could not export the circuit for notebook output.",
+              error,
+            );
+            return;
+          }
           if (model.get("_svg") !== svg) {
             model.set("_svg", svg);
             model.save_changes();
@@ -295,6 +323,10 @@ function renderCircuit({ model, el }: RenderArgs) {
 
   onChange();
   model.on("change:circuit_json", onChange);
+  return () => {
+    model.off("change:circuit_json", onChange);
+    prender(null, el);
+  };
 }
 
 function renderAtoms({ model, el }: RenderArgs) {

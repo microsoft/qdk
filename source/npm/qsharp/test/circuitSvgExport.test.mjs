@@ -662,24 +662,47 @@ test("notebook SVGs keep a transparent canvas, glyphs and colors without a style
   });
 });
 
-test("Circuit can capture the initial view and a newly expanded group without a download", async () => {
+test("notebook redraws preserve expansion and zoom without zooming the SVG export", async () => {
   await withDom(async (document) => {
     const host = document.createElement("div");
     document.body.appendChild(host);
+    /** @type {string[]} */
     const snapshots = [];
-    render(
-      h(Circuit, {
-        circuit: groupedCircuit(),
-        onRender: (renderer) => snapshots.push(renderer.exportSvg().svg),
-      }),
-      host,
-    );
-    await waitFor(() => snapshots.length === 1);
+    /** @type {import("../dist/ux/circuit.js").CircuitViewProps["viewState"]} */
+    let viewState;
+    const mount = async () => {
+      render(
+        h(Circuit, {
+          circuit: groupedCircuit(),
+          viewState,
+          onRender: (renderer) => {
+            viewState = renderer.viewState;
+            snapshots.push(renderer.exportSvg({ inlineStyles: true }).svg);
+          },
+        }),
+        host,
+      );
+      await waitFor(() => host.querySelector("#qs-circuit-zoom") !== null);
+    };
+    await mount();
     assert.doesNotMatch(snapshots[0], /ChildH/);
+    const zoom = host.querySelector("#qs-circuit-zoom");
+    zoom.value = "50";
+    zoom.dispatchEvent(
+      new document.defaultView.Event("input", { bubbles: true }),
+    );
     host
       .querySelector(".gate-expand")
       .dispatchEvent(new document.defaultView.Event("click"));
     assert.match(snapshots[1], /ChildH/);
+    render(null, host);
+    await mount();
+    assert.equal(host.querySelector("#qs-circuit-zoom").value, "50");
+    assert.equal(snapshots[2], snapshots[1]);
+    host
+      .querySelector(".gate-collapse")
+      .dispatchEvent(new document.defaultView.Event("click"));
+    assert.equal(snapshots[3], snapshots[0]);
     render(null, host);
   });
 });

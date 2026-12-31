@@ -10,7 +10,7 @@ import anywidget
 import traitlets
 
 if TYPE_CHECKING:
-    from IPython.display import SVG
+    from qdk._native import Circuit as QdkCircuit
 
 try:
     __version__ = importlib.metadata.version("qsharp_widgets")
@@ -204,30 +204,39 @@ class Histogram(anywidget.AnyWidget):
 
 
 class Circuit(anywidget.AnyWidget):
+    """Display an interactive circuit with a portable SVG in the same notebook output."""
+
     _esm = pathlib.Path(__file__).parent / "static" / "index.js"
     _css = pathlib.Path(__file__).parent / "static" / "index.css"
 
     comp = traitlets.Unicode("Circuit").tag(sync=True)
     circuit_json = traitlets.Unicode().tag(sync=True)
-    capture_svg = traitlets.Bool(False).tag(sync=True)
     _svg = traitlets.Unicode().tag(sync=True)
 
-    def __init__(self, circuit, *, capture_svg: bool = False):
-        """Set capture_svg=True to enable display_svg() after the widget renders."""
-        super().__init__(circuit_json=circuit.json(), capture_svg=capture_svg)
+    def __init__(self, circuit: "QdkCircuit") -> None:
+        super().__init__(circuit_json=circuit.json())
+        self._circuit = circuit
+        self._displayed = False
         self.layout.overflow = "visible scroll"
 
-    def display_svg(self) -> "SVG":
-        """Return a static snapshot of the rendered circuit for a separate notebook cell."""
-        from IPython.display import SVG
+    def _ipython_display_(self) -> None:
+        from IPython.display import DisplayHandle, SVG
 
-        if not self.capture_svg:
-            raise RuntimeError("Create the Circuit with capture_svg=True first.")
-        if not self._svg:
-            raise RuntimeError(
-                "Display the Circuit widget and wait for it to render before calling display_svg()."
-            )
-        return SVG(data=self._svg)
+        # Each output needs its own model so expanding one does not update another.
+        widget = Circuit(self._circuit) if self._displayed else self
+        bundle = widget._repr_mimebundle_()
+        if bundle is None:
+            raise NotImplementedError
+        data, metadata = bundle
+        handle = DisplayHandle()
+
+        def update_svg(change: traitlets.Bunch) -> None:
+            svg = SVG(data=change["new"]).data
+            handle.update({**data, "image/svg+xml": svg}, metadata=metadata, raw=True)
+
+        widget._displayed = True
+        widget.observe(update_svg, names="_svg")
+        handle.display(data, metadata=metadata, raw=True)
 
 
 class BlochSphere(anywidget.AnyWidget):

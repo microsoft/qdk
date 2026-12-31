@@ -9,6 +9,7 @@ import type {
 } from "./renderer/circuitSvgDocument.js";
 
 export type CircuitRenderer = {
+  dispose: () => void;
   userSetZoomLevel: (zoomLevel: number) => void;
   /**
    * Replace the rendered circuit in place, preserving per-session view state.
@@ -45,7 +46,9 @@ export const draw = (
   const sqore = new Sqore(circuitGroup, options);
   sqore.draw(container);
   return {
+    dispose: () => sqore.dispose(),
     userSetZoomLevel: (zoomLevel: number) => {
+      sqore.viewState.userZoom = zoomLevel;
       sqore.zoomOnResize = false;
       sqore.updateZoomLevel(zoomLevel);
     },

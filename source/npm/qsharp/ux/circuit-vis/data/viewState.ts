@@ -36,6 +36,9 @@ import { ComponentGrid } from "./circuit.js";
  * snapshot is dropped and the next render starts fresh.
  */
 export class ViewState {
+  /** A manual zoom belongs to the live view, not the exported image. */
+  userZoom?: number;
+
   /**
    * Map from op location string to the user's explicit expansion choice. Absent = no choice (use
    * defaults).

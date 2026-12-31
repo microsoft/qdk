@@ -27,6 +27,7 @@ export type CircuitExportHandler = (
 export type CircuitViewProps = {
   circuit?: qviz.CircuitGroup | qviz.Circuit;
   renderLocations?: (s: SourceLocation[]) => { title: string; href: string };
+  viewState?: qviz.DrawOptions["viewState"];
   onRender?: qviz.DrawOptions["onRender"];
   editor?: qviz.EditorHandlers;
   /** Title used for the exported SVG's accessible name and suggested file. */
@@ -97,6 +98,8 @@ function ZoomableCircuit(
 
   const isEditable = props.editor != null;
 
+  useEffect(() => () => qvizObj.current?.dispose(), []);
+
   useEffect(() => {
     // Messages from exporting the previous circuit don't apply to this one.
     clearExportMessages();
@@ -109,6 +112,7 @@ function ZoomableCircuit(
     // First mount, or a non-editable host that may push an unrelated circuit.
     // Reusing the Sqore would leak view state across circuits with matching
     // locations, so start from a clean draw with a fresh Sqore.
+    qvizObj.current?.dispose();
     qvizObj.current = null;
     setRendering(true);
     const container = circuitDiv.current!;
@@ -121,6 +125,7 @@ function ZoomableCircuit(
       // Draw the circuits - may take a while for large circuits
       qvizObj.current = qviz.draw(props.circuitGroup, container, {
         renderLocations: props.renderLocations,
+        viewState: props.viewState,
         onRender: props.onRender,
         editor: props.editor && clearMessagesOnEdit(props.editor),
         onZoomChange: isEditable

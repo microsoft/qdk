@@ -845,7 +845,7 @@ if build_widgets and build_qdk and args.integration_tests:
 
     step_end()
 
-    step_start("Running qsharp testing samples")
+    step_start("Running widget tests and qsharp testing samples")
     project_directories = [
         dir for dir in os.walk(samples_src) if "qsharp.json" in dir[2]
     ]
@@ -855,6 +855,7 @@ if build_widgets and build_qdk and args.integration_tests:
     ]
 
     install_python_test_requirements(os.path.join(samples_src, "testing"), python_bin)
+    run_python_tests(os.path.join(widgets_src, "tests"), python_bin, pip_env)
     for test_project_dir in test_projects_directories:
         run_python_tests(test_project_dir, python_bin, pip_env)
     step_end()
