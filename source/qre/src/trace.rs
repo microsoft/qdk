@@ -691,6 +691,10 @@ impl<'a> Iterator for WalkIterator<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let (ops, idx, remaining) = self.stack.last_mut()?;
+            if *remaining == 0 {
+                self.stack.pop();
+                continue;
+            }
             if *idx < ops.len() {
                 let op = &ops[*idx];
                 *idx += 1;
@@ -702,11 +706,7 @@ impl<'a> Iterator for WalkIterator<'a> {
                 }
             } else {
                 *remaining -= 1;
-                if *remaining > 0 {
-                    *idx = 0;
-                } else {
-                    self.stack.pop();
-                }
+                *idx = 0;
             }
         }
     }

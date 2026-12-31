@@ -7,6 +7,7 @@ mod argument_values;
 mod block_lowering;
 mod block_validation;
 mod instruction_lowering;
+mod instruction_name_case;
 mod measurement_record_bounds;
 mod pauli_product_canonicalization;
 mod repeated_qubit_targets;

@@ -654,6 +654,11 @@ fn hash_pcg(input: u32) -> u32 {
     return (word >> 22u) ^ word;
 }
 
+// Mix seed, shot, and word index so runs with different seeds aren't a constant XOR apart.
+fn rng_state_word(seed: u32, shot_id: u32, word: u32) -> u32 {
+    return hash_pcg(hash_pcg(hash_pcg(seed) + word) ^ shot_id);
+}
+
 // Returns a random u32 value based on the xorwow algorithm
 fn next_rand_u32(shot_idx: u32) -> u32 {
     // Based on https://en.wikipedia.org/wiki/Xorshift
@@ -744,11 +749,11 @@ fn reset_all(shot_idx: i32) {
     shot.next_op_idx = 0u;
 
     shot.rng_state.counter = 0u;
-    shot.rng_state.x[0] = rng_seed ^ hash_pcg(shot_id);
-    shot.rng_state.x[1] = rng_seed ^ hash_pcg(shot_id + 1);
-    shot.rng_state.x[2] = rng_seed ^ hash_pcg(shot_id + 2);
-    shot.rng_state.x[3] = rng_seed ^ hash_pcg(shot_id + 3);
-    shot.rng_state.x[4] = rng_seed ^ hash_pcg(shot_id + 4);
+    shot.rng_state.x[0] = rng_state_word(rng_seed, shot_id, 0u);
+    shot.rng_state.x[1] = rng_state_word(rng_seed, shot_id, 1u);
+    shot.rng_state.x[2] = rng_state_word(rng_seed, shot_id, 2u);
+    shot.rng_state.x[3] = rng_state_word(rng_seed, shot_id, 3u);
+    shot.rng_state.x[4] = rng_state_word(rng_seed, shot_id, 4u);
 
     shot.op_type = 0;
     shot.op_idx = 0;

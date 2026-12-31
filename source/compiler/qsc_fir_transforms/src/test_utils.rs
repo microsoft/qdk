@@ -1104,7 +1104,7 @@ fn eval_fir_graph(
     pkg_id: fir::PackageId,
     graph: fir::ExecGraph,
 ) -> Result<qsc_eval::val::Value, String> {
-    use qsc_eval::backend::{SparseSim, TracingBackend};
+    use qsc_eval::backend::{Seed, SparseSim, TracingBackend};
     use qsc_eval::output::GenericReceiver;
     use qsc_fir::fir::ExecGraphConfig;
 
@@ -1114,7 +1114,7 @@ fn eval_fir_graph(
     let mut receiver = GenericReceiver::new(&mut out);
     qsc_eval::eval(
         pkg_id,
-        Some(42),
+        Some(Seed::new(42)),
         graph,
         ExecGraphConfig::NoDebug,
         store,
@@ -1260,7 +1260,7 @@ fn eval_fir_entry_with_observables(
     store: &fir::PackageStore,
     pkg_id: fir::PackageId,
 ) -> EvaluationObservables {
-    use qsc_eval::backend::{SparseSim, TracingBackend};
+    use qsc_eval::backend::{Seed, SparseSim, TracingBackend};
     use qsc_eval::output::GenericReceiver;
     use qsc_fir::fir::ExecGraphConfig;
 
@@ -1273,7 +1273,7 @@ fn eval_fir_entry_with_observables(
     let mut receiver = GenericReceiver::new(&mut out);
     let result = qsc_eval::eval(
         pkg_id,
-        Some(42),
+        Some(Seed::new(42)),
         entry_graph,
         ExecGraphConfig::NoDebug,
         store,

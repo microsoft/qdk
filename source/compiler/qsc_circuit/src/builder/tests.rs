@@ -26,7 +26,7 @@ struct FakeCompilation {
 }
 
 impl SourceLookup for FakeCompilation {
-    fn resolve_package_offset(&self, package_offset: &PackageOffset) -> SourceLocation {
+    fn resolve_package_offset(&self, package_offset: PackageOffset) -> SourceLocation {
         SourceLocation {
             file: match usize::from(package_offset.package_id) {
                 Self::USER_PACKAGE_ID => "user_code.qs".to_string(),

@@ -14,7 +14,7 @@ parameters:
         arch: x86_64
         tag: amd64
       - name: linux_aarch64
-        poolName: "Azure-Pipelines-DevTools-ARM64-EO"
+        poolName: "Azure-Pipelines-DevTools-ARM64-v6-EO"
         imageName: "azurelinux-3.0-gen2-arm64"
         os: linux
         arch: aarch64

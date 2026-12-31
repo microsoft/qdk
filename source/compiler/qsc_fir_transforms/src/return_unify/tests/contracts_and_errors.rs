@@ -303,7 +303,7 @@ fn array_backed_return_slot_rejects_unresolved_udt_type() {
     };
     let ty = Ty::Udt(Res::Item(ItemId {
         package: pkg_id,
-        item: LocalItemId::from(usize::MAX),
+        item: LocalItemId::from(u32::MAX as usize),
     }));
 
     assert_no_array_backed_slot(&ty, &udt_pure_tys, &context);

@@ -3677,7 +3677,7 @@ fn eval_entry_with_output(
     let mut output = Vec::new();
     let result = qsc_eval::eval(
         package_id,
-        Some(42),
+        Some(qsc_eval::backend::Seed::new(42)),
         store.get(package_id).entry_exec_graph.clone(),
         fir::ExecGraphConfig::NoDebug,
         store,

@@ -905,12 +905,12 @@ fn int_as_bigint() {
     check_intrinsic_value(
         "",
         "Microsoft.Quantum.Convert.IntAsBigInt(0)",
-        &Value::BigInt(BigInt::from(0)),
+        &Value::BigInt(BigInt::from(0).into()),
     );
     check_intrinsic_value(
         "",
         "Microsoft.Quantum.Convert.IntAsBigInt(-10000)",
-        &Value::BigInt(BigInt::from(-10000)),
+        &Value::BigInt(BigInt::from(-10000).into()),
     );
 }
 

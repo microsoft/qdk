@@ -481,7 +481,8 @@ def test_gpu_mixed_shot_failures_raise_without_partial_results(
     qir = str(qsharp.compile("Main()"))
     simulator = GpuSimulator()
     simulator.set_program(qir)
-    codes = simulator.run_shots(16, seed=42)["shot_result_codes"]
+    # With this seed, shot 0 succeeds and a later shot fails.
+    codes = simulator.run_shots(16, seed=43)["shot_result_codes"]
     assert set(codes) == {0, 3}
     assert codes[0] == 0
     first_failure = codes.index(3)
@@ -489,7 +490,7 @@ def test_gpu_mixed_shot_failures_raise_without_partial_results(
         RuntimeError,
         match=rf"GPU shot {first_failure} failed: call stack overflow \(error code 3\)",
     ):
-        run_qir(qir, shots=16, seed=42, type=simulator_type)
+        run_qir(qir, shots=16, seed=43, type=simulator_type)
 
 
 @pytest.mark.parametrize("backend", ["gpu"], indirect=True)

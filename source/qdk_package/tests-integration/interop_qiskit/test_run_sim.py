@@ -44,6 +44,16 @@ def test_run_smoke() -> None:
 
 
 @pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
+def test_run_with_qsharp_keyword_name() -> None:
+    circuit = QuantumCircuit(1, 1, name="if")
+    circuit.x(0)
+    circuit.measure(0, 0)
+
+    result = QSharpBackend().run(circuit, shots=1).result()
+    assert result.get_counts() == {"1": 1}
+
+
+@pytest.mark.skipif(not QISKIT_AVAILABLE, reason=SKIP_REASON)
 def test_run_state_prep_smoke() -> None:
     circuit = QuantumCircuit(1)
     circuit.initialize([0.6, 0.8])

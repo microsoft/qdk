@@ -1,0 +1,65 @@
+# Authenticode-sign qdk/_native.pyd inside the Windows QDK PyPI wheel and repack
+# so PEP 427 RECORD hashes stay valid.
+steps:
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+      python -m pip install --quiet wheel; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      $wheel = @(Get-Item "target\wheels\qdk-*.whl")
+      if ($wheel.Count -ne 1) { throw "Expected 1 QDK wheel, found $($wheel.Count)" }
+      Remove-Item "target\wheel-sign" -Recurse -Force -ErrorAction SilentlyContinue
+      python -m wheel unpack $wheel[0].FullName --dest "target\wheel-sign"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    displayName: Unpack Windows wheel for ESRP signing
+
+  - task: SFP.build-tasks.custom-build-task-1.EsrpCodeSigning@6
+    displayName: "ESRP CodeSigning Windows wheel (.pyd)"
+    condition: succeeded()
+    inputs:
+      ConnectedServiceName: "PME ESRP Azure Connection"
+      AppRegistrationClientId: "ced85fbc-381c-467d-958e-ee86a128e63a"
+      AppRegistrationTenantId: "975f013f-7f24-47e8-a7d3-abc4752bf346"
+      EsrpClientId: "832c049d-cd07-4c1c-bfa5-c07250d190cb"
+      UseMSIAuthentication: true
+      AuthAKVName: "quantum-esrp-kv"
+      AuthSignCertName: ESRPCert
+      FolderPath: "target/wheel-sign"
+      Pattern: "**/qdk/_native.pyd"
+      UseMinimatch: true
+      signConfigType: inlineSignParams
+      inlineOperation: |
+        [
+          {
+            "KeyCode": "CP-230012",
+            "OperationCode": "SigntoolSign",
+            "Parameters": {
+              "OpusName": "Microsoft",
+              "OpusInfo": "https://www.microsoft.com",
+              "FileDigest": "/fd \"SHA256\"",
+              "PageHash": "/NPH",
+              "TimeStamp": "/tr \"http://rfc3161.gtm.corp.microsoft.com/TSS/HttpTspServer\" /td sha256"
+            },
+            "ToolName": "sign",
+            "ToolVersion": "1.0"
+          },
+          {
+            "KeyCode": "CP-230012",
+            "OperationCode": "SigntoolVerify",
+            "Parameters": {},
+            "ToolName": "sign",
+            "ToolVersion": "1.0"
+          }
+        ]
+      SessionTimeout: 90
+      MaxConcurrency: 25
+      MaxRetryAttempts: 5
+      PendingAnalysisWaitTimeoutMinutes: 5
+
+  - powershell: |
+      $ErrorActionPreference = "Stop"
+      $pyd = Get-Item "target\wheel-sign\*\qdk\_native.pyd"
+      $sig = Get-AuthenticodeSignature $pyd.FullName
+      Write-Host "Verified $($pyd.FullName) | Status=$($sig.Status) | Signer=$($sig.SignerCertificate.Subject)"
+      if ($sig.Status -ne "Valid") { throw "Authenticode verification failed: $($sig.Status) ($($sig.StatusMessage))" }
+      Remove-Item "target\wheels\qdk-*.whl" -Force
+      python -m wheel pack (Get-Item "target\wheel-sign\qdk-*").FullName --dest-dir "target\wheels"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      Remove-Item "target\wheel-sign" -Recurse -Force
+    displayName: Verify signature and repack Windows wheel

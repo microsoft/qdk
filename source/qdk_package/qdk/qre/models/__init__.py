@@ -7,11 +7,13 @@ from .factories import (
     Litinski19Factory,
     MagicUpToClifford,
     RoundBasedFactory,
+    BlackBoxFactory,
 )
 from .qec import (
     SurfaceCode,
     SurfaceCodeLowMove,
     ThreeAux,
+    OneCatLine,
     OneDimensionalYokedSurfaceCode,
     TwoDimensionalYokedSurfaceCode,
 )
@@ -23,12 +25,14 @@ __all__ = [
     "GSJ24CCXFactory",
     "Litinski19Factory",
     "Majorana",
+    "BlackBoxFactory",
     "MagicUpToClifford",
     "NeutralAtom",
     "RoundBasedFactory",
     "SurfaceCode",
     "SurfaceCodeLowMove",
     "ThreeAux",
+    "OneCatLine",
     "OneDimensionalYokedSurfaceCode",
     "TwoDimensionalYokedSurfaceCode",
 ]

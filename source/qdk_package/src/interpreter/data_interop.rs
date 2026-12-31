@@ -296,7 +296,7 @@ pub(super) fn pyobj_to_value(
         Ty::Prim(prim_ty) => match prim_ty {
             Prim::Bool => Ok(Value::Bool(extract_obj::<bool>(py, obj, ty)?)),
             Prim::Int => Ok(Value::Int(extract_obj::<i64>(py, obj, ty)?)),
-            Prim::BigInt => Ok(Value::BigInt(extract_obj::<BigInt>(py, obj, ty)?)),
+            Prim::BigInt => Ok(Value::BigInt(Rc::new(extract_obj::<BigInt>(py, obj, ty)?))),
             Prim::Double => Ok(Value::Double(extract_obj::<f64>(py, obj, ty)?)),
             Prim::String => Ok(Value::String(extract_obj::<String>(py, obj, ty)?.into())),
             Prim::Result => {
@@ -325,7 +325,7 @@ pub(super) fn pyobj_to_value(
             for (obj, ty) in objs.iter().zip(tup) {
                 tuple.push(pyobj_to_value(ctx, py, obj, ty, callable_owner)?);
             }
-            Ok(Value::Tuple(tuple.into(), None))
+            Ok(Value::tuple(tuple.into(), None))
         }
         Ty::Array(ty) => {
             let objs = extract_obj::<Vec<Py<PyAny>>>(py, obj, ty)?;
@@ -436,14 +436,14 @@ fn pyobj_to_udt(
             let value = i64::try_from(angle.value)
                 .expect("angles built with `None` size have at most 53 bits");
             let size = i64::from(angle.size);
-            Ok(Value::Tuple(
+            Ok(Value::tuple(
                 Rc::new([Value::Int(value), Value::Int(size)]),
                 Some(Rc::new(ctx.get_angle_id())),
             ))
         }
         interpret::UdtKind::Complex => {
             let val = extract_obj::<num_complex::Complex64>(py, obj, ty)?;
-            Ok(Value::Tuple(
+            Ok(Value::tuple(
                 Rc::new([Value::Double(val.re), Value::Double(val.im)]),
                 Some(Rc::new(ctx.get_complex_id())),
             ))
@@ -461,7 +461,7 @@ fn pyobj_to_udt(
                 };
                 tuple.push(pyobj_to_value(ctx, py, value, ty, callable_owner)?);
             }
-            Ok(Value::Tuple(tuple.into(), None))
+            Ok(Value::tuple(tuple.into(), None))
         }
     }
 }
@@ -526,10 +526,10 @@ pub(crate) fn value_to_pyobj(
 ) -> PyResult<Py<PyAny>> {
     match value {
         Value::Int(val) => val.into_py_any(py),
-        Value::BigInt(val) => val.into_py_any(py),
+        Value::BigInt(val) => val.as_ref().into_py_any(py),
         Value::Double(val) => val.into_py_any(py),
         Value::Bool(val) => val.into_py_any(py),
-        Value::String(val) => val.into_py_any(py),
+        Value::String(val) => val.as_ref().into_py_any(py),
         Value::Result(val) => {
             let val = match val {
                 qsc::interpret::Result::Id(_) => {
@@ -550,54 +550,59 @@ pub(crate) fn value_to_pyobj(
             };
             val.into_py_any(py)
         }
-        Value::Tuple(values, None) => {
-            let mut tuple = Vec::new();
-            for val in values.iter() {
-                tuple.push(value_to_pyobj(ctx, py, val, callable_owner)?);
-            }
-
-            // Special case Value::UNIT maps to None.
-            if tuple.is_empty() {
-                Ok(py.None())
-            } else {
-                PyTuple::new(py, tuple)?.into_py_any(py)
-            }
-        }
-        Value::Tuple(values, Some(store_item_id)) => {
-            let (udt, kind) = ctx.udt_ty_from_store_item_id(**store_item_id);
-
-            match kind {
-                interpret::UdtKind::Angle => {
-                    let value = values[0].clone().unwrap_int();
-                    let size = values[1].clone().unwrap_int();
-                    let value = u64::try_from(value).expect("value should fit in u64");
-                    let size = u32::try_from(size).expect("size should fit in u32");
-                    let angle = qsc::openqasm::stdlib::angle::Angle::new(value, size);
-                    let angle: f64 = angle
-                        .try_into()
-                        .map_err(|_| QasmError::new_err("failed to cast angle to 64-bit float"))?;
-                    angle.into_py_any(py)
-                }
-                interpret::UdtKind::Complex => {
-                    let re = values[0].clone().unwrap_double();
-                    let im = values[1].clone().unwrap_double();
-                    let val = num_complex::Complex { re, im };
-                    val.into_py_any(py)
-                }
-                interpret::UdtKind::Udt => {
-                    let ty_fields = collect_udt_fields(udt)?;
-                    let mut fields = Vec::new();
-                    for (value, (name, _)) in values.iter().zip(ty_fields) {
-                        fields.push((
-                            name.to_string(),
-                            value_to_pyobj(ctx, py, value, callable_owner)?,
-                        ));
+        Value::Tuple(value) => {
+            let values = &value.values;
+            match &value.udt {
+                None => {
+                    let mut tuple = Vec::new();
+                    for val in values.iter() {
+                        tuple.push(value_to_pyobj(ctx, py, val, callable_owner)?);
                     }
-                    UdtValue {
-                        name: udt.name.to_string(),
-                        fields,
+
+                    // Special case Value::UNIT maps to None.
+                    if tuple.is_empty() {
+                        Ok(py.None())
+                    } else {
+                        PyTuple::new(py, tuple)?.into_py_any(py)
                     }
-                    .into_py_any(py)
+                }
+                Some(store_item_id) => {
+                    let (udt, kind) = ctx.udt_ty_from_store_item_id(**store_item_id);
+
+                    match kind {
+                        interpret::UdtKind::Angle => {
+                            let value = values[0].clone().unwrap_int();
+                            let size = values[1].clone().unwrap_int();
+                            let value = u64::try_from(value).expect("value should fit in u64");
+                            let size = u32::try_from(size).expect("size should fit in u32");
+                            let angle = qsc::openqasm::stdlib::angle::Angle::new(value, size);
+                            let angle: f64 = angle.try_into().map_err(|_| {
+                                QasmError::new_err("failed to cast angle to 64-bit float")
+                            })?;
+                            angle.into_py_any(py)
+                        }
+                        interpret::UdtKind::Complex => {
+                            let re = values[0].clone().unwrap_double();
+                            let im = values[1].clone().unwrap_double();
+                            let val = num_complex::Complex { re, im };
+                            val.into_py_any(py)
+                        }
+                        interpret::UdtKind::Udt => {
+                            let ty_fields = collect_udt_fields(udt)?;
+                            let mut fields = Vec::new();
+                            for (value, (name, _)) in values.iter().zip(ty_fields) {
+                                fields.push((
+                                    name.to_string(),
+                                    value_to_pyobj(ctx, py, value, callable_owner)?,
+                                ));
+                            }
+                            UdtValue {
+                                name: udt.name.to_string(),
+                                fields,
+                            }
+                            .into_py_any(py)
+                        }
+                    }
                 }
             }
         }

@@ -818,7 +818,7 @@ impl Lowerer {
             block_instruction, ..
         } = block;
 
-        match block_instruction.name.as_str() {
+        match block_instruction.name.to_ascii_uppercase().as_str() {
             "REPEAT" => Some(self.lower_repeat_block(block)?),
             "SELECT" => Some(self.lower_select_block(block)?),
             _ => {
@@ -915,7 +915,7 @@ impl Lowerer {
     }
 
     fn lower_instruction(&mut self, instruction: &parser::Instruction) -> Vec<Instruction> {
-        let name = instruction.name.as_str();
+        let name = &*instruction.name.to_ascii_uppercase();
 
         if let Some(gate) = SingleQubitGateKind::from_name(name) {
             return self.broadcast_single_qubit_gate(instruction, gate);
@@ -1900,7 +1900,7 @@ impl Lowerer {
             self.push_error(Error::AntiHermitianPauliProduct { span: target.span });
             return None;
         }
-        if canonical_factors.is_empty() && instruction.name == "MPP" {
+        if canonical_factors.is_empty() && instruction.name.eq_ignore_ascii_case("MPP") {
             // TODO: an empty product measures the identity, which needs support for appending to measurement records
             self.push_error(Error::UnsupportedTarget {
                 instruction: instruction.name.clone(),

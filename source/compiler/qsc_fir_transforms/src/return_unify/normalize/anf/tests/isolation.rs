@@ -747,12 +747,11 @@ fn isolated_anf_lifts_assignop_rhs_block() {
             // after anf
             function Main() : Int {
                 mutable x : Int = 10;
-                let __operand_tmp_0 : Int = x;
-                let __operand_tmp_1 : Int = {
+                let __operand_tmp_0 : Int = {
                     return 2;
                     5
                 };
-                x = __operand_tmp_0 + __operand_tmp_1;
+                x += __operand_tmp_0;
                 x
             }
             // entry

@@ -5,10 +5,10 @@
 mod tests;
 
 use qsc::{
-    Backend, BackendResult,
+    Backend, BackendResult, RngRole, Seed,
     interpret::{self, GenericReceiver, Interpreter, Value},
 };
-use rand::RngExt;
+use rand::{RngExt, rngs::StdRng};
 use rustc_hash::FxHashMap;
 
 use crate::{Trace, instruction_ids};
@@ -23,6 +23,7 @@ pub struct TraceBuilder {
     next_free: usize,
     live_qubits: usize,
     max_live_qubits: usize,
+    measurement_rng: Option<StdRng>,
 }
 
 enum PendingOperation {
@@ -113,9 +114,11 @@ impl TraceBuilder {
     }
 
     fn measurement_result(&mut self, q: usize) -> bool {
-        self.post_select_measurements
-            .remove(&q)
-            .unwrap_or_else(|| rand::rng().random_bool(0.5))
+        self.post_select_measurements.remove(&q).unwrap_or_else(|| {
+            self.measurement_rng
+                .get_or_insert_with(|| Seed::system().rng(RngRole::Measurement))
+                .random_bool(0.5)
+        })
     }
 }
 
@@ -168,15 +171,17 @@ impl Backend for TraceBuilder {
     }
 
     fn qubit_allocate(&mut self) -> Result<usize, String> {
+        // map_qubit defaults fresh IDs to their own address. A recycled ID must
+        // keep its address from Relabel, so do not insert an identity mapping.
         let q = self.free_list.pop().unwrap_or(self.next_free);
         self.on_allocate(q);
-        self.qubit_id_map.insert(q, q);
         Ok(q)
     }
 
     fn qubit_release(&mut self, q: usize) -> Result<bool, String> {
         self.live_qubits = self.live_qubits.saturating_sub(1);
-        let q = self.qubit_id_map.remove(&q).unwrap_or(q);
+        // Recycle the evaluator ID without undoing its mapping. After Relabel,
+        // the original trace address may still belong to a live qubit.
         self.free_list.push(q);
         Ok(true)
     }
@@ -382,6 +387,10 @@ impl Backend for TraceBuilder {
             }
             _ => None,
         }
+    }
+
+    fn set_seed(&mut self, seed: Seed) {
+        self.measurement_rng = Some(seed.rng(RngRole::Measurement));
     }
 }
 

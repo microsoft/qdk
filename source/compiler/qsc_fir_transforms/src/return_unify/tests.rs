@@ -828,7 +828,7 @@ fn try_eval_fir_entry(
     store: &qsc_fir::fir::PackageStore,
     pkg_id: qsc_fir::fir::PackageId,
 ) -> Result<qsc_eval::val::Value, String> {
-    use qsc_eval::backend::{SparseSim, TracingBackend};
+    use qsc_eval::backend::{Seed, SparseSim, TracingBackend};
     use qsc_eval::output::GenericReceiver;
     use qsc_fir::fir::ExecGraphConfig;
 
@@ -840,7 +840,7 @@ fn try_eval_fir_entry(
     let mut receiver = GenericReceiver::new(&mut out);
     qsc_eval::eval(
         pkg_id,
-        Some(42),
+        Some(Seed::new(42)),
         entry_graph,
         ExecGraphConfig::NoDebug,
         store,

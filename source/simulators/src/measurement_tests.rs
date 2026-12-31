@@ -6,7 +6,7 @@
 
 use crate::{
     MeasurementResult, QubitID, Simulator, cpu_full_state_simulator::FullStateSimulator,
-    noise_config::CumulativeNoiseConfig, stabilizer_simulator::StabilizerSimulator,
+    noise_config::CumulativeNoiseConfig, seed::Seed, stabilizer_simulator::StabilizerSimulator,
 };
 use qsc_data_structures::measurement::{JointMeasurementBasis, MeasurementBasis};
 use std::sync::Arc;
@@ -22,7 +22,7 @@ fn new_sim<S: Simulator<Noise = Arc<CumulativeNoiseConfig>>>(
     S::new(
         num_qubits,
         num_results,
-        seed,
+        Seed::new(seed.into()),
         Arc::new(CumulativeNoiseConfig::default()),
     )
 }
