@@ -26,9 +26,10 @@ use crate::OutputRecord;
 pub struct QirShotId(pub u32);
 
 impl QirShotId {
-    /// The ids `0..count`, in order: the shots of a run of `count` shots.
+    /// The first `count` ids, `0..count` in order: the shots of a run of
+    /// `count` shots, as [`QirResumer::run`] takes them.
     #[must_use]
-    pub fn first(count: u32) -> Vec<QirShotId> {
+    pub fn first_n(count: u32) -> Vec<QirShotId> {
         (0..count).map(QirShotId).collect()
     }
 }
