@@ -259,7 +259,9 @@ wrong. The report, a [`GpuSetup`](src/gpu_setup.rs), gives:
 
 - `is_ready`: whether every step passed;
 - `advice`: if one failed, what to fix first;
-- its `Display`: what was found, then the advice when there is any.
+- its `Display`: what was found, then whether the setup is ready, then
+  the advice when there is any. Each step's line speaks of that step
+  alone: a trial run that `passed` does not make the setup ready.
 
 - **Steps, and the advice's priority:** the libraries, the host, the
   devices, then a trial run. Once discovery succeeds, the check reads the

@@ -61,31 +61,27 @@ use std::fmt;
 /// what each step found and, for the first problem met, what to fix. Its
 /// [`Display`](fmt::Display) is the report a user reads.
 ///
-/// A GPU run needs several things outside the QDK: Linux x86-64, an NVIDIA
+/// A GPU run needs things outside the QDK: Linux x86-64, an NVIDIA
 /// driver, a CUDA device, and NVIDIA's libraries at the audited versions,
-/// today cuTensorNet and the CUDA Runtime. Some libraries also need a
-/// driver, or a device of a compute capability, of some version or later.
-/// When one is missing or wrong, the user who meets the failure may not
-/// be the one who knows CUDA. So `check` checks each and answers in one
-/// report, rather than an error. The report says whether the setup is
-/// ready and what was found: for each library, every candidate the system
-/// loader failed to open, in the order tried, with its source and the
-/// loader's message; then the copy loaded and its versions, or that none
-/// was loaded; then its other faults. An invalid override is one of these
-/// faults, shown with the loader's message only when its path reached the
-/// loader. It advises on the first problem met in
-/// the order of the steps, since a later problem can be the earlier one's
-/// consequence: with a driver too old for the CUDA Runtime, CUDA cannot
-/// count the devices. The advice states what was observed and a remedy,
-/// and names a cause only when a check observed it (a driver below a
-/// library's floor, a device below its compute capability floor). A
-/// library's problem gets one remedy: for instance, install its exact
-/// audited build, or set or unset its override.
+/// today cuTensorNet and the CUDA Runtime, some of which need a driver or
+/// a compute capability of some version or later. The user who meets a
+/// missing one may not be the one who knows CUDA, so `check` checks each
+/// and answers in one report rather than an error. The report lists:
+///
+/// - each library's [`LibraryReport`]: the candidates that failed to load,
+///   the copy loaded and its versions, or that none was, and its faults;
+/// - each later step's outcome;
+/// - whether the setup is ready, as [`is_ready`](Self::is_ready) says;
+/// - when it is not, the fix for the first problem met.
 ///
 /// Discovery gates the other steps: once it succeeds, the check reads the
-/// devices and makes the trial run, whatever the host shows, and the
-/// report shows each outcome. Only the advice follows the steps' order,
-/// its priority, which is:
+/// devices and makes the trial run, whatever the host shows. The advice
+/// follows the steps' order, since a later problem can be an earlier
+/// one's consequence: with a driver too old for the CUDA Runtime, CUDA
+/// cannot count the devices. It states what was observed and a remedy,
+/// and names a cause only when a check observed it (a driver below a
+/// library's floor, a device below its compute capability floor). The
+/// steps, in that order:
 ///
 /// 1. The libraries: [`discover_with`](crate::discover_with), which runs
 ///    no GPU work. An invalid override is advised first, since an override
@@ -217,14 +213,17 @@ impl GpuSetup {
     }
 }
 
-/// Lists what was found, then the problem and its fix, one item a line.
+/// Lists what was found, then whether the setup is ready and, when it is
+/// not, the problem and its fix, one item a line. The advice is computed
+/// once, so the status and the fix cannot disagree.
 impl fmt::Display for GpuSetup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let advice = self.advice();
         self.write_found(f)?;
-        if let Some(advice) = self.advice() {
-            write!(f, "\nto fix: {advice}")?;
+        match advice {
+            None => write!(f, "\nGPU setup: ready"),
+            Some(advice) => write!(f, "\nGPU setup: not ready\nto fix: {advice}"),
         }
-        Ok(())
     }
 }
 
@@ -304,7 +303,7 @@ fn write_engine_device(f: &mut fmt::Formatter<'_>, device: &EngineDevice) -> fmt
     )
 }
 
-/// The trial run's line, with no line break: `ready`, the wrong
+/// The trial run's line, with no line break: `passed`, the wrong
 /// probability it read, or why it failed.
 fn write_trial_run(
     f: &mut fmt::Formatter<'_>,
@@ -312,7 +311,7 @@ fn write_trial_run(
 ) -> fmt::Result {
     write!(f, "trial run on CUDA device {DEVICE_ORDINAL}: ")?;
     match trial_run {
-        Ok(probability) if is_right_trial_run(*probability) => write!(f, "ready"),
+        Ok(probability) if is_right_trial_run(*probability) => write!(f, "passed"),
         Ok(probability) => write!(f, "{}", wrong_probability(*probability)),
         Err(error) => write!(f, "{}", with_sources(error)),
     }

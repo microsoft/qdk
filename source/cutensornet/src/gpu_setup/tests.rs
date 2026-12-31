@@ -36,13 +36,16 @@ fn checked(loaded: Result<LoadedSetup, AvailabilityError>, guides: Vec<SetupGuid
 
 /// The advice of `setup`, which has a problem. The asserts are
 /// preconditions every advice test shares, not the rule a test checks. A
-/// problem leaves the setup unready, and the report ends with its fix.
+/// problem leaves the setup unready, and the report ends with that status
+/// and its fix.
 fn advice(setup: &GpuSetup) -> String {
     assert!(!setup.is_ready(), "a problem leaves the setup unready");
     let advice = setup.advice().expect("a problem has advice");
     assert!(
-        setup.to_string().ends_with(&format!("\nto fix: {advice}")),
-        "the report ends with the fix: {setup}"
+        setup
+            .to_string()
+            .ends_with(&format!("\nGPU setup: not ready\nto fix: {advice}")),
+        "the report ends with the status and the fix: {setup}"
     );
     advice
 }
@@ -79,11 +82,11 @@ mod on_unix {
         advice,
         scenarios::{
             GateSplitIgnoringItsGate, INVALID_ELF_HEADER, NO_SUCH_FILE, PERMISSION_DENIED,
-            WRONG_ELF_CLASS, a100, audited_report, audited_with, cuda_runtime_12_8, failed,
-            failed_trial_run, fake_algebra, fake_algebra_on, found, found_but_not_loaded, loaded,
-            loaded_after_two_failed_attempts, not_found, override_not_loaded, setup,
-            shows_with_its_causes, unreadable_devices, unusable, with_devices, with_driver,
-            with_trial_run,
+            WRONG_ELF_CLASS, a100, audited_report, audited_with, capability, cuda_runtime_12_8,
+            device_of, failed, failed_trial_run, fake_algebra, fake_algebra_on, found,
+            found_but_not_loaded, loaded, loaded_after_two_failed_attempts, not_found,
+            override_not_loaded, setup, shows_with_its_causes, unreadable_devices, unusable,
+            with_devices, with_driver, with_trial_run,
         },
     };
     use crate::{
@@ -103,8 +106,8 @@ mod on_unix {
     /// A user whose libraries were found and whose device ran the trial run
     /// reads each library's path and version, the driver's CUDA, how many
     /// devices there are, which one the GPU engine runs on with its compute
-    /// capability and memory, and that the trial run succeeded, with nothing
-    /// to fix.
+    /// capability and memory, that the trial run passed, and that the setup
+    /// is ready, with nothing to fix.
     #[test]
     fn a_ready_setup_lists_what_was_found_and_nothing_to_fix() {
         let ready = setup(with_devices(
@@ -128,14 +131,18 @@ mod on_unix {
             ),
             ("CUDA driver:", &["12.8"]),
             ("CUDA devices: 2", &["8.0", "79.0", "80.0"]),
-            ("trial run on CUDA device 0:", &["ready"]),
+            ("trial run on CUDA device 0:", &["passed"]),
+            ("GPU setup:", &["ready"]),
         ] {
             let line = line(&report, label);
             for item in items {
                 assert!(line.contains(item), "{item:?} in {line:?}");
             }
         }
-        assert!(!report.contains("to fix"), "{report}");
+        assert!(
+            !report.contains("not ready") && !report.contains("to fix"),
+            "{report}"
+        );
     }
 
     /// The trial run, on an engine whose libraries compute right (the fake
@@ -173,6 +180,48 @@ mod on_unix {
             assert!(!setup.is_ready(), "{setup}");
             let advice = advice(&setup);
             assert!(advice.contains("trial run"), "{advice}");
+        }
+    }
+
+    /// The trial run's line speaks of the trial run alone, and the status
+    /// line of the whole setup: a trial run that passed after an earlier
+    /// step met a problem reads `passed`, while the setup reads not ready
+    /// and is advised that step's fix. The rows partition the devices
+    /// step's problems: a device read below the compute capability floor,
+    /// and devices that could not be read. Each row is the scenario, the
+    /// devices step's outcome, and what its fix names.
+    #[test]
+    fn a_passing_trial_run_leaves_a_setup_with_an_earlier_problem_not_ready() {
+        let unreadable = unreadable_devices().to_string();
+        let rows = [
+            (
+                "a device of compute capability 7.0",
+                Ok(DeviceReport {
+                    count: 1,
+                    engine_device: Some(device_of(capability(7, 0))),
+                }),
+                "7.0",
+            ),
+            (
+                "devices that could not be read",
+                Err(unreadable_devices()),
+                unreadable.as_str(),
+            ),
+        ];
+        for (scenario, devices, fix_names) in rows {
+            let setup = setup(with_trial_run(
+                with_devices(loaded(audited_report(), Some(a100())), devices),
+                run_trial(&CudaMpsEngine::new(fake_algebra())),
+            ));
+            let report = setup.to_string();
+            let trial_run = line(&report, "trial run on CUDA device 0:");
+            let status = line(&report, "GPU setup:");
+            assert!(
+                trial_run.contains("passed") && status.contains("not ready"),
+                "{scenario}: {report}"
+            );
+            let advice = advice(&setup);
+            assert!(advice.contains(fix_names), "{scenario}: {advice}");
         }
     }
 
