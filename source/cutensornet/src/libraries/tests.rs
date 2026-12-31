@@ -278,8 +278,9 @@ fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
 }
 
 /// A packaged file is tried first, before the system loader's search. So a
-/// user who installed NVIDIA's Python wheels needs no `LD_LIBRARY_PATH`,
-/// and the wheel's copy is used even where the search would find another.
+/// user who installed NVIDIA's Python wheels needs no `LD_LIBRARY_PATH` to
+/// find the two libraries, and the wheel's copy is used even where the
+/// search would find another.
 /// A packager's list holds every file it installed, of every library. Each
 /// library tries only the file of its own name: the CUDA Runtime's file is
 /// not tried as cuTensorNet, and a file of another version of cuTensorNet

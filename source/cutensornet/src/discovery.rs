@@ -105,7 +105,7 @@ pub fn discover() -> Result<Availability, AvailabilityError> {
 /// paths, in the order `docs/loading.md` gives ("The steps of discovery").
 /// So a user whose package manager installed the libraries where no
 /// default path reaches, as NVIDIA's Python wheels do, needs no
-/// `LD_LIBRARY_PATH`.
+/// `LD_LIBRARY_PATH` for the two libraries discovery opens.
 ///
 /// # Errors
 ///

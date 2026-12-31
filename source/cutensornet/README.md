@@ -326,6 +326,12 @@ libraries where they are installed. On a host with a CUDA device, it also
 checks that the setup is ready. Both of its tests run only when asked for
 (`--ignored`).
 
+[`tests/packaged_wheel_dependencies.rs`](tests/packaged_wheel_dependencies.rs)
+discovers the libraries from NVIDIA's wheels given as `PackagedLibraries`,
+and checks that the libraries they depend on load from the wheels when no
+other installation competes. It needs the wheels installed, not a GPU,
+and runs only when asked for (`--ignored`).
+
 ## Platforms
 
 The crate checks its requirements when it runs. The table also lists where
@@ -349,8 +355,9 @@ it has run. Anything else is expected to work, but not verified.
 - **Expected, not verified:** other x86-64 Linux distributions, with the
   libraries from NVIDIA's pip wheels or at a path an override gives (the
   default paths are those of NVIDIA's apt packages). Also the wheels'
-  files given through `PackagedLibraries`, which no test here loads from
-  the real wheels. Also other NVIDIA GPUs at
+  files given through `PackagedLibraries`, which
+  [`tests/packaged_wheel_dependencies.rs`](tests/packaged_wheel_dependencies.rs)
+  checks on request. Also other NVIDIA GPUs at
   [cuTensorNet's minimum compute capability](src/libraries/cutensornet.rs)
   or later.
 - **Not supported:** other architectures (ARM included), other systems,

@@ -22,6 +22,9 @@ use std::path::PathBuf;
 /// loader's search and the default paths. A relative file, a later file of
 /// that name, or a file of another name, is not tried. `Default` is no
 /// file and no command, which is what [`discover`](crate::discover) uses.
+///
+/// The files are the libraries discovery opens. The libraries those depend
+/// on are not taken from the files: the system loader must find them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackagedLibraries {
     /// The paths of the library files installed; a relative one is

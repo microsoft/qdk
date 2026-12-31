@@ -86,7 +86,9 @@ recorded in the library's report:
    the library's file name, if any, is tried first (a relative file is
    skipped); then the system loader
    searches for the library's file name, then each default path is tried
-   in order, and only a path that loads ends the search. Each path goes to
+   in order, and only a path that loads ends the search. The libraries a
+   loaded library depends on are not taken from these paths: the system
+   loader must find them. Each path goes to
    the system loader first. When it fails, the attempt is kept with the
    loader's message and, for an absolute path, what the file system shows
    there (`FoundAtPath`):
