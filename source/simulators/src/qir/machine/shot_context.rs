@@ -268,6 +268,13 @@ impl QirShotContext {
                 }
             };
         }
+        // Two constant qubits were checked when the program was built.
+        if call.has_two_qubits && qubits[0] == qubits[1] {
+            return Err(QirTrap::SameQubitTwice {
+                instruction: pc,
+                qubit: qubits[0],
+            });
+        }
         let reals = operands.reals.map(|operand| match operand {
             CallOperand::Known(real) => real,
             CallOperand::InRegister(register) => f64::from_bits(self.registers[register as usize]),

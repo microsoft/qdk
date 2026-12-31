@@ -78,11 +78,9 @@ fn a_quantum_call_has_its_operands_values_constant_or_from_registers() {
     assert_eq!(batches(&program(&[&registers])), expected, "registers");
 }
 
-/// Every gate, called on qubits 3 then 1 at an angle of 0.5,
-/// and `cx` on qubit 2 twice: a gate's quantum call has as many qubits as
-/// the gate
-/// acts on, in the program's order and not checked distinct, and an angle
-/// only for a rotation.
+/// Every gate, called on qubits 3 then 1 at an angle of 0.5: a gate's
+/// quantum call has as many qubits as the gate acts on, in the program's
+/// order, and an angle only for a rotation.
 #[test]
 fn a_gate_call_has_its_gate_s_qubits_in_order_and_an_angle_only_for_a_rotation() {
     let called = |op_id, q1, q2| Instruction {
@@ -118,7 +116,7 @@ fn a_gate_call_has_its_gate_s_qubits_in_order_and_an_angle_only_for_a_rotation()
         OPID_CY,
     ];
     let mut block: Vec<_> = gates.iter().map(|&op_id| called(op_id, 3, 1)).collect();
-    block.extend([called(OPID_CX, 2, 2), ret()]);
+    block.push(ret());
     let expected = [
         "x(qubit 3)",
         "y(qubit 3)",
@@ -140,7 +138,6 @@ fn a_gate_call_has_its_gate_s_qubits_in_order_and_an_angle_only_for_a_rotation()
         "rzz(qubit 3, qubit 1, angle 0.5)",
         "swap(qubit 3, qubit 1)",
         "cy(qubit 3, qubit 1)",
-        "cx(qubit 2, qubit 2)",
     ];
     assert_eq!(batches(&program(&[&block])), [expected.join(", ")]);
 }
@@ -175,23 +172,23 @@ fn a_quantum_call_that_is_no_gate_has_its_instruction_s_operands() {
 }
 
 /// `mxx`, `myy` and `mzz` of qubits 3 then 1, into results 0 to 2, and
-/// `mzy` of qubit 2 twice, into result 3: a joint measurement's quantum
-/// call has its basis, then its two qubits in the program's order and not
-/// checked distinct, then its result.
+/// `mzy` of qubits 2 then 0, into result 3: a joint measurement's quantum
+/// call has its basis, then its two qubits in the program's order, then
+/// its result.
 #[test]
 fn a_joint_measurement_call_has_its_basis_and_its_qubits_in_order() {
     let bytecode = program(&[&[
         joint_measure(OPID_MXX, 3, 1, 0),
         joint_measure(OPID_MYY, 3, 1, 1),
         joint_measure(OPID_MZZ, 3, 1, 2),
-        joint_measure(OPID_MZY, 2, 2, 3),
+        joint_measure(OPID_MZY, 2, 0, 3),
         ret(),
     ]]);
     assert_eq!(
         batches(&bytecode),
         [
             "mxx(qubit 3, qubit 1, result 0), myy(qubit 3, qubit 1, result 1), \
-             mzz(qubit 3, qubit 1, result 2), mzy(qubit 2, qubit 2, result 3)"
+             mzz(qubit 3, qubit 1, result 2), mzy(qubit 2, qubit 0, result 3)"
         ]
     );
 }
@@ -251,4 +248,49 @@ fn a_qubit_past_the_program_s_is_a_trap() {
             "qubit {qubit}"
         );
     }
+}
+
+/// Calls on two qubits, one or both read from registers. The rows
+/// partition them by where the repeated qubit comes from: the first qubit's
+/// register, the second's, or both registers; the last row is a one-qubit
+/// gate on qubit 0, from a register, whose unused second qubit is 0, and
+/// runs.
+#[test]
+fn a_call_on_two_qubits_given_one_twice_is_a_trap() {
+    let gate_on = |flags, q1, q2| Instruction {
+        aux0: OPID_CX,
+        aux1: q1,
+        aux2: q2,
+        ..op(OP_QUANTUM_GATE, FLAG_SRC0_IMM | flags)
+    };
+    let joint_measure_on_registers = Instruction {
+        aux0: OPID_MZZ,
+        aux1: 0,
+        aux2: 0,
+        aux3: 1,
+        ..op(OP_MEASURE, 0)
+    };
+    let rows = [
+        ("first from a register", gate_on(FLAG_AUX2_IMM, 0, 2)),
+        ("second from a register", gate_on(FLAG_AUX1_IMM, 2, 0)),
+        ("both from registers", joint_measure_on_registers),
+    ];
+    for (row, call) in rows {
+        let bytecode = program(&[&[set(0, 2), set(1, 0), call, ret()]]);
+        assert_eq!(
+            trap(&bytecode),
+            QirTrap::SameQubitTwice {
+                instruction: 2,
+                qubit: 2
+            },
+            "{row}"
+        );
+    }
+    let one_qubit_gate = Instruction {
+        aux0: OPID_X,
+        aux1: 0,
+        ..op(OP_QUANTUM_GATE, FLAG_SRC0_IMM)
+    };
+    let bytecode = program(&[&[set(0, 0), one_qubit_gate, ret()]]);
+    assert_eq!(batches(&bytecode), ["x(qubit 0)"]);
 }

@@ -22,8 +22,8 @@ use super::{QirFaults, QirMachine, QirProgram, QirResumeError};
 ///   [`UnexpectedOutcome`](Self::UnexpectedOutcome)). The resumer has a bug.
 /// - The program's: every other variant. A value building the program
 ///   leaves to the run is wrong: one held in a register (a qubit past the
-///   program's), or a divisor or a value read as a bit, even a constant
-///   one (a zero divisor).
+///   program's, or the same qubit twice), or a divisor or a value read as a
+///   bit, even a constant one (a zero divisor).
 ///
 /// When an instruction has several faults, which one is reported is
 /// unspecified.
@@ -45,6 +45,9 @@ pub enum QirTrap {
         qubit: u64,
         qubits: u32,
     },
+    /// A call on two qubits (a two-qubit gate or a joint measurement) whose
+    /// two qubits, one or both held in registers, are the same.
+    SameQubitTwice { instruction: usize, qubit: u32 },
     /// An instruction uses a result, held in a register, past the
     /// program's results.
     NoSuchResult {
@@ -117,6 +120,11 @@ impl fmt::Display for QirTrap {
                 f,
                 "instruction {instruction}: qubit {qubit} does not exist (the \
                  program has {qubits})"
+            ),
+            QirTrap::SameQubitTwice { instruction, qubit } => write!(
+                f,
+                "instruction {instruction}: a call on two qubits is given \
+                 qubit {qubit} twice"
             ),
             QirTrap::NoSuchResult {
                 instruction,

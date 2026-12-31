@@ -773,7 +773,8 @@ impl<'a> Check<'a> {
     }
 
     /// Checks the qubits a call acts on, from `sources`, into `operands`'s
-    /// first qubits; whether each is known or held in a register.
+    /// first qubits; whether each is known or held in a register. Two known
+    /// qubits must differ; the run checks those held in registers.
     fn qubits(
         &mut self,
         at: QirFaultSite,
@@ -786,6 +787,14 @@ impl<'a> Check<'a> {
                 Some(qubit) => *slot = qubit,
                 None => complete = false,
             }
+        }
+        if complete
+            && sources.len() == 2
+            && let [CallOperand::Known(q1), CallOperand::Known(q2)] = operands.qubits
+            && q1 == q2
+        {
+            self.fault(at, QirError::SameQubitTwice { qubit: q1 });
+            complete = false;
         }
         complete
     }

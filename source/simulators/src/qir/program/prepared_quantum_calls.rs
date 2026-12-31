@@ -69,6 +69,9 @@ pub(in crate::qir) struct RegisterOperands {
     pub(in crate::qir) instruction: QirInstruction,
     /// A real held in a register holds its bits.
     pub(in crate::qir) operands: CallOperands,
+    /// Whether the instruction takes two qubits, which a context checks
+    /// differ; known when the program is built, so no shot looks it up.
+    pub(in crate::qir) has_two_qubits: bool,
 }
 
 impl PreparedQuantumCalls {
@@ -112,6 +115,7 @@ impl PreparedQuantumCalls {
             None => CallSource::BuiltFromRegisters(RegisterOperands {
                 instruction,
                 operands,
+                has_two_qubits: quantum_instruction_encoding::shape(instruction).has_two_qubits(),
             }),
         }
     }

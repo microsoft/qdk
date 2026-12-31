@@ -136,6 +136,16 @@ pub(super) fn shape(instruction: QirInstruction) -> Shape {
     }
 }
 
+impl Shape {
+    /// Whether it takes two qubits, which must differ.
+    pub(super) fn has_two_qubits(self) -> bool {
+        matches!(
+            self,
+            Shape::TwoQubits | Shape::TwoQubitsAngle | Shape::TwoQubitsResult
+        )
+    }
+}
+
 /// One of the program's registers, as an operand names it.
 pub(super) type Register = u32;
 

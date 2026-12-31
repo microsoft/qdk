@@ -204,6 +204,9 @@ pub enum QirError {
     UnsupportedOperation { op_id: u64 },
     /// A constant qubit past the program's qubits.
     NoSuchQubit { qubit: u64, qubits: u32 },
+    /// A call on two qubits (a two-qubit gate or a joint measurement) whose
+    /// two qubits are the same constant.
+    SameQubitTwice { qubit: u32 },
     /// A constant result past the program's results, which an instruction
     /// uses. For a read, a loss check or a record, this is stricter than
     /// `run_shot`, which reads `Zero`.
@@ -296,6 +299,9 @@ impl fmt::Display for QirError {
             }
             QirError::NoSuchQubit { qubit, qubits } => {
                 write!(f, "qubit {qubit} does not exist (the program has {qubits})")
+            }
+            QirError::SameQubitTwice { qubit } => {
+                write!(f, "a call on two qubits is given qubit {qubit} twice")
             }
             QirError::NoSuchResult { result, results } => write!(
                 f,

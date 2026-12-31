@@ -12,8 +12,8 @@ use crate::bytecode::encoding::{
     OP_READ_RESULT, OP_READOUT_NOISE, OP_RECORD_OUTPUT, OP_RET, OP_SDIV, OP_SELECT, OP_SEXT,
     OP_SHL, OP_SITOFP, OP_SREM, OP_STORE, OP_SUB, OP_TRUNC, OP_UDIV, OP_UITOFP, OP_UREM,
     OP_WRITE_RESULT, OP_XOR, OP_ZEXT, OPID_CORRELATED_NOISE, OPID_CX, OPID_MX, OPID_MY, OPID_MZ,
-    OPID_MZZ, OPID_X, RECORD_ARRAY, RECORD_BOOL, RECORD_DOUBLE, RECORD_INT, RECORD_RESULT,
-    RECORD_TUPLE, VOID_RETURN,
+    OPID_MZZ, OPID_RZZ, OPID_X, RECORD_ARRAY, RECORD_BOOL, RECORD_DOUBLE, RECORD_INT,
+    RECORD_RESULT, RECORD_TUPLE, VOID_RETURN,
 };
 use crate::bytecode::{AdaptiveProgram, Block, Function, Instruction, PhiNodeEntry, SwitchCase};
 use crate::qir::test_utils::{
@@ -1071,6 +1071,29 @@ fn a_constant_qubit_must_exist() {
         .collect::<Vec<_>>();
     expected.push(at_instruction(8, no_such_qubit((1 << 32) + 1)));
     assert_eq!(faults(&bytecode), expected);
+}
+
+/// Calls on qubits given as constants. The rows partition them: a call on
+/// two qubits (a gate, a rotation, a joint measurement) given one qubit
+/// twice, the same call on two qubits, and a one-qubit gate on qubit 0,
+/// whose unused second qubit field is 0. Only the first are refused.
+#[test]
+fn a_call_on_two_constant_qubits_must_be_given_two() {
+    let bytecode = program(&[&[
+        gate(OPID_CX, 2, 2),
+        gate(OPID_RZZ, 1, 1),
+        joint_measure(OPID_MZZ, 3, 3, 0),
+        gate(OPID_CX, 2, 1),
+        gate(OPID_RZZ, 1, 2),
+        joint_measure(OPID_MZZ, 3, 0, 0),
+        gate(OPID_X, 0, 0),
+        ret(),
+    ]]);
+    assert_eq!(
+        faults(&bytecode),
+        [(0, 2), (1, 1), (2, 3)]
+            .map(|(index, qubit)| at_instruction(index, QirError::SameQubitTwice { qubit }))
+    );
 }
 
 /// A measurement, a joint measurement, a loss check, readout noise and a

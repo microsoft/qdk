@@ -36,7 +36,7 @@ use super::{QirMachine, QirOutcome, QirProgram};
 pub enum QirCall {
     /// A unitary gate on its qubits, in the order of its matrix's operands
     /// ([`QirGate::matrix_at`]): the second is `None` for a one-qubit gate.
-    /// The two qubits of a two-qubit gate are not checked distinct. The
+    /// In a call the machine makes, a two-qubit gate's qubits differ. The
     /// angle is `Some` for a rotation and `None` for any other gate, as
     /// [`QirGate::matrix_at`] takes it.
     Gate {
@@ -53,8 +53,8 @@ pub enum QirCall {
     /// `mresetz` of `qubit` into `result`.
     MeasureReset { qubit: u32, result: u32 },
     /// `mxx`, `myy`, `mzz` or `mzy`, as `basis` says, of `qubits` into
-    /// `result`: `basis`'s first letter acts on the first qubit. The two
-    /// qubits are not checked distinct.
+    /// `result`: `basis`'s first letter acts on the first qubit. In a call
+    /// the machine makes, the two qubits differ.
     JointMeasure {
         basis: JointMeasurementBasis,
         qubits: (u32, u32),
