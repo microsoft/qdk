@@ -45,16 +45,22 @@ stateDiagram-v2
   Open --> Bound: functions looked up, versions checked
   Bound --> Loaded: every library bound
   Loaded --> Closed: the Availability, every algebra and every tensor dropped
+  Loaded --> Kept: a device session could not select its device or wait for its stream
   Located --> Faulted: no path loads, or its override fails to load
   Open --> Faulted: a function missing, or a version refused
   Bound --> Closed: another library at fault
   Faulted --> [*]: recorded in its report, closed if open
   Closed --> [*]
+  Kept --> [*]: as the process exits
 ```
 
 The `Availability`, the CUDA algebras and their tensors share a loaded
 library. It closes after the last of them, cuTensorNet before the CUDA
-Runtime it runs on.
+Runtime it runs on. The exception is a device session that cannot select
+its device or wait for its stream: the device may still run work queued on
+that stream, so the session keeps the libraries loaded until the process
+exits
+([`DeviceSession`](../src/engine/cuda_algebra/device_session.rs)).
 
 ## The steps of discovery
 
