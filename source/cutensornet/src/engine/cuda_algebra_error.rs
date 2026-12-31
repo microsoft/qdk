@@ -179,8 +179,7 @@ pub(crate) fn release_after<T>(
 /// Logs a release that failed while dropping `what`, as a warning (the
 /// `log` crate), since `Drop` cannot return an error. Such a failure is
 /// CUDA's or cuTensorNet's: a GPU fault or reset, or the CUDA Runtime
-/// unloading as the process exits. The crate never releases again what was
-/// not freed.
+/// unloading as the process exits.
 pub(crate) fn report_failed_release(what: &str, released: Result<(), CudaAlgebraError>) {
     if let Err(error) = released {
         log::warn!("qdk_cutensornet: releasing {what} failed: {error}");

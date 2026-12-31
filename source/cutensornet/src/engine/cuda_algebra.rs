@@ -170,7 +170,7 @@ pub struct CudaAlgebra {
 
 impl CudaAlgebra {
     /// An algebra on device 0 that makes its native calls through
-    /// `native_calls`; a failure releases what was created. `new`
+    /// `native_calls`; a failure attempts to release what was created. `new`
     /// (`from_availability.rs`) opens one on the loaded libraries.
     pub(super) fn with_native_calls(
         native_calls: Arc<dyn NativeCalls>,
@@ -186,7 +186,7 @@ impl CudaAlgebra {
 
     /// Creates what every call uses: the workspace descriptor and the
     /// gate's buffer. It runs once the algebra exists, so that a failure
-    /// drops the algebra, which releases what was created.
+    /// drops the algebra, which attempts to release what was created.
     fn create_workspace_and_gate_buffer(&self) -> Result<(), CudaAlgebraError> {
         let device_session = self.session.device_session();
         let calls = device_session.calls();

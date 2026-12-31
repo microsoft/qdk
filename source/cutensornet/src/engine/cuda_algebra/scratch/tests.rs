@@ -105,6 +105,18 @@ impl WorkspaceLending {
             .unwrap_or_else(|| panic!("{slot:?} is lent memory"))
     }
 
+    /// Makes `slot` ask for `bytes`, more than it holds, and the workspace
+    /// refuse the grown memory: the lend fails.
+    fn fail_growth(&mut self, slot: WorkspaceSlot, bytes: i64) {
+        self.ask(&[(slot, bytes)]);
+        let libraries = &self.libraries;
+        libraries.fail("set_workspace", libraries.count("set_workspace") + 1);
+        assert!(
+            self.lend().is_err(),
+            "{slot:?}: the growth to {bytes} fails"
+        );
+    }
+
     /// Destroys the workspace, then releases the scratch, as the algebra
     /// does when it closes, then the session. Returns the release's
     /// result, and the libraries, to check what is left live.
@@ -187,6 +199,9 @@ fn host_memory_starting_just_past_a_boundary_lends_all_it_asks() {
         let (address, bytes) = lending.lent(slot);
         assert_eq!(address % HOST_ALIGNMENT, 0, "{slot:?}: aligned");
         assert_eq!(bytes, asked, "{slot:?}: all it asks");
+        // The workspace goes before the memory it holds.
+        let (released, _) = lending.close();
+        assert!(released.is_ok(), "{slot:?}: {released:?}");
     }
 }
 
@@ -314,36 +329,47 @@ fn host_memory_the_workspace_failed_to_take_is_kept_until_release() {
     }
 }
 
-/// The memory a slot held before a failed lend is given back once a later
-/// lend of that slot succeeds, not before: a lend of the other slot of its
-/// kind leaves it, as the workspace may still hold it in the first slot. A
+/// The memory a slot held before failed lends is all given back once a
+/// later lend of that slot succeeds, not before: a lend of the other slot
+/// of its kind leaves it, as the workspace may still hold it in the first
+/// slot. Two growths fail in a row, so the slot keeps two memories. A
 /// device buffer is freed, host memory dropped.
 #[test]
-fn memory_a_failed_lend_kept_is_given_back_once_its_slot_is_lent() {
+fn memory_failed_lends_kept_is_given_back_once_its_slot_is_lent() {
     for (position, slot) in SLOTS.into_iter().enumerate() {
         let other = SLOTS[position ^ 1];
+        let host = HOST_SLOTS.contains(&slot);
         let mut lending = WorkspaceLending::asking(&[]);
-        let previous = lending.lend_asking(slot, 1024);
-        let dropped = DeallocationWatch::new(previous);
-        lending.ask(&[(slot, 4096)]);
-        let libraries = &lending.libraries;
-        libraries.fail("set_workspace", libraries.count("set_workspace") + 1);
-        assert!(lending.lend().is_err(), "{slot:?}: the lend fails");
+        let mut kept = vec![DeallocationWatch::new(lending.lend_asking(slot, 1024))];
+        for grown in [2048, 4096] {
+            lending.fail_growth(slot, grown);
+            if host && grown == 2048 {
+                let held = lending.scratch.host[position - 2].as_ptr().addr();
+                kept.push(DeallocationWatch::new(held));
+            }
+        }
         let frees = lending.libraries.count("free");
         let given_back = |lending: &WorkspaceLending| {
-            if HOST_SLOTS.contains(&slot) {
-                dropped.deallocated()
+            if host {
+                kept.iter().filter(|watch| watch.deallocated()).count()
             } else {
-                lending.libraries.count("free") > frees
+                lending.libraries.count("free") - frees
             }
         };
         lending.ask(&[(slot, 0)]);
         lending.lend_asking(other, 512);
-        assert!(
-            !given_back(&lending),
+        assert_eq!(
+            given_back(&lending),
+            0,
             "{slot:?}: kept while {other:?} is lent"
         );
         lending.lend_asking(slot, 4096);
-        assert!(given_back(&lending), "{slot:?}: given back once lent");
+        assert_eq!(
+            given_back(&lending),
+            2,
+            "{slot:?}: both given back once lent"
+        );
+        let (released, _) = lending.close();
+        assert!(released.is_ok(), "{slot:?}: {released:?}");
     }
 }

@@ -53,7 +53,8 @@ pub(super) struct DeviceSession {
 impl DeviceSession {
     /// Selects device `device_ordinal`, then creates the stream and the
     /// handle on it. A host with no such device is `NoDevice`, refused
-    /// before any selection; a failed creation releases what was created.
+    /// before any selection; a failed creation attempts to release what was
+    /// created, as `release` does.
     pub(super) fn new(
         calls: Arc<dyn NativeCalls>,
         device_ordinal: i32,

@@ -126,7 +126,8 @@ A caller can rely on each from the step named, whatever the method.
     initialize, or its driver is a stub or older than the runtime, gets
     [`CudaAlgebraError::UnusableDriver`](../src/engine/cuda_algebra_error.rs).
     Both come before any device is selected;
-  - a failed opening releases what it made.
+  - a failed opening attempts to release what it made, by the rules of a
+    close below.
 - **At each method:**
   - a poisoned algebra returns `CudaAlgebraError::Poisoned`, before any
     other check;

@@ -255,8 +255,8 @@ fn the_cuda_algebra_conforms() {
 
 /// An algebra whose opening fails once the device is selected, at any of
 /// the objects it makes (the stream, the cuTensorNet handle, the workspace
-/// descriptor, the gate's buffer), reports that failure and releases what
-/// it had made.
+/// descriptor, the gate's buffer), reports that failure and, when its
+/// cleanup succeeds, releases what it had made.
 #[test]
 fn a_failed_opening_releases_what_it_made() {
     for operation in [
