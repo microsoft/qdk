@@ -34,7 +34,7 @@ fn ghz(qubits: u32) -> QirProgram {
 
 /// Runs two shots of `program` on `resumer`, which must not fail.
 fn run_once<E: tensornet::MpsEngine>(resumer: &mut MpsResumer<E>, program: &QirProgram) {
-    expect_ready(resumer.run(&QirMachine::new(program), &QirShotId::first(2)))
+    expect_ready(resumer.run(&QirMachine::new(program), &QirShotId::first_n(2)))
         .expect("the program runs");
 }
 
@@ -94,7 +94,7 @@ fn the_largest_bond_dimension_is_the_largest_read_where_a_gate_sequence_ends() {
 #[test]
 fn a_failed_run_reports_what_it_read_before_the_failure() {
     let mut resumer = MpsResumer::new(ReferenceSpy::failing_projections_on_one(), 7);
-    expect_ready(resumer.run(&QirMachine::new(&ghz(4)), &QirShotId::first(16)))
+    expect_ready(resumer.run(&QirMachine::new(&ghz(4)), &QirShotId::first_n(16)))
         .expect_err("some of 16 shots read One, whose projection fails");
     assert_eq!(resumer.last_run().largest_bond_dimension, 2);
 }
@@ -195,7 +195,7 @@ fn report_of_a_stop_after_a_lossy_run() -> MpsRunReport {
         MpsResumer::new(losing_one_percent(), 7).with_stop_flag(Arc::clone(&stop_flag));
     run_lossy(&mut resumer);
     stop_flag.store(true, Ordering::Relaxed);
-    run(&mut resumer, &ghz(4), &QirShotId::first(2)).expect_err("the flag stops the run");
+    run(&mut resumer, &ghz(4), &QirShotId::first_n(2)).expect_err("the flag stops the run");
     *resumer.last_run()
 }
 
@@ -214,7 +214,7 @@ fn report_of_no_chain_after_a_bell_pair() -> MpsRunReport {
     run(
         &mut resumer,
         &program(64, &[&[gate1(OPID_H, 0), ret()]]),
-        &QirShotId::first(2),
+        &QirShotId::first_n(2),
     )
     .expect_err("64 qubits with unbounded bonds make no chain");
     *resumer.last_run()
@@ -276,7 +276,7 @@ fn the_least_weight_is_read_only_from_shots_that_ended() {
     ];
     for (scene, program, traps, least) in rows {
         let mut resumer = MpsResumer::new(keeping_half(), 7);
-        let result = run(&mut resumer, &program, &QirShotId::first(2));
+        let result = run(&mut resumer, &program, &QirShotId::first_n(2));
         assert_eq!(result.is_err(), traps, "{scene}");
         let report = resumer.last_run();
         assert!(

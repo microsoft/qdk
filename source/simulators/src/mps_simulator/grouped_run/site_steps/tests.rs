@@ -114,7 +114,7 @@ fn a_failure_settling_the_fork_fails_only_the_shots_that_wait() {
             run.take_draws(group, &[false, true, true], step)
                 .expect(scene);
             assert!(run.waiting.is_empty(), "{scene}: the failed fork waits not");
-            let failure = kept_failure(run, &QirShotId::first(3));
+            let failure = kept_failure(run, &QirShotId::first_n(3));
             ((places(group), site_value(&engine, group)), failure)
         });
         assert_eq!(group, (vec![0], Some(QirReadout::Zero)), "{scene}");
@@ -179,7 +179,7 @@ fn a_group_prepares_its_state_at_its_first_step_once() {
         in_a_run(
             &engine,
             &one_qubit(),
-            &QirShotId::first(3),
+            &QirShotId::first_n(3),
             None,
             |mut run| {
                 let mut group = the_first_group(&mut run);
@@ -209,7 +209,7 @@ fn the_bond_is_read_once_per_gate_sequence() {
     in_a_run(
         &engine,
         &one_qubit(),
-        &QirShotId::first(3),
+        &QirShotId::first_n(3),
         None,
         |mut run| {
             let mut group = the_first_group(&mut run);
@@ -256,7 +256,7 @@ fn on_a_fair_coin<R>(
     in_a_run(
         engine,
         &one_qubit(),
-        &QirShotId::first(3),
+        &QirShotId::first_n(3),
         None,
         |mut run| {
             let mut group = the_first_group(&mut run);

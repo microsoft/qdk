@@ -69,7 +69,7 @@ fn a_bell_pairs_readouts_agree() {
     let mut resumer = MpsResumer::new(ExactReference::new(), 7);
     // One machine runs the program's classical part; the resumer runs the
     // quantum calls of its 32 shots, and never waits.
-    let shots = QirShotId::first(32);
+    let shots = QirShotId::first_n(32);
     let records =
         expect_ready(resumer.run(&QirMachine::new(&bell), &shots)).expect("the program runs");
     assert!(
@@ -111,7 +111,7 @@ fn exact_resumer() -> MpsResumer<ExactReference> {
 
 /// Each of 16 shots of three coins, alone, as among the 16.
 fn alone_as_among_16_shots() -> Vec<SameRecords> {
-    let shots = QirShotId::first(16);
+    let shots = QirShotId::first_n(16);
     let together = run(&mut exact_resumer(), &coins(3), &shots).expect("the program runs");
     shots
         .iter()
@@ -129,7 +129,7 @@ fn alone_as_among_16_shots() -> Vec<SameRecords> {
 
 /// 16 shots of a coin copied by a branch, in reverse order, as in order.
 fn reversed_as_in_order() -> Vec<SameRecords> {
-    let shots = QirShotId::first(16);
+    let shots = QirShotId::first_n(16);
     let reversed: Vec<_> = shots.iter().rev().copied().collect();
     let mut resumer = exact_resumer();
     let forward = run(&mut resumer, &coin_copied_by_a_branch(), &shots).expect("the program runs");
@@ -144,8 +144,8 @@ fn reversed_as_in_order() -> Vec<SameRecords> {
 /// first.
 fn a_later_run_as_the_first() -> Vec<SameRecords> {
     let mut resumer = exact_resumer();
-    let first = run(&mut resumer, &coins(4), &QirShotId::first(8)).expect("the program runs");
-    let later = run(&mut resumer, &coins(4), &QirShotId::first(8)).expect("the program runs");
+    let first = run(&mut resumer, &coins(4), &QirShotId::first_n(8)).expect("the program runs");
+    let later = run(&mut resumer, &coins(4), &QirShotId::first_n(8)).expect("the program runs");
     vec![("a later run, as the first".to_string(), later, first)]
 }
 
@@ -153,7 +153,7 @@ fn a_later_run_as_the_first() -> Vec<SameRecords> {
 /// new resumer, on an engine that fails only the first of one of the calls
 /// the run makes.
 fn after_a_failed_run_as_on_a_new_resumer() -> Vec<SameRecords> {
-    let shots = QirShotId::first(8);
+    let shots = QirShotId::first_n(8);
     let new = run(
         &mut MpsResumer::new(ReferenceSpy::new(), 5),
         &bell(),

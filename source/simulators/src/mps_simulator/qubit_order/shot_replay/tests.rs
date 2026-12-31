@@ -3,7 +3,7 @@
 
 //! The replayed shot's rules: it gives each two-qubit call (a gate or a
 //! joint measurement) each time the shot runs it, and none of a branch it
-//! does not take nor on one qubit twice; it gives the same calls every
+//! does not take; it gives the same calls every
 //! time; it replays at most its budget of calls, so a shot that would not
 //! end still gives its calls; and a shot that traps gives the calls it ran
 //! before the trap.
@@ -17,10 +17,9 @@ use crate::mps_simulator::test_utils::programs::{
 use crate::qir::QirProgram;
 
 /// A shot gives each two-qubit call each time it runs it, in order, and
-/// none of a branch it does not take, nor a gate on one qubit twice: a
-/// loop runs `cx(0, 2)` three times, then a branch on a register holding 0
-/// skips `cx(1, 2)`, and `cx(2, 2)`, `cx(0, 1)` and the joint measurement
-/// `mzy(2, 1)` end the shot.
+/// none of a branch it does not take: a loop runs `cx(0, 2)` three times,
+/// then a branch on a register holding 0 skips `cx(1, 2)`, and `cx(0, 1)`
+/// and the joint measurement `mzy(2, 1)` end the shot.
 #[test]
 fn a_two_qubit_call_is_given_each_time_the_shot_runs_it() {
     let (counter, again, flag) = (0, 1, 2);
@@ -38,7 +37,6 @@ fn a_two_qubit_call_is_given_each_time_the_shot_runs_it() {
             &[set(flag, 0), branch(flag, skipped, last)],
             &[gate2(OPID_CX, 1, 2), jump(last)],
             &[
-                gate2(OPID_CX, 2, 2),
                 gate2(OPID_CX, 0, 1),
                 joint_measure(OPID_MZY, 2, 1, 0),
                 ret(),

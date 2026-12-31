@@ -77,7 +77,8 @@ fn shots_share_one_state_until_their_draws_differ() {
     ];
     for (scene, program, readouts, states) in rows {
         let mut resumer = MpsResumer::new(ReferenceSpy::new(), 7);
-        let records = run(&mut resumer, &program, &QirShotId::first(16)).expect("the program runs");
+        let records =
+            run(&mut resumer, &program, &QirShotId::first_n(16)).expect("the program runs");
         assert!(
             readouts.iter().all(|readout| records.contains(readout)),
             "{scene}: 16 shots read {readouts:?}"
@@ -190,7 +191,7 @@ fn a_run_holds_at_most_log2_of_its_shots_plus_one_states() {
     for (scene, program, seeds) in rows {
         for seed in seeds {
             let mut resumer = MpsResumer::new(ReferenceSpy::new(), seed);
-            run(&mut resumer, &program, &QirShotId::first(16)).expect("the program runs");
+            run(&mut resumer, &program, &QirShotId::first_n(16)).expect("the program runs");
             assert!(
                 resumer.engine.forks() > 5,
                 "{scene}, seed {seed}: the coins split the shots often"
@@ -212,7 +213,7 @@ fn a_run_holds_at_most_log2_of_its_shots_plus_one_states() {
 #[test]
 fn a_shots_records_do_not_depend_on_the_qubit_order() {
     let program = bell_pairs_from_registers_in_a_loop();
-    let shots = QirShotId::first(16);
+    let shots = QirShotId::first_n(16);
     let records_under = |sites: Option<Vec<usize>>| {
         in_a_run(&ReferenceSpy::new(), &program, &shots, None, |mut run| {
             if let Some(sites) = sites {
@@ -255,7 +256,7 @@ fn a_failed_run_names_its_first_failing_shot_in_shot_order() {
 #[test]
 fn a_waiting_group_whose_shots_all_come_after_the_failure_is_dropped_unrun() {
     let x_then_end = program(1, &[&[gate1(OPID_X, 0), ret()]]);
-    let shots = QirShotId::first(3);
+    let shots = QirShotId::first_n(3);
     for (failing, applies) in [(0, 0), (1, 1)] {
         let engine = ReferenceSpy::new();
         let result = in_a_run(&engine, &x_then_end, &shots, None, |mut run| {
@@ -289,7 +290,7 @@ fn a_group_runs_no_step_once_its_shots_all_come_after_the_failure() {
     let x_gate = SiteStep::Apply(gate_on(QirGate::X, 0));
     for (failing, dropped, applies) in [(0, true, 0), (1, false, 2)] {
         let engine = ReferenceSpy::new();
-        let was_dropped = in_a_run(&engine, &end, &QirShotId::first(3), None, |mut run| {
+        let was_dropped = in_a_run(&engine, &end, &QirShotId::first_n(3), None, |mut run| {
             let mut group = the_first_group(&mut run);
             group.keep_shots_that_drew(&[true, false, false], false);
             group.start_batch(vec![x_gate.clone(), x_gate.clone()]);
@@ -312,7 +313,7 @@ fn a_group_runs_no_step_once_its_shots_all_come_after_the_failure() {
 fn a_group_that_ends_reads_its_weight_even_after_the_run_failed() {
     let engine = ReferenceSpy::retaining(Weight::Fixed(0.5));
     let end = program(1, &[&[ret()]]);
-    let least_weight = in_a_run(&engine, &end, &QirShotId::first(2), None, |mut run| {
+    let least_weight = in_a_run(&engine, &end, &QirShotId::first_n(2), None, |mut run| {
         let mut group = the_first_group(&mut run);
         group.keep_shots_that_drew(&[false, true], false);
         group.start_batch(vec![SiteStep::Apply(gate_on(QirGate::X, 0))]);
@@ -335,7 +336,7 @@ fn the_report_keeps_the_least_weight_whichever_group_ends_last() {
     let end = program(1, &[&[ret()]]);
     for (scene, at_one_first) in [("|1⟩ ends first", true), ("|0⟩ ends first", false)] {
         let engine = ReferenceSpy::retaining(Weight::ByBasisState);
-        let least_weight = in_a_run(&engine, &end, &QirShotId::first(2), None, |mut run| {
+        let least_weight = in_a_run(&engine, &end, &QirShotId::first_n(2), None, |mut run| {
             let mut at_zero = the_first_group(&mut run);
             run.apply(&mut at_zero, &gate_on(QirGate::X, 0))
                 .expect("an X");
@@ -493,7 +494,7 @@ fn a_stop_flag_set_during_a_run_stops_it_once_the_batch_under_way_ends() {
     let coins_then_a_batch = program(8, &[&block]);
     let mut resumer = resumer_stopping_at_apply(1);
     let scene = "a flag set at the first gate";
-    let error = run(&mut resumer, &coins_then_a_batch, &QirShotId::first(16)).expect_err(scene);
+    let error = run(&mut resumer, &coins_then_a_batch, &QirShotId::first_n(16)).expect_err(scene);
     assert_eq!(failed_at(&error, scene), (QirShotId(0), Failure::Stopped));
     assert_eq!(
         resumer.engine.applies(),
@@ -513,7 +514,7 @@ fn a_stopped_run_names_the_first_shot_that_had_not_ended() {
     let stop_flag = Arc::new(AtomicBool::new(false));
     let engine = ReferenceSpy::stopping_at_apply(1, Arc::clone(&stop_flag));
     let x_then_end = program(1, &[&[gate1(OPID_X, 0), ret()]]);
-    let shots = QirShotId::first(3);
+    let shots = QirShotId::first_n(3);
     let result = in_a_run(&engine, &x_then_end, &shots, Some(&stop_flag), |mut run| {
         let mut first = the_first_group(&mut run);
         let later = first.keep_shots_that_drew(&[false, true, true], false);
@@ -629,7 +630,7 @@ type NamedFailure = (FailingRun, QirShotId, Failure);
 /// The first `count` shots, forward and reversed, each with its order's
 /// name.
 fn in_both_orders(count: u32) -> [(&'static str, Vec<QirShotId>); 2] {
-    let forward = QirShotId::first(count);
+    let forward = QirShotId::first_n(count);
     let reversed = forward.iter().rev().copied().collect();
     [("forward", forward), ("reversed", reversed)]
 }
@@ -646,7 +647,7 @@ fn a_coin_that_traps_on_either_value() -> Vec<NamedFailure> {
     let reading_one = failing_alone(
         || MpsResumer::new(ReferenceSpy::new(), 5),
         &coins_then_trap_unless_all(1, 0),
-        &QirShotId::first(8),
+        &QirShotId::first_n(8),
     );
     assert_eq!(
         reading_one,

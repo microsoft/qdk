@@ -103,16 +103,22 @@ fn the_fewer_value_goes_on_and_a_tie_goes_to_zero() {
 fn a_split_keeps_each_groups_shots_in_order() {
     let engine = ReferenceSpy::new();
     let program = program(1, &[&[ret()]]);
-    let places = in_a_run(&engine, &program, &QirShotId::first(5), None, |mut run| {
-        let mut group = the_first_group(&mut run);
-        let given = group.keep_shots_that_drew(&[true, false, true, false, false], true);
-        let places = |shots: &[_]| {
-            shots
-                .iter()
-                .map(|shot: &Shot| shot.place)
-                .collect::<Vec<_>>()
-        };
-        (places(&group.shots), places(&given))
-    });
+    let places = in_a_run(
+        &engine,
+        &program,
+        &QirShotId::first_n(5),
+        None,
+        |mut run| {
+            let mut group = the_first_group(&mut run);
+            let given = group.keep_shots_that_drew(&[true, false, true, false, false], true);
+            let places = |shots: &[_]| {
+                shots
+                    .iter()
+                    .map(|shot: &Shot| shot.place)
+                    .collect::<Vec<_>>()
+            };
+            (places(&group.shots), places(&given))
+        },
+    );
     assert_eq!(places, (vec![0, 2], vec![1, 3, 4]));
 }

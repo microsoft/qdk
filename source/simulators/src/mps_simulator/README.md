@@ -161,7 +161,7 @@ let bell = QirProgram::new(bytecode).expect("the Bell pair's bytecode has no fau
 let mut resumer = MpsResumer::new(ExactReference::new(), 7);
 // One machine runs the program's classical part; the resumer runs the
 // quantum calls of its 32 shots, and never waits.
-let shots = QirShotId::first(32);
+let shots = QirShotId::first_n(32);
 let records =
     expect_ready(resumer.run(&QirMachine::new(&bell), &shots)).expect("the program runs");
 assert!(

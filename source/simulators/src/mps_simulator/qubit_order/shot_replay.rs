@@ -47,7 +47,7 @@ pub(super) const REPLAY_CALL_BUDGET: usize = 1 << 24;
 /// Replays one shot of `program`, and calls `two_qubit_call` with the
 /// qubits of each two-qubit call the shot runs (a two-qubit gate or a
 /// joint measurement), in the order it runs them, each time it runs it. It
-/// skips a call on one qubit twice. It stops once it has replayed
+/// stops once it has replayed
 /// `call_budget` quantum calls, even within a batch. A shot that traps
 /// gives the calls it ran before the trap.
 ///
@@ -78,9 +78,9 @@ pub(super) fn for_each_replayed_two_qubit_call(
     }
 }
 
-/// Gives `two_qubit_call` the qubits of `call` when it is a gate or a
-/// joint measurement on two distinct qubits, and adds to `outcomes` a flip
-/// of `coin` when it writes a result.
+/// Gives `two_qubit_call` the qubits of `call` when it is a two-qubit gate
+/// or a joint measurement, and adds to `outcomes` a flip of `coin` when it
+/// writes a result.
 fn replay_call(
     call: &QirCall,
     coin: &mut SplitMix64,
@@ -94,7 +94,6 @@ fn replay_call(
     | QirCall::JointMeasure {
         qubits: (q1, q2), ..
     } = *call
-        && q1 != q2
     {
         two_qubit_call(q1 as usize, q2 as usize);
     }
