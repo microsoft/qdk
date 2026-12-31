@@ -11,12 +11,13 @@ use canonical_mps::CanonicalMpsError;
 use super::{
     advice,
     scenarios::{
-        NO_SUCH_FILE, PIP_INSTALL, WRONG_ELF_CLASS, a100, audited_report, audited_with,
-        both_unusable, capability, copy_faults, cuda_message, device_of, driver_probe_failed,
-        failed, failed_attempt, failed_device_call, failed_trial_run, found, found_but_not_loaded,
-        guides, loaded, not_found, override_not_loaded, relative_override, runtime_probe_failed,
-        setup, shows_with_its_causes, unusable, unusable_driver, with_compute_capability_floors,
-        with_devices, with_driver, with_install_command, with_trial_run,
+        NO_SUCH_FILE, PIP_INSTALL, WRONG_ELF_CLASS, a100, after_its_causes, audited_report,
+        audited_with, both_unusable, capability, copy_faults, cuda_message, device_of,
+        device_out_of_memory, driver_probe_failed, failed, failed_attempt, failed_device_call,
+        failed_trial_run, found, found_but_not_loaded, guides, loaded, not_found,
+        override_not_loaded, relative_override, runtime_probe_failed, setup, unusable,
+        unusable_driver, with_compute_capability_floors, with_devices, with_driver,
+        with_failed_cleanup, with_install_command, with_trial_run, workspace_beyond_free_memory,
     },
 };
 use crate::{
@@ -491,22 +492,96 @@ fn the_advice_to_install_says_to_restart_the_process() {
     }
 }
 
-/// Libraries and a device that passed their checks but a trial run that
-/// fails are advised with the run's error, which those checks did not
-/// foresee, rather than the driver check they already passed.
+/// A trial run that fails after the libraries and the device passed their
+/// checks is advised with its error and causes, which no earlier step
+/// foresaw, never a driver check or an install. When the error holds a
+/// shortage of device memory, even wrapped in failed cleanups, the advice
+/// adds a retry on the engine's device. The rows partition the run's
+/// errors: a shortage alone, a shortage wrapped in failed cleanups, and
+/// errors with no shortage, alone or wrapped.
 #[test]
 fn a_failed_trial_run_is_advised_with_its_error() {
-    let error = failed_trial_run().expect_err("the trial run failed");
-    let advice = advice(&setup(with_trial_run(
-        loaded(audited_report(), Some(a100())),
-        failed_trial_run(),
-    )));
-    assert!(
-        shows_with_its_causes(&advice, &error)
-            && !advice.contains("nvidia-smi")
-            && !advises_an_install(&advice),
-        "{advice}"
-    );
+    type MakeError = fn() -> CudaAlgebraError;
+    let rows: [(&str, MakeError, bool); 7] = [
+        ("a device allocation refused", device_out_of_memory, true),
+        (
+            "a workspace beyond the free memory",
+            workspace_beyond_free_memory,
+            true,
+        ),
+        (
+            "a workspace beyond the free memory, then a failed cleanup",
+            || {
+                with_failed_cleanup(
+                    workspace_beyond_free_memory(),
+                    failed_device_call("cudaFree"),
+                )
+            },
+            true,
+        ),
+        (
+            "a failed CUDA call, then a cleanup's allocation refused",
+            || {
+                with_failed_cleanup(
+                    failed_device_call("cudaStreamSynchronize"),
+                    device_out_of_memory(),
+                )
+            },
+            true,
+        ),
+        (
+            "a device allocation refused, then two failed cleanups",
+            || {
+                with_failed_cleanup(
+                    with_failed_cleanup(
+                        device_out_of_memory(),
+                        failed_device_call("cudaStreamSynchronize"),
+                    ),
+                    failed_device_call("cudaFree"),
+                )
+            },
+            true,
+        ),
+        (
+            "a failed CUDA call",
+            || failed_device_call("cudaStreamSynchronize"),
+            false,
+        ),
+        (
+            "a failed CUDA call, then a failed cleanup",
+            || {
+                with_failed_cleanup(
+                    failed_device_call("cudaStreamSynchronize"),
+                    failed_device_call("cudaFree"),
+                )
+            },
+            false,
+        ),
+    ];
+    for (scenario, error, retries) in rows {
+        let advice = advice(&setup(with_trial_run(
+            loaded(audited_report(), Some(a100())),
+            Err(CanonicalMpsError::Algebra(error())),
+        )));
+        let action = after_its_causes(&advice, &CanonicalMpsError::Algebra(error()))
+            .unwrap_or_else(|| panic!("{scenario}: the error with its causes: {advice}"));
+        assert!(
+            !advice.contains("nvidia-smi") && !advises_an_install(&advice),
+            "{scenario}: {advice}"
+        );
+        assert_eq!(
+            advises_a_retry_on_the_engines_device(action),
+            retries,
+            "{scenario}: {advice}"
+        );
+    }
+}
+
+/// Whether `action`, what an advice adds to an observed failure, says to
+/// retry on CUDA device 0, where the GPU engine runs, once it has more
+/// memory free.
+fn advises_a_retry_on_the_engines_device(action: &str) -> bool {
+    action.contains("retry") && action.contains("memory") && action.contains("CUDA device 0")
 }
 
 /// A trial run that finds no device, as the devices step would have, gets

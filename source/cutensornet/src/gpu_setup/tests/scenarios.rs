@@ -263,17 +263,25 @@ pub(super) fn cuda_message(status: u32) -> &'static str {
 /// Whether `text` shows `error`, then each error it was caused by, in
 /// order: a wrapping error does not hide why it failed.
 pub(super) fn shows_with_its_causes(text: &str, error: &dyn std::error::Error) -> bool {
+    after_its_causes(text, error).is_some()
+}
+
+/// What `text` says after showing `error` and each of its causes, in
+/// order, or `None` when it does not show them: the action an advice adds
+/// to an observed failure.
+pub(super) fn after_its_causes<'a>(
+    text: &'a str,
+    error: &dyn std::error::Error,
+) -> Option<&'a str> {
     let mut rest = text;
     let mut cause = Some(error);
     while let Some(error) = cause {
         let message = error.to_string();
-        let Some(at) = rest.find(&message) else {
-            return false;
-        };
+        let at = rest.find(&message)?;
         rest = &rest[at + message.len()..];
         cause = error.source();
     }
-    true
+    Some(rest)
 }
 
 /// The faults of cuTensorNet's copy once loaded: it is of another version,
@@ -444,12 +452,37 @@ pub(super) fn runtime_probe_failed() -> LibraryFault {
 /// A trial run that failed with an error the earlier steps cannot foresee:
 /// `cudaMalloc` could not allocate the requested bytes, out of memory.
 pub(super) fn failed_trial_run() -> Result<f64, CanonicalMpsError<CudaAlgebraError>> {
-    Err(CanonicalMpsError::Algebra(
-        CudaAlgebraError::DeviceAllocationFailed {
-            bytes: 1 << 20,
-            message: "out of memory".to_string(),
-        },
-    ))
+    Err(CanonicalMpsError::Algebra(device_out_of_memory()))
+}
+
+/// The error of a `cudaMalloc` that could not allocate the requested
+/// bytes, out of memory.
+pub(super) fn device_out_of_memory() -> CudaAlgebraError {
+    CudaAlgebraError::DeviceAllocationFailed {
+        bytes: 1 << 20,
+        message: "out of memory".to_string(),
+    }
+}
+
+/// The error of a cuTensorNet call whose workspace needs more memory than
+/// CUDA reported free on the device.
+pub(super) fn workspace_beyond_free_memory() -> CudaAlgebraError {
+    CudaAlgebraError::WorkspaceLimitExceeded {
+        required: 1 << 30,
+        maximum: 1 << 20,
+    }
+}
+
+/// The error of an operation that failed with `execution`, whose cleanup
+/// then failed with `cleanup`: both are kept.
+pub(super) fn with_failed_cleanup(
+    execution: CudaAlgebraError,
+    cleanup: CudaAlgebraError,
+) -> CudaAlgebraError {
+    CudaAlgebraError::ExecutionAndCleanupFailed {
+        execution: Box::new(execution),
+        cleanup: Box::new(cleanup),
+    }
 }
 
 /// An algebra on `libraries`.

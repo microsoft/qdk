@@ -252,7 +252,8 @@ fn most_demanding_compute_capability(
 ///
 /// - a run that found no device gets the devices step's advice;
 /// - a run that failed gets its error with its causes, which those checks
-///   did not foresee;
+///   did not foresee, and a retry when more device memory is free if the
+///   device's memory could not hold what the run asked for;
 /// - a wrong probability gets the probability read and the exact one, a
 ///   reinstall of the libraries of `guides` to try again on fresh copies,
 ///   with the overrides of `libraries` that named the copies loaded, then
@@ -325,13 +326,39 @@ fn overrides_to_repoint(libraries: &AvailabilityReport, guides: &[SetupGuide]) -
 
 /// What to do when the trial run failed with `error`, which the checks of
 /// the libraries and the device did not foresee: its error, with its
-/// causes, is all the advice there is.
+/// causes. When the device's memory could not hold what the run asked
+/// for, it adds a retry when more of that memory is free, since other
+/// processes share it; it names no process, and the retry may fail again.
 fn failed_trial_run_advice(error: &CanonicalMpsError<CudaAlgebraError>) -> String {
-    format!(
+    let failure = format!(
         "the trial run on CUDA device {DEVICE_ORDINAL} failed, though the \
          libraries and the device passed their checks: {}",
         with_sources(error)
-    )
+    );
+    if matches!(error, CanonicalMpsError::Algebra(algebra) if is_short_of_device_memory(algebra)) {
+        format!(
+            "{failure}; retry when more memory is free on CUDA device \
+             {DEVICE_ORDINAL}"
+        )
+    } else {
+        failure
+    }
+}
+
+/// Whether `error` says the device's free memory could not hold what the
+/// run asked for: `cudaMalloc` could not allocate a buffer, or cuTensorNet
+/// asked for a workspace beyond the memory CUDA reported free. Either
+/// counts on either side of an operation's error paired with its failed
+/// cleanup's, at any depth, since the pairing keeps both errors.
+fn is_short_of_device_memory(error: &CudaAlgebraError) -> bool {
+    match error {
+        CudaAlgebraError::DeviceAllocationFailed { .. }
+        | CudaAlgebraError::WorkspaceLimitExceeded { .. } => true,
+        CudaAlgebraError::ExecutionAndCleanupFailed { execution, cleanup } => {
+            is_short_of_device_memory(execution) || is_short_of_device_memory(cleanup)
+        }
+        _ => false,
+    }
 }
 
 /// What to do when the process sees no device for the GPU engine.
