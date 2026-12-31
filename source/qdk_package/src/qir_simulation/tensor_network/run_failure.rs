@@ -92,7 +92,6 @@ impl RunFailure {
             MpsResumerError::Engine(engine) if engine.refusal().is_none() => Self::Os(message),
             MpsResumerError::Engine(_)
             | MpsResumerError::Unsupported { .. }
-            | MpsResumerError::RepeatedQubit { .. }
             | MpsResumerError::Capacity { .. } => Self::Value(message),
             // `MpsResumerError` is `#[non_exhaustive]`: a variant added
             // later raises `RuntimeError` until it is given its own
