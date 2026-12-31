@@ -25,7 +25,9 @@ use tensornet::MpsEngine;
 /// Why a [`CanonicalMpsEngine`](super::CanonicalMpsEngine) on an algebra
 /// whose error is `E` refused or failed an operation. A refusal carries the
 /// contract's [`Refusal`]. The other variants are failures.
+/// `#[non_exhaustive]`: variants are added as the engine's checks grow.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
+#[non_exhaustive]
 pub enum CanonicalMpsError<E> {
     /// A call the contract refuses. In each case, the state every read sees
     /// is unchanged:
