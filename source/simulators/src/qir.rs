@@ -36,7 +36,7 @@ pub use instruction::QirInstruction;
 pub use machine::{QirMachine, QirShotContext, QirStop};
 pub use operator_matrix::OperatorMatrix;
 pub use outcome::{QirOutcome, QirReadout};
-pub use program::{QirProgram, TwoQubitGate};
+pub use program::QirProgram;
 pub use resumer::{QirResumeError, QirResumer, QirShotId, expect_ready};
 pub use trap::QirTrap;
 

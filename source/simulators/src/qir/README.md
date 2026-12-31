@@ -39,7 +39,7 @@ Three parts, which meet at a batch of quantum calls and its outcomes:
 
 - A [`QirProgram`](program.rs) is built once from the bytecode, which it
   checks, refusing its faults all at once. It says before any shot what a
-  shot needs: its qubits and its two-qubit gates.
+  shot needs: its qubits.
 - A [`QirMachine`](machine.rs) runs the program's classical part. Rather
   than call a simulator, it returns to its caller at each batch of quantum
   calls. A shot's state lives in its own
@@ -109,7 +109,7 @@ encoding.
 
 | Type                                                                                               | A caller uses it to                                                                |
 | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [`QirProgram`, `TwoQubitGate`](program.rs)                                                         | build a program once, and learn what its shots need                                |
+| [`QirProgram`](program.rs)                                                                         | build a program once, and learn what its shots need                                |
 | [`QirMachine`, `QirStop`](machine.rs), [`QirShotContext`](machine/shot_context.rs)                 | run the classical part: start a context, then resume it with outcomes at each stop |
 | [`QirResumer`, `QirShotId`, `QirResumeError`](resumer.rs)                                          | run shots on a quantum state of one's own, and learn which shot failed first       |
 | [`QirCall`](call.rs), [`QirInstruction`](instruction.rs), [`QirOutcome`, `QirReadout`](outcome.rs) | read a batch's calls, and answer each call that writes a result                    |
