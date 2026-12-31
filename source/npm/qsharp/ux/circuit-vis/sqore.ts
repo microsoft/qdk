@@ -76,6 +76,10 @@ export type EditorHandlers = {
 export type DrawOptions = {
   renderDepth?: number;
   renderLocations?: (l: SourceLocation[]) => { title: string; href: string };
+  /** Reuse the same state when a notebook replaces the view of an output. */
+  viewState?: ViewState;
+  /** Called after the initial draw and redraws such as expanding a group. */
+  onRender?: (renderer: Pick<Sqore, "exportSvg" | "viewState">) => void;
   /**
    * When provided, enables editing behaviors (dropzones, run button, etc.) and requires the
    * callbacks necessary to support those behaviors.
@@ -102,7 +106,7 @@ export class Sqore {
    * `renderCircuit` call but is intentionally NOT serialized into the saved circuit. See
    * [`viewState.ts`](data/viewState.ts).
    */
-  readonly viewState: ViewState = new ViewState();
+  readonly viewState: ViewState;
   /**
    * Snapshot of `op object → location string` captured at the end of the most recent render, used
    * to migrate `viewState` keys forward when ops shift position. See `rebaseViewState`.
@@ -137,6 +141,7 @@ export class Sqore {
       );
     }
     this.renderDepth = options.renderDepth ?? 0;
+    this.viewState = options.viewState ?? new ViewState();
     // For now we only visualize the first circuit in the group
     this.circuit = this.circuitGroup.circuits[0];
   }
@@ -155,9 +160,19 @@ export class Sqore {
     this.renderCircuit(container);
 
     if (this.options.onZoomChange != null) {
-      this.zoomToFit();
-      window.addEventListener("resize", () => this.onResize());
+      if (this.viewState.userZoom === undefined) {
+        this.zoomToFit();
+      } else {
+        this.zoomOnResize = false;
+        this.updateZoomLevel(this.viewState.userZoom);
+        this.options.onZoomChange(this.viewState.userZoom);
+      }
+      window.addEventListener("resize", this.onResize);
     }
+  }
+
+  dispose() {
+    window.removeEventListener("resize", this.onResize);
   }
 
   /**
@@ -214,14 +229,14 @@ export class Sqore {
   /**
    * Window resize handler to recalculate and set the zoom level based on the new window width.
    */
-  private onResize() {
+  private readonly onResize = () => {
     if (!this.zoomOnResize) {
       return;
     }
 
     // Recalculate the zoom level based on the container width
     this.zoomToFit();
-  }
+  };
 
   /**
    * Calculate and set the zoom level to fit the circuit within the container.
@@ -346,6 +361,7 @@ export class Sqore {
     this.lastLocationMap = this.buildLiveLocationMap(
       this.circuit.componentGrid,
     );
+    this.options.onRender?.(this);
   }
 
   /**

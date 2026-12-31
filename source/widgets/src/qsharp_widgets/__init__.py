@@ -4,10 +4,13 @@
 import importlib.metadata
 import pathlib
 import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import anywidget
 import traitlets
+
+if TYPE_CHECKING:
+    from qdk._native import Circuit as QdkCircuit
 
 try:
     __version__ = importlib.metadata.version("qsharp_widgets")
@@ -201,15 +204,39 @@ class Histogram(anywidget.AnyWidget):
 
 
 class Circuit(anywidget.AnyWidget):
+    """Display an interactive circuit with a portable SVG in the same notebook output."""
+
     _esm = pathlib.Path(__file__).parent / "static" / "index.js"
     _css = pathlib.Path(__file__).parent / "static" / "index.css"
 
     comp = traitlets.Unicode("Circuit").tag(sync=True)
     circuit_json = traitlets.Unicode().tag(sync=True)
+    _svg = traitlets.Unicode().tag(sync=True)
 
-    def __init__(self, circuit):
+    def __init__(self, circuit: "QdkCircuit") -> None:
         super().__init__(circuit_json=circuit.json())
+        self._circuit = circuit
+        self._displayed = False
         self.layout.overflow = "visible scroll"
+
+    def _ipython_display_(self) -> None:
+        from IPython.display import DisplayHandle, SVG
+
+        # Each output needs its own model so expanding one does not update another.
+        widget = Circuit(self._circuit) if self._displayed else self
+        bundle = widget._repr_mimebundle_()
+        if bundle is None:
+            raise NotImplementedError
+        data, metadata = bundle
+        handle = DisplayHandle()
+
+        def update_svg(change: traitlets.Bunch) -> None:
+            svg = SVG(data=change["new"]).data
+            handle.update({**data, "image/svg+xml": svg}, metadata=metadata, raw=True)
+
+        widget._displayed = True
+        widget.observe(update_svg, names="_svg")
+        handle.display(data, metadata=metadata, raw=True)
 
 
 class BlochSphere(anywidget.AnyWidget):

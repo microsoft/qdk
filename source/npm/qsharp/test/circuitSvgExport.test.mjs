@@ -646,6 +646,67 @@ test("renderer export preserves the current expansion state", async () => {
   });
 });
 
+test("notebook SVGs keep a transparent canvas, glyphs and colors without a stylesheet", async () => {
+  await withDom(async (document) => {
+    const { renderer } = drawCircuit(document, representativeCircuit());
+    const svg = parseSvg(renderer.exportSvg({ inlineStyles: true }));
+    assert.equal(svg.querySelector("style, text"), null);
+    assert.ok(svg.querySelector(".qs-qubit-label use"));
+    assert.equal(svg.style.backgroundColor, "");
+    assert.equal(svg.querySelector(".qubit-wire").style.stroke, "currentcolor");
+    assert.equal(
+      svg.querySelector(".gate-measure").style.fill,
+      "rgb(0, 95, 184)",
+    );
+    assert.equal(svg.querySelector(".oplus circle").style.strokeWidth, "2");
+  });
+});
+
+test("notebook redraws preserve expansion and zoom without zooming the SVG export", async () => {
+  await withDom(async (document) => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    /** @type {string[]} */
+    const snapshots = [];
+    /** @type {import("../dist/ux/circuit.js").CircuitViewProps["viewState"]} */
+    let viewState;
+    const mount = async () => {
+      render(
+        h(Circuit, {
+          circuit: groupedCircuit(),
+          viewState,
+          onRender: (renderer) => {
+            viewState = renderer.viewState;
+            snapshots.push(renderer.exportSvg({ inlineStyles: true }).svg);
+          },
+        }),
+        host,
+      );
+      await waitFor(() => host.querySelector("#qs-circuit-zoom") !== null);
+    };
+    await mount();
+    assert.doesNotMatch(snapshots[0], /ChildH/);
+    const zoom = host.querySelector("#qs-circuit-zoom");
+    zoom.value = "50";
+    zoom.dispatchEvent(
+      new document.defaultView.Event("input", { bubbles: true }),
+    );
+    host
+      .querySelector(".gate-expand")
+      .dispatchEvent(new document.defaultView.Event("click"));
+    assert.match(snapshots[1], /ChildH/);
+    render(null, host);
+    await mount();
+    assert.equal(host.querySelector("#qs-circuit-zoom").value, "50");
+    assert.equal(snapshots[2], snapshots[1]);
+    host
+      .querySelector(".gate-collapse")
+      .dispatchEvent(new document.defaultView.Event("click"));
+    assert.equal(snapshots[3], snapshots[0]);
+    render(null, host);
+  });
+});
+
 test("Circuit exports through its host callback", async () => {
   await withDom(async (document) => {
     const host = document.createElement("div");
