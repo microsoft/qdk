@@ -30,15 +30,3 @@ pub(crate) fn absolute_c_library() -> PathBuf {
         .expect("glibc's loader names the file")
         .to_path_buf()
 }
-
-/// The usual absolute paths of the C library, as a library's default
-/// paths in tests.
-pub(crate) const C_LIBRARY_PATHS: &[&str] = &[
-    "/lib/x86_64-linux-gnu/libc.so.6",
-    "/lib/aarch64-linux-gnu/libc.so.6",
-    "/usr/lib/x86_64-linux-gnu/libc.so.6",
-    "/usr/lib/aarch64-linux-gnu/libc.so.6",
-    "/lib64/libc.so.6",
-    "/usr/lib64/libc.so.6",
-    "/usr/lib/libc.so.6",
-];

@@ -246,17 +246,19 @@ fn a_copy_the_search_finds_but_cannot_load_does_not_end_the_search() {
 }
 
 /// A library that loads from a default path after the search found a copy
-/// it could not load keeps that attempt, with the loader's message, so the
-/// broken copy the user's setup points to is not silent.
+/// it could not load is reported as found at a default path, and keeps
+/// that attempt, with the loader's message, so the broken copy the user's
+/// setup points to is not silent.
 #[test]
 fn a_library_loaded_after_failed_candidates_keeps_their_attempts() {
     let name = PathBuf::from("libcudart.so.12");
     let default = PathBuf::from("/opt/cuda/libcudart.so.12");
-    let ((), _, attempts) = open_first(
+    let ((), source, attempts) = open_first(
         in_order(&[&name, &default]),
         loader_finding_a_broken_copy(Some(default.clone())),
     )
     .expect("the default path loads");
+    assert_eq!(source, LibrarySource::DefaultPath);
     assert_eq!(
         attempts,
         [LoadAttempt {
