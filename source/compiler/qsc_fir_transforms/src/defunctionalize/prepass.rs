@@ -95,6 +95,15 @@ pub(super) fn normalize_capture_operands(
     assigner: &mut Assigner,
 ) -> Vec<ExprId> {
     let mut reachable_expr_ids = reachable_expr_ids.to_vec();
+    // Scalar capture materialization needs a closure; struct capture materialization
+    // and initializer prefix exposure both need a callable-typed block.
+    if !package.exprs.values().any(|expr| {
+        matches!(expr.kind, ExprKind::Closure(..))
+            || (matches!(expr.kind, ExprKind::Block(_)) && matches!(expr.ty, Ty::Arrow(_)))
+    }) {
+        return reachable_expr_ids;
+    }
+
     let initializers = materialize_inline_struct_captures(package, &reachable_expr_ids, assigner);
     reachable_expr_ids.extend(initializers);
     let initializers =

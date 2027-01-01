@@ -77,7 +77,7 @@ fn check_inc_by_le_exhaustive_bitwidth_1() {
         "Test.TestIncByLE(\"Check IncByLE\",
             Std.Arithmetic.IncByLE, 1)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -87,7 +87,7 @@ fn check_inc_by_le_exhaustive_bitwidth_2() {
         "Test.TestIncByLE(\"Check IncByLE\",
             Std.Arithmetic.IncByLE, 2)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -97,7 +97,7 @@ fn check_inc_by_le_exhaustive_bitwidth_3() {
         "Test.TestIncByLE(\"Check IncByLE\",
             Std.Arithmetic.IncByLE, 3)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -132,7 +132,7 @@ fn check_ripple_carry_ttk_inc_by_le_exhaustive_bitwidth_1() {
         "Test.TestIncByLE(\"Check RippleCarryTTKIncByLE\",
            Std.Arithmetic.RippleCarryTTKIncByLE, 1)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -142,7 +142,7 @@ fn check_ripple_carry_ttk_inc_by_le_exhaustive_bitwidth_2() {
         "Test.TestIncByLE(\"Check RippleCarryTTKIncByLE\",
             Std.Arithmetic.RippleCarryTTKIncByLE, 2)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -152,7 +152,7 @@ fn check_ripple_carry_ttk_inc_by_le_exhaustive_bitwidth_3() {
         "Test.TestIncByLE(\"Check RippleCarryTTKIncByLE\",
             Std.Arithmetic.RippleCarryTTKIncByLE, 3)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -162,7 +162,7 @@ fn check_ripple_carry_ttk_inc_by_le_exhaustive_bitwidth_4() {
         "Test.TestIncByLE(\"Check RippleCarryTTKIncByLE\",
             Std.Arithmetic.RippleCarryTTKIncByLE, 4)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -197,7 +197,7 @@ fn check_ripple_carry_cg_inc_by_le_exhaustive_bitwidth_1() {
         "Test.TestIncByLE(\"Check RippleCarryCGIncByLE\",
             Std.Arithmetic.RippleCarryCGIncByLE, 1)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -207,7 +207,7 @@ fn check_ripple_carry_cg_inc_by_le_exhaustive_bitwidth_2() {
         "Test.TestIncByLE(\"Check RippleCarryCGIncByLE\",
             Std.Arithmetic.RippleCarryCGIncByLE, 2)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -217,7 +217,7 @@ fn check_ripple_carry_cg_inc_by_le_exhaustive_bitwidth_3() {
         "Test.TestIncByLE(\"Check RippleCarryCGIncByLE\",
             Std.Arithmetic.RippleCarryCGIncByLE, 3)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -227,7 +227,7 @@ fn check_ripple_carry_cg_inc_by_le_exhaustive_bitwidth_4() {
         "Test.TestIncByLE(\"Check RippleCarryCGIncByLE\",
             Std.Arithmetic.RippleCarryCGIncByLE, 4)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -237,7 +237,7 @@ fn check_ripple_carry_inc_by_le_ctl_exhaustive_bitwidth_1() {
         "Test.TestIncByLECtl(\"Check RippleCarryCGIncByLE(Ctl)\",
             Std.Arithmetic.RippleCarryCGIncByLE, 1)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -247,7 +247,7 @@ fn check_ripple_carry_inc_by_le_ctl_exhaustive_bitwidth_2() {
         "Test.TestIncByLECtl(\"Check RippleCarryCGIncByLE(Ctl)\",
             Std.Arithmetic.RippleCarryCGIncByLE, 2)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -257,7 +257,7 @@ fn check_ripple_carry_inc_by_le_ctl_exhaustive_bitwidth_3() {
         "Test.TestIncByLECtl(\"Check RippleCarryCGIncByLE(Ctl)\",
             Std.Arithmetic.RippleCarryCGIncByLE, 3)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -267,7 +267,7 @@ fn check_ripple_carry_inc_by_le_ctl_exhaustive_bitwidth_4() {
         "Test.TestIncByLECtl(\"Check RippleCarryCGIncByLE(Ctl)\",
             Std.Arithmetic.RippleCarryCGIncByLE, 4)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -303,7 +303,7 @@ fn check_fourier_td_inc_by_le_exhaustive_bitwidth_1() {
         "Test.TestIncByLE(\"Check FourierTDIncByLE\",
             Std.Arithmetic.FourierTDIncByLE, 1)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -313,7 +313,7 @@ fn check_fourier_td_inc_by_le_exhaustive_bitwidth_2() {
         "Test.TestIncByLE(\"Check FourierTDIncByLE\",
             Std.Arithmetic.FourierTDIncByLE, 2)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -323,7 +323,7 @@ fn check_fourier_td_inc_by_le_exhaustive_bitwidth_3() {
         "Test.TestIncByLE(\"Check FourierTDIncByLE\",
             Std.Arithmetic.FourierTDIncByLE, 3)",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -339,7 +339,7 @@ fn check_inc_by_le_using_add_le_exhaustive_bitwidth_1() {
             IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
             1, 1)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -351,7 +351,7 @@ fn check_inc_by_le_using_add_le_exhaustive_bitwidth_2() {
                 IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
                 2, 2)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -363,7 +363,7 @@ fn check_inc_by_le_using_add_le_exhaustive_bitwidth_3() {
                 IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
                 3, 3)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -375,7 +375,7 @@ fn check_inc_by_le_using_add_le_exhaustive_bitwidth_4() {
                 IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
                 4, 4)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -387,7 +387,7 @@ fn check_inc_by_le_using_add_le_ctl_exhaustive_bitwidth_1() {
                 IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
                 1, 1)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -399,7 +399,7 @@ fn check_inc_by_le_using_add_le_ctl_exhaustive_bitwidth_2() {
                 IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
                 2, 2)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -411,7 +411,7 @@ fn check_inc_by_le_using_add_le_ctl_exhaustive_bitwidth_3() {
                 IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
                 3, 3)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -423,7 +423,7 @@ fn check_inc_by_le_using_add_le_ctl_exhaustive_bitwidth_4() {
                 IncByLEUsingAddLE(LookAheadDKRSAddLE,RippleCarryCGAddLE,_,_),
                 4, 4)}",
         INC_BY_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -491,7 +491,7 @@ fn check_inc_by_i_general() {
                 return (i0, i1, i2, i3, i4);
         }"
         },
-        &Value::Tuple(
+        &Value::tuple(
             vec![
                 Value::Int(0),
                 Value::Int(1),
@@ -537,7 +537,7 @@ fn check_ripple_carry_cg_inc_by_i_general() {
                 return (i0, i1, i2);
             }"
         },
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Int(300), Value::Int(172), Value::Int(186)].into(),
             None,
         ),
@@ -586,7 +586,7 @@ fn check_inc_by_l_general() {
                 return (i0, i1, i2, i3, i4);
         }"
         },
-        &Value::Tuple(
+        &Value::tuple(
             vec![
                 Value::Int(0),
                 Value::Int(1),
@@ -632,7 +632,7 @@ fn check_ripple_carry_cg_inc_by_l_general() {
                 return (i0, i1, i2);
             }"
         },
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Int(300), Value::Int(172), Value::Int(186)].into(),
             None,
         ),
@@ -651,7 +651,7 @@ fn check_add_le_exhaustive_bitwidth_1() {
         "Test.TestAddLE(\"Check AddLE\",
             Std.Arithmetic.AddLE, 1)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -661,7 +661,7 @@ fn check_add_le_exhaustive_bitwidth_2() {
         "Test.TestAddLE(\"Check AddLE\",
             Std.Arithmetic.AddLE, 2)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -671,7 +671,7 @@ fn check_add_le_exhaustive_bitwidth_3() {
         "Test.TestAddLE(\"Check AddLE\",
             Std.Arithmetic.AddLE, 3)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -681,7 +681,7 @@ fn check_add_le_exhaustive_bitwidth_4() {
         "Test.TestAddLE(\"Check AddLE\",
             Std.Arithmetic.AddLE, 4)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -720,7 +720,7 @@ fn check_ripple_carry_cg_add_le_exhaustive_bitwidth_1() {
         "Test.TestAddLE(\"Check RippleCarryCGAddLE\",
             Std.Arithmetic.RippleCarryCGAddLE, 1)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -730,7 +730,7 @@ fn check_ripple_carry_cg_add_le_exhaustive_bitwidth_2() {
         "Test.TestAddLE(\"Check RippleCarryCGAddLE\",
             Std.Arithmetic.RippleCarryCGAddLE, 2)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -740,7 +740,7 @@ fn check_ripple_carry_cg_add_le_exhaustive_bitwidth_3() {
         "Test.TestAddLE(\"Check RippleCarryCGAddLE\",
             Std.Arithmetic.RippleCarryCGAddLE, 3)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -750,7 +750,7 @@ fn check_ripple_carry_cg_add_le_exhaustive_bitwidth_4() {
         "Test.TestAddLE(\"Check RippleCarryCGAddLE\",
             Std.Arithmetic.RippleCarryCGAddLE, 4)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -787,7 +787,7 @@ fn check_lookahead_dkrs_add_le_exhaustive_bitwidth_1() {
         "Test.TestAddLE(\"Check LookAheadDKRSAddLE\",
             Std.Arithmetic.LookAheadDKRSAddLE, 1)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -797,7 +797,7 @@ fn check_lookahead_dkrs_add_le_exhaustive_bitwidth_2() {
         "Test.TestAddLE(\"Check LookAheadDKRSAddLE\",
             Std.Arithmetic.LookAheadDKRSAddLE, 2)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -807,7 +807,7 @@ fn check_lookahead_dkrs_add_le_exhaustive_bitwidth_3() {
         "Test.TestAddLE(\"Check LookAheadDKRSAddLE\",
             Std.Arithmetic.LookAheadDKRSAddLE, 3)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -817,7 +817,7 @@ fn check_lookahead_dkrs_add_le_exhaustive_bitwidth_4() {
         "Test.TestAddLE(\"Check LookAheadDKRSAddLE\",
             Std.Arithmetic.LookAheadDKRSAddLE, 4)",
         ADD_LE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -853,7 +853,7 @@ fn check_apply_if_less_l_exhaustive() {
             Std.Arithmetic.ApplyIfLessL(X,_,_,_),
             (a, b) -> {a < b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -864,7 +864,7 @@ fn check_apply_if_less_or_equal_l_exhaustive() {
             Std.Arithmetic.ApplyIfLessOrEqualL(X,_,_,_),
             (a, b) -> {a <= b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -875,7 +875,7 @@ fn check_apply_if_equal_l_exhaustive() {
             Std.Arithmetic.ApplyIfEqualL(X,_,_,_),
             (a, b) -> {a == b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -886,7 +886,7 @@ fn check_apply_if_greater_or_equal_l_exhaustive() {
             Std.Arithmetic.ApplyIfGreaterOrEqualL(X,_,_,_),
             (a, b) -> {a >= b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -897,7 +897,7 @@ fn check_apply_if_greater_l_exhaustive() {
             Std.Arithmetic.ApplyIfGreaterL(X,_,_,_),
             (a, b) -> {a > b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -908,7 +908,7 @@ fn check_apply_if_less_le_exhaustive() {
             Std.Arithmetic.ApplyIfLessLE(X,_,_,_),
             (a, b) -> {a < b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -919,7 +919,7 @@ fn check_apply_if_less_or_equal_le_exhaustive() {
             Std.Arithmetic.ApplyIfLessOrEqualLE(X,_,_,_),
             (a, b) -> {a <= b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -930,7 +930,7 @@ fn check_apply_if_equal_le_exhaustive() {
             Std.Arithmetic.ApplyIfEqualLE(X,_,_,_),
             (a, b) -> {a == b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -941,7 +941,7 @@ fn check_apply_if_greater_or_equal_le_exhaustive() {
             Std.Arithmetic.ApplyIfGreaterOrEqualLE(X,_,_,_),
             (a, b) -> {a >= b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -952,7 +952,7 @@ fn check_apply_if_greater_le_exhaustive() {
             Std.Arithmetic.ApplyIfGreaterLE(X,_,_,_),
             (a, b) -> {a > b} )",
         COMPARE_TEST_LIB,
-        &Value::Tuple(vec![].into(), None),
+        &Value::tuple(vec![].into(), None),
     );
 }
 
@@ -976,6 +976,6 @@ fn check_apply_if_less_l_non_x_action() {
             ResetAll(output2);
             (result1, result2)
         }",
-        &Value::Tuple(vec![Value::Int(758), Value::Int(753)].into(), None),
+        &Value::tuple(vec![Value::Int(758), Value::Int(753)].into(), None),
     );
 }

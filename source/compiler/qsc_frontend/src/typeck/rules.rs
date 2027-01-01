@@ -199,6 +199,17 @@ impl<'a> Context<'a> {
             StmtKind::Qubit(_, pat, init, block) => {
                 let pat_ty = self.infer_pat(pat);
                 let init = self.infer_qubit_init(init);
+                // For `use qs = Qubit[n]`, `infer_pat` gives `qs` a fresh type variable.
+                // If the allocation returns, its type is already known: record `Qubit[]`
+                // for the name so each later `qs[0]` can infer `Qubit` without the solver.
+                // The equality below still checks the pattern against the initializer.
+                if let PatKind::Bind(name, None) = &*pat.kind
+                    && !init.diverges
+                    && let Ty::Array(element) = &init.ty
+                    && matches!(**element, Ty::Prim(Prim::Qubit))
+                {
+                    self.table.terms.insert(name.id, init.ty.clone());
+                }
                 self.inferrer.eq(pat.span, init.ty, pat_ty);
                 match block {
                     None => converge(Ty::UNIT).diverge_if(init.diverges),
@@ -400,23 +411,35 @@ impl<'a> Context<'a> {
                 let container_span = container.span;
                 let container = self.infer_expr(container);
                 let index = self.infer_expr(index);
-                let item_ty = self.inferrer.fresh_ty(TySource::not_divergent(expr.span));
-                let container_item_ty = self
-                    .inferrer
-                    .fresh_ty(TySource::not_divergent(container_span));
-                self.inferrer.eq(
-                    container_span,
-                    container.ty.clone(),
-                    Ty::Array(Box::new(container_item_ty)),
-                );
-                self.inferrer.class(
-                    expr.span,
-                    Class::HasIndex {
-                        container: container.ty,
-                        index: index.ty,
-                        item: item_ty.clone(),
-                    },
-                );
+                // When the compiler already knows an array’s element type
+                // and the index is an integer, it no longer asks the type
+                // solver to derive the same answer again.
+                // Slices and uncertain types still use the existing checks.
+                let item_ty = if let Ty::Array(element) = &container.ty
+                    && let Ty::Prim(prim) = **element
+                    && matches!(index.ty, Ty::Prim(Prim::Int))
+                {
+                    Ty::Prim(prim)
+                } else {
+                    let item_ty = self.inferrer.fresh_ty(TySource::not_divergent(expr.span));
+                    let container_item_ty = self
+                        .inferrer
+                        .fresh_ty(TySource::not_divergent(container_span));
+                    self.inferrer.eq(
+                        container_span,
+                        container.ty.clone(),
+                        Ty::Array(Box::new(container_item_ty)),
+                    );
+                    self.inferrer.class(
+                        expr.span,
+                        Class::HasIndex {
+                            container: container.ty,
+                            index: index.ty,
+                            item: item_ty.clone(),
+                        },
+                    );
+                    item_ty
+                };
                 converge(item_ty).diverge_if(container.diverges || index.diverges)
             }
             ExprKind::Interpolate(components) => {

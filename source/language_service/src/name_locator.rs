@@ -35,7 +35,7 @@ pub(crate) trait Handler<'package> {
         &mut self,
         path: &'package ast::Path,
         alias: Option<&'package ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         decl: &'package hir::CallableDecl,
     );
 
@@ -72,7 +72,7 @@ pub(crate) trait Handler<'package> {
         &mut self,
         path: &'package ast::Path,
         alias: Option<&'package ast::Ident>,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         type_name: &'package hir::Ident,
         udt: &'package hir::ty::Udt,
     );
@@ -87,7 +87,7 @@ pub(crate) trait Handler<'package> {
     fn at_field_ref(
         &mut self,
         field_ref: &ast::Ident,
-        item_id: &hir::ItemId,
+        item_id: hir::ItemId,
         field_def: &'package hir::ty::UdtField,
     );
 
@@ -383,7 +383,7 @@ impl<'package, T: Handler<'package>> Visitor<'package> for Locator<'_, 'package,
                     if let Some(hir::ty::Ty::Udt(_, res)) = &self.compilation.get_ty(udt.id)
                         && let Some((item_id, field_def)) = self.get_field_def(res, field_ref)
                     {
-                        self.inner.at_field_ref(field_ref, &item_id, field_def);
+                        self.inner.at_field_ref(field_ref, item_id, field_def);
                     }
                 }
                 ast::ExprKind::Struct(PathKind::Ok(ty_name), copy, fields) => {
@@ -407,7 +407,7 @@ impl<'package, T: Handler<'package>> Visitor<'package> for Locator<'_, 'package,
                                     && let Some((item_id, field_def)) =
                                         self.get_field_def(res, &field.field)
                                 {
-                                    self.inner.at_field_ref(&field.field, &item_id, field_def);
+                                    self.inner.at_field_ref(&field.field, item_id, field_def);
                                 }
                             } else if field.value.span.touches(self.offset) {
                                 self.visit_expr(&field.value);
@@ -459,7 +459,7 @@ impl<'package, T: Handler<'package>> Locator<'_, 'package, T> {
                                 &self.compilation.get_ty(last_id)
                                 && let Some((item_id, field_def)) = self.get_field_def(res, part)
                             {
-                                self.inner.at_field_ref(part, &item_id, field_def);
+                                self.inner.at_field_ref(part, item_id, field_def);
                             }
                             break;
                         }
@@ -482,13 +482,13 @@ impl<'package, T: Handler<'package>> Locator<'_, 'package, T> {
                         match &item.kind {
                             hir::ItemKind::Callable(decl) => {
                                 self.inner
-                                    .at_callable_ref(path, alias, &resolved_item_id, decl);
+                                    .at_callable_ref(path, alias, resolved_item_id, decl);
                             }
                             hir::ItemKind::Ty(type_name, udt) => {
                                 self.inner.at_new_type_ref(
                                     path,
                                     alias,
-                                    &resolved_item_id,
+                                    resolved_item_id,
                                     type_name,
                                     udt,
                                 );

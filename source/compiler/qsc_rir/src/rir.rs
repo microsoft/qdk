@@ -553,6 +553,18 @@ impl From<usize> for VariableId {
     }
 }
 
+impl From<VariableId> for u32 {
+    fn from(value: VariableId) -> Self {
+        value.0
+    }
+}
+
+impl From<u32> for VariableId {
+    fn from(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Variable {
     pub variable_id: VariableId,

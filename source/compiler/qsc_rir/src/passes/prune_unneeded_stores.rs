@@ -8,16 +8,23 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     rir::{BlockId, CallableId, Instruction, Program, VariableId},
-    utils::{get_block_successors, map_variable_use_in_block},
+    utils::{get_block_successors, get_variable_assignments, map_variable_use_in_block},
 };
 
 pub(crate) fn prune_unneeded_stores(program: &mut Program) {
+    // Get the next available variable ID for use in newly generated copies.
+    let mut next_var_id = get_variable_assignments(program)
+        .iter()
+        .next_back()
+        .map(|(var_id, _)| var_id.successor())
+        .unwrap_or_default();
+
     for callable_id in program.all_callable_ids() {
-        process_callable(program, callable_id);
+        process_callable(program, callable_id, &mut next_var_id);
     }
 }
 
-fn process_callable(program: &mut Program, callable_id: CallableId) {
+fn process_callable(program: &mut Program, callable_id: CallableId, next_var_id: &mut VariableId) {
     let callable = program.get_callable(callable_id);
 
     let Some(entry_block_id) = callable.body else {
@@ -93,6 +100,7 @@ fn process_callable(program: &mut Program, callable_id: CallableId) {
             &mut FxHashMap::default(),
             &cross_block_used_vars,
             Some(&used_vars),
+            next_var_id,
         );
 
         for successor_id in get_block_successors(program.get_block(block_id)) {

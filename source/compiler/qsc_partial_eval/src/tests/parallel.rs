@@ -346,9 +346,8 @@ fn parallel_forces_loop_unrolling_with_adaptive() {
                 Jump(3)
             Block 5:Block:
                 Call id(2), args( Qubit(0), )
-                Variable(6, Integer) = Store Variable(0, Integer)
-                Variable(7, Integer) = Add Variable(6, Integer), Integer(1)
-                Variable(0, Integer) = Store Variable(7, Integer)
+                Variable(6, Integer) = Add Variable(0, Integer), Integer(1)
+                Variable(0, Integer) = Store Variable(6, Integer)
                 Jump(1)
             Block 6:Block:
                 Call id(3), args( Variable(5, Qubit), )

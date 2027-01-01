@@ -5,7 +5,7 @@ use super::test_expression;
 use core::f64::consts::E;
 use num_bigint::BigInt;
 use qsc::interpret::Value;
-use std::{f64::consts::PI, str::FromStr};
+use std::{f64::consts::PI, rc::Rc, str::FromStr};
 
 #[test]
 fn check_pi() {
@@ -91,9 +91,18 @@ fn check_abs_d() {
 
 #[test]
 fn check_abs_l() {
-    test_expression("Std.Math.AbsL(0L)", &Value::BigInt(BigInt::from(0)));
-    test_expression("Std.Math.AbsL(9999L)", &Value::BigInt(BigInt::from(9999)));
-    test_expression("Std.Math.AbsL(-9999L)", &Value::BigInt(BigInt::from(9999)));
+    test_expression(
+        "Std.Math.AbsL(0L)",
+        &Value::BigInt(Rc::new(BigInt::from(0))),
+    );
+    test_expression(
+        "Std.Math.AbsL(9999L)",
+        &Value::BigInt(Rc::new(BigInt::from(9999))),
+    );
+    test_expression(
+        "Std.Math.AbsL(-9999L)",
+        &Value::BigInt(Rc::new(BigInt::from(9999))),
+    );
 }
 
 #[test]
@@ -110,8 +119,14 @@ fn check_max_d() {
 
 #[test]
 fn check_max_l() {
-    test_expression("Std.Math.MaxL(-5L,7L)", &Value::BigInt(BigInt::from(7)));
-    test_expression("Std.Math.MaxL(-7L,0L)", &Value::BigInt(BigInt::from(0)));
+    test_expression(
+        "Std.Math.MaxL(-5L,7L)",
+        &Value::BigInt(Rc::new(BigInt::from(7))),
+    );
+    test_expression(
+        "Std.Math.MaxL(-7L,0L)",
+        &Value::BigInt(Rc::new(BigInt::from(0))),
+    );
 }
 
 #[test]
@@ -128,8 +143,14 @@ fn check_min_d() {
 
 #[test]
 fn check_min_l() {
-    test_expression("Std.Math.MinL(-5L,7L)", &Value::BigInt(BigInt::from(-5)));
-    test_expression("Std.Math.MinL(-7L,0L)", &Value::BigInt(BigInt::from(-7)));
+    test_expression(
+        "Std.Math.MinL(-5L,7L)",
+        &Value::BigInt(Rc::new(BigInt::from(-5))),
+    );
+    test_expression(
+        "Std.Math.MinL(-7L,0L)",
+        &Value::BigInt(Rc::new(BigInt::from(-7))),
+    );
 }
 
 #[test]
@@ -300,11 +321,11 @@ fn check_round_away_from_zero() {
 fn check_divrem_i() {
     test_expression(
         "Std.Math.DivRemI(20, 3)",
-        &Value::Tuple(vec![Value::Int(6), Value::Int(2)].into(), None),
+        &Value::tuple(vec![Value::Int(6), Value::Int(2)].into(), None),
     );
     test_expression(
         "Std.Math.DivRemI(-20, 3)",
-        &Value::Tuple(vec![Value::Int(-6), Value::Int(-2)].into(), None),
+        &Value::tuple(vec![Value::Int(-6), Value::Int(-2)].into(), None),
     );
 }
 
@@ -312,10 +333,10 @@ fn check_divrem_i() {
 fn check_divrem_l() {
     test_expression(
         "Std.Math.DivRemL(20L, 3L)",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
-                Value::BigInt(BigInt::from(6)),
-                Value::BigInt(BigInt::from(2)),
+                Value::BigInt(Rc::new(BigInt::from(6))),
+                Value::BigInt(Rc::new(BigInt::from(2))),
             ]
             .into(),
             None,
@@ -323,10 +344,10 @@ fn check_divrem_l() {
     );
     test_expression(
         "Std.Math.DivRemL(-20L, 3L)",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
-                Value::BigInt(BigInt::from(-6)),
-                Value::BigInt(BigInt::from(-2)),
+                Value::BigInt(Rc::new(BigInt::from(-6))),
+                Value::BigInt(Rc::new(BigInt::from(-2))),
             ]
             .into(),
             None,
@@ -344,11 +365,11 @@ fn check_modulus_i() {
 fn check_modulus_l() {
     test_expression(
         "Std.Math.ModulusL(20L, 3L)",
-        &Value::BigInt(BigInt::from(2)),
+        &Value::BigInt(Rc::new(BigInt::from(2))),
     );
     test_expression(
         "Std.Math.ModulusL(-20L, 3L)",
-        &Value::BigInt(BigInt::from(1)),
+        &Value::BigInt(Rc::new(BigInt::from(1))),
     );
 }
 
@@ -363,15 +384,15 @@ fn check_exp_mod_i() {
 fn check_exp_mod_l() {
     test_expression(
         "Std.Math.ExpModL(1L,10L,10L)",
-        &Value::BigInt(BigInt::from(1)),
+        &Value::BigInt(Rc::new(BigInt::from(1))),
     );
     test_expression(
         "Std.Math.ExpModL(10L,0L,10L)",
-        &Value::BigInt(BigInt::from(1)),
+        &Value::BigInt(Rc::new(BigInt::from(1))),
     );
     test_expression(
         "Std.Math.ExpModL(2L,10L,10L)",
-        &Value::BigInt(BigInt::from(4)),
+        &Value::BigInt(Rc::new(BigInt::from(4))),
     );
 }
 
@@ -386,15 +407,15 @@ fn check_inverse_mod_i() {
 fn check_inverse_mod_l() {
     test_expression(
         "Std.Math.InverseModL(2L,5L)",
-        &Value::BigInt(BigInt::from(3)),
+        &Value::BigInt(Rc::new(BigInt::from(3))),
     );
     test_expression(
         "Std.Math.InverseModL(3L,10L)",
-        &Value::BigInt(BigInt::from(7)),
+        &Value::BigInt(Rc::new(BigInt::from(7))),
     );
     test_expression(
         "Std.Math.InverseModL(-1L,5L)",
-        &Value::BigInt(BigInt::from(4)),
+        &Value::BigInt(Rc::new(BigInt::from(4))),
     );
 }
 
@@ -418,15 +439,15 @@ fn check_gcd_i() {
 fn check_gcd_l() {
     test_expression(
         "Std.Math.GreatestCommonDivisorL(0L,0L)",
-        &Value::BigInt(BigInt::from(0)),
+        &Value::BigInt(Rc::new(BigInt::from(0))),
     );
     test_expression(
         "Std.Math.GreatestCommonDivisorL(2L*3L*5L,2L*3L*7L)",
-        &Value::BigInt(BigInt::from(2 * 3)),
+        &Value::BigInt(Rc::new(BigInt::from(2 * 3))),
     );
     test_expression(
         "Std.Math.GreatestCommonDivisorL(222232244629420445529739893461909967206666939096499764990979600L,359579325206583560961765665172189099052367214309267232255589801L)",
-        &Value::BigInt(BigInt::from(1)),
+        &Value::BigInt(Rc::new(BigInt::from(1))),
     );
 }
 
@@ -454,23 +475,23 @@ fn check_cfc_i() {
     // to return canonical result.
     test_expression(
         "Std.Math.ContinuedFractionConvergentI((72,100), 2)",
-        &Value::Tuple(vec![Value::Int(-1), Value::Int(-1)].into(), None),
+        &Value::tuple(vec![Value::Int(-1), Value::Int(-1)].into(), None),
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentI((72,100), 3)",
-        &Value::Tuple(vec![Value::Int(2), Value::Int(3)].into(), None),
+        &Value::tuple(vec![Value::Int(2), Value::Int(3)].into(), None),
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentI((72,100), 4)",
-        &Value::Tuple(vec![Value::Int(-3), Value::Int(-4)].into(), None),
+        &Value::tuple(vec![Value::Int(-3), Value::Int(-4)].into(), None),
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentI((72,100), 7)",
-        &Value::Tuple(vec![Value::Int(5), Value::Int(7)].into(), None),
+        &Value::tuple(vec![Value::Int(5), Value::Int(7)].into(), None),
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentI((72,100), 25)",
-        &Value::Tuple(vec![Value::Int(-18), Value::Int(-25)].into(), None),
+        &Value::tuple(vec![Value::Int(-18), Value::Int(-25)].into(), None),
     );
 }
 
@@ -481,10 +502,10 @@ fn check_cfc_l() {
     // to return canonical result.
     test_expression(
         "Std.Math.ContinuedFractionConvergentL((72L,100L), 2L)",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
-                Value::BigInt(BigInt::from(-1)),
-                Value::BigInt(BigInt::from(-1)),
+                Value::BigInt(Rc::new(BigInt::from(-1))),
+                Value::BigInt(Rc::new(BigInt::from(-1))),
             ]
             .into(),
             None,
@@ -492,10 +513,10 @@ fn check_cfc_l() {
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentL((72L,100L), 3L)",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
-                Value::BigInt(BigInt::from(2)),
-                Value::BigInt(BigInt::from(3)),
+                Value::BigInt(Rc::new(BigInt::from(2))),
+                Value::BigInt(Rc::new(BigInt::from(3))),
             ]
             .into(),
             None,
@@ -503,10 +524,10 @@ fn check_cfc_l() {
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentL((72L,100L), 25L)",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
-                Value::BigInt(BigInt::from(-18)),
-                Value::BigInt(BigInt::from(-25)),
+                Value::BigInt(Rc::new(BigInt::from(-18))),
+                Value::BigInt(Rc::new(BigInt::from(-25))),
             ]
             .into(),
             None,
@@ -514,10 +535,10 @@ fn check_cfc_l() {
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentL((170141183460469231731687303715884105727L,331780596164137120496034969018767441441L), 2L)",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
-                Value::BigInt(BigInt::from(1)),
-                Value::BigInt(BigInt::from(2)),
+                Value::BigInt(Rc::new(BigInt::from(1))),
+                Value::BigInt(Rc::new(BigInt::from(2))),
             ]
             .into(),
             None,
@@ -525,10 +546,10 @@ fn check_cfc_l() {
     );
     test_expression(
         "Std.Math.ContinuedFractionConvergentL((170141183460469231731687303715884105727L,331780596164137120496034969018767441441L), 1000000L)",
-        &Value::Tuple(
+        &Value::tuple(
             vec![
-                Value::BigInt(BigInt::from(33_781)),
-                Value::BigInt(BigInt::from(65_874)),
+                Value::BigInt(Rc::new(BigInt::from(33_781))),
+                Value::BigInt(Rc::new(BigInt::from(65_874))),
             ]
             .into(),
             None,
@@ -606,18 +627,27 @@ fn check_factorial_i() {
 
 #[test]
 fn check_factorial_l() {
-    test_expression("Std.Math.FactorialL(0)", &Value::BigInt(BigInt::from(1)));
-    test_expression("Std.Math.FactorialL(1)", &Value::BigInt(BigInt::from(1)));
-    test_expression("Std.Math.FactorialL(2)", &Value::BigInt(BigInt::from(2)));
+    test_expression(
+        "Std.Math.FactorialL(0)",
+        &Value::BigInt(Rc::new(BigInt::from(1))),
+    );
+    test_expression(
+        "Std.Math.FactorialL(1)",
+        &Value::BigInt(Rc::new(BigInt::from(1))),
+    );
+    test_expression(
+        "Std.Math.FactorialL(2)",
+        &Value::BigInt(Rc::new(BigInt::from(2))),
+    );
     test_expression(
         "Std.Math.FactorialL(10)",
-        &Value::BigInt(BigInt::from(3_628_800)),
+        &Value::BigInt(Rc::new(BigInt::from(3_628_800))),
     );
     test_expression(
         "Std.Math.FactorialL(170)",
-        &Value::BigInt(BigInt::from_str(
+        &Value::BigInt(Rc::new(BigInt::from_str(
             "7257415615307998967396728211129263114716991681296451376543577798900561843401706157852350749242617459511490991237838520776666022565442753025328900773207510902400430280058295603966612599658257104398558294257568966313439612262571094946806711205568880457193340212661452800000000000000000000000000000000000000000"
-        ).expect("Cannot parse static BigInt in Rust code."))
+        ).expect("Cannot parse static BigInt in Rust code.")))
     );
 }
 
@@ -816,13 +846,13 @@ fn check_negation_c() {
         "{
         import Std.Math.*;
         NegationC(Complex(1.0,2.0))}",
-        &Value::Tuple(vec![Value::Double(-1.0), Value::Double(-2.0)].into(), None),
+        &Value::tuple(vec![Value::Double(-1.0), Value::Double(-2.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         NegationC(Complex(5.0,-1.0))}",
-        &Value::Tuple(vec![Value::Double(-5.0), Value::Double(1.0)].into(), None),
+        &Value::tuple(vec![Value::Double(-5.0), Value::Double(1.0)].into(), None),
     );
 }
 
@@ -832,13 +862,13 @@ fn check_negation_cp() {
         "{
         import Std.Math.*;
         NegationCP(ComplexPolar(1.0,0.0))}",
-        &Value::Tuple(vec![Value::Double(1.0), Value::Double(PI)].into(), None),
+        &Value::tuple(vec![Value::Double(1.0), Value::Double(PI)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         NegationCP(ComplexPolar(5.0,-PI()/2.0))}",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Double(5.0), Value::Double(PI / 2.0)].into(),
             None,
         ),
@@ -851,13 +881,13 @@ fn check_plus_c() {
         "{
         import Std.Math.*;
         PlusC(Complex(1.0,0.0), Complex(0.0,1.0))}",
-        &Value::Tuple(vec![Value::Double(1.0), Value::Double(1.0)].into(), None),
+        &Value::tuple(vec![Value::Double(1.0), Value::Double(1.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         PlusC(Complex(10.0,10.0), Complex(-10.0,10.0))}",
-        &Value::Tuple(vec![Value::Double(0.0), Value::Double(20.0)].into(), None),
+        &Value::tuple(vec![Value::Double(0.0), Value::Double(20.0)].into(), None),
     );
 }
 
@@ -867,7 +897,7 @@ fn check_plus_cp() {
         "{
         import Std.Math.*;
         PlusCP(ComplexPolar(1.0,0.0), ComplexPolar(1.0,PI()/2.0))}",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Double(2.0_f64.sqrt()), Value::Double(PI / 4.0)].into(),
             None,
         ),
@@ -876,7 +906,7 @@ fn check_plus_cp() {
         "{
         import Std.Math.*;
         PlusCP(ComplexPolar(10.0,PI()/4.0), ComplexPolar(10.0,3.0*PI()/4.0))}",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Double(200.0_f64.sqrt()), Value::Double(PI / 2.0)].into(),
             None,
         ),
@@ -889,13 +919,13 @@ fn check_minus_c() {
         "{
         import Std.Math.*;
         MinusC(Complex(1.0,0.0), Complex(0.0,1.0))}",
-        &Value::Tuple(vec![Value::Double(1.0), Value::Double(-1.0)].into(), None),
+        &Value::tuple(vec![Value::Double(1.0), Value::Double(-1.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         MinusC(Complex(10.0,10.0), Complex(-10.0,10.0))}",
-        &Value::Tuple(vec![Value::Double(20.0), Value::Double(0.0)].into(), None),
+        &Value::tuple(vec![Value::Double(20.0), Value::Double(0.0)].into(), None),
     );
 }
 
@@ -905,7 +935,7 @@ fn check_minus_cp() {
         "{
         import Std.Math.*;
         MinusCP(ComplexPolar(4.0,0.0), ComplexPolar(1.0,-PI()))}",
-        &Value::Tuple(vec![Value::Double(5.0), Value::Double(0.0)].into(), None),
+        &Value::tuple(vec![Value::Double(5.0), Value::Double(0.0)].into(), None),
     );
 }
 
@@ -915,19 +945,19 @@ fn check_times_c() {
         "{
         import Std.Math.*;
         TimesC(Complex(2.0,0.0), Complex(3.0,0.0))}",
-        &Value::Tuple(vec![Value::Double(6.0), Value::Double(0.0)].into(), None),
+        &Value::tuple(vec![Value::Double(6.0), Value::Double(0.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         TimesC(Complex(3.0,0.0), Complex(0.0,1.0))}",
-        &Value::Tuple(vec![Value::Double(0.0), Value::Double(3.0)].into(), None),
+        &Value::tuple(vec![Value::Double(0.0), Value::Double(3.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         TimesC(Complex(1.0,2.0), Complex(3.0,4.0))}",
-        &Value::Tuple(vec![Value::Double(-5.0), Value::Double(10.0)].into(), None),
+        &Value::tuple(vec![Value::Double(-5.0), Value::Double(10.0)].into(), None),
     );
 }
 
@@ -937,7 +967,7 @@ fn check_times_cp() {
         "{
         import Std.Math.*;
         TimesCP(ComplexPolar(1.0,0.0), ComplexPolar(1.0,PI()/2.0))}",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Double(1.0), Value::Double(PI / 2.0)].into(),
             None,
         ),
@@ -946,7 +976,7 @@ fn check_times_cp() {
         "{
         import Std.Math.*;
         TimesCP(ComplexPolar(1.0,PI()/4.0), ComplexPolar(2.0,3.0*PI()/4.0))}",
-        &Value::Tuple(vec![Value::Double(2.0), Value::Double(PI)].into(), None),
+        &Value::tuple(vec![Value::Double(2.0), Value::Double(PI)].into(), None),
     );
 }
 
@@ -956,13 +986,13 @@ fn check_pow_c() {
         "{
         import Std.Math.*;
         PowC(Complex(2.0,0.0), Complex(3.0,0.0))}",
-        &Value::Tuple(vec![Value::Double(8.0), Value::Double(0.0)].into(), None),
+        &Value::tuple(vec![Value::Double(8.0), Value::Double(0.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         PowC(Complex(0.0,1.0), Complex(0.0,1.0))}",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Double(E.powf(-PI / 2.0)), Value::Double(0.0)].into(),
             None,
         ),
@@ -975,7 +1005,7 @@ fn check_pow_cp() {
         "{
         import Std.Math.*;
         PowCP(ComplexPolar(2.0,0.0), ComplexPolar(3.0,0.0))}",
-        &Value::Tuple(vec![Value::Double(8.0), Value::Double(0.0)].into(), None),
+        &Value::tuple(vec![Value::Double(8.0), Value::Double(0.0)].into(), None),
     );
 }
 
@@ -985,19 +1015,19 @@ fn check_divide_by_c() {
         "{
         import Std.Math.*;
         DividedByC(Complex(1.0,0.0), Complex(2.0,0.0))}",
-        &Value::Tuple(vec![Value::Double(0.5), Value::Double(0.0)].into(), None),
+        &Value::tuple(vec![Value::Double(0.5), Value::Double(0.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         DividedByC(Complex(3.0,0.0), Complex(0.0,1.0))}",
-        &Value::Tuple(vec![Value::Double(0.0), Value::Double(-3.0)].into(), None),
+        &Value::tuple(vec![Value::Double(0.0), Value::Double(-3.0)].into(), None),
     );
     test_expression(
         "{
         import Std.Math.*;
         DividedByC(Complex(1.0,2.0), Complex(3.0,4.0))}",
-        &Value::Tuple(vec![Value::Double(0.44), Value::Double(0.08)].into(), None),
+        &Value::tuple(vec![Value::Double(0.44), Value::Double(0.08)].into(), None),
     );
 }
 
@@ -1007,7 +1037,7 @@ fn check_devide_by_cp() {
         "{
         import Std.Math.*;
         DividedByCP(ComplexPolar(1.0,0.0), ComplexPolar(1.0,PI()/2.0))}",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Double(1.0), Value::Double(-PI / 2.0)].into(),
             None,
         ),
@@ -1016,7 +1046,7 @@ fn check_devide_by_cp() {
         "{
         import Std.Math.*;
         DividedByCP(ComplexPolar(1.0,PI()/4.0), ComplexPolar(2.0,3.0*PI()/4.0))}",
-        &Value::Tuple(
+        &Value::tuple(
             vec![Value::Double(0.5), Value::Double(-PI / 2.0)].into(),
             None,
         ),

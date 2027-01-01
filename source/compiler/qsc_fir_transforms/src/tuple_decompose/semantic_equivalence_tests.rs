@@ -129,7 +129,7 @@ fn struct_reassignment_as_trailing_block_expr_preserves_semantics() {
             }
         }
     "#},
-        qsc_eval::val::Value::Tuple(
+        qsc_eval::val::Value::tuple(
             vec![qsc_eval::val::Value::Int(1), qsc_eval::val::Value::Int(2)].into(),
             None,
         ),
@@ -151,7 +151,7 @@ fn struct_reassignment_as_trailing_if_block_expr_preserves_semantics() {
             }
         }
     "#},
-        qsc_eval::val::Value::Tuple(
+        qsc_eval::val::Value::tuple(
             vec![qsc_eval::val::Value::Int(1), qsc_eval::val::Value::Int(2)].into(),
             None,
         ),

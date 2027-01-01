@@ -64,11 +64,12 @@ macro_rules! fir_id {
 
         impl From<usize> for $id {
             fn from(value: usize) -> Self {
-                $id(value.try_into().expect(&format!(
-                    "Value, {}, does not fit into {}",
-                    value,
-                    stringify!($id)
-                )))
+                $id(value.try_into().unwrap_or_else(|err| {
+                    panic!(
+                        "Value, {value}, does not fit into {}: {err:?}",
+                        stringify!($id)
+                    )
+                }))
             }
         }
 
@@ -114,7 +115,7 @@ fir_id!(LocalVarId);
 
 /// A unique identifier for a package within a package store.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct PackageId(usize);
+pub struct PackageId(u32);
 
 /// A span qualified by the FIR package that owns it.
 pub type PackageSpan = qsc_data_structures::span::PackageSpan<PackageId>;
@@ -138,19 +139,23 @@ impl Display for PackageId {
 
 impl From<PackageId> for usize {
     fn from(value: PackageId) -> Self {
-        value.0
+        value.0 as usize
     }
 }
 
 impl From<usize> for PackageId {
     fn from(value: usize) -> Self {
-        PackageId(value)
+        Self(
+            value
+                .try_into()
+                .expect("PackageId value should fit into u32"),
+        )
     }
 }
 
 /// A unique identifier for an item within a package.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct LocalItemId(usize);
+pub struct LocalItemId(u32);
 
 impl LocalItemId {
     /// The successor of this ID.
@@ -168,13 +173,17 @@ impl Display for LocalItemId {
 
 impl From<usize> for LocalItemId {
     fn from(value: usize) -> Self {
-        Self(value)
+        Self(
+            value
+                .try_into()
+                .expect("LocalItemId value should fit into u32"),
+        )
     }
 }
 
 impl From<LocalItemId> for usize {
     fn from(value: LocalItemId) -> Self {
-        value.0
+        value.0 as usize
     }
 }
 
@@ -951,12 +960,13 @@ pub enum ExecGraphExpr {
     Assign(ExprId),
     AssignOp {
         op: BinOp,
-        lhs: ExprId,
+        var_id: LocalVarId,
         lhs_span: Span,
         rhs_span: Span,
     },
     AssignIndex {
-        lhs: ExprId,
+        var_id: LocalVarId,
+        lhs_span: Span,
         mid_span: Span,
     },
     BinOp {
@@ -1754,7 +1764,7 @@ pub enum QubitSource {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Lit {
     /// A big integer literal.
-    BigInt(BigInt),
+    BigInt(Rc<BigInt>),
     /// A boolean literal.
     Bool(bool),
     /// A floating-point literal.

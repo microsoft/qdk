@@ -46,6 +46,19 @@ pub(crate) fn transform_to_ssa(program: &mut Program, preds: &IndexMap<BlockId, 
     }
 }
 
+fn insert_input_var_mappings(
+    input_vars: &[(VariableId, Ty)],
+    var_map: &mut FxHashMap<VariableId, OperandMapping>,
+) {
+    for &(variable_id, ty) in input_vars {
+        let mapping = OperandMapping::Deep(Operand::Variable(Variable { variable_id, ty }));
+        assert!(
+            var_map.insert(variable_id, mapping).is_none(),
+            "input vars should only be initialized once by parameters"
+        );
+    }
+}
+
 // Transform a single bodied callable into SSA form. Only the blocks reachable from the body's entry
 // are processed, and the body's live-in parameters are seeded as definitions at the entry.
 fn transform_body_to_ssa(
@@ -75,25 +88,13 @@ fn transform_body_to_ssa(
             // The body entry has no predecessors and therefore has no phi nodes.
             // Initialize the variable map for the entry block and process it immediately.
             // Each parameter is its own initial SSA version, defined at the body entry.
-            for &(var_id, ty) in input_vars {
-                assert!(
-                    var_map
-                        .insert(
-                            var_id,
-                            OperandMapping::Deep(Operand::Variable(Variable {
-                                variable_id: var_id,
-                                ty,
-                            })),
-                        )
-                        .is_none(),
-                    "input vars should only be initialized once by parameters"
-                );
-            }
+            insert_input_var_mappings(input_vars, &mut var_map);
             map_variable_use_in_block(
                 program.get_block_mut(block_id),
                 &mut var_map,
                 &FxHashSet::default(),
                 None,
+                next_var_id,
             );
             block_var_map.insert(block_id, var_map);
             continue;
@@ -191,7 +192,13 @@ fn transform_body_to_ssa(
 
         // Now that the block has finished processing, apply any updates to the block and
         // merge those updates into the stored variable map to propagate to successors.
-        map_variable_use_in_block(block, &mut var_map, &FxHashSet::default(), None);
+        map_variable_use_in_block(
+            block,
+            &mut var_map,
+            &FxHashSet::default(),
+            None,
+            next_var_id,
+        );
 
         block_var_map.insert(block_id, var_map);
     }

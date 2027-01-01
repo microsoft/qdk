@@ -91,8 +91,9 @@ fn compile_and_run_internal(sources: SourceMap, debug: bool) -> String {
         }
     };
 
-    interpreter.set_classical_seed(Some(1));
-    interpreter.set_quantum_seed(Some(1));
+    // With these seeds, Shor finds the factor by period finding instead of guessing it.
+    interpreter.set_classical_seed(Some(3));
+    interpreter.set_quantum_seed(Some(2));
 
     let mut output = Vec::new();
     let mut out = GenericReceiver::new(&mut output);

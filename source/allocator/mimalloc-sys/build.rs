@@ -50,6 +50,8 @@ fn compile_mimalloc() {
 
     if build.get_compiler().is_like_msvc() {
         build.static_crt(true);
+    } else if target.contains("linux") || target.contains("apple") {
+        build.flag_if_supported("-fstack-protector-strong");
     }
     // turn off debug mode
     build.define("MI_DEBUG", "0");

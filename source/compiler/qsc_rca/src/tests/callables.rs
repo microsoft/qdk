@@ -11,6 +11,43 @@ use expect_test::expect;
 use qsc::TargetCapabilityFlags;
 
 #[test]
+fn scalar_index_and_final_array_parameter_keep_their_distinct_capabilities() {
+    let mut context = CompilationContext::default();
+    context
+        .update("function ReadOffset(index : Int, values : Int[]) : Int { values[index] + index }");
+    check_callable_compute_properties(
+        &context.fir_store,
+        context.get_compute_properties(),
+        "ReadOffset",
+        &expect![[r#"
+            Callable: CallableComputeProperties:
+                body: ApplicationsGeneratorSet:
+                    inherent: Static
+                    dynamic_param_applications:
+                        [0]: [Parameter Type Element] ElementParamApplication:
+                            constant: Dynamic:
+                                runtime_features: RuntimeFeatureFlags(0x0)
+                                value_kind: Constant
+                            variable: Dynamic:
+                                runtime_features: RuntimeFeatureFlags(UseOfDynamicInt | UseOfDynamicIndex)
+                                value_kind: Variable
+                        [1]: [Parameter Type Array] ArrayParamApplication:
+                            constant_content: Dynamic:
+                                runtime_features: RuntimeFeatureFlags(0x0)
+                                value_kind: Constant
+                            static_size: Dynamic:
+                                runtime_features: RuntimeFeatureFlags(UseOfDynamicInt)
+                                value_kind: Variable
+                            dynamic_size: Dynamic:
+                                runtime_features: RuntimeFeatureFlags(UseOfDynamicInt | UseOfDynamicallySizedArray)
+                                value_kind: Variable
+                adj: <none>
+                ctl: <none>
+                ctl-adj: <none>"#]],
+    );
+}
+
+#[test]
 fn check_rca_for_function_in_core_package() {
     let compilation_context = CompilationContext::default();
     check_callable_compute_properties(

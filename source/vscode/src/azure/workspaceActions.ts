@@ -24,6 +24,11 @@ import {
 import { getRandomGuid } from "../utils";
 import { EventType, sendTelemetryEvent, UserFlowStatus } from "../telemetry";
 import { getTenantIdAndToken, getTokenForWorkspace } from "./auth";
+import {
+  INVALID_QUANTUM_ENDPOINT_MESSAGE,
+  isValidQuantumEndpointUri,
+  stripWorkspaceFromEndpoint,
+} from "./endpointValidation";
 import { redactPayload, redactUriQuery } from "./logRedaction";
 
 function getQuantumOsRoot(): string {
@@ -78,13 +83,13 @@ export async function getWorkspacePortalLink(workspace: WorkspaceConnection) {
 
   if (isV2Workspace) {
     // Quantum OS link format:
-    // https://manage.quantum.microsoft.com/workspaces/<workspace-name>
+    // https://manage.quantum.microsoft.com/workspace
     //   #tenantId=<tenant-id>&subscriptionId=<sub-id>&role=Researcher&offeringId=<provider-id>&workspaceId=<workspace-id>
     //
     // workspace.id starts with '/' (e.g. "/subscriptions/.../Workspaces/<name>"),
     // so it is appended directly to produce a clean path with literal slashes.
     const fragment = await buildQuantumOsFragment(workspace);
-    return `${getQuantumOsRoot()}/workspaces/${workspace.name}#${fragment}`;
+    return `${getQuantumOsRoot()}/workspace#${fragment}`;
   }
 
   // Azure Portal link format:
@@ -342,6 +347,21 @@ async function getWorkspaceWithConnectionString(
       }
     }
 
+    if (!isValidQuantumEndpointUri(workspace.endpointUri)) {
+      const action = await vscode.window.showErrorMessage(
+        INVALID_QUANTUM_ENDPOINT_MESSAGE,
+        { modal: true },
+        "Retry",
+      );
+      if (action === "Retry") {
+        continue;
+      } else {
+        endEventProperties.reason = "invalid workspace endpoint URI entered";
+        endEventProperties.flowStatus = UserFlowStatus.Aborted;
+        return;
+      }
+    }
+
     try {
       await queryWorkspace(workspace);
       return workspace;
@@ -493,19 +513,14 @@ async function getWorkspaceWithAzureAD(
   return result;
 }
 
-function stripWorkspaceFromEndpoint(
-  endpointUri: string,
-  workspaceName: string,
-): string {
-  // Sometimes the endpoint URI includes the workspace name as a subdomain, e.g. https://ws-devtools-prod.westus-v2.quantum.azure.com
-  // whereas we want to remove it to get the base endpoint for the workspace.
-  return endpointUri.replace(`https://${workspaceName}.`, "https://");
-}
-
 // Reference for existing queries in Python SDK and Azure schema:
 // - https://github.com/microsoft/qdk-python/blob/main/azure-quantum/azure/quantum/_client/aio/operations/_operations.py
 // - https://github.com/Azure/azure-rest-api-specs/blob/main/specification/quantum/data-plane/Microsoft.Quantum/preview/2022-09-12-preview/quantum.json
 export async function queryWorkspace(workspace: WorkspaceConnection) {
+  if (!isValidQuantumEndpointUri(workspace.endpointUri)) {
+    throw new Error(INVALID_QUANTUM_ENDPOINT_MESSAGE);
+  }
+
   try {
     const start = performance.now();
     const token = await getTokenForWorkspace(workspace);

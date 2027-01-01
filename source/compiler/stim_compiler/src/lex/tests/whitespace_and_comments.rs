@@ -201,16 +201,14 @@ fn comment_between_instructions_is_skipped() {
         "H\n# a comment\nX",
         &expect![[r#"
             instruction_name(H) [0-1]
-            newline(\n) [1-2]
-            newline(\n) [13-14]
+            newline(\n# a comment\n) [1-14]
             instruction_name(X) [14-15]"#]],
     );
     check(
         "H\r\n# a comment\r\nX",
         &expect![[r#"
             instruction_name(H) [0-1]
-            newline(\n) [2-3]
-            newline(\n) [15-16]
+            newline(\n# a comment\r\n) [2-16]
             instruction_name(X) [16-17]"#]],
     );
 }
@@ -220,7 +218,70 @@ fn blank_lines_and_comments_only() {
     check(
         "\n# comment\n\n",
         &expect![[r#"
-        newline(\n) [0-1]
-        newline(\n\n) [10-12]"#]],
+            newline(\n# comment\n\n) [0-12]"#]],
+    );
+}
+
+#[test]
+fn comment_only_lines_merge_like_blank_lines() {
+    check(
+        "H\n  # one\n\n\t# two\nX",
+        &expect![[r#"
+            instruction_name(H) [0-1]
+            newline(\n  # one\n\n\t# two\n) [1-18]
+            instruction_name(X) [18-19]"#]],
+    );
+    check(
+        "REPEAT 2 {\n  H 0\n  # comment\n}",
+        &expect![[r#"
+            instruction_name(REPEAT) [0-6]
+            uint(2) [7-8]
+            open(brace)({) [9-10]
+            newline(\n  ) [10-13]
+            instruction_name(H) [13-14]
+            uint(0) [15-16]
+            newline(\n  # comment\n) [16-29]
+            close(brace)(}) [29-30]"#]],
+    );
+}
+
+#[test]
+fn trailing_comment_keeps_its_newline() {
+    check(
+        "H 0 # c\nX 1",
+        &expect![[r#"
+            instruction_name(H) [0-1]
+            uint(0) [2-3]
+            newline(\n) [7-8]
+            instruction_name(X) [8-9]
+            uint(1) [10-11]"#]],
+    );
+    check(
+        "H 0 # c\n# d\nX 1",
+        &expect![[r#"
+            instruction_name(H) [0-1]
+            uint(0) [2-3]
+            newline(\n# d\n) [7-12]
+            instruction_name(X) [12-13]
+            uint(1) [14-15]"#]],
+    );
+    check(
+        "H 0 # c\r\nX 1",
+        &expect![[r#"
+            instruction_name(H) [0-1]
+            uint(0) [2-3]
+            newline(\n) [8-9]
+            instruction_name(X) [9-10]
+            uint(1) [11-12]"#]],
+    );
+}
+
+#[test]
+fn comment_only_line_at_end_of_file() {
+    check(
+        "H\n# c",
+        &expect![[r#"
+            instruction_name(H) [0-1]
+            newline(\n# c) [1-5]"#]],
     );
 }

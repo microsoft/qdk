@@ -1,11 +1,14 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT License.
 
+import pytest
 
+from qdk import TargetProfile
 from qdk._context import Context
 from qdk.qre import ISA, LOGICAL, PSSPC, LatticeSurgery, linear_function
 from qdk.qre._qre import _ProvenanceGraph
 from qdk.qre.application import QSharpApplication
+from qdk.qre.interop import trace_from_qir
 from qdk.qre.instruction_ids import (
     CCX,
     CX,
@@ -102,3 +105,56 @@ def test_qsharp_trace_backend_from_callable(context: Context):
         MEAS_Z,
         MEAS_RESET_Z,
     }
+
+
+@pytest.mark.parametrize("use_qir", [False, True], ids=["trace_backend", "qir"])
+def test_psspc_on_trace_matches_logical_counts(use_qir: bool):
+    """PSSPC charges rotations by multiples of pi/4 as the Q# logical counter does."""
+    context = Context(target_profile=TargetProfile.Base)
+    context.eval(
+        """
+        namespace TestPi4Rotations {
+            import Std.Math.PI;
+
+            operation Entry() : Unit {
+                use (a, b, c) = (Qubit(), Qubit(), Qubit());
+                Rz(PI() / 2.0, c);
+                Rz(PI(), a);
+                Rz(0.3, a);
+                Rz(PI() / 4.0, a);
+                Rxx(3.0 * PI() / 4.0, a, b);
+                Rz(-PI() / 4.0, b);
+                Rx(0.7, b);
+                Ryy(PI() / 4.0, b, c);
+                T(c);
+                CCNOT(a, b, c);
+            }
+        }
+        """
+    )
+    entry = context.code.TestPi4Rotations.Entry
+
+    counts = context.logical_counts(entry)
+    assert counts["tCount"] == 5
+    assert counts["rotationCount"] == 2
+    assert counts["rotationDepth"] == 2
+    assert counts["cczCount"] == 1
+
+    if use_qir:
+        trace = trace_from_qir(str(context.compile(entry)))
+    else:
+        trace = QSharpApplication(entry, use_trace_backend=True).get_trace()
+
+    num_ts_per_rotation = 16
+    psspc = PSSPC(num_ts_per_rotation=num_ts_per_rotation, ccx_magic_states=False)
+    actual = psspc.transform(trace)
+    expected = psspc.transform(QSharpApplication(counts).get_trace())
+
+    assert actual.resource_states == {
+        T: counts["tCount"]
+        + num_ts_per_rotation * counts["rotationCount"]
+        + 4 * counts["cczCount"]
+    }
+    assert actual.resource_states == expected.resource_states
+    assert actual.depth == expected.depth
+    assert actual.base_error == pytest.approx(expected.base_error)

@@ -16,14 +16,14 @@ block_1:
   br i1 %var_3, label %block_2, label %block_3
 block_2:
   %var_4 = load i64, ptr %var_1
-  %var_10_offset_chk = icmp slt i64 %var_4, 0
-  %var_10_offset = select i1 %var_10_offset_chk, i64 1, i64 0
-  %var_10 = getelementptr [3 x ptr], ptr @array0, i64 %var_10_offset, i64 %var_4
-  %var_5 = load ptr, ptr %var_10
+  %var_9_offset_chk = icmp slt i64 %var_4, 0
+  %var_9_offset = select i1 %var_9_offset_chk, i64 1, i64 0
+  %var_9 = getelementptr [3 x ptr], ptr @array0, i64 %var_9_offset, i64 %var_4
+  %var_5 = load ptr, ptr %var_9
   call void @X(ptr %var_5)
-  %var_7 = load i64, ptr %var_1
-  %var_8 = add i64 %var_7, -1
-  store i64 %var_8, ptr %var_1
+  %var_10 = load i64, ptr %var_1
+  %var_7 = add i64 %var_10, -1
+  store i64 %var_7, ptr %var_1
   br label %block_1
 block_3:
   call void @__quantum__qis__mresetz__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 0 to ptr))

@@ -9,11 +9,11 @@ block_0:
   %var_2 = alloca i64
   %var_6 = alloca i1
   %var_9 = alloca i64
+  %var_13 = alloca i64
   %var_14 = alloca i64
   %var_15 = alloca i64
-  %var_16 = alloca i64
-  %var_20 = alloca i1
-  %var_22 = alloca i64
+  %var_19 = alloca i1
+  %var_21 = alloca i64
   call void @__quantum__rt__initialize(ptr null)
   store i64 1, ptr %var_0
   store i64 0, ptr %var_1
@@ -25,70 +25,70 @@ block_1:
   store i1 true, ptr %var_6
   br i1 %var_4, label %block_2, label %block_3
 block_2:
-  %var_35 = load i1, ptr %var_6
-  br i1 %var_35, label %block_4, label %block_5
+  %var_33 = load i1, ptr %var_6
+  br i1 %var_33, label %block_4, label %block_5
 block_3:
   store i1 false, ptr %var_6
   br label %block_2
 block_4:
   %var_7 = load i64, ptr %var_2
   call void @X(ptr inttoptr (i64 0 to ptr))
-  %var_48 = load i64, ptr %var_0
-  store i64 %var_48, ptr %var_9
+  %var_47 = load i64, ptr %var_0
+  store i64 %var_47, ptr %var_9
   %var_11 = icmp eq i64 %var_7, 7
   br i1 %var_11, label %block_6, label %block_8
 block_5:
-  store i64 1, ptr %var_14
+  store i64 1, ptr %var_13
+  store i64 0, ptr %var_14
   store i64 0, ptr %var_15
-  store i64 0, ptr %var_16
   br label %block_7
 block_6:
   call void @X(ptr inttoptr (i64 0 to ptr))
   br label %block_8
 block_7:
-  %var_17 = load i64, ptr %var_16
-  %var_18 = icmp sle i64 %var_17, 1
-  store i1 true, ptr %var_20
-  br i1 %var_18, label %block_9, label %block_10
+  %var_16 = load i64, ptr %var_15
+  %var_17 = icmp sle i64 %var_16, 1
+  store i1 true, ptr %var_19
+  br i1 %var_17, label %block_9, label %block_10
 block_8:
   store i64 5, ptr %var_0
-  %var_51 = load i64, ptr %var_9
-  store i64 %var_51, ptr %var_1
-  %var_12 = load i64, ptr %var_2
-  %var_13 = add i64 %var_12, 1
-  store i64 %var_13, ptr %var_2
+  %var_50 = load i64, ptr %var_9
+  store i64 %var_50, ptr %var_1
+  %var_52 = load i64, ptr %var_2
+  %var_12 = add i64 %var_52, 1
+  store i64 %var_12, ptr %var_2
   br label %block_1
 block_9:
-  %var_41 = load i1, ptr %var_20
-  br i1 %var_41, label %block_11, label %block_12
+  %var_39 = load i1, ptr %var_19
+  br i1 %var_39, label %block_11, label %block_12
 block_10:
-  store i1 false, ptr %var_20
+  store i1 false, ptr %var_19
   br label %block_9
 block_11:
-  %var_21 = load i64, ptr %var_16
+  %var_20 = load i64, ptr %var_15
   call void @X(ptr inttoptr (i64 0 to ptr))
-  %var_42 = load i64, ptr %var_14
-  store i64 %var_42, ptr %var_22
-  %var_24 = icmp eq i64 %var_21, 7
-  br i1 %var_24, label %block_13, label %block_14
+  %var_40 = load i64, ptr %var_13
+  store i64 %var_40, ptr %var_21
+  %var_23 = icmp eq i64 %var_20, 7
+  br i1 %var_23, label %block_13, label %block_14
 block_12:
   call void @Reset(ptr inttoptr (i64 0 to ptr))
-  %var_28 = load i64, ptr %var_1
-  %var_29 = load i64, ptr %var_15
+  %var_26 = load i64, ptr %var_1
+  %var_27 = load i64, ptr %var_14
   call void @__quantum__rt__tuple_record_output(i64 2, ptr @0)
-  call void @__quantum__rt__int_record_output(i64 %var_28, ptr @1)
-  call void @__quantum__rt__int_record_output(i64 %var_29, ptr @2)
+  call void @__quantum__rt__int_record_output(i64 %var_26, ptr @1)
+  call void @__quantum__rt__int_record_output(i64 %var_27, ptr @2)
   ret i64 0
 block_13:
   call void @X(ptr inttoptr (i64 0 to ptr))
   br label %block_14
 block_14:
-  store i64 5, ptr %var_14
-  %var_45 = load i64, ptr %var_22
-  store i64 %var_45, ptr %var_15
-  %var_25 = load i64, ptr %var_16
-  %var_26 = add i64 %var_25, 1
-  store i64 %var_26, ptr %var_16
+  store i64 5, ptr %var_13
+  %var_43 = load i64, ptr %var_21
+  store i64 %var_43, ptr %var_14
+  %var_45 = load i64, ptr %var_15
+  %var_24 = add i64 %var_45, 1
+  store i64 %var_24, ptr %var_15
   br label %block_7
 }
 
@@ -102,9 +102,9 @@ block_15:
 
 declare void @__quantum__qis__x__body(ptr)
 
-define internal void @Reset(ptr %var_27) {
+define internal void @Reset(ptr %var_25) {
 block_16:
-  call void @__quantum__qis__reset__body(ptr %var_27)
+  call void @__quantum__qis__reset__body(ptr %var_25)
   ret void
 }
 
