@@ -5,15 +5,21 @@
 //! in for an NVIDIA library, and glibc's loader names the file it opened.
 //! Its parent declares it only on Linux with glibc.
 
+use crate::test_utils::c_library::absolute_c_library;
 use crate::test_utils::stand_ins::glibc::{ALWAYS_PRESENT_LIBRARY, always_present_library};
-use crate::test_utils::{RemoveFile, unique_temp_path};
-use crate::{
-    LibraryFault, LibrarySource, LoadAttempt,
-    libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
-    libraries::{NativeLibrary, ProbedVersions, check_opened, open, open_file},
+use crate::test_utils::{
+    RemoveFile, packaged_file, packaged_libraries_for_tests, unique_temp_path,
 };
+use crate::{
+    LibraryFault, LibrarySource, LoadAttempt, PackagedLibraries,
+    libraries::function_table::{FunctionTable, SymbolResolver, resolve_required},
+    libraries::{
+        NativeLibrary, OpenedFile, ProbedVersions, check_opened, open, open_file, search_candidates,
+    },
+};
+use std::cell::Cell;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A user sets the variable to the library's path in their installation,
 /// or to a link to it: installations name a library by a link to its
@@ -29,7 +35,9 @@ fn an_absolute_path_to_a_library_or_a_link_to_one_is_the_override() {
     let _remove = RemoveFile(link.clone());
     for path in [file, link] {
         let read_variable = |_: &'static str| Some(OsString::from(&path));
-        let opened = open_file::<OpenedWithoutItsFunction>(read_variable).map(drop);
+        let opened =
+            open_file::<OpenedWithoutItsFunction>(read_variable, &PackagedLibraries::default())
+                .map(drop);
         assert!(
             opened.is_ok(),
             "{} is a library: {opened:?}",
@@ -78,7 +86,7 @@ impl NativeLibrary for OpenedWithoutItsFunction {
 /// is at fault.
 #[test]
 fn an_opened_library_at_fault_is_reported_with_its_path() {
-    let (report, bound) = open::<OpenedWithoutItsFunction>(|_| None);
+    let (report, bound) = open::<OpenedWithoutItsFunction>(|_| None, &PackagedLibraries::default());
     assert!(bound.is_none(), "the library lacks a required function");
     assert_eq!(report.path.as_deref(), always_present_library().path());
     assert_eq!(
@@ -100,10 +108,168 @@ fn an_opened_library_keeps_the_attempts_before_it() {
         message: "libcublasLt.so.12: cannot open shared object file".to_owned(),
         found: None,
     };
-    let (report, _) = check_opened::<OpenedWithoutItsFunction>(Ok((
-        always_present_library(),
-        vec![failed.clone()],
-    )));
+    let (report, _) = check_opened::<OpenedWithoutItsFunction>(Ok(OpenedFile {
+        library: always_present_library(),
+        source: LibrarySource::SystemSearch,
+        attempts_before_load: vec![failed.clone()],
+    }));
     assert_eq!(report.path.as_deref(), always_present_library().path());
     assert_eq!(report.attempts_before_load, [failed]);
+}
+
+/// A library whose file name is that of a file in the tests' working
+/// directory, the crate's `Cargo.toml`.
+struct NamedAsAFileOfTheWorkingDirectory;
+
+impl NativeLibrary for NamedAsAFileOfTheWorkingDirectory {
+    const NAME: &'static str = "manifest";
+    const VARIABLE: &'static str = "QDK_CUTENSORNET_TEST_UNSET_VARIABLE";
+    const FILE_NAME: &'static str = "Cargo.toml";
+    const DEFAULTS: &'static [&'static str] = &[];
+    type Functions = AbsentFunctionTable;
+
+    fn probe_versions<R: SymbolResolver>(_resolver: &R) -> ProbedVersions {
+        ProbedVersions::default()
+    }
+}
+
+/// What the stand-in's override variable holds while discovery reads it.
+#[derive(Clone, Copy)]
+enum OverrideVariable<'a> {
+    Unset,
+    Naming(&'a Path),
+    /// Names the path at the first read only, as when another thread
+    /// unsets the variable during the check.
+    UnsetAfterOneRead(&'a Path),
+    /// A path that is not absolute, which is not a valid override.
+    Relative,
+}
+
+impl<'a> OverrideVariable<'a> {
+    /// The variable reader discovery calls, with the stand-in's variable
+    /// holding this value and every other variable unset.
+    fn reader(self) -> impl Fn(&'static str) -> Option<OsString> + 'a {
+        let reads = Cell::new(0);
+        move |variable| {
+            if variable != OpenedWithoutItsFunction::VARIABLE {
+                return None;
+            }
+            reads.set(reads.get() + 1);
+            match self {
+                Self::Unset => None,
+                Self::Naming(path) => Some(OsString::from(path)),
+                Self::UnsetAfterOneRead(path) => (reads.get() == 1).then(|| OsString::from(path)),
+                Self::Relative => Some(OsString::from(ALWAYS_PRESENT_LIBRARY)),
+            }
+        }
+    }
+}
+
+/// Each library reports where the copy loaded was found: the path its
+/// override names, even if the variable changes during the check, its
+/// packaged file, or the file name the system loader searched for, even
+/// after a packaged file it refused. It reports no source when no copy was
+/// loaded. Each row is a scenario, its override variable and packaged
+/// files, and the source expected. A default path's source is pinned by
+/// the loader's tests, which can stand one in.
+#[test]
+fn each_library_reports_where_the_copy_loaded_was_found() {
+    let c_library = absolute_c_library();
+    let (not_a_library, _remove) = packaged_file::<OpenedWithoutItsFunction>("source-of-copy");
+    let no_package = PackagedLibraries::default();
+    let c_library_packaged = packaged_libraries_for_tests([&c_library]);
+    let refused_packaged = packaged_libraries_for_tests([&not_a_library]);
+    for (scenario, variable, packaged, expected) in [
+        (
+            "an override",
+            OverrideVariable::Naming(&c_library),
+            &no_package,
+            Some(LibrarySource::Override),
+        ),
+        (
+            "an override unset during the check",
+            OverrideVariable::UnsetAfterOneRead(&c_library),
+            &no_package,
+            Some(LibrarySource::Override),
+        ),
+        (
+            "a packaged file",
+            OverrideVariable::Unset,
+            &c_library_packaged,
+            Some(LibrarySource::Packaged),
+        ),
+        (
+            "a file name the system loader found",
+            OverrideVariable::Unset,
+            &no_package,
+            Some(LibrarySource::SystemSearch),
+        ),
+        (
+            "a file name the system loader found after a refused packaged file",
+            OverrideVariable::Unset,
+            &refused_packaged,
+            Some(LibrarySource::SystemSearch),
+        ),
+        (
+            "an invalid override",
+            OverrideVariable::Relative,
+            &no_package,
+            None,
+        ),
+    ] {
+        let (report, _) = open::<OpenedWithoutItsFunction>(variable.reader(), packaged);
+        assert_eq!(report.source, expected, "{scenario}: {report:?}");
+    }
+}
+
+/// A packaged path that is not absolute is not tried: the system loader
+/// would resolve it against its search or the working directory, not the
+/// package's folder. An absolute path of the same name listed after it is
+/// the one tried. The stand-in's file name is `Cargo.toml`, which tests
+/// find in the working directory, the crate's, so a relative path to it
+/// names an existing file. The rows are the packaged paths, and the one
+/// tried, if any.
+#[test]
+fn a_relative_packaged_path_is_not_tried() {
+    assert!(
+        Path::new("Cargo.toml").is_file(),
+        "tests run in the crate's directory"
+    );
+    let absolute = "/env/package/Cargo.toml";
+    for (files, tried) in [
+        (&["Cargo.toml"][..], None),
+        (&["Cargo.toml", absolute][..], Some(absolute)),
+    ] {
+        let relative = packaged_libraries_for_tests(files.iter().copied());
+        let candidates = search_candidates::<NamedAsAFileOfTheWorkingDirectory>(&relative);
+        let packaged: Vec<&Path> = candidates
+            .iter()
+            .filter(|candidate| candidate.source == LibrarySource::Packaged)
+            .map(|candidate| candidate.path.as_path())
+            .collect();
+        assert_eq!(
+            packaged,
+            tried.map(Path::new).into_iter().collect::<Vec<_>>(),
+            "{files:?}"
+        );
+    }
+}
+
+/// A set override is the only path tried when a package installed the
+/// library: the user's setting decides. Here the override names a file the
+/// loader refuses, beside a packaged copy that would load.
+#[test]
+fn an_override_is_tried_alone_even_beside_a_packaged_library() {
+    let (not_a_library, _remove) = packaged_file::<OpenedWithoutItsFunction>("refused-override");
+    let packaged = packaged_libraries_for_tests([absolute_c_library()]);
+    let (report, bound) =
+        open::<OpenedWithoutItsFunction>(|_| Some(OsString::from(&not_a_library)), &packaged);
+    assert!(bound.is_none(), "the override was refused");
+    assert!(
+        matches!(
+            report.faults.as_slice(),
+            [LibraryFault::LoadFailed { attempt }] if attempt.path == not_a_library
+        ),
+        "only the override was tried: {report:?}"
+    );
 }

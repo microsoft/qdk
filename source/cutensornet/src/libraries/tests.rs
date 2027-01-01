@@ -2,21 +2,23 @@
 // Licensed under the MIT License.
 
 //! The rules every library shares, shown on cuTensorNet and the CUDA
-//! Runtime. They are how its paths are chosen (the override variable, or
-//! else the library's defaults), and how an open library is checked and
-//! reported. Each library's own rules (its table, probes and versions) are
-//! tested in its module's file. The rules that need a real library open
-//! are in `opened_libraries`, declared only where the tests can open one
-//! (Linux with glibc).
+//! Runtime. They are how its paths are chosen (the override variable,
+//! checked before anything is loaded, or else the library's packaged file,
+//! then its file name for the system loader's search, then its default
+//! paths), and how an open library is checked and reported. Each library's
+//! own rules (its table, probes and versions) are tested in its module's
+//! file. The rules that need a real library open are in `opened_libraries`,
+//! declared only where the tests can open one (Linux with glibc).
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod opened_libraries;
 
 use crate::test_utils::stand_ins::{StandInResolver, cuda_version, cutensornet_version};
 use crate::test_utils::unique_temp_path;
-use crate::test_utils::{RemoveFile, not_a_shared_object};
+use crate::test_utils::{RemoveFile, not_a_shared_object, packaged_libraries_for_tests};
 use crate::{
-    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, Version,
+    AuditedComponent, FoundAtPath, LibraryFault, LibraryReport, LibrarySource, PackagedLibraries,
+    Version,
     libraries::{
         Candidate, NativeLibrary, cuda_runtime::CudaRuntime, cutensornet::CuTensorNet, inspect,
         open_file, search_candidates,
@@ -33,6 +35,7 @@ fn opened<L: NativeLibrary>() -> LibraryReport {
         attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
+        source: None,
     }
 }
 
@@ -42,7 +45,8 @@ fn opened<L: NativeLibrary>() -> LibraryReport {
 /// keeps the system loader's message when the path was given to it.
 fn refusal_reason(value: impl Into<OsString>) -> &'static str {
     let value = value.into();
-    let refused = open_file::<CudaRuntime>(|_| Some(value.clone())).map(drop);
+    let refused =
+        open_file::<CudaRuntime>(|_| Some(value.clone()), &PackagedLibraries::default()).map(drop);
     let Err(
         fault @ LibraryFault::InvalidOverride {
             variable: "QDK_CUDART_LIBRARY",
@@ -71,7 +75,8 @@ fn refusal_reason(value: impl Into<OsString>) -> &'static str {
 
 /// A user who sets the variable wrong is refused, and the reason alone says
 /// which mistake to fix: a relative path (`libcudart.so.12` would let the
-/// system loader pick any copy on its search path), a mistyped path, a
+/// system loader pick any copy on its search path), an empty value, which
+/// is set but names no absolute path, a mistyped path, a
 /// folder, a link left behind by an uninstalled library, a path through a
 /// file, or a path that cannot be inspected. Each kind of mistake has
 /// its own reason. The mistakes that leave no file there share one.
@@ -83,6 +88,7 @@ fn an_invalid_override_is_refused_with_why() {
             PathBuf::from("libcudart.so.12"),
             "absolute",
         ),
+        ("an empty value", PathBuf::new(), "absolute"),
         (
             "a mistyped path",
             unique_temp_path("missing-override"),
@@ -147,9 +153,12 @@ fn an_override_naming_a_file_the_loader_refuses_failed_to_load() {
         rows.push(("a file the process cannot read", unreadable));
     }
     for (case, path) in rows {
-        let fault = open_file::<CudaRuntime>(|_| Some(OsString::from(&path)))
-            .map(drop)
-            .expect_err("the file is not a library");
+        let fault = open_file::<CudaRuntime>(
+            |_| Some(OsString::from(&path)),
+            &PackagedLibraries::default(),
+        )
+        .map(drop)
+        .expect_err("the file is not a library");
         let LibraryFault::LoadFailed { attempt } = &fault else {
             panic!("{case}: the loader refused the file: {fault:?}");
         };
@@ -208,7 +217,8 @@ fn each_library_is_overridden_by_its_own_variable() {
     let read_variable = |variable: &'static str| {
         (variable == "QDK_CUDART_LIBRARY").then(|| OsString::from("libcudart.so.12"))
     };
-    let cudart = open_file::<CudaRuntime>(read_variable).map(drop);
+    let no_package = PackagedLibraries::default();
+    let cudart = open_file::<CudaRuntime>(read_variable, &no_package).map(drop);
     assert!(
         matches!(
             cudart,
@@ -219,7 +229,7 @@ fn each_library_is_overridden_by_its_own_variable() {
         ),
         "the relative override is refused: {cudart:?}"
     );
-    let cutensornet = open_file::<CuTensorNet>(read_variable).map(drop);
+    let cutensornet = open_file::<CuTensorNet>(read_variable, &no_package).map(drop);
     assert!(
         !matches!(cutensornet, Err(LibraryFault::InvalidOverride { .. })),
         "no cuTensorNet override is set: {cutensornet:?}"
@@ -234,14 +244,15 @@ fn sourced(candidates: Vec<Candidate>) -> Vec<(PathBuf, LibrarySource)> {
         .collect()
 }
 
-/// Without an override, each library's file name is tried first, so the
-/// system loader's search (`LD_LIBRARY_PATH`, a library's run path, the
-/// loader's cache) decides, then the paths NVIDIA's packages install it
-/// at. Each candidate says which of the two it is.
+/// Without an override or a packaged file, each library's file name is
+/// tried first, so the system loader's search (`LD_LIBRARY_PATH`, a
+/// library's run path, the loader's cache) decides, then the paths NVIDIA's
+/// packages install it at. Each candidate says which of the two it is.
 #[test]
 fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
-    let cudart = search_candidates::<CudaRuntime>();
-    let cutensornet = search_candidates::<CuTensorNet>();
+    let no_package = PackagedLibraries::default();
+    let cudart = search_candidates::<CudaRuntime>(&no_package);
+    let cutensornet = search_candidates::<CuTensorNet>(&no_package);
     assert_eq!(
         sourced(cudart),
         [
@@ -263,6 +274,44 @@ fn without_an_override_the_file_name_is_tried_before_the_default_paths() {
             )
         ]
         .map(|(path, source)| (PathBuf::from(path), source))
+    );
+}
+
+/// A packaged file is tried first, before the system loader's search. So a
+/// user who installed NVIDIA's Python wheels needs no `LD_LIBRARY_PATH` to
+/// find the two libraries, and the wheel's copy is used even where the
+/// search would find another.
+/// A packager's list holds every file it installed, of every library. Each
+/// library tries only the file of its own name: the CUDA Runtime's file is
+/// not tried as cuTensorNet, and a file of another version of cuTensorNet
+/// is not tried at all. Of two files of one name, only the first listed is
+/// tried.
+#[test]
+fn a_packaged_file_is_tried_first_only_for_the_library_it_is_named() {
+    let packaged = packaged_libraries_for_tests([
+        "/env/nvidia/cuda_runtime/lib/libcudart.so.12",
+        "/env/cuquantum/lib/libcutensornet.so.3",
+        "/env/torch/lib/libcudart.so.12",
+    ]);
+    let no_package = sourced(search_candidates::<CuTensorNet>(
+        &PackagedLibraries::default(),
+    ));
+    assert_eq!(
+        sourced(search_candidates::<CudaRuntime>(&packaged)),
+        std::iter::once((
+            PathBuf::from("/env/nvidia/cuda_runtime/lib/libcudart.so.12"),
+            LibrarySource::Packaged
+        ))
+        .chain(sourced(search_candidates::<CudaRuntime>(
+            &PackagedLibraries::default()
+        )))
+        .collect::<Vec<_>>(),
+        "the first file of its name, then the file name and the default paths"
+    );
+    assert_eq!(
+        sourced(search_candidates::<CuTensorNet>(&packaged)),
+        no_package,
+        "no packaged file is tried"
     );
 }
 
@@ -331,6 +380,60 @@ fn a_library_at_fault_is_not_bound_and_reports_every_fault() {
 
 /// Checks a resolver's functions as one library's, and returns its report.
 type Inspect = fn(&StandInResolver) -> LibraryReport;
+
+/// The build a library's setup guide advises to install holds each version
+/// discovery requires of it, as its fault shows it, so the advice never
+/// names a build discovery would refuse. Each row is a library's
+/// `install`, the check of its functions, and a resolver whose every
+/// probed version is one past the audited one.
+#[test]
+fn the_install_advised_names_each_version_discovery_requires() {
+    use crate::setup_guide::LibrarySetupGuide;
+    /// A library's install, the check of its functions, and its resolver.
+    type Row = (fn() -> String, Inspect, StandInResolver);
+
+    let rows: [Row; 2] = [
+        (
+            CuTensorNet::install,
+            inspected::<CuTensorNet>,
+            StandInResolver::audited()
+                .with(
+                    "cutensornetGetVersion",
+                    cutensornet_version::<21_301> as *const (),
+                )
+                .with(
+                    "cutensornetGetCudartVersion",
+                    cutensornet_version::<12_091> as *const (),
+                ),
+        ),
+        (
+            CudaRuntime::install,
+            inspected::<CudaRuntime>,
+            StandInResolver::audited()
+                .with("cudaRuntimeGetVersion", cuda_version::<12_091> as *const ()),
+        ),
+    ];
+    for (install, inspect, resolver) in rows {
+        let install = install();
+        let report = inspect(&resolver);
+        let required: Vec<String> = report
+            .faults
+            .iter()
+            .filter_map(|fault| match fault {
+                LibraryFault::UnsupportedVersion {
+                    component,
+                    supported,
+                    ..
+                } => Some(component.encoding().shown(*supported)),
+                _ => None,
+            })
+            .collect();
+        assert!(!required.is_empty(), "{:?}", report.faults);
+        for version in required {
+            assert!(install.contains(&version), "{version} in {install:?}");
+        }
+    }
+}
 
 /// The report of `L` once `resolver`'s functions are checked as `L`'s.
 fn inspected<L: NativeLibrary>(resolver: &StandInResolver) -> LibraryReport {

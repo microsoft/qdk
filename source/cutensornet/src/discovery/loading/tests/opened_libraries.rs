@@ -24,6 +24,7 @@ fn usable<L: NativeLibrary>() -> Checked<L> {
         attempts_before_load: Vec::new(),
         versions: Vec::new(),
         faults: Vec::new(),
+        source: None,
     };
     let functions = L::Functions::resolve(&StandInResolver::audited())
         .expect("the stand-ins resolve every name");
@@ -45,6 +46,7 @@ fn not_loaded<L: NativeLibrary>() -> Checked<L> {
                 found: None,
             }],
         }],
+        source: None,
     };
     (report, None)
 }
@@ -72,7 +74,10 @@ impl CheckLibrary for StandIns {
 #[test]
 fn discovery_succeeds_only_when_every_library_is_usable() {
     for at_fault in [None, Some("CUDA Runtime"), Some("cuTensorNet")] {
-        let report = match (availability_of(StandIns { at_fault }), at_fault) {
+        let report = match (
+            availability_of(StandIns { at_fault }).availability,
+            at_fault,
+        ) {
             (Ok(availability), None) => availability.report().clone(),
             (Err(AvailabilityError::Unusable(report)), Some(_)) => report,
             (Ok(_), Some(_)) => panic!("{at_fault:?} is at fault, yet discovery succeeded"),

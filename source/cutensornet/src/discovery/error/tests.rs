@@ -22,6 +22,7 @@ fn message_of(cuda_faults: Vec<LibraryFault>, cutensornet_faults: Vec<LibraryFau
                 attempts_before_load: Vec::new(),
                 versions: Vec::new(),
                 faults: cuda_faults,
+                source: None,
             },
             LibraryReport {
                 name: "cuTensorNet",
@@ -29,6 +30,7 @@ fn message_of(cuda_faults: Vec<LibraryFault>, cutensornet_faults: Vec<LibraryFau
                 attempts_before_load: Vec::new(),
                 versions: Vec::new(),
                 faults: cutensornet_faults,
+                source: None,
             },
         ],
     };
@@ -123,6 +125,7 @@ fn a_library_not_opened_is_named_without_a_path() {
                     found: None,
                 }],
             }],
+            source: None,
         }],
     };
     let message = AvailabilityError::Unusable(report).to_string();

@@ -3,11 +3,13 @@
 
 //! The CUDA Runtime, NVIDIA's API to the GPU, on which cuTensorNet runs.
 //!
-//! This module's `NativeLibrary` holds everything the crate assumes of the
-//! CUDA Runtime: where it is looked for, the functions looked up in it
-//! (`CudaFunctions`), and its versions. Its versions are `CUDA Runtime`,
-//! which must be 12.9, and `CUDA driver`, reported only. CUDA encodes a
-//! version as `1000·major + 10·minor` (`12090` is 12.9).
+//! This module holds what discovery and the setup check's library steps
+//! assume of the CUDA Runtime. Its `NativeLibrary` says where it is looked
+//! for, the functions looked up in it (`CudaFunctions`), and its versions.
+//! Its versions are `CUDA Runtime`, which must be 12.9, and `CUDA driver`,
+//! reported only. Its `LibrarySetupGuide` says what the setup check shows
+//! of it and advises. CUDA encodes a version as `1000·major + 10·minor`
+//! (`12090` is 12.9).
 //!
 //! One file per family of the table's functions declares their
 //! function-pointer types (for instance `memory`: free memory, allocation,
@@ -53,9 +55,11 @@ mod generated {
 pub(crate) use generated::cudart_12;
 
 use super::{NativeLibrary, ProbedVersions};
+use crate::setup_guide::{DriverFloor, LibrarySetupGuide, or_unread, path_or_unread};
 use crate::{
-    AuditedComponent, LibraryFault,
+    AuditedComponent, LibraryFault, LibraryReport,
     libraries::function_table::{FunctionTable, SymbolResolver},
+    library_report::VersionEncoding,
 };
 use std::ffi::CStr;
 
@@ -67,6 +71,26 @@ use std::ffi::CStr;
 /// runs on it. Discovery's steps are in docs/loading.md, "The steps of
 /// discovery".
 pub(crate) struct CudaRuntime;
+
+/// NVIDIA's floor for CUDA 12 on Linux, 525.60.13: the oldest driver of
+/// CUDA 12's minor version compatibility (NVIDIA's CUDA 12.9 release
+/// notes, "CUDA Toolkit and Minimum Required Driver Version for CUDA Minor
+/// Version Compatibility"). A driver older than it runs no CUDA 12
+/// Runtime. A driver at or above it may still lack features the CUDA
+/// Runtime 12.9 uses; those release notes also give the driver of the CUDA
+/// 12.9 release itself. The QDK adds no floor of its own.
+const DRIVER_FLOOR: DriverFloor = DriverFloor {
+    cuda: 12_000,
+    release: "525.60.13",
+};
+
+/// The component of the CUDA Runtime's report that is the driver's
+/// version.
+const DRIVER: &str = "CUDA driver";
+
+/// The driver version CUDA reports, with success, when no NVIDIA driver is
+/// installed (`cudaDriverGetVersion`'s documentation).
+const NO_DRIVER: i128 = 0;
 
 /// The CUDA Runtime 12.9, the release the bindings were audited against.
 /// cuTensorNet must also have been built against it.
@@ -125,6 +149,130 @@ impl NativeLibrary for CudaRuntime {
     }
 }
 
+impl LibrarySetupGuide for CudaRuntime {
+    const DRIVER_VERSION: Option<&'static str> = Some(DRIVER);
+
+    /// The audited CUDA Runtime release, the version `probe_versions`
+    /// checks.
+    fn install() -> String {
+        format!(
+            "the CUDA Runtime {}",
+            AuditedComponent::CudaRuntime
+                .encoding()
+                .shown(AUDITED_VERSION.into())
+        )
+    }
+
+    /// A driver version is advised only on evidence of one:
+    ///
+    /// - the driver read is below the floor, whatever `status`: the floor;
+    /// - CUDA reports the driver insufficient
+    ///   (`cudaErrorInsufficientDriver`), and no read shows that it
+    ///   supports the audited CUDA Runtime's CUDA: a driver for that CUDA,
+    ///   saying that the read meets the floor when it does;
+    /// - any other status (CUDA could not initialize, a stub driver, a
+    ///   call that failed otherwise), or a read that already supports that
+    ///   CUDA: no version, a check of the driver's installation.
+    fn failed_driver_call_advice(report: &LibraryReport, status: u32) -> Option<String> {
+        let driver = report
+            .version(DRIVER)
+            .filter(|&driver| VersionEncoding::Cuda.readable(driver).is_some());
+        if let Some(below) = driver.and_then(below_floor) {
+            return Some(below);
+        }
+        let insufficient = status == cudart_12::cudaError_cudaErrorInsufficientDriver;
+        let cuda = |version: i128| VersionEncoding::Cuda.shown(version);
+        Some(match driver {
+            _ if !insufficient => CHECK_THE_DRIVER.to_string(),
+            Some(driver) if driver >= i128::from(AUDITED_VERSION) => format!(
+                "the NVIDIA driver supports CUDA {}, at or above the CUDA \
+                 Runtime's {}: {CHECK_THE_DRIVER}",
+                cuda(driver),
+                cuda(i128::from(AUDITED_VERSION))
+            ),
+            Some(driver) => format!(
+                "the NVIDIA driver supports CUDA {}, which meets CUDA 12's \
+                 floor: {}",
+                cuda(driver),
+                audited_runtime_driver()
+            ),
+            None => audited_runtime_driver(),
+        })
+    }
+
+    /// Its path and version, and the CUDA the driver supports, that there
+    /// is no driver, or the value the driver reported when it is no CUDA
+    /// version.
+    fn describe(report: &LibraryReport) -> Vec<String> {
+        let cuda = |version: i128| VersionEncoding::Cuda.shown(version);
+        let driver = match report.version(DRIVER) {
+            None => "unread".to_string(),
+            Some(NO_DRIVER) => "none".to_string(),
+            Some(driver) if VersionEncoding::Cuda.readable(driver).is_some() => {
+                format!("supports CUDA {}", cuda(driver))
+            }
+            Some(driver) => format!("reports {}", cuda(driver)),
+        };
+        vec![
+            format!(
+                "CUDA Runtime: {}, version {}",
+                path_or_unread(report),
+                or_unread(
+                    report
+                        .version(AuditedComponent::CudaRuntime.name())
+                        .map(cuda)
+                ),
+            ),
+            format!("{DRIVER}: {driver}"),
+        ]
+    }
+
+    /// No NVIDIA driver, or one whose CUDA is below the floor. A value
+    /// that is no CUDA version shows nothing of the driver, so it is no
+    /// problem here: the later steps observe whether CUDA accepts the
+    /// driver.
+    fn host_problem(report: &LibraryReport) -> Option<String> {
+        below_floor(report.version(DRIVER)?)
+    }
+}
+
+/// The problem of `driver`, the driver version CUDA reported, when it is
+/// below [`DRIVER_FLOOR`], with the floor to install: no driver, or a
+/// CUDA below the floor's. `None` when it meets the floor or is no CUDA
+/// version.
+fn below_floor(driver: i128) -> Option<String> {
+    if driver == NO_DRIVER {
+        return Some(format!(
+            "no NVIDIA driver was found: install {DRIVER_FLOOR}"
+        ));
+    }
+    let readable = VersionEncoding::Cuda.readable(driver).is_some();
+    (readable && driver < DRIVER_FLOOR.cuda).then(|| {
+        format!(
+            "the NVIDIA driver supports CUDA {} only: install {DRIVER_FLOOR}",
+            VersionEncoding::Cuda.shown(driver)
+        )
+    })
+}
+
+/// What to install when CUDA reports insufficient a driver the floor does
+/// not rule out: a driver for the audited CUDA Runtime's CUDA. Its release
+/// is NVIDIA's to state, in the table of each CUDA Toolkit's driver
+/// versions in its release notes.
+fn audited_runtime_driver() -> String {
+    format!(
+        "install a driver that supports CUDA {}, the CUDA Runtime's: the \
+         table of each CUDA Toolkit's driver versions, in NVIDIA's CUDA \
+         Toolkit release notes, gives its oldest release, and `nvidia-smi` \
+         shows the one installed",
+        VersionEncoding::Cuda.shown(i128::from(AUDITED_VERSION))
+    )
+}
+
+/// The advice when a failed CUDA call about the driver shows no driver
+/// version to install.
+const CHECK_THE_DRIVER: &str = "check the NVIDIA driver's installation with `nvidia-smi`";
+
 /// `cudaStreamLegacy`, `((cudaStream_t)0x1)`: the legacy default stream,
 /// which `cudaMemcpy` runs on. `cudart_12` lacks it, as bindgen does not
 /// translate a macro that casts. Compiled wherever `loaded_libraries` is,
@@ -139,7 +287,9 @@ super::function_table::function_table! {
     /// Every CUDA Runtime function discovery looks up.
     #[expect(
         dead_code,
-        reason = "the version rows are only looked up, so that a missing one is reported (the versions are read through CudaVersionFunctions); cudaDeviceGetAttribute is for the setup check"
+        reason = "the version rows are only looked up, so that a missing \
+                  one is reported (the versions are read through \
+                  CudaVersionFunctions)"
     )]
     struct CudaFunctions, declared in cudart_12 {
         required versions::cudaRuntimeGetVersion,

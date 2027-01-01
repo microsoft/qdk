@@ -26,9 +26,15 @@ flowchart TD
 - [`NativeLibrary`](../src/libraries.rs) is implemented once per library, in
   its module ([`cutensornet.rs`](../src/libraries/cutensornet.rs),
   [`cuda_runtime.rs`](../src/libraries/cuda_runtime.rs)). It gives the
-  library's name, override variable, file name and default paths, its
+  library's name, override variable, file name (which also picks its file
+  among the packaged ones) and default paths, its
   [`FunctionTable`](../src/libraries/function_table.rs), and how its
-  versions are read and which are accepted.
+  versions are read and which are accepted. Beside it, the module
+  implements [`LibrarySetupGuide`](../src/setup_guide.rs). It
+  says what the GPU setup check shows of the library and advises, what it
+  needs of the host, what to do when a CUDA call about the driver fails,
+  and the lowest compute capability the library runs on. Discovery keeps
+  each library's guide, in the order opened, for the check.
 - [`CheckLibrary`](../src/libraries.rs) is a trait so that what discovery
   concludes from the checks is tested without library files.
 - [`LoadedLibraries`](../src/libraries.rs) is the one list of the libraries a
@@ -40,7 +46,7 @@ A library's life, from discovery to the last algebra or tensor that uses it:
 ```mermaid
 stateDiagram-v2
   direction TB
-  [*] --> Located: its override path, or its file name, then its default paths
+  [*] --> Located: its override path, or its packaged file, file name, then default paths
   Located --> Open: loaded by the system loader
   Open --> Bound: functions looked up, versions checked
   Bound --> Loaded: every library bound
@@ -75,12 +81,17 @@ recorded in the library's report:
    loader, and only when the loader fails is the file system read: a file
    there is `LoadFailed`; nothing there, something that is not a file, or
    a path that cannot be inspected is `InvalidOverride`. Either keeps the
-   loader's message. Without an override, the system loader searches for
-   the library's file name, then each default path is tried in order, and
-   only a path that loads ends the search. Each path goes to the system
-   loader first. When it fails, the attempt is kept with the loader's
-   message and, for a default path, what the file system shows there
-   (`FoundAtPath`):
+   loader's message. Without an override, the first absolute
+   [`PackagedLibraries`](../src/packaged_libraries.rs) file with
+   the library's file name, if any, is tried first (a relative file is
+   skipped); then the system loader
+   searches for the library's file name, then each default path is tried
+   in order, and only a path that loads ends the search. The libraries a
+   loaded library depends on are not taken from these paths: the system
+   loader must find them. Each path goes to
+   the system loader first. When it fails, the attempt is kept with the
+   loader's message and, for an absolute path, what the file system shows
+   there (`FoundAtPath`):
    - nothing (part of the path may be a file rather than a directory);
    - something existed at the path when it was inspected after the failed
      load (a file or a directory, for instance); the loader's message says
@@ -98,8 +109,9 @@ recorded in the library's report:
    that path is the one the loader gives for the file its search found
    (`dlinfo`). There is none when `dlinfo` fails or names the file
    relatively, as for a relative `LD_LIBRARY_PATH` entry, whose directory
-   is not recorded. Its report keeps the paths that failed before
-   it, so a broken copy at an earlier path is not silent.
+   is not recorded. Its report keeps the paths that failed before it, so
+   a broken copy at an earlier path is not silent; the GPU setup check
+   shows them.
 
 2. Looking up its functions: `MissingRequiredSymbol`, one per missing
    function. Looking a function up stores its address; it does not call

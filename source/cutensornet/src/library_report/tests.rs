@@ -29,6 +29,7 @@ fn a_version_is_found_by_its_component() {
             },
         ],
         faults: Vec::new(),
+        source: None,
     };
     assert_eq!(
         cutensornet.version("cuTensorNet's CUDA Runtime"),

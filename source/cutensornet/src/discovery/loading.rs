@@ -12,32 +12,40 @@
 #[cfg(test)]
 mod tests;
 
-use super::Availability;
+use super::{Availability, Discovered};
 use crate::libraries::{CheckLibrary, InstalledLibraries, LoadedLibraries, Opening};
-use crate::{AvailabilityError, AvailabilityReport};
+use crate::{AvailabilityError, AvailabilityReport, PackagedLibraries};
 use std::ffi::OsString;
 
-/// Discovery, with the override variables read by `read_variable`.
-pub(super) fn discover_from(
+/// Discovery, with the override variables read by `read_variable` and the
+/// packaged files `packaged`.
+pub(crate) fn discover_from(
     read_variable: impl Fn(&'static str) -> Option<OsString>,
-) -> Result<Availability, AvailabilityError> {
-    availability_of(InstalledLibraries(read_variable))
+    packaged: &PackagedLibraries,
+) -> Discovered {
+    availability_of(InstalledLibraries {
+        read_variable,
+        packaged,
+    })
 }
 
 /// Discovery, with `checker` opening and checking each library: an
 /// [`Availability`] when every library is usable, or else the report of
 /// every library, the usable ones included.
-fn availability_of<C: CheckLibrary>(checker: C) -> Result<Availability, AvailabilityError> {
+fn availability_of<C: CheckLibrary>(checker: C) -> Discovered {
     let mut opening = Opening::new(checker);
     let libraries = LoadedLibraries::open(&mut opening);
-    let report = AvailabilityReport {
-        libraries: opening.into_reports(),
-    };
-    match libraries {
+    let (reports, guides) = opening.into_parts();
+    let report = AvailabilityReport { libraries: reports };
+    let availability = match libraries {
         Some(libraries) => Ok(Availability {
             report,
             libraries: std::sync::Arc::new(libraries),
         }),
         None => Err(AvailabilityError::Unusable(report)),
+    };
+    Discovered {
+        availability,
+        guides,
     }
 }

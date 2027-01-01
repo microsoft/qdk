@@ -30,11 +30,11 @@
 //! [`CudaAlgebra`]'s doc gives: cuTensorNet's handle, and the shared
 //! session.
 
-mod cuda_algebra;
+pub(crate) mod cuda_algebra;
 mod cuda_algebra_error;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod from_availability;
-mod native_calls;
+pub(crate) mod native_calls;
 #[cfg(test)]
 mod tests;
 

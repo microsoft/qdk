@@ -64,7 +64,7 @@ mod modes;
 mod qr_move;
 mod resources;
 mod scratch;
-mod settings;
+pub(crate) mod settings;
 mod tensor_layout;
 #[cfg(test)]
 mod test_allocator;
@@ -182,6 +182,17 @@ impl CudaAlgebra {
         };
         algebra.create_workspace_and_gate_buffer()?;
         Ok(algebra)
+    }
+
+    /// An algebra on `libraries`, for the crate's tests without a GPU: the
+    /// engine's tests and the setup check's trial runs. It keeps the
+    /// constructor on any native calls private to the engine.
+    #[cfg(test)]
+    pub(crate) fn on_fake_libraries(
+        libraries: Arc<super::native_calls::fake_libraries::FakeLibraries>,
+    ) -> Self {
+        Self::with_native_calls(libraries)
+            .unwrap_or_else(|error| panic!("the fake libraries open an algebra: {error}"))
     }
 
     /// Creates what every call uses: the workspace descriptor and the
