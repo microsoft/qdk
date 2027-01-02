@@ -81,22 +81,8 @@ fn annotations_and_blocks_with_lowercase_names_lower_like_uppercase() {
 }
 
 #[test]
-fn lowercase_mpp_of_an_identity_product_is_rejected_like_mpp() {
-    let source = indoc! {"
-        mpp X0*X0
-    "};
-    check(
-        source,
-        &expect![[r#"
-        Qdk.Stim.Semantic.UnsupportedTarget
-
-          x unsupported target in instruction: mpp
-           ,----
-         1 | mpp X0*X0
-           :     ^^^^^
-           `----
-    "#]],
-    );
+fn lowercase_mpp_of_an_identity_product_is_accepted_like_mpp() {
+    assert_same_lowering("MPP X0*X0 !Z1*Z1", "mpp X0*X0 !Z1*Z1");
 }
 
 #[test]

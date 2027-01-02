@@ -1744,8 +1744,7 @@ impl Lowerer {
                 continue;
             }
 
-            let Some(product) = self.canonicalize_pauli_product(instruction, target, factors)
-            else {
+            let Some(product) = self.canonicalize_pauli_product(target, factors) else {
                 continue;
             };
             pauli_products.push(product);
@@ -1863,7 +1862,6 @@ impl Lowerer {
     /// represents an overall phase of -1 as a negation.
     fn canonicalize_pauli_product(
         &mut self,
-        instruction: &parser::Instruction,
         target: &parser::Target,
         mut factors: Vec<PauliTarget>,
     ) -> Option<PauliProduct> {
@@ -1900,15 +1898,6 @@ impl Lowerer {
             self.push_error(Error::AntiHermitianPauliProduct { span: target.span });
             return None;
         }
-        if canonical_factors.is_empty() && instruction.name.eq_ignore_ascii_case("MPP") {
-            // TODO: an empty product measures the identity, which needs support for appending to measurement records
-            self.push_error(Error::UnsupportedTarget {
-                instruction: instruction.name.clone(),
-                span: target.span,
-            });
-            return None;
-        }
-
         // a phase of i^2 = -1 flips the measurement result
         let negated = phase == 2;
         Some(PauliProduct {

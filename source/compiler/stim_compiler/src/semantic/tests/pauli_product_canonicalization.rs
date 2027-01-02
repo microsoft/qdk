@@ -273,18 +273,87 @@ fn multiple_products_are_canonicalized_independently() {
 }
 
 #[test]
-fn identity_measurement_product_is_rejected() {
+fn identity_measurement_products_become_empty_products() {
     check(
-        "MPP X0*X0",
+        "MPP X0*X0 !Y1*Y1",
         &expect![[r#"
-        Qdk.Stim.Semantic.UnsupportedTarget
+            Circuit [0-16]:
+                items:
+                    [0-16] PauliProductMeasurement {
+                        readout_noise: 0.0,
+                        product: PauliProduct {
+                            factors: [],
+                            negated: false,
+                        },
+                    }
+                    [0-16] PauliProductMeasurement {
+                        readout_noise: 0.0,
+                        product: PauliProduct {
+                            factors: [],
+                            negated: true,
+                        },
+                    }"#]],
+    );
+}
 
-          x unsupported target in instruction: MPP
-           ,----
-         1 | MPP X0*X0
-           :     ^^^^^
-           `----
-    "#]],
+#[test]
+fn identity_measurement_products_append_measurement_records() {
+    check(
+        "MPP Z0*Z0 !X1*X1\nDETECTOR rec[-2] rec[-1]",
+        &expect![[r#"
+            Circuit [0-41]:
+                items:
+                    [0-16] PauliProductMeasurement {
+                        readout_noise: 0.0,
+                        product: PauliProduct {
+                            factors: [],
+                            negated: false,
+                        },
+                    }
+                    [0-16] PauliProductMeasurement {
+                        readout_noise: 0.0,
+                        product: PauliProduct {
+                            factors: [],
+                            negated: true,
+                        },
+                    }
+                    [17-41] Annotation(
+                        Detector {
+                            coordinates: [],
+                            records: [
+                                MeasurementRecord {
+                                    offset: 2,
+                                    span: Span {
+                                        lo: 26,
+                                        hi: 33,
+                                    },
+                                },
+                                MeasurementRecord {
+                                    offset: 1,
+                                    span: Span {
+                                        lo: 34,
+                                        hi: 41,
+                                    },
+                                },
+                            ],
+                        },
+                    )"#]],
+    );
+}
+
+#[test]
+fn anti_hermitian_measurement_product_with_identity_factors_is_rejected() {
+    check(
+        "MPP X0*Z0*X1*X1",
+        &expect![[r#"
+            Qdk.Stim.Semantic.AntiHermitianPauliProduct
+
+              x Pauli product must be Hermitian
+               ,----
+             1 | MPP X0*Z0*X1*X1
+               :     ^^^^^^^^^^^
+               `----
+        "#]],
     );
 }
 
