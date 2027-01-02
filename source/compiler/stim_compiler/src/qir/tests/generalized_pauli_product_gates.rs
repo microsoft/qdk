@@ -380,6 +380,98 @@ fn spp_identity_products_are_noops() {
 }
 
 #[test]
+fn mpp_identity_products_write_constant_results() {
+    // Stim always samples 011: +I records 0, -I records 1, and MPP(1) flips the 0 of +I
+    let source = indoc! {"
+    MPP Z0*Z0 !X1*X1
+    MPP(1) Y0*Y0
+  "};
+    check(
+        source,
+        &expect![[r#"
+        [entry_point]
+            call void @__quantum__rt__write_result(i1 false, ptr inttoptr (i64 0 to ptr))
+            call void @__quantum__rt__write_result(i1 true, ptr inttoptr (i64 1 to ptr))
+            call void @__quantum__rt__write_result(i1 false, ptr inttoptr (i64 2 to ptr))
+            call void @__quantum__rt__readout_noise(double 1.0, double 1.0, ptr inttoptr (i64 2 to ptr))
+
+        [declarations]
+          declare void @__quantum__rt__readout_noise(double, double, ptr) #2
+          declare void @__quantum__rt__write_result(i1, ptr)
+
+        [metadata]
+          required_num_qubits = 0
+          required_num_results = 3
+          uses_noise = true"#]],
+    );
+}
+
+#[test]
+fn mpp_identity_product_allocates_a_record_between_measurements() {
+    check(
+        "MPP Z0*Z0 X1 !Y2*Y2 Z3",
+        &expect![[r#"
+        [entry_point]
+            call void @__quantum__rt__write_result(i1 false, ptr inttoptr (i64 0 to ptr))
+            call void @__quantum__qis__h__body(ptr inttoptr (i64 0 to ptr))
+            call void @__quantum__qis__m__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 1 to ptr))
+            call void @__quantum__qis__h__body(ptr inttoptr (i64 0 to ptr))
+            call void @__quantum__rt__write_result(i1 true, ptr inttoptr (i64 2 to ptr))
+            call void @__quantum__qis__m__body(ptr inttoptr (i64 1 to ptr), ptr inttoptr (i64 3 to ptr))
+
+        [declarations]
+          declare void @__quantum__qis__h__body(ptr)
+          declare void @__quantum__qis__m__body(ptr, ptr)
+          declare void @__quantum__rt__write_result(i1, ptr)
+
+        [metadata]
+          required_num_qubits = 2
+          required_num_results = 4"#]],
+    );
+}
+
+#[test]
+fn mpp_identity_product_record_can_be_used_as_a_control() {
+    let source = indoc! {"
+    MPP !Z0*Z0 X1
+    CX rec[-2] 2
+  "};
+    check(
+        source,
+        &expect![[r#"
+        [entry_point]
+            call void @__quantum__rt__write_result(i1 true, ptr inttoptr (i64 0 to ptr))
+            call void @__quantum__qis__h__body(ptr inttoptr (i64 0 to ptr))
+            call void @__quantum__qis__m__body(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 1 to ptr))
+            call void @__quantum__qis__h__body(ptr inttoptr (i64 0 to ptr))
+            call void @classical_control_cx(ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 1 to ptr))
+
+        [definitions]
+          define void @classical_control_cx(ptr %result, ptr %qubit) {
+          block_cx_entry:
+            %result_val = call i1 @__quantum__rt__read_result(ptr %result)
+            br i1 %result_val, label %block_cx_apply, label %block_cx_exit
+          block_cx_apply:
+            call void @__quantum__qis__x__body(ptr %qubit)
+            br label %block_cx_exit
+          block_cx_exit:
+            ret void
+          }
+
+        [declarations]
+          declare i1 @__quantum__rt__read_result(ptr)
+          declare void @__quantum__qis__h__body(ptr)
+          declare void @__quantum__qis__m__body(ptr, ptr)
+          declare void @__quantum__qis__x__body(ptr)
+          declare void @__quantum__rt__write_result(i1, ptr)
+
+        [metadata]
+          required_num_qubits = 2
+          required_num_results = 2"#]],
+    );
+}
+
+#[test]
 fn spp_dag_single_z_yields_expected_qir() {
     check(
         "SPP_DAG Z1",

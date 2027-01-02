@@ -93,6 +93,15 @@ impl QirWriter {
         self.has_noise_intrinsic = true;
     }
 
+    // Writes: `  call void @__quantum__rt__write_result(i1 {value}, ptr inttoptr (i64 N to ptr))`
+    fn write_result(&mut self, value: bool, result_id: ResultId) {
+        let name = "__quantum__rt__write_result";
+        write!(self, "  call void @{name}(i1 {value}, ");
+        self.write_ptr(result_id);
+        writeln!(self, ")");
+        self.declare(name, || format!("declare void @{name}(i1, ptr)"));
+    }
+
     /// `noise_intrinsic_{id}`
     fn write_noise_call(&mut self, name: &str, qubits: &[QubitId]) {
         self.call_noise_intrinsic(name, qubits);
@@ -1304,6 +1313,10 @@ impl<'noise> Compiler<'noise> {
         product: &semantic::PauliProduct,
     ) {
         if product.factors.is_empty() {
+            // the identity has eigenvalue +1, or -1 when negated, so the result is deterministic
+            let result_id = self.id_map.allocate_record();
+            self.writer.write_result(product.negated, result_id);
+            self.emit_optional_readout_noise(readout_noise, result_id);
             return;
         }
         self.decompose_pauli_product_operation(product, |compiler, qubit, negated| {
